@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "ultrasonic",
+      "name": "超声波测距",
+      "lesson": {
+        "pins": [
+          "PD6",
+          "PD3"
+        ],
+        "distance": 100,
+        "minimumDistance": 2,
+        "maximumDistance": 400,
+        "speed": 343,
+        "triggerUS": 10,
+        "delayUS": 200,
+        "target": true
+      }
+    }
+  ]
+}

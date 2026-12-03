@@ -1,0 +1,56 @@
+using "./stm32f4-offline.repl"
+
+sram:
+    size: 0x20000
+flash:
+    size: 0x100000
+ccm: Memory.MappedMemory @ sysbus 0x10000000
+    size: 0x10000
+
+syscfg: Lab.XYDSyscfg @ sysbus 0x40013800
+    [0-15] -> exti@[0-15]
+
+usart1:
+    frequency: 84000000
+    AutoUpdateDelay: true
+usart2:
+    frequency: 42000000
+    AutoUpdateDelay: true
+
+uart1Capture: Lab.UARTCapture @ sysbus
+    uart: usart1
+uart2Capture: Lab.UARTCapture @ sysbus
+    uart: usart2
+
+eeprom: Lab.XYDEeprom @ i2c1 0x50
+nor: Lab.XYDNor @ spi1
+gpioPortB:
+    14 -> nor@0
+
+lcd: Lab.XYDDisplay @ sysbus 0x60000000
+    Pen -> gpioPortB@1
+    Miso -> gpioPortE@5
+gpioPortC:
+    13 -> lcd@0
+gpioPortE:
+    6 -> lcd@1
+gpioPortB:
+    0 -> lcd@2
+fsmcControl: Memory.ArrayMemory @ sysbus 0xA0000000
+    size: 0x400
+
+sdio: Lab.XYDSdio @ sysbus 0x40012C00
+    IRQ -> nvic@49
+    DMAReceive -> dma2@3
+usbFS: USB.DesignWare_USB_OTG @ sysbus 0x50000000
+    IRQ -> nvic@67
+usbBench: Lab.XYDUSBHost @ sysbus
+    device: usbFS
+
+softEEPROM: Lab.XYDSoftI2C @ sysbus
+    eeprom: eeprom
+    SDA -> gpioPortB@7
+gpioPortB:
+    6 -> softEEPROM@0
+    7 -> softEEPROM@1
+    15 -> lcd@3

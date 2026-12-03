@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "ultrasonic",
+      "name": "超声波测距",
+      "lesson": {
+        "pins": [
+          "PD6",
+          "PD3"
+        ],
+        "distance": 100,
+        "minimumDistance": 2,
+        "maximumDistance": 400,
+        "speed": 343,
+        "triggerUS": 10,
+        "delayUS": 200,
+        "target": true
+      }
+    },
+    {
+      "kind": "rgb",
+      "name": "RGB 灯 1 · 共阴",
+      "lesson": {
+        "pins": [
+          "PD12",
+          "PD13",
+          "PD14"
+        ],
+        "commonAnode": false,
+        "brightness": 100
+      }
+    },
+    {
+      "kind": "rgb",
+      "name": "RGB 灯 2 · 共阳",
+      "lesson": {
+        "pins": [
+          "PE9",
+          "PE11",
+          "PE13"
+        ],
+        "commonAnode": true,
+        "brightness": 100
+      }
+    },
+    {
+      "kind": "servo",
+      "name": "SG90 位置舵机",
+      "lesson": {
+        "pins": [
+          "PB10"
+        ],
+        "minUS": 500,
+        "centerUS": 1500,
+        "maxUS": 2500,
+        "travel": 180,
+        "periodMS": 20,
+        "reverse": false,
+        "continuous": false
+      }
+    }
+  ]
+}

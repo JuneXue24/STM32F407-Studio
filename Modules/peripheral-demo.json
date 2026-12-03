@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "i2c",
+      "name": "温度寄存器",
+      "address": 72
+    },
+    {
+      "kind": "spi",
+      "name": "SPI 实验寄存器"
+    }
+  ]
+}

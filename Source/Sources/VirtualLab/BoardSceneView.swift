@@ -1,0 +1,88 @@
+import LabCore
+import SwiftUI
+import WebKit
+
+/// The embedded viewer and the standalone file use the same model and camera controls.
+struct BoardSceneView: NSViewRepresentable {
+    @ObservedObject var model: LabModel
+    let duration: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model, duration: duration) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(context.coordinator, name: "board")
+        let view = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.web = view
+        view.navigationDelegate = context.coordinator
+        if let file = Board.asset("BoardViewer", "html") {
+            view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        }
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.duration = duration
+        context.coordinator.refresh()
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "board")
+        view.navigationDelegate = nil
+        view.stopLoading()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        let model: LabModel
+        var duration: Int
+        weak var web: WKWebView?
+        private var ready = false
+        private var lastState = ""
+
+        init(model: LabModel, duration: Int) {
+            self.model = model
+            self.duration = duration
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let event = message.body as? [String: Any] else { return }
+            if event["ready"] as? Bool == true {
+                ready = true
+                if let camera=model.savedCamera{web?.evaluateJavaScript("window.boardRestoreCamera(\(camera))",completionHandler:nil)}
+                lastState = ""
+                refresh()
+                return
+            }
+            if let v=event["camera"] as? [String:Any], JSONSerialization.isValidJSONObject(v),let bytes=try? JSONSerialization.data(withJSONObject:v),bytes.count<800{
+                model.savedCamera=String(decoding:bytes,as:UTF8.self);return
+            }
+            if let name=event["part"] as? String {
+                let groups:[(Circuit,[String])] = [(.memory,["U5","U7","U12"]),(.lcd,["U3"]),(.usb,["USB device"]),(.bridge,["U9","J9","J10","USB UART","UART1","L5","L7"]),(.debug,["JTAG","U4"]),(.headers,["P1","P2","Power headers","J11","J12"]),(.power,["Power","RTC","BOOT","L6","Crystals"]),(.keys,["B1","L1","L2","L3","L4"])]
+                if let g=groups.first(where:{g in g.1.contains(where:{name.hasPrefix($0)})}){model.circuit=g.0;model.circuitFocus += 1}
+                return
+            }
+            guard model.available, !model.busy, let key = event["key"] as? Int else { return }
+            if (1...Board.keys.count).contains(key) {
+                model.pulse(Board.keys[key - 1], milliseconds: duration)
+            } else if key == 5 {
+                model.load(start: model.isRunning, fresh: true)
+            }
+        }
+
+        func refresh() {
+            guard ready, let web else { return }
+            let leds = Board.leds.indices.map { model.snapshot?.leds[$0] == true ? "true" : "false" }.joined(separator: ",")
+            let state = "[\(leds)],\(model.snapshot?.buzzer == true),\(model.available && !model.busy),\(model.powered),\(Date().timeIntervalSince(model.lastRX) < 0.45),\(Date().timeIntervalSince(model.lastTX) < 0.45)"
+            guard state != lastState else { return }
+            lastState = state
+            web.evaluateJavaScript("window.boardIndicators(\(state))", completionHandler: nil)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            ready = false
+            lastState = ""
+            webView.reload()
+        }
+    }
+}

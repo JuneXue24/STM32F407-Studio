@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "servo",
+      "name": "SG90 位置舵机",
+      "lesson": {
+        "pins": [
+          "PB10"
+        ],
+        "minUS": 500,
+        "centerUS": 1500,
+        "maxUS": 2500,
+        "travel": 180,
+        "periodMS": 20,
+        "reverse": false,
+        "continuous": false
+      }
+    }
+  ]
+}

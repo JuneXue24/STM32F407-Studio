@@ -1,0 +1,264 @@
+import Foundation
+
+public enum LineEnding: String, CaseIterable, Identifiable {
+    case none = "无换行", cr = "CR", lf = "LF", crlf = "CRLF"
+    public var id: String { rawValue }
+
+    public func encode(_ string: String, hexMode: Bool) throws -> Data {
+        var result: Data
+        if hexMode {
+            result = try decodeHex(string, maximum: 4096)
+        } else {
+            result = Data(string.utf8)
+        }
+        switch self {
+        case .none: break
+        case .cr: result.append(13)
+        case .lf: result.append(10)
+        case .crlf: result.append(contentsOf: [13, 10])
+        }
+        guard result.count <= 4096 else { throw LabFailure("每次最多发送 4,096 个字节。") }
+        return result
+    }
+
+    func decodeHex(_ string: String, maximum: Int) throws -> Data {
+        let digits = string.components(separatedBy: .whitespacesAndNewlines).joined()
+        guard digits.count % 2 == 0, digits.count <= maximum * 2, digits.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }) else { throw LabFailure("HEX 请输入偶数个十六进制字符，例如 4C 45 44 31。") }
+        var result = Data()
+        var cursor = digits.startIndex
+        while cursor < digits.endIndex {
+            let next = digits.index(cursor, offsetBy: 2)
+            result.append(UInt8(digits[cursor..<next], radix: 16)!)
+            cursor = next
+        }
+        return result
+    }
+
+}
+
+public struct BoardSnapshot: Sendable {
+    public let leds: [Bool?]
+    public let buzzer: Bool?
+    public let keys: [Bool]
+    public let pc: UInt32
+    public let uart: [Data]
+}
+
+public final class LabSession {
+    let monitor: RenodeMonitor
+    let directory: URL
+    let settings: BoardOptions
+    private var backupReady = false
+    private var stepped = false
+    public private(set) var running = false
+    public var version: String { monitor.version }
+    public var log: String { monitor.transcript }
+
+    /// A session is confined to the caller's serial executor.
+    public init(install: RenodeInstallation, firmware: Firmware, options: BoardOptions = .init(), log progress: (String) -> Void = { _ in }) throws {
+        self.settings = options
+        let fm = FileManager.default
+        directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("xyd-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.isEmpty ? nil:options.lessonClock)
+            try options.prepare(in: directory)
+            try firmware.data.write(to: directory.appendingPathComponent("firmware.axf"), options: .atomic)
+            monitor = try RenodeMonitor(install: install, directory: directory)
+        } catch {
+            try? fm.removeItem(at: directory)
+            throw error
+        }
+        do {
+            progress(version)
+            for resource in (["XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + (options.lessons.isEmpty ? [] : ["XYDLesson"])) { try command("include @\(resource).cs", timeout: 25) }
+            try command("mach create \"XYD-F407\"")
+            progress("载入 STM32F407 平台")
+            try command("machine LoadPlatformDescription @STM32F407_XYD_V32.repl", timeout: 42)
+            try command("sysbus LoadELF @firmware.axf", timeout: 20)
+            let vector = try readWords([firmware.vectorAddress, firmware.vectorAddress + 4])
+            guard vector == [firmware.stackPointer, firmware.resetVector] else {
+                throw LabFailure("Renode 中的启动向量与导入的 AXF 不一致。")
+            }
+            try mountDevices()
+            let bootVector: UInt32
+            switch options.boot {
+            case .flash, .sram:
+                let range = options.boot == .flash ? Board.flash : Board.sram
+                guard range.contains(firmware.vectorAddress) else { throw LabFailure("启动跳线与固件的向量表地址不匹配。") }
+                bootVector = firmware.vectorAddress
+            case .rom:
+                try command("sysbus LoadBinary @boot.bin 0x1FFF0000")
+                bootVector = 0x1fff0000
+            }
+            try command("sysbus.cpu VectorTableOffset \(hex(bootVector))")
+            if options.boot != .flash {
+                let vectors = try readWords([bootVector, bootVector+4])
+                try command("sysbus.cpu SP \(hex(vectors[0]))")
+                try command("sysbus.cpu PC \(hex(vectors[1]))")
+            }
+            try drive(Pin("PB2")!, high: options.boot == .sram)
+            try restoreBackup()
+            backupReady = true
+            for key in Board.keys { try drive(key.pin, high: !key.activeHigh) }
+        } catch {
+            monitor.stop()
+            try? fm.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    deinit {
+        if backupReady { try? saveBackup() }
+        monitor.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    public func start() throws {
+        guard !running else { return }
+        try setContinuous()
+        try command("start")
+        running = true
+    }
+
+    public func pause() throws {
+        guard running else { return }
+        try command("pause")
+        running = false
+    }
+
+    public func step() throws {
+        try pause()
+        try command("sysbus.cpu Step")
+        stepped = true
+        try command("pause")
+    }
+
+    public func advance(milliseconds: Int) throws {
+        guard !running, (1...10_000).contains(milliseconds) else {
+            throw LabFailure("请先暂停仿真，虚拟时间步长可设为 1–10,000 ms。")
+        }
+        try setContinuous()
+        let period = String(format: "%d.%03d", milliseconds / 1000, milliseconds % 1000)
+        try command("emulation RunFor \"\(period)\"", timeout: 35)
+    }
+
+    private func setContinuous() throws {
+        if stepped {
+            try command("sysbus.cpu ExecutionMode Continuous")
+            stepped = false
+        }
+    }
+
+    public func drive(_ pin: Pin, high: Bool) throws {
+        try command("sysbus.gpioPort\(pin.port) OnGPIO \(pin.number) \(high ? "true" : "false")")
+    }
+
+    public func key(_ key: Device, pressed: Bool) throws {
+        try drive(key.pin, high: pressed == key.activeHigh)
+    }
+
+    public func pulse(_ key: Device, milliseconds: Int = 60) throws {
+        let resume = running
+        try pause()
+        try self.key(key, pressed: true)
+        do { try advance(milliseconds: milliseconds) }
+        catch { try? self.key(key, pressed: false); throw error }
+        try self.key(key, pressed: false)
+        try advance(milliseconds: 10)
+        if resume { try start() }
+    }
+
+    public func rotate(clockwise: Bool, dwellMS: Int = 5) throws {
+        let resume = running
+        try pause()
+        let clk = Board.encoder[0]
+        let dt = Board.encoder[1]
+        let transitions = clockwise ? [(clk, false), (dt, false), (clk, true), (dt, true)]
+                                    : [(dt, false), (clk, false), (dt, true), (clk, true)]
+        for (pin, level) in transitions {
+            try drive(pin, high: level)
+            try advance(milliseconds: dwellMS)
+        }
+        if resume { try start() }
+    }
+
+    public func send(_ bytes: Data, uart: Int) throws {
+        guard (1...2).contains(uart) else { throw LabFailure("串口编号无效。") }
+        for chunk in Array(bytes).chunks(of: 24) {
+            let encoded = chunk.map { String(format: "%02X", $0) }.joined()
+            try command("sysbus.uart\(uart)Capture Inject \"\(encoded)\"")
+        }
+    }
+
+    public func snapshot() throws -> BoardSnapshot {
+        let values = try readWords([0x40020800, 0x40020814, 0x40021000, 0x40021014, 0x40020010, 0x40021010])
+        func output(_ device: Device, modes: UInt32, odr: UInt32) -> Bool? {
+            guard (modes >> (device.pin.number * 2)) & 3 == 1 else { return nil }
+            return ((odr >> device.pin.number) & 1 == 1) == device.activeHigh
+        }
+        let pc = try valuesFor("sysbus.cpu PC", count: 1)[0]
+        return BoardSnapshot(leds: Board.leds.map { output($0, modes: values[0], odr: values[1]) },
+                             buzzer: output(Board.buzzer, modes: values[2], odr: values[3]),
+                             keys: Board.keys.map { (($0.pin.port == "A" ? values[4] : values[5]) >> $0.pin.number) & 1 == 1 },
+                             pc: pc, uart: try (1...2).map(drainUART))
+    }
+
+    private func drainUART(_ uart: Int) throws -> Data {
+        let response = try command("sysbus.uart\(uart)Capture Drain")
+        guard let line = response.components(separatedBy: .newlines).first(where: { $0.hasPrefix("BYTES_") }) else {
+            throw LabFailure("USART\(uart) 未返回串口数据。\n\(response.suffix(800))")
+        }
+        return try LineEnding.none.decodeHex(String(line.dropFirst(6)), maximum: 16_384)
+    }
+
+    public func read(_ registers: [Register]) throws -> [UInt32: UInt32] {
+        guard !registers.isEmpty else { return [:] }
+        return Dictionary(uniqueKeysWithValues: zip(registers.map(\.address), try readWords(registers.map(\.address))))
+    }
+
+    public func symbol(_ name: String) throws -> UInt32 {
+        guard !name.isEmpty, name.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95
+        }) else { throw LabFailure("符号名称无效。") }
+        return try valuesFor("sysbus GetSymbolAddress \"\(name)\"", count: 1)[0]
+    }
+
+    public func readRAMWord(_ address: UInt32) throws -> UInt32 {
+        guard address.isMultiple(of: 4), Board.sram.contains(address) || Board.ccm.contains(address) else {
+            throw LabFailure("请输入 SRAM 或 CCM 中的 4 字节对齐地址。")
+        }
+        return try readWords([address])[0]
+    }
+
+    func readWords(_ addresses: [UInt32]) throws -> [UInt32] {
+        // Short lines avoid AntShell wrapping commands and keep diagnostics readable.
+        try addresses.chunks(of: 4).flatMap { batch in
+            try valuesFor(batch.map { "sysbus ReadDoubleWord \(hex($0))" }.joined(separator: "; "), count: batch.count)
+        }
+    }
+
+    @discardableResult
+    func command(_ source: String, timeout: Double = 10) throws -> String {
+        try monitor.command(source, timeout: timeout)
+    }
+
+    func valuesFor(_ source: String, count: Int) throws -> [UInt32] {
+        let response = try command(source)
+        let values = response.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+            let word = line.trimmingCharacters(in: .whitespaces)
+            guard word.hasPrefix("0x") else { return nil }
+            return UInt32(word.dropFirst(2), radix: 16)
+        }
+        guard values.count == count else { throw LabFailure("Renode 未返回所需数值。\n\(response.suffix(900))") }
+        return values
+    }
+}
+
+private extension Array {
+    func chunks(of size: Int) -> [ArraySlice<Element>] {
+        stride(from: 0, to: count, by: size).map { self[$0..<Swift.min($0 + size, count)] }
+    }
+}

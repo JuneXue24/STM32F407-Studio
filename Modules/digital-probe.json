@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "digitalOutput",
+      "name": "LED1 电平探头",
+      "pin": "PC4",
+      "activeHigh": false
+    }
+  ]
+}

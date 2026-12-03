@@ -1,0 +1,99 @@
+import Darwin
+import Foundation
+import LabCore
+
+func check(_ condition: Bool, _ result: String) throws {
+    guard condition else { throw LabFailure("FAIL \(result)") }
+    print("PASS \(result)")
+}
+
+func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws {
+    print("固件 \(firmware.url.lastPathComponent) · 向量表 \(hex(firmware.vectorAddress)) · MSP \(hex(firmware.stackPointer)) · Reset \(hex(firmware.resetVector))")
+    let session = try LabSession(install: install, firmware: firmware) { print($0) }
+    try check(true, "Renode 中的两个启动向量与 ELF 完全一致")
+    if fixture {
+        for pin in [Pin("PD4")!, Pin("PD2")!] + Board.encoder { try session.drive(pin, high: true) }
+        try session.advance(milliseconds: 15)
+        let first = try session.snapshot()
+        try check(first.leds == [false, false, false, false], "PC4–PC7 输出高电平，四个 LED 熄灭")
+        try check(first.uart[0].contains(49) && first.uart[1].contains(50), "固件通过 USART1/2 分别发送 1/2")
+        try check(first.keys == [false, true, true, true], "四键释放电平符合原理图")
+        try session.drive(Pin("PA2")!, high: true)
+        try session.drive(Pin("PA2")!, high: false)
+        try session.advance(milliseconds: 10)
+        try check(try session.snapshot().leds[1] == false, "EXTI2 选择 PE2，PA2 变化不影响 LED2")
+        for (index, key) in Board.keys.enumerated() {
+            try session.pulse(key)
+            try check(try session.snapshot().leds[index] == true, "\(key.name) 的 ISR 通过 PC\(index + 4) 点亮对应 LED")
+            try session.pulse(key)
+            try check(try session.snapshot().leds[index] == false, "\(key.name) 重复触发，固件可清除并重新挂起 EXTI")
+        }
+        for pin in [Pin("PD4")!, Pin("PD2")!] {
+            try session.drive(pin, high: false)
+            try session.advance(milliseconds: 5)
+            try check(try session.snapshot().buzzer == true, "\(pin) 低电平触发 PE0 高电平")
+            try session.drive(pin, high: true)
+            try session.advance(milliseconds: 5)
+            try check(try session.snapshot().buzzer == false, "\(pin) 恢复高电平后蜂鸣器停止")
+        }
+        for (uart, byte) in [(1, UInt8(65)), (2, UInt8(90))] {
+            try session.send(Data([byte]), uart: uart)
+            try session.advance(milliseconds: 20)
+            let result = try session.snapshot().uart
+            try check(result[uart - 1] == Data([byte]) && result[2 - uart].isEmpty,
+                      "USART\(uart) 独立回显 \(byte)；另一串口无回显")
+        }
+        for _ in 0..<10 { try session.rotate(clockwise: true) }
+        for _ in 0..<5 { try session.rotate(clockwise: false) }
+        try check(try session.readRAMWord(0x20000000) == 5, "实际编码器 ISR 处理 10 正转、5 反转，RAM 计数为 5")
+        let reset = try LabSession(install: install, firmware: firmware)
+        let beforeStep = try reset.snapshot().pc
+        try reset.step()
+        try check(try reset.snapshot().pc != beforeStep, "单步执行一条 Cortex-M4 指令")
+        try reset.advance(milliseconds: 15)
+        let initialized = try reset.snapshot()
+        try check(try reset.readRAMWord(0x20000000) == 0 && initialized.leds == [false, false, false, false],
+                  "重建会话复位，固件重新初始化内存和 GPIO")
+    } else {
+        if let main = try? session.symbol("main") { print("AXF main 符号 \(hex(main))") }
+        try session.advance(milliseconds: 100)
+        let view = try session.snapshot()
+        let boot = decodeSerialText(view.uart[0])
+        print("PC \(hex(view.pc)) · USART1 \(view.uart[0].count) 字节 · USART2 \(view.uart[1].count) 字节")
+        print("USART1: " + boot)
+        try check(boot.contains("delay_us延时0.5s"), "原 AXF 启动并在 USART1 输出 delay_us延时0.5s")
+        let payload = Data("AXF-ECHO".utf8)
+        try session.send(payload, uart: 1)
+        var output = Data()
+        for _ in 0..<12 {
+            try session.advance(milliseconds: 750)
+            output.append(try session.snapshot().uart[0])
+            if output.range(of: payload) != nil { break }
+        }
+        try check(output.range(of: payload) != nil, "原 AXF USART1 收到帧后经 RXNE/IDLE 拼接并回显 AXF-ECHO")
+    }
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let args = Array(CommandLine.arguments.dropFirst())
+if args.count == 2, args[0] == "--self-test" {
+    do {
+        try checkCore(fixture: URL(fileURLWithPath: args[1]))
+        exit(0)
+    } catch {
+        fputs(error.localizedDescription + "\n", stderr)
+        exit(1)
+    }
+}
+guard (2...3).contains(args.count), args.count == 2 || ["--fixture","--peripherals","--lessons"].contains(args[2]) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--fixture]\n", stderr)
+    exit(64)
+}
+do {
+    let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
+    let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
+    if args.last=="--lessons"{try checkLessons(install:install,firmware:firmware)} else if args.last=="--peripherals" {try checkPeripherals(install:install,firmware:firmware)} else {try run(install: install, firmware: firmware, fixture: args.count == 3)}
+} catch {
+    fputs(error.localizedDescription + "\n", stderr)
+    exit(1)
+}

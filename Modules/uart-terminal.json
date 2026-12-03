@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "uart",
+      "name": "Wi-Fi 模组串口",
+      "uart": 2
+    }
+  ]
+}

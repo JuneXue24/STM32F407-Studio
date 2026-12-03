@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "digitalInput",
+      "name": "门磁开关",
+      "pin": "PA4",
+      "activeHigh": true
+    }
+  ]
+}
