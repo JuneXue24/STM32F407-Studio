@@ -81,15 +81,16 @@ public struct Register: Identifiable, Sendable {
             (8, "BRR", "波特率分频"), (12, "CR1", "收发使能、数据位和中断开关"),
             (16, "CR2", "停止位及其他配置"), (20, "CR3", "错误中断、DMA 和硬件流控"),
         ]
-        let primary = ["A", "B", "C", "D", "E", "H"].flatMap { block("GPIO\($0)", Pin("P\($0)0")!.gpioBase, gpio) }
-            + block("RCC", 0x40023800, [(0, "CR", "振荡器与 PLL 状态"), (4, "PLLCFGR", "PLL 分频和倍频"),
+        var primary: [Register] = ["A", "B", "C", "D", "E", "H"].flatMap { block("GPIO\($0)", Pin("P\($0)0")!.gpioBase, gpio) }
+        primary += block("RCC", 0x40023800, [(0, "CR", "振荡器与 PLL 状态"), (4, "PLLCFGR", "PLL 分频和倍频"),
                                       (8, "CFGR", "时钟选择和总线分频"), (48, "AHB1ENR", "GPIO 外设时钟"),
                                       (64, "APB1ENR", "APB1 外设时钟"), (68, "APB2ENR", "APB2 外设时钟")])
-            + block("SYSCFG", 0x40013800, (0..<4).map { (8 + UInt32($0 * 4), "EXTICR\($0 + 1)", "每四位选择一条 EXTI 线的 GPIO 端口") })
-            + block("EXTI", 0x40013C00, [(0, "IMR", "中断屏蔽"), (8, "RTSR", "上升沿"),
+        primary += block("SYSCFG", 0x40013800, (0..<4).map { (8 + UInt32($0 * 4), "EXTICR\($0 + 1)", "每四位选择一条 EXTI 线的 GPIO 端口") })
+        primary += block("EXTI", 0x40013C00, [(0, "IMR", "中断屏蔽"), (8, "RTSR", "上升沿"),
                                        (12, "FTSR", "下降沿"), (20, "PR", "挂起状态，写 1 清除")])
-            + block("USART1", 0x40011000, uart) + block("USART2", 0x40004400, uart)
-            + block("SysTick", 0xE000E010, [(4, "LOAD", "24 位重装值"), (8, "VAL", "当前计数值")])
+        primary += block("USART1", 0x40011000, uart)
+        primary += block("USART2", 0x40004400, uart)
+        primary += block("SysTick", 0xE000E010, [(4, "LOAD", "24 位重装值"), (8, "VAL", "当前计数值")])
         var extra: [Register] = []
         for (name,base): (String,UInt32) in [("SPI1",0x40013000),("SPI2",0x40003800)] {
             extra += block(name,base,[(0,"CR1","SPI 模式和时钟"),(4,"CR2","DMA/中断使能")])

@@ -29,3 +29,5 @@
 ## 0.5.0 本次验证记录
 
 在 Apple Silicon Mac 使用发布应用内的验收程序和 Renode 1.17.1，通过核心 11 项、板卡 22 项、板载外设 25 项、原 Keil 固件 3 项和新课程固件 8 项。另使用应用的模块解码器及接线校验完成 15 项模板检查，覆盖 11 个 JSON 的往返读写、部分参数、引脚冲突和多灯实例。发布包已通过压缩完整性和解压后本地签名校验。
+
+GitHub 下载包由 Apple Silicon 构建节点从公开源码重新生成。`Board.swift` 把寄存器列表拆成多条追加语句，兼容节点上的 Swift 编译器。已在解压后的应用中以 Renode 1.17.1 复验 66 项核心、板卡、板载外设和课程固件检查。当前分发文件为 `dist/STM32F407-Studio-0.5.0-Mac.zip`，大小 4740173 字节，SHA-256 为 `41140fb4e06fb30dbda0afee45a3f44895c9ea1bd1ce8e6ad4a93d1ec31c44ea`。[构建记录](https://github.com/JuneXue24/Codex/actions/runs/47063152431)

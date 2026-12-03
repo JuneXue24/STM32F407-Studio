@@ -2,9 +2,11 @@
 
 在 Apple Silicon Mac 上运行 Keil 的 AXF/ELF 固件，操作 XYD-DEVB-STM32F407-V3.2.1 教学板。左侧三维板卡可拖动翻转、缩放、平移或移到独立窗口，右侧可接模块、观察寄存器并使用双串口。
 
-[中文使用说明](使用说明.md) · [源码与构建](Source/README.md) · [维护交接](AGENTS.md)
+**[下载 macOS 完整包](dist/STM32F407-Studio-0.5.0-Mac.zip)** · [中文使用说明](使用说明.md) · [源码与构建](Source/README.md) · [维护交接](AGENTS.md)
 
 需要 macOS 14 或以上。运行固件使用本机 Renode，已在 1.17.1 上验证。压缩包包含应用、源码、三个示例固件、模块模板和可单独打开的三维模型。
+
+下载包 SHA-256 为 `41140fb4e06fb30dbda0afee45a3f44895c9ea1bd1ce8e6ad4a93d1ec31c44ea`。
 
 ## 跑通测距、双灯和舵机示例
 
