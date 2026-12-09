@@ -41,10 +41,14 @@
 1. 在 `Source/` 运行 `swift build -c release`。核心、板卡、外设和课程固件测试命令见该目录的 README。用 `python3 Scripts/build-fixture.py Firmware/lesson-demo.elf Firmware/lesson-demo.S` 重新生成课程 ELF。
 2. 用课程组合验证 100 cm / 50 cm 回波及无目标超时、两灯独立、1500 / 2500 µs 位置映射和连续模式中位停止。批量分配需要三根不同的空闲脚。较大的新模板组合需检查和已有接线的冲突。
 3. 使用 `bash Scripts/package-app.sh` 构建本地签名的 Mac 应用。完整压缩包包含应用、源码、示例、接线 JSON、中文说明、离线查看器和 GLB。用 `codesign --verify --deep --strict` 验证解压后的应用。
-4. 公开仓库为 `JuneXue24/Codex`，项目发布在 `STM32F407-Studio/`。提交代码、模板、说明和版本压缩包时，检查其他根目录文件并核对远端归档大小及 Git 对象哈希。
+4. 当前独立公开仓库为 `JuneXue24/STM32F407-Studio`，项目直接位于仓库根目录。原 `JuneXue24/Codex` 中的 `STM32F407-Studio/` 保留为迁移前历史快照。提交代码、模板、说明和版本压缩包时，核对远端归档大小及 Git 对象哈希。
 
 ## 0.5.0 本次验证记录
 
 在 Apple Silicon Mac 使用发布应用内的验收程序和 Renode 1.17.1，通过核心 11 项、板卡 22 项、板载外设 25 项、原 Keil 固件 3 项和新课程固件 8 项。另使用应用的模块解码器及接线校验完成 15 项模板检查，覆盖 11 个 JSON 的往返读写、部分参数、引脚冲突和多灯实例。发布包已通过压缩完整性和解压后本地签名校验。
 
 GitHub 下载包由 Apple Silicon 构建节点从公开源码重新生成。`Board.swift` 把寄存器列表拆成多条追加语句，兼容节点上的 Swift 编译器。已在解压后的应用中以 Renode 1.17.1 复验 66 项核心、板卡、板载外设和课程固件检查。当前分发文件为 `dist/STM32F407-Studio-0.5.0-Mac.zip`，大小 4740173 字节，SHA-256 为 `41140fb4e06fb30dbda0afee45a3f44895c9ea1bd1ce8e6ad4a93d1ec31c44ea`。[构建记录](https://github.com/JuneXue24/Codex/actions/runs/47063152431)
+
+## 2026-12-09 独立仓库迁移
+
+从原 `JuneXue24/Codex` 的 `6332acc890c699237b8f3a62cf345d0c05acdbb1` 提取项目相关提交历史；独立仓库迁移提交为 `0e0cce37e731b65d05183e56cd0f4e4de7feaabf`。迁移时根目录 Git tree SHA 与原项目子目录完全相同：`94c38afd166ab2d807f91c36b5c6f0ef8c5effc1`，共 69 份文件，含三个版本的 Mac 安装包。原仓库未改动。此次仅验证迁移完整性，未重新编译或运行固件。一次性迁移任务位于 `migration/stm32-studio` 分支；[验收记录](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/48305055656)。
