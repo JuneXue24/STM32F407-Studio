@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "spi",
+      "name": "SPI 实验寄存器"
+    }
+  ]
+}

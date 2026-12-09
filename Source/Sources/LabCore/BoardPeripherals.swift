@@ -1,0 +1,205 @@
+import Foundation
+
+public enum BoardBoot: String, CaseIterable, Sendable, Codable, Identifiable {
+    case flash = "Flash", sram = "SRAM", rom = "系统 ROM"
+    public var id: Self { self }
+    public var straps: String { self == .flash ? "BOOT0 = 0" : self == .sram ? "BOOT0 = 1 · BOOT1 = 1" : "BOOT0 = 1 · BOOT1 = 0" }
+}
+public struct BoardOptions: Sendable {
+    public var boot: BoardBoot = .flash
+    public var rom: URL?
+    public var storage: URL?
+    public var inserted = true
+    public var cardSPI = false
+    public var battery = true
+    public var i2cAddress: Int?
+    public var lessonClock:LessonClock = .course
+    public var lessons: [LessonAttachment] = []
+    public var spiModule = false
+    public init() {}
+    static func makeCard(_ url: URL) throws {
+        let fm = FileManager.default
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: tmp) }
+        guard fm.createFile(atPath: tmp.path, contents: nil) else { throw LabFailure("创建 TF 卡镜像失败。") }
+        let f = try FileHandle(forWritingTo: tmp)
+        defer { try? f.close() }
+        try f.truncate(atOffset: 32*1024*1024)
+        var boot = Data(repeating: 0, count: 512)
+        func le(_ at: Int, _ value: Int, _ count: Int) { for i in 0..<count { boot[at+i]=UInt8(truncatingIfNeeded: value >> (i*8)) } }
+        boot.replaceSubrange(0..<11, with: [0xeb,0x3c,0x90]+Array("XYD LAB ".utf8))
+        le(11,512,2); le(13,4,1); le(14,1,2); le(16,2,1); le(17,512,2)
+        le(21,0xf8,1); le(22,64,2); le(24,32,2); le(26,64,2); le(32,65536,4)
+        le(36,128,1); le(38,0x29,1); le(39,0x4070321,4)
+        boot.replaceSubrange(43..<54, with: Array("VIRTUAL LAB".utf8))
+        boot.replaceSubrange(54..<62, with: Array("FAT16   ".utf8))
+        boot[510]=85; boot[511]=170
+        try f.seek(toOffset: 0); try f.write(contentsOf: boot)
+        for sector in [1,65] { try f.seek(toOffset: UInt64(sector*512)); try f.write(contentsOf: Data([248,255,255,255])) }
+        try f.synchronize()
+        try fm.moveItem(at: tmp, to: url)
+    }
+    func prepare(in session: URL) throws {
+        let fm=FileManager.default, media=storage ?? session
+        try fm.createDirectory(at: media, withIntermediateDirectories: true)
+        for (name,count) in [("eeprom.bin",256),("nor.bin",8*1024*1024),("tf.img",0)] where count != 0 || inserted {
+            let file=media.appendingPathComponent(name)
+            if !fm.fileExists(atPath:file.path) {
+                if count == 0 { try Self.makeCard(file) }
+                else { try Data(repeating:255,count:count).write(to:file,options:.atomic) }
+            }
+            let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            guard count==0 ? (size>=512*1024 && size<=2_147_483_648 && size%512==0) : size==count else { throw LabFailure("介质 \(name) 的大小不符合要求。") }
+            if storage != nil { try fm.createSymbolicLink(at:session.appendingPathComponent(name),withDestinationURL:file) }
+        }
+        if boot == .rom {
+            guard let rom else { throw LabFailure("系统 ROM 启动需要导入本型号的启动 ROM 镜像。") }
+            let data=try Data(contentsOf:rom)
+            guard (8...0xc000).contains(data.count) else { throw LabFailure("系统 ROM 镜像大小错误。") }
+            func word(_ off:Int)->UInt32 { (0..<4).reduce(UInt32(0)){$0 | UInt32(data[off+$1]) << ($1*8)} }
+            let sp=word(0), pc=word(4)
+            guard sp>Board.sram.lowerBound, sp<=Board.sram.upperBound, sp%4==0, pc&1==1,
+                (0x1fff0000..<(0x1fff0000+UInt32(data.count))).contains(pc & ~UInt32(1)) else { throw LabFailure("系统 ROM 的启动向量无效。") }
+            try data.write(to:session.appendingPathComponent("boot.bin"),options:.atomic)
+        }
+    }
+}
+
+public enum MediaChip: String, CaseIterable, Identifiable {
+    case eeprom="AT24C02", nor="W25Q64", card="TF 卡"
+    public var id: Self {self}
+    var peripheral: String { self == .eeprom ? "sysbus.i2c1.eeprom" : "sysbus.spi1.nor" }
+}
+public enum USBAction {
+    case attach, deviceDescriptor, configurationDescriptor, address, configuration, read(Int), write(Int,Data), status
+}
+public extension LabSession {
+    func inspectMedia(_ chip: MediaChip, offset: Int, count: Int = 32) throws -> Data {
+        guard offset>=0,(1...256).contains(count) else {throw LabFailure("地址或读取长度无效。")}
+        if chip == .card {
+            guard settings.inserted else {throw LabFailure("TF 卡未插入。")}
+            let f=try FileHandle(forReadingFrom:directory.appendingPathComponent("tf.img"));defer{try? f.close()}
+            try f.seek(toOffset:UInt64(offset));let data=try f.read(upToCount:count) ?? Data()
+            guard data.count==count else { throw LabFailure("地址超过 TF 卡容量。") };return data
+        }
+        let limit=chip == .eeprom ? 256 : 8*1024*1024
+        guard offset<=limit-count else {throw LabFailure("地址超过 \(chip.rawValue) 容量。")}
+        let result=try tagged("\(chip.peripheral) Inspect \(offset) \(count)", "HEX_")
+        return try LineEnding.none.decodeHex(result,maximum:count)
+    }
+    func panel(previous: Int) throws -> (Int, Data?) {
+        let value=try tagged("sysbus.lcd Capture \(previous)","FRAME_")
+        guard let rev=Int(value) else {throw LabFailure("屏幕帧序号错误。")}
+        return (rev,rev==previous ? nil : try Data(contentsOf:directory.appendingPathComponent("panel.rgb")))
+    }
+    func touch(x:Int,y:Int,down:Bool) throws {
+        try command("sysbus.lcd Touch \(max(0,min(4095,x))) \(max(0,min(4095,y))) \(down ? "true":"false")")
+    }
+    func usb(_ action:USBAction)throws->String {
+        let base="sysbus.usbBench "
+        switch action {
+        case .attach:try command(base+"Attach")
+        case .deviceDescriptor:try command(base+"Descriptor 1 0 18")
+        case .configurationDescriptor:try command(base+"Descriptor 2 0 9")
+        case .address:try command(base+"Address 1")
+        case .configuration:try command(base+"Configuration 1")
+        case .read(let ep):
+            guard (1...15).contains(ep) else {throw LabFailure("端点范围为 1–15。")};try command(base+"ReadEndpoint \(ep)")
+        case .write(let ep,let bytes):
+            guard (1...15).contains(ep),bytes.count<=64 else {throw LabFailure("FS 实验端点每次最多 64 字节。")}
+            try command(base+"WriteEndpoint \(ep) \"\(bytes.map{String(format:"%02X",$0)}.joined())\"")
+        case .status:break
+        }
+        return try tagged(base+"Status","USB_")
+    }
+    func busRegister(spi:Bool, address:Int, write:UInt8?)throws->UInt8 {
+        guard (spi ? settings.spiModule : settings.i2cAddress != nil), (0..<(spi ? 128:256)).contains(address) else {throw LabFailure("未接入寄存器模块或地址超界。")}
+        let dev=spi ? "sysbus.spi2.expSPI" : "sysbus.i2c2.expI2C"
+        if let write { try command("\(dev) SetRegister \(address) \(write)") }
+        let dump=try command("\(dev) GetRegister \(address)")
+        for line in dump.split(whereSeparator:\.isNewline){
+            let v=line.trimmingCharacters(in:.whitespaces)
+            if v.hasPrefix("0x"),let n=UInt8(v.dropFirst(2),radix:16){return n}
+            if let n=UInt8(v){return n}
+        }
+        throw LabFailure("无法读取模块寄存器。")
+    }
+    func debugRegisters()throws->[String:UInt32]{
+        var result=[String:UInt32]()
+        for (name,index) in [("PC",15),("SP",13),("LR",14),("R0",0),("R1",1),("R2",2),("R3",3)] {result[name]=try valuesFor("sysbus.cpu GetRegister \(index)",count:1)[0]}
+        return result
+    }
+    func pins(_ pins:[Pin])throws->[String:Bool]{
+        let groups=Dictionary(grouping:pins,by:\.gpioBase)
+        var levels=[String:Bool]()
+        for (base,group) in groups {
+            let words=try readWords([base,base+16,base+20])
+            for p in group {
+                let value=((words[0]>>(2*p.number))&3)==1 ? words[2]:words[1]
+                levels[p.description]=(value & (1<<p.number)) != 0
+            }
+        }
+        return levels
+    }
+    internal func tagged(_ cmd:String,_ prefix:String)throws->String{
+        let output=try command(cmd)
+        guard let line=output.components(separatedBy:.newlines).first(where:{$0.hasPrefix(prefix)}) else {throw LabFailure("外设没有返回预期的数据。")}
+        return String(line.dropFirst(prefix.count))
+    }
+    internal func mountDevices()throws{
+        try mountLessons()
+        try Data().write(to:directory.appendingPathComponent("panel.rgb"))
+        try command("sysbus.lcd SetFrameFile @panel.rgb")
+        try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
+        try command("sysbus.spi1.nor UseFile @nor.bin")
+        if settings.inserted {
+            let size=try directory.appendingPathComponent("tf.img").resolvingSymlinksInPath().resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            if settings.cardSPI {
+                let config = """
+                sdSPI: Lab.XYDSdSpi @ sysbus
+                    Miso -> gpioPortC@8
+                gpioPortC:
+                    11 -> sdSPI@0
+                    12 -> sdSPI@2
+                gpioPortD:
+                    2 -> sdSPI@1
+                """
+                try config.write(to:directory.appendingPathComponent("sd-spi.repl"),atomically:true,encoding:.utf8)
+                try command("machine LoadPlatformDescription @sd-spi.repl")
+                try command("sysbus.sdSPI UseFile @tf.img \(size)")
+            } else {
+                try command("sysbus.sdio UseFile @tf.img")
+            }
+        }
+        if let addr=settings.i2cAddress {
+            guard (8...119).contains(addr) else {throw LabFailure("I²C 从机地址超界。")}
+            try command("machine LoadPlatformDescriptionFromString \"expI2C: Lab.XYDI2CRegisters @ i2c2 \(addr)\"")
+        }
+        if settings.spiModule {
+            try "expSPI: Lab.XYDSpiRegisters @ spi2\ngpioPortB:\n    12 -> expSPI@0\n".write(to:directory.appendingPathComponent("spi-module.repl"),atomically:true,encoding:.utf8)
+            try command("machine LoadPlatformDescription @spi-module.repl")
+        }
+    }
+    private var backupFile:URL? { settings.storage?.appendingPathComponent("backup.json") }
+    internal func saveBackup()throws{
+        guard let file=backupFile,settings.battery else{return}
+        if running {try pause()}
+        let words=try readWords((0..<20).map{0x40002850+UInt32($0*4)})
+        let r=try readWords([0x40002800,0x40002804,0x40002808,0x40023870])
+        let clock=BackupClock(registers:words,domain:r[3],calendarAtStop:BackupClock.decode(r[0],r[1],format12:r[2]&64 != 0),stopped:Date())
+        try JSONEncoder().encode(clock).write(to:file,options:.atomic)
+    }
+    internal func restoreBackup()throws{
+        guard let file=backupFile,settings.battery,let bytes=try? Data(contentsOf:file) else{return}
+        let clock=try? JSONDecoder().decode(BackupClock.self,from:bytes)
+        let words=clock?.registers ?? ((try? JSONDecoder().decode([UInt32].self,from:bytes)) ?? [])
+        guard words.count==20 else{return}
+        if let clock,let (tr,dr)=clock.now(){
+            try command("sysbus WriteDoubleWord 0x40023870 \(hex(clock.domain & 0x8305))")
+            try command("sysbus WriteDoubleWord 0x40002824 0xCA; sysbus WriteDoubleWord 0x40002824 0x53; sysbus WriteDoubleWord 0x4000280C 0x80")
+            try command("sysbus WriteDoubleWord 0x40002800 \(hex(tr)); sysbus WriteDoubleWord 0x40002804 \(hex(dr))")
+            try command("sysbus WriteDoubleWord 0x4000280C 0; sysbus WriteDoubleWord 0x40002824 0xFF")
+        }
+        for (i,w) in words.enumerated() where w != 0 { try command("sysbus WriteDoubleWord \(hex(0x40002850+UInt32(i*4))) \(hex(w))") }
+    }
+}

@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5">
+<title>STM32F407 · 开发板三维查看器</title>
+<style>
+:root{color-scheme:light;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#263a41;--line:#cdd6d4;--muted:#5c7075;--paper:#f2f4ef;--blue:#255777}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-flow:column;background:var(--paper)}
+header{display:flex;align-items:center;gap:16px;flex:none;padding:20px clamp(18px,4vw,64px);border-bottom:1px solid var(--line);background:#f8f9f5}
+.chip{height:37px;width:37px;position:relative;border:2px solid var(--blue);border-radius:7px;background:repeating-linear-gradient(90deg,transparent 0 4px,var(--blue) 4px 6px,transparent 6px 10px) center/78% 65% no-repeat}
+h1{font:650 clamp(21px,2.4vw,32px)/1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.04em;margin:0 0 6px}header p{margin:0;color:var(--muted);font-size:12px}
+.ver{margin-left:auto;font:600 12px Menlo,monospace;letter-spacing:.03em;color:var(--blue)}
+main{flex:1;min-height:0;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 49% 42%,#f9faf5 7%,transparent 74%),radial-gradient(#bcc8c6 .74px,transparent .9px) 1px 1px/17px 17px,#eef2ed}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}canvas:active{cursor:grabbing}canvas:focus-visible{outline:2px solid #7398a6;outline-offset:-4px}
+.hint{position:absolute;top:17px;left:clamp(14px,3.4vw,52px);font-size:12px;line-height:1.55;color:var(--muted);pointer-events:none}
+#selection{position:absolute;bottom:10px;left:clamp(14px,3.4vw,52px);padding:5px 9px;border-left:3px solid #709aaa;background:#f5f8f2e8;pointer-events:none;font:12px/1.35 Menlo,sans-serif}
+#selection:empty{display:none}.toolbar{display:flex;align-items:center;justify-content:center;gap:clamp(8px,2vw,32px);padding:10px 12px;flex:none;border-top:1px solid var(--line);background:#f8f9f5}
+.set{display:flex;align-items:center;gap:3px}.set+.set{border-left:1px solid var(--line);padding-left:clamp(8px,2vw,28px)}
+button{border:0;border-radius:5px;background:transparent;min-width:34px;height:33px;padding:0 11px;font:550 13px -apple-system,BlinkMacSystemFont,sans-serif;color:#385158;cursor:pointer}
+button:hover{background:#e4ebe6}button:active{background:#d6e2df}button[aria-pressed=true]{background:#254e62;color:#fff}button:focus-visible{outline:2px solid #317aa2;outline-offset:2px}button:disabled{opacity:.4;cursor:default}
+output{font:11px/1 Menlo,monospace;font-variant-numeric:tabular-nums;min-width:40px;text-align:center;color:#455e66}.zoom{font-size:19px}
+.embedded header{display:none}.embedded .hint{top:9px;left:12px;font-size:10px}.embedded .toolbar{padding:4px}.embedded button{height:28px}.embedded{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+@media(max-width:530px){header{padding:13px 16px}.toolbar{gap:6px}.set+.set{padding-left:7px}button{padding:0 8px;min-width:28px}.hint{font-size:10px;left:12px;top:9px}.ver{font-size:10px}}
+@media(max-height:360px){header{display:none}.hint{font-size:10px;top:5px}.toolbar{padding:3px}}
+main{background:radial-gradient(ellipse at 48% 44%,#fbfcf7aa 8%,transparent 66%),linear-gradient(#d0ddd737 1px,transparent 1px),linear-gradient(90deg,#d0ddd737 1px,transparent 1px),linear-gradient(#bacfc65c 1px,transparent 1px),linear-gradient(90deg,#bacfc65c 1px,transparent 1px),#eaf1eb;background-size:auto,16px 16px,16px 16px,80px 80px,80px 80px,auto}
+.embedded{border:0;border-radius:0}.embedded .toolbar{padding:8px 4px;background:#f6f8f2}.embedded .hint{top:14px;left:16px;letter-spacing:.03em;color:#526b62}button[aria-pressed=true]{background:#136658}header{background:#162829;color:#f8faf5}header p,.ver{color:#a9c7b9}.chip{border-color:#e8ac6c}
+</style>
+</head>
+<body>
+<header><div class="chip" aria-hidden="true"></div><div><h1>STM32F407</h1><p>信盈达开发板 · 三维查看器</p></div><span class="ver">XYD / V3.2.1</span></header>
+<main><canvas tabindex="0" aria-label="STM32F407 三维模型。拖动或用方向键旋转，滚轮、双指捏合或加减键缩放，按 0 复位。"></canvas>
+<div class="hint">拖动翻转 · 滚轮或捏合缩放 · Shift 拖动平移</div><div id="selection" role="status"></div></main>
+<nav class="toolbar" aria-label="模型视图"><div class="set" aria-label="视角">
+<button data-pose="three" aria-pressed="true">立体</button><button data-pose="front" aria-pressed="false">正面</button><button data-pose="back" aria-pressed="false">背面</button></div>
+<div class="set"><button class="zoom" id="out" aria-label="缩小">−</button><output id="scale">100%</output><button class="zoom" id="in" aria-label="放大">+</button></div>
+<div class="set"><button id="home" title="恢复初始角度、缩放和平移 (0)">复位视角</button></div></nav>
+<script id="glb" type="application/octet-stream">__BOARD_DATA__</script>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'), tag=document.querySelector('#selection');
+const host=window.webkit?.messageHandlers?.board;
+if(host) document.documentElement.classList.add('embedded');
+const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const unit=a=>{const d=Math.hypot(...a)||1;return a.map(v=>v/d)};
+function multiply(a,b){
+  const v=cross(a,b);
+  return unit([v[0]+a[3]*b[0]+b[3]*a[0],v[1]+a[3]*b[1]+b[3]*a[1],v[2]+a[3]*b[2]+b[3]*a[2],a[3]*b[3]-dot(a.slice(0,3),b.slice(0,3))]);
+}
+function axis(x,y,z,r){const s=Math.sin(r/2);return [x*s,y*s,z*s,Math.cos(r/2)]}
+function matrix([x,y,z,w]){return [1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w),2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w),2*(x*z+y*w),2*(y*z-x*w),1-2*(x*x+y*y)]}
+const initial=multiply(axis(0,0,1,-.105),multiply(axis(1,0,0,-.49),axis(0,1,0,.39)));
+let rotation=initial.slice(), zoom=1,pan=[0,0],pose='three',matrix3=matrix(rotation),parts=[],textures=[],engine=null,raf=0;
+let sim={leds:[false,false,false,false],buzz:false,available:false};
+function saveCamera(){if(host)host.postMessage({camera:{rotation,zoom,pan,pose}})}
+window.boardRestoreCamera=v=>{
+  if(!v || !Array.isArray(v.rotation)||v.rotation.length!==4||!v.rotation.every(Number.isFinite)||!Array.isArray(v.pan)||v.pan.length!==2||!v.pan.every(Number.isFinite)||!Number.isFinite(v.zoom))return;
+  rotation=unit(v.rotation);pan=v.pan.slice();zoom=clamp(v.zoom,.35,7);pose=['three','front','back'].includes(v.pose)?v.pose:'free';displayControls();redraw();
+};
+function size(){const b=canvas.getBoundingClientRect();return [b.width,b.height]}
+function cssScale(w,h){return Math.min(w/119,h/135)*zoom}
+function displayControls(){
+  for(const b of document.querySelectorAll('[data-pose]')) b.setAttribute('aria-pressed',String(b.dataset.pose===pose));
+  document.querySelector('#scale').value=Math.round(zoom*100)+'%';
+  document.querySelector('#out').disabled=zoom<=.35001;document.querySelector('#in').disabled=zoom>=6.9999;
+}
+function redraw(){
+  matrix3=matrix(rotation);
+  if(!raf) raf=requestAnimationFrame(()=>{raf=0;if(!engine)return;const [w,h]=size();if(w<1||h<1)return;
+    const d=Math.min(devicePixelRatio||1,engine.ratio);const W=Math.round(w*d),H=Math.round(h*d);
+    if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+    engine.draw(W,H,cssScale(w,h)*d,pan[0]*d,pan[1]*d);
+  });
+}
+function preset(name){
+  rotation=name==='front'?[0,0,0,1]:name==='back'?axis(0,1,0,Math.PI):initial.slice();
+  zoom=1;pan=[0,0];pose=name;tag.textContent='';displayControls();redraw();saveCamera();
+}
+function zoomBy(f,x=0,y=0){const next=clamp(zoom*f,.35,7);const k=next/zoom;
+  pan=[x+(pan[0]-x)*k,y+(pan[1]-y)*k];zoom=next;displayControls();redraw();saveCamera()}
+function rotate(dq){rotation=multiply(dq,rotation);pose='free';displayControls();redraw();saveCamera()}
+function trackball(x,y,w,h){
+  const r=Math.max(45,Math.min(w,h)*.46),a=(x-w/2)/r,b=(h/2-y)/r,s=a*a+b*b;
+  return unit([a,b,s<=.5?Math.sqrt(1-s):.5/Math.sqrt(s)]);
+}
+function arc(a,b){const c=cross(a,b),d=clamp(dot(a,b),-1,1);
+  if(d<-.99999){const n=unit(cross(a,Math.abs(a[0])<.8?[1,0,0]:[0,1,0]));return [...n,0]}
+  return unit([...c,1+d]);
+}
+function decodeModel(){
+  const payload=document.querySelector('#glb'),str=atob(payload.textContent.trim());payload.remove();
+  const raw=Uint8Array.from(str,ch=>ch.charCodeAt(0)),dv=new DataView(raw.buffer),jlen=dv.getUint32(12,true);
+  const g=JSON.parse(new TextDecoder().decode(raw.subarray(20,20+jlen))),offset=28+jlen;
+  function bytes(i){const b=g.bufferViews[i];return raw.subarray(offset+(b.byteOffset||0),offset+(b.byteOffset||0)+b.byteLength)}
+  function accessor(i){const a=g.accessors[i],v=bytes(a.bufferView);return a.componentType===5126?new Float32Array(v.buffer,v.byteOffset,v.byteLength/4):
+    a.componentType===5125?new Uint32Array(v.buffer,v.byteOffset,v.byteLength/4):new Uint16Array(v.buffer,v.byteOffset,v.byteLength/2)}
+  function srgb(c){return c<=.0031308?12.92*c:1.055*Math.pow(c,1/2.4)-.055}
+  for(const n of g.nodes){for(const p of g.meshes[n.mesh].primitives){
+    const m=g.materials[p.material],b=m.pbrMetallicRoughness;
+    parts.push({name:n.name,meta:n.extras||{},mat:m.name,pos:accessor(p.attributes.POSITION),norm:accessor(p.attributes.NORMAL),
+      uv:p.attributes.TEXCOORD_0!==undefined?accessor(p.attributes.TEXCOORD_0):null,idx:accessor(p.indices),
+      texture:b.baseColorTexture?.index??-1,color:b.baseColorFactor.slice(0,3).map(srgb),metal:b.metallicFactor});
+  }}
+  return Promise.all(g.images.map(async im=>{
+    const url=URL.createObjectURL(new Blob([bytes(im.bufferView)],{type:im.mimeType}));const img=new Image();
+    try{await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});return img}finally{URL.revokeObjectURL(url)}
+  }));
+}
+function active(p){return (p.mat==='Indicator' && sim.leds[p.meta.led]) || (p.name==='B1 · buzzer' && p.mat==='Buzzer port' && sim.buzz)}
+function tint(p){
+  if(p.mat==='Indicator'){
+    if(p.name==='L6 · Power' && sim.power)return [.35,.98,.47];
+    if((p.name==='L5 · UART' && sim.rx)||(p.name==='L7 · UART' && sim.tx))return [1,.24,.16];
+  }
+  return active(p)?(p.meta.led===undefined?[1,.67,.20]:[.40,.70,1.]):p.color
+}
+function gpu(gl){
+  function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s}
+  const prog=gl.createProgram();
+  gl.attachShader(prog,shader(gl.VERTEX_SHADER,`#version 300 es
+  precision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec2 tex;
+  uniform mat3 rot;uniform vec4 frame;out vec3 normal;out vec2 uv;
+  void main(){vec3 v=rot*p;gl_Position=vec4(v.x*frame.x+frame.z,v.y*frame.y+frame.w,-v.z*10.,1.);normal=rot*n;uv=tex;}`));
+  gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`#version 300 es
+  precision highp float;in vec3 normal;in vec2 uv;uniform vec3 base;uniform float metal;uniform bool mapped;uniform sampler2D img;out vec4 pixel;
+  void main(){vec3 n=normalize(normal);vec3 l=normalize(vec3(-.45,.68,.96));vec3 h=normalize(l+vec3(0.,0.,1.));
+  float light=.67+.42*max(0.,dot(n,l))+.075*max(0.,dot(n,normalize(vec3(.9,-.2,.35))));
+  vec3 c=mapped?texture(img,uv).rgb:base;float spec=(.009+metal*.21)*pow(max(0.,dot(n,h)),18.);
+  pixel=vec4(c*light+vec3(spec),1.);}`));
+  gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);const u={};for(const n of ['rot','frame','base','metal','mapped','img'])u[n]=gl.getUniformLocation(prog,n);
+  const maps=textures.map(img=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    const ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));return t});
+  for(const p of parts){
+    p.vao=gl.createVertexArray();gl.bindVertexArray(p.vao);
+    for(const [i,data] of [p.pos,p.norm,p.uv].entries()){if(!data)continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===2?2:3,gl.FLOAT,false,0,0)}
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,p.idx,gl.STATIC_DRAW);
+  }
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.CULL_FACE);gl.clearColor(0,0,0,0);
+  return {ratio:2,draw(w,h,s,px,py){
+    gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix3fv(u.rot,false,matrix3);
+    gl.uniform4f(u.frame,2000*s/w,2000*s/h,2*px/w,-2*py/h);gl.uniform1i(u.img,0);
+    for(const p of parts){gl.bindVertexArray(p.vao);gl.uniform3fv(u.base,tint(p));gl.uniform1f(u.metal,p.metal);gl.uniform1i(u.mapped,p.texture>=0);
+      gl.bindTexture(gl.TEXTURE_2D,maps[Math.max(0,p.texture)]);gl.drawElements(gl.TRIANGLES,p.idx.length,p.idx instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,0)}
+  }};
+}
+// Orthographic projection is shared by the depth-tested software renderer and model picking.
+function project(p,w,h,s,px,py){
+  const m=matrix3,a=p.pos,out=p.screen||(p.screen=new Float32Array(a.length));s*=1000;
+  for(let i=0;i<a.length;i+=3){const x=a[i],y=a[i+1],z=a[i+2];
+    out[i]=w/2+px+s*(m[0]*x+m[3]*y+m[6]*z);out[i+1]=h/2+py-s*(m[1]*x+m[4]*y+m[7]*z);out[i+2]=m[2]*x+m[5]*y+m[8]*z}
+  return out;
+}
+function triangles(p,w,h,s,px,py,visit){
+  const v=project(p,w,h,s,px,py),ind=p.idx;
+  for(let k=0;k<ind.length;k+=3){
+    const i=ind[k]*3,j=ind[k+1]*3,l=ind[k+2]*3,x=v[i],y=v[i+1],bx=v[j]-x,by=v[j+1]-y,cx=v[l]-x,cy=v[l+1]-y;
+    const area=bx*cy-by*cx;if(area>=-1e-6)continue;
+    visit(i,j,l,x,y,bx,by,cx,cy,1/area,v);
+  }
+}
+function software(){
+  const ctx=canvas.getContext('2d',{alpha:true});let depth,pixels;
+  const tex=textures.map(im=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+    const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);return {w:c.width,h:c.height,data:g.getImageData(0,0,c.width,c.height).data}});
+  const light=unit([-.45,.68,.96]),fill=unit([.9,-.2,.35]),half=unit([light[0],light[1],light[2]+1]);
+  return {ratio:1,draw(w,h,s,px,py){
+    if(!pixels||pixels.width!==w||pixels.height!==h){pixels=ctx.createImageData(w,h);depth=new Float32Array(w*h)}
+    depth.fill(-1);pixels.data.fill(0);const rgba=pixels.data,m=matrix3;
+    for(const p of parts){const t=tex[p.texture],col=tint(p),uv=p.uv;
+      triangles(p,w,h,s,px,py,(i,j,k,x,y,bx,by,cx,cy,inv,v)=>{
+        const x0=Math.max(0,Math.floor(x+Math.min(0,bx,cx))),x1=Math.min(w-1,Math.ceil(x+Math.max(0,bx,cx)));
+        const y0=Math.max(0,Math.floor(y+Math.min(0,by,cy))),y1=Math.min(h-1,Math.ceil(y+Math.max(0,by,cy)));
+        const a=p.norm[i],b=p.norm[i+1],c=p.norm[i+2],nx=m[0]*a+m[3]*b+m[6]*c,ny=m[1]*a+m[4]*b+m[7]*c,nz=m[2]*a+m[5]*b+m[8]*c;
+        const d=l=>Math.max(0,nx*l[0]+ny*l[1]+nz*l[2]);
+        const lum=.67+.42*d(light)+.075*d(fill),shine=255*(.009+p.metal*.21)*d(half)**18;
+        const r=col[0]*255*lum+shine,g=col[1]*255*lum+shine,bl=col[2]*255*lum+shine;
+        const ta=i/3*2,tb=j/3*2,tc=k/3*2;
+        for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++){
+          const dx=xx+.5-x,dy=yy+.5-y,wb=(dx*cy-dy*cx)*inv,wc=(bx*dy-by*dx)*inv,wa=1-wb-wc;
+          if(wa<-.00001||wb<-.00001||wc<-.00001)continue;
+          const at=yy*w+xx,z=wa*v[i+2]+wb*v[j+2]+wc*v[k+2];if(z<depth[at]-1e-8)continue;
+          depth[at]=z;const q=at*4;
+          if(t){const u=clamp(Math.floor((wa*uv[ta]+wb*uv[tb]+wc*uv[tc])*t.w),0,t.w-1),vv=clamp(Math.floor((wa*uv[ta+1]+wb*uv[tb+1]+wc*uv[tc+1])*t.h),0,t.h-1),n=(vv*t.w+u)*4;
+            rgba[q]=t.data[n]*lum+shine;rgba[q+1]=t.data[n+1]*lum+shine;rgba[q+2]=t.data[n+2]*lum+shine;
+          }else{rgba[q]=r;rgba[q+1]=g;rgba[q+2]=bl}rgba[q+3]=255;
+        }
+      });
+    }
+    ctx.putImageData(pixels,0,0);
+  }};
+}
+function pick(x,y){
+  const [w,h]=size(),s=cssScale(w,h);let best=-1,hit=null;
+  for(const p of parts)triangles(p,w,h,s,...pan,(i,j,k,a,b,bx,by,cx,cy,inv,v)=>{
+    const dx=x-a,dy=y-b,wb=(dx*cy-dy*cx)*inv,wc=(bx*dy-by*dx)*inv,wa=1-wb-wc;
+    if(wa<0||wb<0||wc<0)return;const z=wa*v[i+2]+wb*v[j+2]+wc*v[k+2];
+    if(z>=best){best=z;hit=p}
+  });
+  const names={'PCB':'XYD-DEVB-STM32F407-V3.2.1','RTC battery holder':'RTC 备用电池座','Power switch':'电源开关','Power regulator':'稳压器','Crystals and passives':'晶振与阻容器件','UART1 jumpers':'USART1 跳线','BOOT jumpers':'BOOT 跳线','Power headers':'电源排针','B1 · buzzer':'B1 · 蜂鸣器'};
+  const keys=['','K1 · PA0','K2 · PE2','K3 · PE3','K4 · PE4','K5 · NRST'];
+  tag.textContent=hit?(keys[hit.meta.key]||names[hit.name]||hit.name):'';
+  if(host&&hit?.meta.key&&sim.available)host.postMessage({key:hit.meta.key});
+  else if(host&&hit&&!hit.meta.key)host.postMessage({part:hit.name});
+}
+const pointers=new Map();let last=null,down=null,mode='',moved=false,pinched=false;
+function local(e){const b=canvas.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]}
+function center(a,b){return [(a[0]+b[0])/2,(a[1]+b[1])/2]}
+function gesture(a,b){return {mid:center(a,b),dist:Math.max(2,Math.hypot(b[0]-a[0],b[1]-a[1])),angle:Math.atan2(b[1]-a[1],b[0]-a[0])}}
+canvas.addEventListener('pointerdown',e=>{
+  if(![0,1,2].includes(e.button))return;canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);const pt=local(e);pointers.set(e.pointerId,pt);
+  if(pointers.size===1){down=pt;last=pt;moved=false;pinched=false;mode=e.shiftKey||e.button!==0?'pan':'rotate'}else{pinched=true;moved=true}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;const before=[...pointers.values()],pt=local(e);pointers.set(e.pointerId,pt);const [w,h]=size();
+  if(pointers.size>=2){const old=gesture(before[0],before[1]),now=gesture(...[...pointers.values()].slice(0,2));
+    zoomBy(now.dist/old.dist,old.mid[0]-w/2,old.mid[1]-h/2);pan[0]+=now.mid[0]-old.mid[0];pan[1]+=now.mid[1]-old.mid[1];rotate(axis(0,0,1,old.angle-now.angle));return}
+  if(!last)return;
+  if(!moved&&Math.hypot(pt[0]-down[0],pt[1]-down[1])<3)return;moved=true;
+  if(mode==='pan'){pan[0]+=pt[0]-last[0];pan[1]+=pt[1]-last[1];redraw();saveCamera()}
+  else rotate(arc(trackball(...last,w,h),trackball(...pt,w,h)));last=pt;
+});
+function finish(e,cancel){
+  if(!pointers.has(e.pointerId))return;
+  if(!cancel&&!moved&&!pinched&&e.button===0&&mode==='rotate')pick(...local(e));
+  pointers.delete(e.pointerId);last=pointers.size?[...pointers.values()][0]:null;
+  if(pointers.size){down=last;moved=true}
+}
+canvas.addEventListener('pointerup',e=>finish(e,false));canvas.addEventListener('pointercancel',e=>finish(e,true));
+canvas.addEventListener('lostpointercapture',e=>finish(e,true));canvas.oncontextmenu=e=>e.preventDefault();
+canvas.addEventListener('wheel',e=>{e.preventDefault();const [w,h]=size(),p=local(e);let delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?h:1);
+  zoomBy(Math.exp(-clamp(delta*(e.ctrlKey?.012:.0025),-.9,.9)),p[0]-w/2,p[1]-h/2)},{passive:false});
+let lastSafari=1;canvas.addEventListener('gesturestart',e=>{e.preventDefault();lastSafari=1},{passive:false});
+canvas.addEventListener('gesturechange',e=>{e.preventDefault();if(pointers.size<2&&e.scale>0)zoomBy(e.scale/lastSafari);lastSafari=e.scale},{passive:false});
+canvas.addEventListener('gestureend',e=>e.preventDefault(),{passive:false});
+document.querySelectorAll('[data-pose]').forEach(b=>b.onclick=()=>preset(b.dataset.pose));
+document.querySelector('#in').onclick=()=>zoomBy(1.25);document.querySelector('#out').onclick=()=>zoomBy(.8);document.querySelector('#home').onclick=()=>preset('three');
+canvas.onkeydown=e=>{const rots={ArrowLeft:[0,1,0,-.15],ArrowRight:[0,1,0,.15],ArrowUp:[1,0,0,-.15],ArrowDown:[1,0,0,.15],'[':[0,0,1,.15],']':[0,0,1,-.15]};
+  if(e.key in rots)rotate(axis(...rots[e.key]));else if(e.key==='+'||e.key==='=')zoomBy(1.25);else if(e.key==='-')zoomBy(.8);else if(e.key==='0')preset('three');else return;e.preventDefault()};
+window.boardIndicators=(leds,buzz,available,power=true,rx=false,tx=false)=>{sim={leds,buzz,available,power,rx,tx};redraw()};
+new ResizeObserver(redraw).observe(canvas);
+async function start(){
+  textures=await decodeModel();
+  const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:false});
+  engine=gl?gpu(gl):software();document.documentElement.dataset.renderer=gl?'webgl2':'software';
+  if(gl){canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();engine=null});canvas.addEventListener('webglcontextrestored',()=>{engine=gpu(gl);redraw()})}
+  document.documentElement.dataset.ready='true';displayControls();redraw();if(host)host.postMessage({ready:true});
+}
+start().catch(e=>{tag.textContent='模型载入失败 · '+e.message;console.error(e)});
+</script></body></html>

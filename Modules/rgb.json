@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "rgb",
+      "name": "RGB 灯 1 · 共阴",
+      "lesson": {
+        "pins": [
+          "PD12",
+          "PD13",
+          "PD14"
+        ],
+        "commonAnode": false,
+        "brightness": 100
+      }
+    }
+  ]
+}
