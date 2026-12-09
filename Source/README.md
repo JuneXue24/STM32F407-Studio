@@ -1,4 +1,4 @@
-# STM32F407 电路工作台 0.5.0
+# STM32F407 电路工作台 0.6.0
 
 Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -7,7 +7,9 @@ Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《
 - Sources/VirtualLab 负责双窗口工作区、模块配置、总线面板与 3D 交互桥。
 - Sources/LabCore 提供固件解析、Renode 会话、原理图和平台模型。
 - Model 生成 GLB 和单文件离线查看器。已生成的 HTML 随源码提供，构建应用无需重新生成。
-- Firmware 包含按键与串口示例、显示与存储示例、超声波和双 RGB 与舵机示例，以及各自的 Thumb 汇编源文件。
+- Firmware 包含按键与串口示例、显示与存储示例、超声波和双 RGB 与舵机示例，ADC1 光敏与 MQ-2 示例，以及各自的 Thumb 汇编源文件。
+
+- Assets/AppIcon.png 是应用图标原稿。打包脚本用 macOS 的 sips 和 Python 3 生成多尺寸 AppIcon.icns。
 
 ## 构建及验收
 
@@ -19,6 +21,7 @@ swift run stm32-lab-check --self-test Firmware/board-fixture.elf
 swift run stm32-lab-check /Applications/Renode.app Firmware/board-fixture.elf --fixture
 swift run stm32-lab-check /Applications/Renode.app Firmware/peripheral-demo.elf --peripherals
 swift run stm32-lab-check /Applications/Renode.app Firmware/lesson-demo.elf --lessons
+swift run stm32-lab-check /Applications/Renode.app Firmware/analog-demo.elf --analog
 bash Scripts/package-app.sh
 ```
 

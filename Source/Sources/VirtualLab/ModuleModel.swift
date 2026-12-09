@@ -4,14 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum ModuleKind: String, Codable, CaseIterable, Identifiable {
-    case ultrasonic, rgb, servo, digitalInput, digitalOutput, i2c, spi, uart
+    case ultrasonic, rgb, servo, photoresistor, mq2, digitalInput, digitalOutput, i2c, spi, uart
     var lesson: LessonKind? {LessonKind(rawValue:rawValue)}
     var id: Self { self }
     var title: String {
-        switch self { case .ultrasonic:return "超声波测距";case .rgb:return "RGB 灯";case .servo:return "舵机"; case .digitalInput: return "数字输入"; case .digitalOutput: return "数字输出探头"; case .i2c: return "I²C 寄存器从机"; case .spi: return "SPI 寄存器从机"; case .uart: return "UART 终端" }
+        switch self { case .photoresistor: return "光敏电阻"; case .mq2: return "MQ-2 烟雾与可燃气体"; case .ultrasonic:return "超声波测距";case .rgb:return "RGB 灯";case .servo:return "舵机"; case .digitalInput: return "数字输入"; case .digitalOutput: return "数字输出探头"; case .i2c: return "I²C 寄存器从机"; case .spi: return "SPI 寄存器从机"; case .uart: return "UART 终端" }
     }
     var icon: String {
-        switch self {case .ultrasonic:return "wave.3.right";case .rgb:return "lightbulb.led";case .servo:return "gauge.with.dots.needle.50percent"; case .digitalInput: return "switch.2"; case .digitalOutput: return "lightbulb"; case .i2c: return "memorychip"; case .spi: return "cpu"; case .uart: return "terminal" }
+        switch self {case .photoresistor: return "sun.max"; case .mq2: return "smoke"; case .ultrasonic:return "wave.3.right";case .rgb:return "lightbulb.led";case .servo:return "gauge.with.dots.needle.50percent"; case .digitalInput: return "switch.2"; case .digitalOutput: return "lightbulb"; case .i2c: return "memorychip"; case .spi: return "cpu"; case .uart: return "terminal" }
     }
     var isGPIO: Bool { self == .digitalInput || self == .digitalOutput }
 }
@@ -28,11 +28,16 @@ struct ModuleSpec: Codable, Identifiable {
     var lesson: LessonConfiguration?
     enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson }
     static func template(_ kind: ModuleKind) -> Self {
-        let names: [ModuleKind:String] = [.ultrasonic:"超声波测距",.rgb:"RGB 灯",.servo:"SG90 舵机",.digitalInput:"门磁开关",.digitalOutput:"外接指示灯",.i2c:"I²C 传感器",.spi:"SPI 从机",.uart:"Wi-Fi 串口终端"]
+        let names: [ModuleKind:String] = [.photoresistor: "光敏电阻", .mq2: "MQ-2 烟雾与可燃气体", .ultrasonic:"超声波测距",.rgb:"RGB 灯",.servo:"SG90 舵机",.digitalInput:"门磁开关",.digitalOutput:"外接指示灯",.i2c:"I²C 传感器",.spi:"SPI 从机",.uart:"Wi-Fi 串口终端"]
         return Self(name:names[kind]!,kind:kind,pin:kind == .digitalOutput ? "PC4":"PA4",lesson:kind.lesson.map(LessonConfiguration.init))
     }
     var wiring: String {
         switch kind {
+        case .photoresistor, .mq2:
+            guard let config = lesson, let pin = config.pins.first.flatMap(Pin.init),
+                  let channel = LessonConfiguration.adc1Channel(for: pin) else { return "ADC1" }
+            let analog = "AO \(pin) · ADC1_IN\(channel)"
+            return config.digitalPin.isEmpty ? analog : analog + " · DO \(config.digitalPin)"
         case .ultrasonic,.rgb,.servo:
             let labels=kind == .ultrasonic ? ["TRIG","ECHO"] : kind == .rgb ? ["R","G","B"]:["PWM"]
             return zip(labels,lesson?.pins ?? []).map{ $0+" "+$1 }.joined(separator:" · ")
@@ -77,6 +82,12 @@ extension LabModel {
         v.lessons=modules.compactMap{m in guard m.enabled,let kind=m.kind.lesson,let config=m.lesson else{return nil};return LessonAttachment(id:m.id,kind:kind,config:config)}
         return v
     }
+    // Fixed EEPROM, NOR and touch/display control lines should not be driven by a sensor.
+    private static let storageAndDisplayPins: Set<String> = [
+        "PA5", "PA6", "PA7", "PB0", "PB1", "PB6", "PB7", "PB14", "PB15", "PC13",
+        "PD4", "PD5", "PD7", "PD11", "PE5", "PE6"
+    ]
+
     func validated(_ group: [ModuleSpec]) throws -> [ModuleSpec] {
         var result=group, driven=Set<String>()
         var buses=Set<ModuleKind>()
@@ -88,8 +99,11 @@ extension LabModel {
                 let cfg=try (m.lesson ?? LessonConfiguration(kind)).checked(for:kind)
                 result[i].lesson=cfg
                 if m.enabled {
-                    for name in cfg.pins {
+                    for name in cfg.wiringPins {
                         let pin=Pin(name)!
+                        if kind.isAnalog, Self.storageAndDisplayPins.contains(name) {
+                            throw LabFailure("\(pin) 已连接板载存储或显示电路。")
+                        }
                         guard !Board.reserved.contains(pin),driven.insert(name).inserted,
                               !(encoderConnected && Board.encoder.contains(pin)),!sensors.contains(where:{$0.connected && $0.pin==pin})
                         else{throw LabFailure("\(name) 已接线，请更换引脚。")}

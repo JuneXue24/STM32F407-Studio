@@ -10,6 +10,11 @@ ccm: Memory.MappedMemory @ sysbus 0x10000000
 syscfg: Lab.XYDSyscfg @ sysbus 0x40013800
     [0-15] -> exti@[0-15]
 
+adc1: Analog.STM32_ADC @ sysbus 0x40012000
+    IRQ -> nvic@18
+adcCommon: Memory.ArrayMemory @ sysbus 0x40012300
+    size: 0x10
+
 usart1:
     frequency: 84000000
     AutoUpdateDelay: true

@@ -16,7 +16,7 @@ struct ModuleRack: View {
                 if choosing || model.modules.isEmpty {
                     TemplateBrowser(model:model){k in draft=model.suggestedModule(k)}.disabled(model.available || model.busy)
                 }
-                if model.modules.contains(where:{$0.enabled && $0.kind.lesson != nil}){
+                if model.modules.contains(where:{$0.enabled && $0.kind.lesson?.isAnalog == false}){
                     Picker("仿真时钟预设",selection:$model.lessonClock){ForEach(LessonClock.allCases,id:\.self){Text($0.rawValue).tag($0)}}.disabled(model.available || model.busy)
                     Text("定时器输入 APB1  \(model.lessonClock.lowMHz) MHz  ·  APB2  \(model.lessonClock.highMHz) MHz").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
@@ -58,7 +58,7 @@ private struct ModuleRow: View {
             Text(module.wiring).font(.caption.monospaced()).foregroundStyle(.secondary)
             if module.enabled {
                 switch module.kind {
-                case .ultrasonic,.rgb,.servo:
+                case .ultrasonic,.rgb,.servo,.photoresistor,.mq2:
                     if let config=module.lesson{LessonCard(model:model,module:module,config:config)}
                 case .digitalInput:
                     Button(model.levels[module.id] == true ? "恢复空闲":"激活输入"){model.toggleModule(module)}.disabled(!model.available || model.busy)

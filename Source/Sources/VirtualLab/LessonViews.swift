@@ -25,10 +25,12 @@ struct TemplateBrowser:View {
     @StudioState private var search=""
     @StudioState private var category=0
     static func group(_ k:ModuleKind)->Int {
-        switch k{case .ultrasonic,.digitalInput:return 1;case .rgb,.servo,.digitalOutput:return 2;default:return 3}
+        switch k{case .ultrasonic,.digitalInput,.photoresistor,.mq2:return 1;case .rgb,.servo,.digitalOutput:return 2;default:return 3}
     }
     static func detail(_ k:ModuleKind)->String {
         switch k {
+        case .photoresistor: return "AO · 光照强度"
+        case .mq2: return "AO / DO · 烟雾与可燃气体"
         case .ultrasonic:return "TRIG / ECHO · 可调距离"
         case .rgb:return "R / G / B · 支持多灯"
         case .servo:return "PWM · 位置或连续旋转"
@@ -62,10 +64,32 @@ struct LessonFields:View {
     @Binding var config:LessonConfiguration
     var body:some View{
         VStack(alignment:.leading,spacing:11){
-            let labels=kind == .rgb ? ["红 R","绿 G","蓝 B"]:kind == .servo ? ["信号 PWM"]:["触发 TRIG","回波 ECHO"]
-            HStack{ForEach(labels.indices,id:\.self){i in VStack(alignment:.leading){Text(labels[i]).font(.caption);TextField("GPIO",text:$config.pins[i])}}}
+            if !kind.isAnalog {
+                let labels = kind == .rgb ? ["红 R", "绿 G", "蓝 B"] : kind == .servo ? ["信号 PWM"] : ["触发 TRIG", "回波 ECHO"]
+                HStack { ForEach(labels.indices, id: \.self) { index in
+                    VStack(alignment: .leading) {
+                        Text(labels[index]).font(.caption)
+                        TextField("GPIO", text: $config.pins[index])
+                    }
+                } }
+            }
             Divider()
             switch kind{
+            case .photoresistor, .mq2:
+                TextField("AO 引脚（例 PC0）", text: $config.pins[0])
+                HStack {
+                    number("AO 最低（mV）", $config.minimumMV)
+                    number("AO 最高（mV）", $config.maximumMV)
+                }
+                number(kind == .photoresistor ? "初始光照（%）" : "初始气体相对强度（%）", $config.analogLevel)
+                Toggle("强度增加时电压下降", isOn: $config.fallingVoltage)
+                if kind == .mq2 {
+                    TextField("DO 引脚（选填，例 PE1）", text: $config.digitalPin)
+                    if !config.digitalPin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        number("DO 触发阈值（%）", $config.threshold)
+                        Toggle("DO 高电平有效", isOn: $config.digitalActiveHigh)
+                    }
+                }
             case .ultrasonic:
                 number("初始距离（cm）",$config.distance)
                 HStack{number("最小距离（cm）",$config.minimumDistance);number("最大距离（cm）",$config.maximumDistance)}
@@ -99,6 +123,8 @@ struct LessonCard:View {
         let reading=model.available ? model.lessonReadings[module.id] : nil
         VStack(alignment:.leading,spacing:8){
             switch module.kind {
+            case .photoresistor, .mq2:
+                AnalogInputCard(model: model, module: module, config: config)
             case .ultrasonic:
                 let present=model.rangeOverrides[module.id]?.1 ?? config.target
                 HStack{Text("目标距离").font(.caption);Spacer();Text("\(Int(distance)) cm").font(.headline.monospacedDigit())}
@@ -124,3 +150,53 @@ struct LessonCard:View {
     }
 }
 
+
+
+private struct AnalogInputCard: View {
+    @ObservedObject var model: LabModel
+    let module: ModuleSpec
+    let config: LessonConfiguration
+    @StudioState private var draftLevel: Double
+    @StudioState private var editing = false
+
+    init(model: LabModel, module: ModuleSpec, config: LessonConfiguration) {
+        self.model = model
+        self.module = module
+        self.config = config
+        _draftLevel = StudioState(initialValue: Double(model.analogLevels[module.id] ?? config.analogLevel))
+    }
+
+    var body: some View {
+        let actual = model.analogLevels[module.id] ?? config.analogLevel
+        let level = editing ? Int(draftLevel) : actual
+        let label = module.kind == .photoresistor ? "光照强度" : "气体相对强度"
+        let voltage = config.millivolts(at: level)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(label).font(.caption)
+                Spacer()
+                Text("\(level)%").font(.headline.monospacedDigit())
+            }
+            Slider(value: $draftLevel, in: 0...100, step: 1, onEditingChanged: { isEditing in
+                editing = isEditing
+                if !isEditing {
+                    let value = Int(draftLevel)
+                    model.boardAction({ try $0.setAnalogLevel(module.id, level: value) }) {
+                        model.analogLevels[module.id] = value
+                    }
+                }
+            }) { Text(label) }
+            .labelsHidden()
+            .disabled(!model.available || model.busy)
+            HStack {
+                Text("AO \(voltage) mV")
+                if !config.digitalPin.isEmpty {
+                    Text(config.digitalHigh(at: level) ? "DO 高电平" : "DO 低电平")
+                    Spacer()
+                    Text(level >= config.threshold ? "已达阈值" : "低于阈值")
+                }
+            }.font(.caption.monospacedDigit())
+        }
+        .onChange(of: actual) { _, value in draftLevel = Double(value) }
+    }
+}

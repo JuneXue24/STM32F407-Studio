@@ -63,7 +63,7 @@ public final class LabSession {
         directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("xyd-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
-            try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.isEmpty ? nil:options.lessonClock)
+            try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.contains { !$0.kind.isAnalog } ? options.lessonClock : nil)
             try options.prepare(in: directory)
             try firmware.data.write(to: directory.appendingPathComponent("firmware.axf"), options: .atomic)
             monitor = try RenodeMonitor(install: install, directory: directory)
@@ -73,7 +73,7 @@ public final class LabSession {
         }
         do {
             progress(version)
-            for resource in (["XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + (options.lessons.isEmpty ? [] : ["XYDLesson"])) { try command("include @\(resource).cs", timeout: 25) }
+            for resource in (["XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + (options.lessons.contains { !$0.kind.isAnalog } ? ["XYDLesson"] : [])) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")
             try command("machine LoadPlatformDescription @STM32F407_XYD_V32.repl", timeout: 42)

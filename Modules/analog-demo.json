@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "photoresistor",
+      "name": "光敏电阻",
+      "lesson": {
+        "pins": [
+          "PC0"
+        ],
+        "analogLevel": 50,
+        "minimumMV": 0,
+        "maximumMV": 3300,
+        "fallingVoltage": true
+      }
+    },
+    {
+      "kind": "mq2",
+      "name": "MQ-2 烟雾与可燃气体",
+      "lesson": {
+        "pins": [
+          "PC1"
+        ],
+        "analogLevel": 30,
+        "minimumMV": 0,
+        "maximumMV": 3300,
+        "digitalPin": "PE1",
+        "threshold": 60,
+        "digitalActiveHigh": false
+      }
+    }
+  ]
+}

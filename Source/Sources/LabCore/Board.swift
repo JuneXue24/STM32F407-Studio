@@ -101,6 +101,13 @@ public struct Register: Identifiable, Sendable {
         extra += block("SDIO",0x40012C00,[(0,"POWER","供电状态"),(4,"CLKCR","SD 时钟配置"),(12,"CMD","最近命令"),(20,"RESP1","卡响应"),(48,"DCOUNT","剩余字节"),(52,"STA","中断和 FIFO 状态")])
         extra += block("RTC",0x40002800,[(0,"TR","BCD 时间"),(4,"DR","BCD 日期"),(8,"CR","时钟控制"),(16,"PRER","预分频"),(80,"BKP0R","备份寄存器 0")])
         extra += block("USBFS",0x50000000,[(8,"GAHBCFG","AHB 总线设置"),(12,"GUSBCFG","USB 模式"),(20,"GINTSTS","全局中断状态"),(24,"GINTMSK","中断屏蔽")])
+        extra += block("ADC1", 0x40012000, [
+            (0,"SR","ADC 状态，包括 EOC"), (4,"CR1","扫描和中断配置"), (8,"CR2","启动与 EOC 方式"),
+            (12,"SMPR1","通道 10–18 采样时间设置"), (16,"SMPR2","通道 0–9 采样时间设置"),
+            (44,"SQR1","常规组长度及第 13–16 项"), (48,"SQR2","常规组第 7–12 项"),
+            (52,"SQR3","常规组第 1–6 项")
+        ])
+        extra += block("ADC_COMMON", 0x40012300, [(4,"CCR","ADC 公共配置")])
         return primary+extra
     }()
 }

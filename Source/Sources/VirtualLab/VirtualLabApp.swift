@@ -21,6 +21,9 @@ struct VirtualLabApp: App {
                 if let example = Bundle.main.url(forResource: "board-fixture", withExtension: "elf") {
                     Button("导入板卡自检固件") { model.importFirmware(example) }.disabled(model.busy)
                 }
+                if let analog = Bundle.main.url(forResource: "analog-demo", withExtension: "elf") {
+                    Button("导入光敏与 MQ-2 示例") { model.importFirmware(analog) }.disabled(model.busy)
+                }
                 if let lesson=Bundle.main.url(forResource:"lesson-demo",withExtension:"elf"){Button("导入测距、双 RGB 与舵机示例"){model.importFirmware(lesson)}.disabled(model.busy)}
                 if let demo=Bundle.main.url(forResource:"peripheral-demo",withExtension:"elf"){Button("导入屏幕与存储示例"){model.importFirmware(demo)}.disabled(model.busy)}
                 Button("导入固件…", action: model.chooseFirmware)
@@ -292,7 +295,11 @@ private struct Header: View {
             .frame(minWidth: 140, alignment: .leading)
             Spacer(minLength: 5)
             if model.firmware == nil,let example=Bundle.main.url(forResource:"board-fixture",withExtension:"elf"){
-                Menu("示例固件"){if let lesson=Bundle.main.url(forResource:"lesson-demo",withExtension:"elf"){Button("测距、双 RGB 与舵机"){model.importFirmware(lesson)}};Button("按键、串口与编码器"){model.importFirmware(example)};if let demo=Bundle.main.url(forResource:"peripheral-demo",withExtension:"elf"){Button("屏幕、总线与存储"){model.importFirmware(demo)}}}.fixedSize().disabled(model.busy)
+                Menu("示例固件"){
+                    if let analog = Bundle.main.url(forResource: "analog-demo", withExtension: "elf") {
+                        Button("光敏与 MQ-2（ADC1 扫描）") { model.importFirmware(analog) }
+                    }
+                    if let lesson=Bundle.main.url(forResource:"lesson-demo",withExtension:"elf"){Button("测距、双 RGB 与舵机"){model.importFirmware(lesson)}};Button("按键、串口与编码器"){model.importFirmware(example)};if let demo=Bundle.main.url(forResource:"peripheral-demo",withExtension:"elf"){Button("屏幕、总线与存储"){model.importFirmware(demo)}}}.fixedSize().disabled(model.busy)
             }
             Button(action: model.chooseFirmware) { Label("导入 AXF", systemImage: "square.and.arrow.down") }
                 .disabled(model.busy)
@@ -332,7 +339,7 @@ private struct RegisterPane: View {
         @Published var search = ""
         @Published var selected: UInt32?
     }
-    private let groups = ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "SDIO", "RTC", "USBFS"]
+    private let groups = ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "ADC1", "ADC_COMMON", "SDIO", "RTC", "USBFS"]
     private var rows: [Register] {
         if fields.search.isEmpty { return Register.all.filter { $0.name.hasPrefix(fields.group + "_") } }
         return Register.all.filter { $0.name.localizedCaseInsensitiveContains(fields.search) || hex($0.address).localizedCaseInsensitiveContains(fields.search) }

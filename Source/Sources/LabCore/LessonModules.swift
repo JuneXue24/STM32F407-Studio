@@ -5,7 +5,9 @@ public enum LessonClock:String, CaseIterable, Sendable {
     public var lowMHz:Int {self == .course ? 84 : 16}
     public var highMHz:Int {self == .course ? 168 : 16}
 }
-public enum LessonKind: String, Codable, Sendable { case ultrasonic, rgb, servo }
+public enum LessonKind: String, Codable, Sendable { case ultrasonic, rgb, servo, photoresistor, mq2
+    public var isAnalog: Bool { self == .photoresistor || self == .mq2 }
+}
 
 public struct LessonConfiguration: Codable, Sendable {
     public var pins: [String]
@@ -14,14 +16,38 @@ public struct LessonConfiguration: Codable, Sendable {
     public var target = true, commonAnode = false, brightness = 100
     public var minUS = 500, centerUS = 1500, maxUS = 2500, travel = 180, periodMS = 20
     public var continuous = false, reverse = false
+    public var analogLevel = 30, minimumMV = 0, maximumMV = 3300, threshold = 60
+    public var fallingVoltage = false, digitalActiveHigh = false
+    public var digitalPin = ""
+    public var wiringPins: [String] { digitalPin.isEmpty ? pins : pins + [digitalPin] }
+
+    public func millivolts(at level: Int) -> Int {
+        minimumMV + ((maximumMV - minimumMV) * (fallingVoltage ? 100 - level : level) + 50) / 100
+    }
+
+    public func digitalHigh(at level: Int) -> Bool { (level >= threshold) == digitalActiveHigh }
+
+    public static func adc1Channel(for pin: Pin) -> Int? {
+        switch pin.port {
+        case "A" where pin.number <= 7: return pin.number
+        case "B" where pin.number <= 1: return 8 + pin.number
+        case "C" where pin.number <= 5: return 10 + pin.number
+        default: return nil
+        }
+    }
     public init(_ kind: LessonKind) {
         switch kind {
         case .ultrasonic: pins = ["PD6","PD3"]
         case .rgb: pins = ["PD12","PD13","PD14"]
         case .servo: pins = ["PB10"]
+        case .photoresistor:
+            pins = ["PC0"]
+            analogLevel = 50
+            fallingVoltage = true
+        case .mq2: pins = ["PC1"]
         }
     }
-    private enum CodingKeys: String, CodingKey { case pins, distance, minimumDistance, maximumDistance, speed, triggerUS, delayUS, target, commonAnode, brightness, minUS, centerUS, maxUS, travel, periodMS, continuous, reverse }
+    private enum CodingKeys: String, CodingKey { case pins, distance, minimumDistance, maximumDistance, speed, triggerUS, delayUS, target, commonAnode, brightness, minUS, centerUS, maxUS, travel, periodMS, continuous, reverse, analogLevel, minimumMV, maximumMV, threshold, fallingVoltage, digitalActiveHigh, digitalPin }
 
     public init(from decoder: Decoder, defaults kind: LessonKind) throws {
         self.init(kind)
@@ -43,6 +69,13 @@ public struct LessonConfiguration: Codable, Sendable {
         periodMS = try values.decodeIfPresent(Int.self, forKey: .periodMS) ?? periodMS
         continuous = try values.decodeIfPresent(Bool.self, forKey: .continuous) ?? continuous
         reverse = try values.decodeIfPresent(Bool.self, forKey: .reverse) ?? reverse
+        analogLevel = try values.decodeIfPresent(Int.self, forKey: .analogLevel) ?? analogLevel
+        minimumMV = try values.decodeIfPresent(Int.self, forKey: .minimumMV) ?? minimumMV
+        maximumMV = try values.decodeIfPresent(Int.self, forKey: .maximumMV) ?? maximumMV
+        threshold = try values.decodeIfPresent(Int.self, forKey: .threshold) ?? threshold
+        fallingVoltage = try values.decodeIfPresent(Bool.self, forKey: .fallingVoltage) ?? fallingVoltage
+        digitalActiveHigh = try values.decodeIfPresent(Bool.self, forKey: .digitalActiveHigh) ?? digitalActiveHigh
+        digitalPin = try values.decodeIfPresent(String.self, forKey: .digitalPin) ?? digitalPin
     }
 
     public func checked(for kind:LessonKind)throws -> Self {
@@ -51,7 +84,22 @@ public struct LessonConfiguration: Codable, Sendable {
         let pins=self.pins.compactMap(Pin.init)
         guard pins.count==expected, Set(pins).count==expected else{throw LabFailure("请为每条信号选择不同的有效 GPIO。")}
         result.pins=pins.map(\.description)
+        result.digitalPin = ""
         switch kind {
+        case .photoresistor, .mq2:
+            guard Self.adc1Channel(for: pins[0]) != nil else {
+                throw LabFailure("AO 必须接 ADC1 支持的引脚。")
+            }
+            guard (0...3300).contains(minimumMV), (0...3300).contains(maximumMV), minimumMV < maximumMV,
+                  (0...100).contains(analogLevel), (0...100).contains(threshold) else {
+                throw LabFailure("AO 电压须在 0–3300 mV 且最小值小于最大值。强度和阈值为 0–100%。")
+            }
+            if kind == .mq2, !digitalPin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let pin = Pin(digitalPin), !pins.contains(pin) else {
+                    throw LabFailure("DO 须使用与 AO 不同的有效 GPIO。")
+                }
+                result.digitalPin = pin.description
+            }
         case .ultrasonic:
             guard minimumDistance>=1, maximumDistance<=1000, minimumDistance<maximumDistance,
                   (minimumDistance...maximumDistance).contains(distance), (250...450).contains(speed),
@@ -101,7 +149,7 @@ extension LabSession {
     func mountLessons()throws {
         guard !settings.lessons.isEmpty else{return}
         var definitions=[String](), wires=[String:[String]]()
-        for mod in settings.lessons {
+        for mod in settings.lessons where !mod.kind.isAnalog {
             let c=try mod.config.checked(for:mod.kind)
             func connect(_ name:String,_ target:String){
                 guard let p=Pin(name) else{return}
@@ -121,10 +169,30 @@ extension LabSession {
                 }
             }
         }
+        for mod in settings.lessons where mod.kind.isAnalog {
+            let config = try mod.config.checked(for: mod.kind)
+            try updateAnalog(config, level: config.analogLevel)
+        }
+        guard !definitions.isEmpty else { return }
         for port in wires.keys.sorted(){definitions += ["\(port):"] + wires[port]!}
         try definitions.joined(separator:"\n").write(to:directory.appendingPathComponent("lesson.repl"),atomically:true,encoding:.utf8)
         try command("machine LoadPlatformDescription @lesson.repl")
     }
+    public func setAnalogLevel(_ id: UUID, level: Int) throws {
+        guard let mod = settings.lessons.first(where: { $0.id == id && $0.kind.isAnalog }),
+              (0...100).contains(level) else { throw LabFailure("模拟输入强度必须为 0–100%。") }
+        try updateAnalog(mod.config.checked(for: mod.kind), level: level)
+    }
+
+    private func updateAnalog(_ config: LessonConfiguration, level: Int) throws {
+        guard let pin = config.pins.first.flatMap(Pin.init), let channel = LessonConfiguration.adc1Channel(for: pin) else {
+            throw LabFailure("AO 引脚无法连接到 ADC1。")
+        }
+        let sample = (config.millivolts(at: level) * 4095 + 1650) / 3300
+        try command("sysbus.adc1 FeedSample \(sample) \(channel) -1")
+        if let digital = Pin(config.digitalPin) { try drive(digital, high: config.digitalHigh(at: level)) }
+    }
+
     public func rangeTarget(_ id:UUID,distance:Int,present:Bool)throws {
         guard let mod=settings.lessons.first(where:{$0.id==id && $0.kind == .ultrasonic}),
               (mod.config.minimumDistance...mod.config.maximumDistance).contains(distance) else{throw LabFailure("当前距离超出模块量程。")}
@@ -132,7 +200,7 @@ extension LabSession {
     }
     public func lessonReadings()throws->[UUID:LessonReading] {
         var values=[UUID:LessonReading]()
-        for mod in settings.lessons {
+        for mod in settings.lessons where !mod.kind.isAnalog {
             var result=LessonReading()
             if mod.kind == .ultrasonic {
                 let v=try tagged("sysbus.\(mod.device) Sample","RANGE_").split(separator:",").compactMap{Int($0)}

@@ -69,6 +69,7 @@ final class LabModel: ObservableObject {
         didSet{UserDefaults.standard.set(lessonClock.rawValue,forKey:"lesson-clock")}
     }
     @Published var lessonReadings:[UUID:LessonReading] = [:]
+    @Published var analogLevels: [UUID: Int] = [:]
     @Published var rangeOverrides:[UUID:(Int,Bool)] = [:]
     @Published var modules: [ModuleSpec] = []
     @Published var levels: [UUID:Bool] = [:]
@@ -220,6 +221,7 @@ final class LabModel: ObservableObject {
             defer { busy = false }
             _ = try? await worker.run { $0 = nil }
             state = firmware == nil ? .empty : .chosen
+            analogLevels = [:]
             snapshot = nil
             registers = [:]
             syncSound()
@@ -295,7 +297,7 @@ final class LabModel: ObservableObject {
     }
 
     func moduleUses(_ p: Pin) -> Bool {
-        modules.contains { m in m.enabled && ((m.lesson?.pins.contains(p.description) == true) || (m.kind == .digitalInput && m.pin == p.description) || (m.kind == .i2c && ["PB10","PB11"].contains(p.description)) || (m.kind == .spi && ["PB12","PB13","PC2","PC3"].contains(p.description))) }
+        modules.contains { m in m.enabled && ((m.lesson?.wiringPins.contains(p.description) == true) || (m.kind == .digitalInput && m.pin == p.description) || (m.kind == .i2c && ["PB10","PB11"].contains(p.description)) || (m.kind == .spi && ["PB12","PB13","PC2","PC3"].contains(p.description))) }
     }
     func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding) {
         do {
@@ -409,7 +411,7 @@ final class LabModel: ObservableObject {
     private func clearSnapshots() {
         snapshot = nil
         registers = [:]
-        lessonReadings=[:];rangeOverrides=[:]
+        lessonReadings=[:];rangeOverrides=[:];analogLevels=[:]
         frameRevision = -1; panelImage = nil; levels = [:]
         diagnostic = ""
         serial = [Data(), Data()]

@@ -5,3 +5,5 @@
 完整电路覆盖表、连接方式和模型适用范围见交付包根目录《使用说明.md》。示例固件、源码和可执行验收程序在同包内。
 
 课程模块验收使用可执行固件，在两个目标距离和无目标三种状态下读 TIM6，分别检查共阴 PWM 和共阳 GPIO 两盏灯，读取 PB10 / TIM2_CH3 的周期与脉宽，检查位置与连续舵机指令。组合模板位于 Modules/lesson-demo.json。
+
+双通道模拟输入验收使用 Firmware/analog-demo.elf，在 ADC_IRQn 中读取 PC0/PC1 两次 EOC，检查电压映射、通道独立、MQ-2 的 DO 阈值与恢复，以及 USART1 输出。校验应用包的 CFBundleIconFile 和多尺寸 ICNS。

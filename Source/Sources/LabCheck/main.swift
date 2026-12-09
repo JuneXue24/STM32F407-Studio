@@ -85,14 +85,14 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
-guard (2...3).contains(args.count), args.count == 2 || ["--fixture","--peripherals","--lessons"].contains(args[2]) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--fixture]\n", stderr)
+guard (2...3).contains(args.count), args.count == 2 || ["--fixture","--peripherals","--lessons","--analog"].contains(args[2]) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--fixture | --peripherals | --lessons | --analog]\n", stderr)
     exit(64)
 }
 do {
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
-    if args.last=="--lessons"{try checkLessons(install:install,firmware:firmware)} else if args.last=="--peripherals" {try checkPeripherals(install:install,firmware:firmware)} else {try run(install: install, firmware: firmware, fixture: args.count == 3)}
+    if args.last == "--analog" { try checkAnalog(install: install, firmware: firmware) } else if args.last=="--lessons"{try checkLessons(install:install,firmware:firmware)} else if args.last=="--peripherals" {try checkPeripherals(install:install,firmware:firmware)} else {try run(install: install, firmware: firmware, fixture: args.count == 3)}
 } catch {
     fputs(error.localizedDescription + "\n", stderr)
     exit(1)
