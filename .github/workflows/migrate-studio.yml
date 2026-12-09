@@ -1,0 +1,37 @@
+name: Import STM32F407 Studio history
+on:
+  push:
+    branches:
+      - migration/stm32-studio
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Extract and verify project history
+        shell: bash
+        run: |
+          set -euo pipefail
+          seed=6f8e1f5907ce6a2b6acfc91f2d42a0f39cfa262d
+          source=6332acc890c699237b8f3a62cf345d0c05acdbb1
+          test "$(git rev-parse HEAD)" = "$seed"
+          git clone https://github.com/JuneXue24/Codex.git "$RUNNER_TEMP/studio-source"
+          git -C "$RUNNER_TEMP/studio-source" subtree split --prefix=STM32F407-Studio "$source" -b studio-import
+          expected=$(git -C "$RUNNER_TEMP/studio-source" rev-parse "$source:STM32F407-Studio")
+          test "$expected" = 94c38afd166ab2d807f91c36b5c6f0ef8c5effc1
+          git fetch "$RUNNER_TEMP/studio-source" studio-import
+          split=$(git rev-parse FETCH_HEAD)
+          test "$(git rev-parse "$split^{tree}")" = "$expected"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          commit=$(git commit-tree "$expected" -p "$seed" -p "$split" -m "Migrate STM32F407 Studio v0.6.1 with project history")
+          git push origin "$commit:refs/heads/main"
+          git fetch origin main
+          test "$(git rev-parse 'origin/main^{tree}')" = "$expected"
+          git log --oneline origin/main
+          echo "Verified project tree: $expected"
