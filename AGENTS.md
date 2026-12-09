@@ -2,6 +2,10 @@
 
 本目录维护 XYD-DEVB-STM32F407-V3.2.1 教学开发板的 macOS 仿真工作台。面板和使用文档使用中文。板卡接线依据 M4 核心板 V3.2 原理图，外形按实物近似建模。版本 0.6.0 以 Renode 1.17.1 在 Apple Silicon Mac 上验证。
 
+## 0.6.1 应用图标
+
+采用「青蓝悬浮玻璃电路板」作为 macOS 应用图标。定稿使用深蓝底、扁平毛玻璃元件和带走线的双层 PCB。原稿在 `Source/Assets/AppIcon.png`，打包时由 `Source/Scripts/package-app.sh` 生成 16–1024 像素的十种 ICNS 表示。版本为 0.6.1，构建号为 7。完整包位于仓库的 `dist/STM32F407-Studio-0.6.1-Mac.zip`。
+
 ## 0.6.0 模拟输入与应用图标
 
 - 使用 Renode 自带 `Analog.STM32_ADC` 注册 `ADC1`（`0x40012000`、NVIC IRQ18），`ADC_COMMON_CCR` 保存固件配置信息。调试寄存器查看保留 EOC，避免读取会清除 EOC 的 ADC_DR。
@@ -9,7 +13,7 @@
 - `ModuleModel.swift` 与 `LessonViews.swift` 维护接线检查、参数编辑和实时滑块。现有 JSON 仍使用版本 1，旧模板可回读。新模板为 `photoresistor.json`、`mq2.json` 和 `analog-demo.json`。
 - AT24C02 保持使用已验证的板载 I²C1，PB6/PB7，7 位地址 0x50，EEPROM 256 B 持久化。入口为「板载电路 → EEPROM / NOR / TF」。
 - `Source/Firmware/analog-demo.S/.elf` 示例使用扫描模式、每个 EOC 触发中断，分别观察光敏和 MQ-2 的采样值。编译命令为 `python3 Scripts/build-fixture.py Firmware/analog-demo.elf Firmware/analog-demo.S`。验证命令为 `stm32-lab-check /Applications/Renode.app Firmware/analog-demo.elf --analog`。
-- `Source/Assets/AppIcon.png` 是芯片与示波器波形图标原稿。 `Scripts/package-app.sh` 生成 ICNS、为 Info.plist 写入图标字段并签名。
+- 0.6.0 使用芯片与示波器波形图标。 `Scripts/package-app.sh` 生成 ICNS、为 Info.plist 写入图标字段并签名。
 
 ## 0.6.0 验证结果
 

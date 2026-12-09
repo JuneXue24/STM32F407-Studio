@@ -1,4 +1,4 @@
-# STM32F407 电路工作台 0.6.0
+# STM32F407 电路工作台 0.6.1
 
 Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
