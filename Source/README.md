@@ -33,6 +33,9 @@ bash Scripts/package-app.sh
 ```bash
 swift build --product stm32-lab-check
 .build/debug/stm32-lab-check /Applications/Renode.app Firmware/board-fixture.elf --instruments
+.build/debug/stm32-lab-check /Applications/Renode.app Firmware/trace-bench.elf --instrument-benchmark
 ```
 
 同一命令也可在 Linux Swift 6 和 Renode 1.17.1 上运行，将 Renode 路径换为 Linux 的 `renode` 可执行文件。测试自动使用同目录的课程、模拟量和外设示例。macOS 的应用构建执行 `bash Scripts/package-app.sh`。
+
+压力固件在 PD12 产生 50 kHz PWM。检查确认每虚拟秒的事件数，并报告关闭／开启采集的主机耗时与预览延迟。

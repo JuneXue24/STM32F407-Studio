@@ -208,3 +208,30 @@ private func checkDecoders(_ lab: LabSession) throws {
                                mode: 0, msbFirst: true, activeHigh: false).map(\.text) == ["MOSI 9F  MISO EF"],
               "SPI 模式 0 软件边沿解码 MOSI 9F、MISO EF")
 }
+
+func benchmarkInstruments(install: RenodeInstallation, firmware: Firmware) throws {
+    var options = BoardOptions()
+    options.inserted = false
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    try lab.advance(milliseconds: 100)
+    func timedAdvance() throws -> Double {
+        let start = ProcessInfo.processInfo.systemUptime
+        try lab.advance(milliseconds: 1_000)
+        return ProcessInfo.processInfo.systemUptime - start
+    }
+    let baseline = try (0..<3).map { _ in try timedAdvance() }.sorted()[1]
+    let pin = TraceSource.gpio(Pin("PD12")!)
+    var config = TraceConfig(sources: [pin])
+    config.windowNS = 1_000_000_000
+    try lab.armTrace(config)
+    let captured = try (0..<3).map { _ in try timedAdvance() }.sorted()[1]
+    let begin = ProcessInfo.processInfo.systemUptime
+    let frame = try requireFrame(lab)
+    let duration = ProcessInfo.processInfo.systemUptime - begin
+    let count = frame.events.count + frame.omitted
+    try check(abs(count - 100_000) <= 2, "50 kHz PWM 在一虚拟秒内采集约 100,000 个 GPIO 边沿")
+    try check(frame.omitted > 0 && frame.overwritten == 0, "预览明确报告省略的边沿，原始缓冲保留完整窗口")
+    let overhead = (captured / baseline - 1) * 100
+    print(String(format: "BENCH wall baseline %.3f s · trace %.3f s · overhead %.1f%% · preview %.1f ms",
+                 baseline, captured, overhead, duration * 1000))
+}

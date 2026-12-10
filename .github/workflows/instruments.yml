@@ -35,6 +35,7 @@ jobs:
           "$helper" "$renode" Source/Firmware/lesson-demo.elf --lessons
           "$helper" "$renode" Source/Firmware/analog-demo.elf --analog
           "$helper" "$renode" Source/Firmware/board-fixture.elf --instruments
+          "$helper" "$renode" Source/Firmware/trace-bench.elf --instrument-benchmark
       - name: Assemble and verify distribution
         shell: bash
         run: |
@@ -59,3 +60,30 @@ jobs:
           path: |
             ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.zip
             ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.sha256
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: STM32F407-Studio-0.7.0-Mac
+      - name: Publish the verified v0.7.0 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=v0.7.0
+          sha256sum --check STM32F407-Studio-0.7.0-Mac.sha256
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release already exists."
+            exit 0
+          fi
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "STM32F407 Studio v0.7.0" \
+            --notes "新增虚拟示波器、逻辑分析仪、协议解码及波形导出。附 Apple Silicon macOS 安装包与 SHA-256。" \
+            STM32F407-Studio-0.7.0-Mac.zip STM32F407-Studio-0.7.0-Mac.sha256

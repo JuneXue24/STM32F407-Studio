@@ -5,6 +5,12 @@ public struct TraceAnnotation: Identifiable, Sendable {
     public let end: Int64
     public let text: String
     public var id: String { "\(time)-\(end)-\(text)" }
+
+    public init(time: Int64, end: Int64, text: String) {
+        self.time = time
+        self.end = end
+        self.text = text
+    }
 }
 
 public enum TraceParity: String, CaseIterable, Identifiable, Sendable {
