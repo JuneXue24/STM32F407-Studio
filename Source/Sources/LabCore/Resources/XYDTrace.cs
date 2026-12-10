@@ -154,23 +154,20 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void Record(int source, int value)
         {
-            // Unselected lines still maintain their current level for the next Arm.
-            lock(gate)
-            {
-                if(source < 256 && levels[source] == value) return;
-                if(state == Idle || state == Complete || !enabled[source])
-                {
-                    if(source < 256) levels[source] = value;
-                    return;
-                }
-            }
-            // SyncTime may dispatch another peripheral event on this thread.
-            var now = Now(true);
+            // Sample the CPU clock before taking the lock because synchronization can dispatch another edge.
+            var capturing = state == Armed || state == Triggered;
+            var now = capturing && enabled[source] ? Now(true) : -1;
             lock(gate)
             {
                 var previous = levels[source];
-                if(source < 256) levels[source] = value;
+                if(source < 256)
+                {
+                    if(previous == value) return;
+                    levels[source] = value;
+                }
                 if(state == Idle || state == Complete || !enabled[source]) return;
+                // An edge can arrive as a new capture is armed. Its baseline is ordered by this lock.
+                if(now < 0) now = Now(false);
                 now = Math.Max(now, lastTime);
                 FinishIfDue(now);
                 if(state == Complete) return;
@@ -270,9 +267,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly string outputPath;
         private readonly object gate = new object();
         private readonly int[] levels = new int[264], baseline = new int[264];
-        private bool[] enabled = new bool[264];
+        private volatile bool[] enabled = new bool[264];
         private TraceEvent[] ring = Array.Empty<TraceEvent>();
-        private int first, count, state, mode, kind, triggerSource, secondary, threshold;
+        private volatile int state;
+        private int first, count, mode, kind, triggerSource, secondary, threshold;
         private long overwritten, lastTime, stopTime, armedAt, availableFrom, triggered, window, pre, pulseStart;
         [ThreadStatic] private static bool syncing;
     }

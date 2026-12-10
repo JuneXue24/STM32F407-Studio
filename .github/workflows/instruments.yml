@@ -60,7 +60,22 @@ jobs:
           mkdir "$dist/Source"
           git ls-files -z Source | tar -cf "$RUNNER_TEMP/source.tar" --null -T -
           tar -xf "$RUNNER_TEMP/source.tar" -C "$dist"
-          python3 Source/Model/build.py "$dist/BoardModel"
+          mkdir "$dist/BoardModel"
+          viewer=Source/Sources/LabCore/Resources/BoardViewer.html
+          cp "$viewer" "$dist/BoardModel/BoardViewer.html"
+          python3 - "$viewer" "$dist/BoardModel/STM32F407-V3.2.1.glb" <<'PYMODEL'
+          import base64
+          import pathlib
+          import re
+          import struct
+          import sys
+
+          html = pathlib.Path(sys.argv[1]).read_text()
+          match = re.search(r'<script id="glb" type="application/octet-stream">([^<]+)</script>', html)
+          data = base64.b64decode(match.group(1).strip(), validate=True)
+          assert struct.unpack_from("<4sII", data) == (b"glTF", 2, len(data))
+          pathlib.Path(sys.argv[2]).write_bytes(data)
+          PYMODEL
           cd "$RUNNER_TEMP"
           ditto -c -k --sequesterRsrc --keepParent studio STM32F407-Studio-0.7.0-Mac.zip
           unzip -tq STM32F407-Studio-0.7.0-Mac.zip
