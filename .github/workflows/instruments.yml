@@ -1,0 +1,61 @@
+name: Verify and package STM32F407 Studio
+on:
+  push:
+    branches: [main, 'feature/v0.7.0-virtual-instruments']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and sign Apple Silicon app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
+      - name: Mount Renode 1.17.1 and test instrument captures
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/renode.dmg" \
+            https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.osx-arm64-portable.dmg
+          mount="$RUNNER_TEMP/renode"
+          mkdir -p "$mount"
+          hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          renode="$mount/Renode.app"
+          helper="$RUNNER_TEMP/studio/STM32 Virtual Lab.app/Contents/Helpers/stm32-lab-check"
+          "$helper" --self-test Source/Firmware/board-fixture.elf
+          "$helper" "$renode" Source/Firmware/board-fixture.elf --fixture
+          "$helper" "$renode" Source/Firmware/peripheral-demo.elf --peripherals
+          "$helper" "$renode" Source/Firmware/lesson-demo.elf --lessons
+          "$helper" "$renode" Source/Firmware/analog-demo.elf --analog
+          "$helper" "$renode" Source/Firmware/board-fixture.elf --instruments
+      - name: Assemble and verify distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/studio"
+          cp README.md 使用说明.md AGENTS.md "$dist/"
+          cp -R Modules "$dist/"
+          mkdir "$dist/Source"
+          git ls-files -z Source | tar --null -T - -cf "$RUNNER_TEMP/source.tar"
+          tar -xf "$RUNNER_TEMP/source.tar" -C "$dist"
+          python3 Source/Model/build.py "$dist/BoardModel"
+          cd "$RUNNER_TEMP"
+          ditto -c -k --sequesterRsrc --keepParent studio STM32F407-Studio-0.7.0-Mac.zip
+          unzip -tq STM32F407-Studio-0.7.0-Mac.zip
+          mkdir verified
+          ditto -x -k STM32F407-Studio-0.7.0-Mac.zip verified
+          codesign --verify --deep --strict "verified/studio/STM32 Virtual Lab.app"
+          shasum -a 256 STM32F407-Studio-0.7.0-Mac.zip > STM32F407-Studio-0.7.0-Mac.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: STM32F407-Studio-0.7.0-Mac
+          path: |
+            ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.zip
+            ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.sha256

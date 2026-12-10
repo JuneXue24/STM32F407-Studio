@@ -2,6 +2,12 @@
 
 本目录维护 XYD-DEVB-STM32F407-V3.2.1 教学开发板的 macOS 仿真工作台。面板和使用文档使用中文。板卡接线依据 M4 核心板 V3.2 原理图，外形按实物近似建模。版本 0.6.0 以 Renode 1.17.1 在 Apple Silicon Mac 上验证。
 
+## 0.7.0 虚拟仪器
+
+- `XYDTrace.cs` 接收 Renode GPIO 回调、AO 模型电压和 UART / I²C1 / SPI1 事务。触发和原始环形缓冲在 Renode 侧运行。Swift 通过会话目录里的定长二进制批次读取数据。
+- `Instruments.swift`、`TraceDecode.swift` 与 `TraceExport.swift` 处理来源、测量、时序解码及 CSV/VCD。SwiftUI 的仪器面板、独立窗口、板卡探针和 PNG 共享同一个仪器状态。
+- 用 `stm32-lab-check <Renode> Firmware/board-fixture.elf --instruments` 检查实采 GPIO、虚拟时间、触发模式、协议解码、ADC 输入、超声波、舵机和导出。Apple Silicon 构建工作流运行板卡、外设和课程回归并生成 Mac 完整包。
+
 ## 0.6.1 应用图标
 
 采用「青蓝悬浮玻璃电路板」作为 macOS 应用图标。定稿使用深蓝底、扁平毛玻璃元件和带走线的双层 PCB。原稿在 `Source/Assets/AppIcon.png`，打包时由 `Source/Scripts/package-app.sh` 生成 16–1024 像素的十种 ICNS 表示。版本为 0.6.1，构建号为 7。完整包位于仓库的 `dist/STM32F407-Studio-0.6.1-Mac.zip`。

@@ -26,3 +26,13 @@ bash Scripts/package-app.sh
 ```
 
 更新示例时可运行 python3 Scripts/build-fixture.py 或 python3 Scripts/build-fixture.py Firmware/peripheral-demo.elf Firmware/peripheral-demo.S。生成三维资产的 Python 脚本需要 Pillow 和 NumPy。
+
+
+## 虚拟仪器检查
+
+```bash
+swift build --product stm32-lab-check
+.build/debug/stm32-lab-check /Applications/Renode.app Firmware/board-fixture.elf --instruments
+```
+
+同一命令也可在 Linux Swift 6 和 Renode 1.17.1 上运行，将 Renode 路径换为 Linux 的 `renode` 可执行文件。测试自动使用同目录的课程、模拟量和外设示例。macOS 的应用构建执行 `bash Scripts/package-app.sh`。

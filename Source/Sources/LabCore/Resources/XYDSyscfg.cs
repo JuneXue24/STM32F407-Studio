@@ -89,9 +89,11 @@ namespace Antmicro.Renode.Peripherals.Lab
     // Host-side endpoint for an actual Renode UART, accessed through the private Monitor.
     public sealed class UARTCapture : IPeripheral
     {
-        public UARTCapture(IUART uart)
+        public UARTCapture(IUART uart, XYDTrace trace, int txSource)
         {
             this.uart = uart;
+            this.trace = trace;
+            this.txSource = txSource;
             uart.CharReceived += Record;
         }
 
@@ -100,6 +102,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             var bytes = Convert.FromHexString(hex);
             foreach(var value in bytes)
             {
+                trace.Bus(txSource + 1, value);
                 uart.WriteChar(value);
             }
         }
@@ -124,6 +127,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void Record(byte value)
         {
+            trace.Bus(txSource, value);
             lock(received)
             {
                 if(received.Count == 16384)
@@ -135,6 +139,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
 
         private readonly IUART uart;
+        private readonly XYDTrace trace;
+        private readonly int txSource;
         private readonly Queue<byte> received = new Queue<byte>();
     }
 }

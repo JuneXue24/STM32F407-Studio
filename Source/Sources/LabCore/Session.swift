@@ -73,7 +73,7 @@ public final class LabSession {
         }
         do {
             progress(version)
-            for resource in (["XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + (options.lessons.contains { !$0.kind.isAnalog } ? ["XYDLesson"] : [])) { try command("include @\(resource).cs", timeout: 25) }
+            for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + (options.lessons.contains { !$0.kind.isAnalog } ? ["XYDLesson"] : [])) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")
             try command("machine LoadPlatformDescription @STM32F407_XYD_V32.repl", timeout: 42)

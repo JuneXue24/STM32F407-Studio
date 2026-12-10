@@ -10,6 +10,8 @@ ccm: Memory.MappedMemory @ sysbus 0x10000000
 syscfg: Lab.XYDSyscfg @ sysbus 0x40013800
     [0-15] -> exti@[0-15]
 
+trace: Lab.XYDTrace @ sysbus
+
 adc1: Analog.STM32_ADC @ sysbus 0x40012000
     IRQ -> nvic@18
 adcCommon: Memory.ArrayMemory @ sysbus 0x40012300
@@ -24,11 +26,17 @@ usart2:
 
 uart1Capture: Lab.UARTCapture @ sysbus
     uart: usart1
+    trace: trace
+    txSource: 256
 uart2Capture: Lab.UARTCapture @ sysbus
     uart: usart2
+    trace: trace
+    txSource: 258
 
 eeprom: Lab.XYDEeprom @ i2c1 0x50
+    Trace: trace
 nor: Lab.XYDNor @ spi1
+    Trace: trace
 gpioPortB:
     14 -> nor@0
 
@@ -59,3 +67,21 @@ gpioPortB:
     6 -> softEEPROM@0
     7 -> softEEPROM@1
     15 -> lcd@3
+
+gpioPortA:
+    [0-15] -> trace@[0-15]
+
+gpioPortB:
+    [0-15] -> trace@[16-31]
+
+gpioPortC:
+    [0-15] -> trace@[32-47]
+
+gpioPortD:
+    [0-15] -> trace@[48-63]
+
+gpioPortE:
+    [0-15] -> trace@[64-79]
+
+gpioPortH:
+    [0-15] -> trace@[112-127]

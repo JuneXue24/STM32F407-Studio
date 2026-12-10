@@ -80,6 +80,9 @@ final class LabModel: ObservableObject {
     @Published var cardSPI = false
     @Published var moduleFocus=0
     @Published var circuitFocus=0
+    @Published var instrumentFocus = 0
+    @Published var boardProbeMode = false
+    let instruments = InstrumentModel()
     @Published var circuit: Circuit?
     @Published var powered = true
     @Published var bridgeTX = true
@@ -114,6 +117,14 @@ final class LabModel: ObservableObject {
 
     var available: Bool { [.ready, .running, .paused].contains(state) }
     var isRunning: Bool { state == .running }
+
+    func probe(_ pin: Pin) {
+        guard !instruments.collecting, !instruments.busy else { return }
+        let source = TraceSource.gpio(pin)
+        instruments.add(source)
+        if !instruments.config.sources.prefix(4).contains(source) { instruments.face = .logic }
+        instrumentFocus += 1
+    }
 
     func chooseEngine() {
         let panel = NSOpenPanel()
@@ -220,6 +231,7 @@ final class LabModel: ObservableObject {
         Task {
             defer { busy = false }
             _ = try? await worker.run { $0 = nil }
+            instruments.clear()
             state = firmware == nil ? .empty : .chosen
             analogLevels = [:]
             snapshot = nil
@@ -409,6 +421,7 @@ final class LabModel: ObservableObject {
     }
 
     private func clearSnapshots() {
+        instruments.clear()
         snapshot = nil
         registers = [:]
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:]

@@ -1,0 +1,100 @@
+import Foundation
+
+public enum TraceExportFormat: String, Sendable {
+    case csv, vcd
+}
+
+extension LabSession {
+    public func exportTrace(_ format: TraceExportFormat, sources: [TraceSource], to url: URL) throws {
+        guard let recording = try traceRecording(limit: 0), recording.state == .complete else {
+            throw LabFailure("请先停止采集，再导出完整记录。")
+        }
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(".trace-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
+            throw LabFailure("无法创建导出文件。")
+        }
+        let file = try FileHandle(forWritingTo: temporary)
+        do {
+            let writer = TraceWriter(file)
+            if format == .csv { try writer.csv(recording, sources: sources) }
+            else { try writer.vcd(recording, sources: sources) }
+            try writer.flush()
+            try file.close()
+        } catch {
+            try? file.close()
+            throw error
+        }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temporary) }
+        else { try fm.moveItem(at: temporary, to: url) }
+    }
+}
+
+private final class TraceWriter {
+    private let file: FileHandle
+    private var buffer = Data()
+
+    init(_ file: FileHandle) { self.file = file }
+
+    func flush() throws {
+        try file.write(contentsOf: buffer)
+        buffer.removeAll(keepingCapacity: true)
+    }
+
+    private func write(_ line: String) throws {
+        buffer.append(contentsOf: line.utf8)
+        buffer.append(10)
+        if buffer.count >= 64 * 1024 { try flush() }
+    }
+
+    func csv(_ recording: TraceRecording, sources: [TraceSource]) throws {
+        let lookup = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        try write("time_ns,source,origin,kind,value,overwritten_events")
+        let start = max(recording.start, recording.availableFrom)
+        for source in sources where !source.isBus && recording.initial[source.id] != Int32.min {
+            try write("\(start),\(source.name),\(source.origin),baseline,\(recording.initial[source.id]),\(recording.overwritten)")
+        }
+        if let marker = recording.trigger {
+            try write("\(marker),,,trigger,,\(recording.overwritten)")
+        }
+        for index in 0..<recording.count {
+            let event = recording[index]
+            guard let source = lookup[event.source] else { continue }
+            let kind = source.isAnalog ? "mV" : source.isDigital ? "level" : "transaction"
+            let value = source.isBus ? source.busLabel(event.value) : String(event.value)
+            try write("\(event.time),\(source.name),\(source.origin),\(kind),\(value),\(recording.overwritten)")
+        }
+    }
+
+    func vcd(_ recording: TraceRecording, sources: [TraceSource]) throws {
+        let digital = sources.filter(\.isDigital)
+        guard !digital.isEmpty else { throw LabFailure("VCD 导出至少需要一个数字通道。") }
+        let ids = Dictionary(uniqueKeysWithValues: digital.map { ($0.id, "p\($0.id)") })
+        try write("$version STM32F407 Studio $end")
+        try write("$timescale 1ns $end")
+        try write("$comment overwritten=\(recording.overwritten) trigger_ns=\(recording.trigger ?? -1) $end")
+        try write("$scope module gpio $end")
+        for source in digital { try write("$var wire 1 \(ids[source.id]!) \(source.name) $end") }
+        try write("$upscope $end")
+        try write("$enddefinitions $end")
+        var time = max(recording.start, recording.availableFrom)
+        try write("#\(time)")
+        try write("$dumpvars")
+        for source in digital {
+            let value = recording.initial[source.id]
+            try write("\(value == Int32.min ? "x" : String(value))\(ids[source.id]!)")
+        }
+        try write("$end")
+        for index in 0..<recording.count {
+            let event = recording[index]
+            guard let id = ids[event.source] else { continue }
+            if event.time != time {
+                time = event.time
+                try write("#\(time)")
+            }
+            try write("\(event.value)\(id)")
+        }
+        if recording.end > time { try write("#\(recording.end)") }
+    }
+}

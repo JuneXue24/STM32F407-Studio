@@ -57,6 +57,22 @@ struct BoardSceneView: NSViewRepresentable {
             if let v=event["camera"] as? [String:Any], JSONSerialization.isValidJSONObject(v),let bytes=try? JSONSerialization.data(withJSONObject:v),bytes.count<800{
                 model.savedCamera=String(decoding:bytes,as:UTF8.self);return
             }
+            if model.boardProbeMode {
+                if let key = event["key"] as? Int, Board.keys.indices.contains(key - 1) {
+                    model.probe(Board.keys[key - 1].pin)
+                    return
+                }
+                if let part = event["part"] as? String {
+                    if let led = Int(part.dropFirst()), part.first == "L", Board.leds.indices.contains(led - 1) {
+                        model.probe(Board.leds[led - 1].pin)
+                        return
+                    }
+                    if part.hasPrefix("B1") {
+                        model.probe(Board.buzzer.pin)
+                        return
+                    }
+                }
+            }
             if let name=event["part"] as? String {
                 let groups:[(Circuit,[String])] = [(.memory,["U5","U7","U12"]),(.lcd,["U3"]),(.usb,["USB device"]),(.bridge,["U9","J9","J10","USB UART","UART1","L5","L7"]),(.debug,["JTAG","U4"]),(.headers,["P1","P2","Power headers","J11","J12"]),(.power,["Power","RTC","BOOT","L6","Crystals"]),(.keys,["B1","L1","L2","L3","L4"])]
                 if let g=groups.first(where:{g in g.1.contains(where:{name.hasPrefix($0)})}){model.circuit=g.0;model.circuitFocus += 1}

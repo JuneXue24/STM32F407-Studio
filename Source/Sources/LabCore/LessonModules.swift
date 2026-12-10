@@ -190,6 +190,8 @@ extension LabSession {
         }
         let sample = (config.millivolts(at: level) * 4095 + 1650) / 3300
         try command("sysbus.adc1 FeedSample \(sample) \(channel) -1")
+        let tracePin = Int((pin.gpioBase - 0x40020000) / 0x400) * 16 + pin.number
+        try command("sysbus.trace Analog \(tracePin) \(config.millivolts(at: level))")
         if let digital = Pin(config.digitalPin) { try drive(digital, high: config.digitalHigh(at: level)) }
     }
 

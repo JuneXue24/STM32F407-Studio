@@ -36,6 +36,10 @@ struct VirtualLabApp: App {
                 .preferredColorScheme(.light)
                 .onAppear{model.detached=true}.onDisappear{model.detached=false}
         }.defaultSize(width:850,height:680)
+        Window("虚拟仪器 · STM32F407", id: "instrument-window") {
+            InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
+                .frame(minWidth: 660, minHeight: 500)
+        }.defaultSize(width: 960, height: 650)
 
     }
 }
@@ -104,12 +108,13 @@ private struct Workbench: View {
                                 .pickerStyle(.segmented).labelsHidden().padding(12)
                             SerialPane(model:model,uart:settings.uart).id(settings.uart)
                         case .debug:details
+                        case .instruments: InstrumentsView(lab: model, instrument: model.instruments)
                         }
                         Spacer(minLength:0)
                     }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Studio.paper)
                 }
             }
-        }.onChange(of:model.circuitFocus){_,_ in settings.tab = .circuits}.onChange(of:model.moduleFocus){_,_ in settings.tab = .modules;settings.preset=false}.tint(Studio.accent).preferredColorScheme(.light)
+        }.onChange(of: model.instrumentFocus) { _, _ in settings.tab = .instruments }.onChange(of:model.circuitFocus){_,_ in settings.tab = .circuits}.onChange(of:model.moduleFocus){_,_ in settings.tab = .modules;settings.preset=false}.tint(Studio.accent).preferredColorScheme(.light)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard !model.busy, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { value, _ in

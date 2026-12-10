@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(Darwin)
 import Darwin
+#else
+import Glibc
+#endif
 
 public struct RenodeInstallation: Sendable {
     public let executable: URL
@@ -89,7 +93,7 @@ public struct RenodeInstallation: Sendable {
         }
         try lines.joined(separator: "\n").write(to: directory.appendingPathComponent("stm32f4-offline.repl"),
                                                   atomically: true, encoding: .utf8)
-        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs")] {
+        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs"), ("XYDTrace", "cs")] {
             guard let url = Board.asset(name, ext) else { throw LabFailure("应用缺少平台资源 \(name)。") }
             try FileManager.default.copyItem(at: url, to: directory.appendingPathComponent("\(name).\(ext)"))
         }
@@ -186,7 +190,7 @@ final class RenodeMonitor {
             let pollResult = poll(&watched, 1, Int32(min(remaining * 1000, 200)))
             if pollResult == 0 || (pollResult < 0 && errno == EINTR) { continue }
             if pollResult < 0 { break }
-            let count = Darwin.read(file.fileDescriptor, &bytes, bytes.count)
+            let count = read(file.fileDescriptor, &bytes, bytes.count)
             if count <= 0 {
                 throw LabFailure("Renode 连接中断。\n" + String(decoding: pending.suffix(3500), as: UTF8.self))
             }

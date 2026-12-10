@@ -42,7 +42,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool clock, data, active, addressed, reading, ack, ackSeen, expectAddress, sendDone;
         private int bits, value, outbound;
         private readonly List<byte> packet=new List<byte>();
-        private void Commit(){if(addressed && !reading && packet.Count>0)chip.Write(packet.ToArray());packet.Clear();}
+        private void Commit(){if(addressed && !reading && packet.Count>0)chip.WriteCells(packet.ToArray());packet.Clear();}
         private void Start(){Commit();active=true;expectAddress=true;addressed=reading=ack=ackSeen=sendDone=false;bits=value=0;SDA.Set(true);}
         public void Reset(){clock=data=true;active=addressed=reading=ack=false;packet.Clear();SDA.Set(true);}
         public void OnGPIO(int pin,bool high){
@@ -59,7 +59,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(high){
                 if(ack){ackSeen=true;return;}
                 if(reading && addressed){
-                    if(sendDone){if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;outbound=chip.Read(1)[0];}}
+                    if(sendDone){if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;outbound=chip.ReadCells(1)[0];}}
                     else bits++;
                     return;
                 }
@@ -71,7 +71,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
             }else if(ack){
                 if(!ackSeen){SDA.Set(!addressed);return;}
-                ack=false;SDA.Set(true);if(reading && addressed){outbound=chip.Read(1)[0];SDA.Set((outbound&128)!=0);}
+                ack=false;SDA.Set(true);if(reading && addressed){outbound=chip.ReadCells(1)[0];SDA.Set((outbound&128)!=0);}
             }else if(reading && addressed){
                 if(bits==8){sendDone=true;SDA.Set(true);}
                 else SDA.Set((outbound&(128>>bits))!=0);

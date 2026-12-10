@@ -39,7 +39,14 @@ namespace Antmicro.Renode.Peripherals.Lab
     public sealed class XYDEeprom : XYDMedia, II2CPeripheral
     {
         public XYDEeprom() : base(256) {}
+        public XYDTrace Trace { get; set; }
         public void Write(byte[] data)
+        {
+            Trace?.Bus(260, 0x100 | (0x50 << 1));
+            foreach(var value in data) Trace?.Bus(260, value);
+            WriteCells(data);
+        }
+        public void WriteCells(byte[] data)
         {
             if(data.Length==0) return;
             pointer=data[0];
@@ -52,6 +59,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(data.Length>1) Commit(page,8);
         }
         public byte[] Read(int count=1)
+        {
+            var result = ReadCells(count);
+            Trace?.Bus(260, 0x100 | (0x50 << 1) | 1);
+            foreach(var value in result) Trace?.Bus(260, 0x200 | value);
+            return result;
+        }
+        public byte[] ReadCells(int count)
         {
             var result=new byte[count];
             for(int i=0;i<count;i++){ result[i]=cells[pointer]; pointer=(pointer+1)&255; }
@@ -66,6 +80,7 @@ namespace Antmicro.Renode.Peripherals.Lab
     public sealed class XYDNor : XYDMedia, ISPIPeripheral, IGPIOReceiver
     {
         public XYDNor() : base(8*1024*1024) {}
+        public XYDTrace Trace { get; set; }
         private bool selected, writeEnabled, asleep;
         private int command, index, address;
         private readonly List<byte> page=new List<byte>();
@@ -85,9 +100,16 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(command==0x60 || command==0xc7) { Array.Fill(cells,(byte)255); Commit(0,cells.Length); writeEnabled=false; }
             }
             if(selected && command==0xb9) asleep=true;
+            Trace?.Bus(261, level ? 0x201 : 0x200);
             selected=!level; index=0; address=0; command=-1; page.Clear();
         }
         public byte Transmit(byte value)
+        {
+            var result = Exchange(value);
+            if(selected) Trace?.Bus(261, (value << 12) | 0x400 | result);
+            return result;
+        }
+        private byte Exchange(byte value)
         {
             if(!selected) return 0xff;
             int n=index++;

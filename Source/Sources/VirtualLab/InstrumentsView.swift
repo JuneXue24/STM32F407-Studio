@@ -1,0 +1,417 @@
+import AppKit
+import LabCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+private let timebases = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000,
+                         20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000]
+
+private func timeLabel(_ ns: Int64) -> String {
+    let value = Double(ns)
+    if abs(value) >= 1e9 { return String(format: "%.4g s", value / 1e9) }
+    if abs(value) >= 1e6 { return String(format: "%.4g ms", value / 1e6) }
+    if abs(value) >= 1e3 { return String(format: "%.4g µs", value / 1e3) }
+    return "\(ns) ns"
+}
+
+struct InstrumentsView: View {
+    @ObservedObject var lab: LabModel
+    @ObservedObject var instrument: InstrumentModel
+    @Environment(\.openWindow) private var openWindow
+    var standalone = false
+    @State private var showSettings = false
+    @State private var showDecode = false
+    @State private var cursor = 0
+    @State private var decoder = Decoder.uart
+    @State private var decoderPins: [TraceSource?] = [nil, nil, nil, nil]
+    @State private var baud = 115200
+    @State private var bits = 8
+    @State private var parity = TraceParity.none
+    @State private var stops = 1
+    @State private var spiMode = 0
+    @State private var msb = true
+    @State private var csHigh = false
+    @GestureState private var drag: CGFloat = 0
+
+    private enum Decoder: String, CaseIterable, Identifiable {
+        case uart = "UART", i2c = "I²C", spi = "SPI"
+        var id: Self { self }
+    }
+
+    private var configLocked: Bool { instrument.collecting || instrument.busy || lab.busy }
+
+    private var sources: [TraceSource] {
+        let modeled = lab.modules.filter { $0.enabled }.compactMap { module -> TraceSource? in
+            guard module.kind == .photoresistor || module.kind == .mq2,
+                  let pin = module.lesson?.pins.first.flatMap(Pin.init) else { return nil }
+            return .analog(pin)
+        }
+        return TraceSource.pins + modeled + (instrument.face == .logic ? TraceSource.buses : [])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            toolbar
+            if let error = instrument.error {
+                Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            }
+            channels
+            graph
+            navigation
+            details
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Picker("仪器", selection: $instrument.face) {
+                    ForEach(InstrumentModel.Face.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if !standalone {
+                    Button { openWindow(id: "instrument-window") } label: { Image(systemName: "macwindow.on.rectangle") }
+                        .help("在独立窗口打开")
+                }
+            }
+            HStack(spacing: 8) {
+                Button(instrument.collecting ? "停止采集" : "开始采集") {
+                    if instrument.collecting { instrument.stop(lab) }
+                    else { instrument.arm(lab) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!lab.available || lab.busy || instrument.busy)
+                Button { showSettings.toggle() } label: { Label("采集设置", systemImage: "slider.horizontal.3") }
+                    .popover(isPresented: $showSettings) { settings.padding(14).frame(width: 340) }
+                Spacer(minLength: 0)
+                Menu {
+                    Button("CSV") { instrument.export(.csv, lab: lab) }
+                        .disabled(instrument.collecting || instrument.frame?.state != .complete || !lab.available)
+                    Button("VCD") { instrument.export(.vcd, lab: lab) }
+                        .disabled(instrument.collecting || instrument.frame?.state != .complete || !lab.available)
+                    Button("PNG") { exportPNG() }.disabled(instrument.frame == nil)
+                } label: { Image(systemName: "square.and.arrow.up") }
+                .fixedSize()
+                .accessibilityLabel("导出")
+            }
+            if let frame = instrument.frame {
+                let status = instrument.collecting ? (frame.state == .triggered ? "已触发" : "采集中") : "已停止"
+                HStack {
+                    Text(status)
+                    if let trigger = frame.trigger { Text("触发 \(timeLabel(trigger))") }
+                    if frame.overwritten > 0 { Text("覆盖 \(frame.overwritten) 条").foregroundStyle(.orange) }
+                    if frame.omitted > 0 { Text("显示省略 \(frame.omitted) 条").foregroundStyle(.orange) }
+                }
+                .font(.caption.monospacedDigit())
+            } else {
+                Text(instrument.collecting ? "等待触发" : lab.available ? "待采集" : "请先加载固件")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var settings: some View {
+        Form {
+            Picker("采集模式", selection: $instrument.config.mode) {
+                ForEach(TraceMode.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("时基", selection: $instrument.config.windowNS) {
+                ForEach(timebases, id: \.self) { Text(timeLabel(Int64($0) * 1_000) + "/div").tag(Int64($0) * 10_000) }
+            }
+            Picker("原始缓冲", selection: $instrument.config.bufferMiB) {
+                ForEach([32, 64, 128], id: \.self) { Text("\($0) MiB").tag($0) }
+            }
+            Picker("触发条件", selection: $instrument.config.trigger) {
+                ForEach(TraceTrigger.allCases) { Text($0.label).tag($0) }
+            }
+            if instrument.config.trigger != .off {
+                Picker("触发源", selection: $instrument.config.primary) {
+                    Text("首个通道").tag(nil as TraceSource?)
+                    ForEach(instrument.config.sources.filter(instrument.config.trigger.supports)) { Text($0.name).tag(Optional($0)) }
+                }
+                Stepper("前触发 \(instrument.config.pretrigger)%", value: $instrument.config.pretrigger, in: 10...90, step: 10)
+            }
+            triggerParameters
+        }
+        .disabled(configLocked)
+    }
+
+    @ViewBuilder
+    private var triggerParameters: some View {
+        switch instrument.config.trigger {
+        case .voltage: TextField("阈值 (mV)", value: $instrument.config.level, format: .number)
+        case .pulse: TextField("最小脉宽 (ns)", value: $instrument.config.level, format: .number)
+        case .protocolByte:
+            TextField("匹配值 (十进制)", value: $instrument.config.level, format: .number)
+        case .logic:
+            Picker("第二通道", selection: $instrument.config.secondary) {
+                Text("选择").tag(nil as TraceSource?)
+                ForEach(instrument.config.sources.filter(\.isDigital)) { Text($0.name).tag(Optional($0)) }
+            }
+            Picker("两路状态", selection: $instrument.config.level) {
+                Text("00").tag(0); Text("01").tag(1); Text("10").tag(2); Text("11").tag(3)
+            }
+        default: EmptyView()
+        }
+    }
+
+    private var channels: some View {
+        HStack {
+            Menu("添加探针", systemImage: "plus") {
+                ForEach(["A", "B", "C", "D", "E", "H"], id: \.self) { port in
+                    Menu("GPIO \(port)") {
+                        ForEach(sources.filter { $0.isDigital && $0.name.hasPrefix("P\(port)") }) { probeButton($0) }
+                    }
+                }
+                if !sources.filter({ !$0.isDigital }).isEmpty {
+                    Divider()
+                    ForEach(sources.filter { !$0.isDigital }) { probeButton($0) }
+                }
+            }
+            .fixedSize()
+            .disabled(configLocked || instrument.config.sources.count >= 16 ||
+                      (instrument.face == .scope && instrument.config.sources.filter { !$0.isBus }.count >= 4))
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(configuredSources) { source in
+                        Menu {
+                            Button(source.origin.rawValue) { instrument.focus = source }
+                            Button("移除", role: .destructive) {
+                                instrument.config.sources.removeAll { $0 == source }
+                                if instrument.config.primary == source { instrument.config.primary = nil }
+                                if instrument.config.secondary == source { instrument.config.secondary = nil }
+                                if instrument.focus == source { instrument.focus = nil }
+                            }.disabled(configLocked)
+                        } label: { Text(source.name).font(.caption.monospaced()) }
+                        .fixedSize()
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }
+    }
+
+    private var configuredSources: [TraceSource] {
+        instrument.face == .scope ? Array(instrument.config.sources.filter { !$0.isBus }.prefix(4))
+        : instrument.config.sources.filter { !$0.isAnalog }
+    }
+
+    private func probeButton(_ source: TraceSource) -> some View {
+        Button(source.name) { instrument.add(source) }.disabled(instrument.config.sources.contains(source))
+    }
+
+    private var graph: some View {
+        GeometryReader { proxy in
+            let window = instrument.shownWindow
+            let span = window.upperBound - window.lowerBound
+            let movement = Int64(-Double(drag / max(1, proxy.size.width)) * Double(span))
+            let fullStart = instrument.frame?.start ?? 0
+            let fullEnd = max(fullStart + 1, instrument.frame?.end ?? instrument.config.windowNS)
+            let left = max(fullStart, min(fullEnd - span, window.lowerBound + movement))
+            makePlot(window: left...(left + span))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 4)
+                    .updating($drag) { value, state, _ in state = value.translation.width }
+                    .onEnded { value in
+                        let available = Double(fullEnd - fullStart - span)
+                        if available > 0 {
+                            let change = Double(-value.translation.width / max(1, proxy.size.width)) * Double(span) / available
+                            instrument.offset = min(1, max(0, instrument.offset + change))
+                        }
+                    })
+                .onTapGesture(coordinateSpace: .local) { point in
+                    let ratio = min(1, max(0, Double((point.x - 72) / max(1, proxy.size.width - 80))))
+                    if cursor == 0 { instrument.cursorA = ratio } else { instrument.cursorB = ratio }
+                }
+        }
+        .frame(minHeight: 175, idealHeight: 300, maxHeight: .infinity)
+    }
+
+    private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
+        TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
+                  scope: instrument.face == .scope, voltsPerDiv: instrument.voltsPerDiv,
+                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations)
+    }
+
+    private var navigation: some View {
+        HStack(spacing: 9) {
+            Button { instrument.scale = max(0, instrument.scale - 1) } label: { Image(systemName: "minus.magnifyingglass") }
+                .disabled(instrument.scale == 0).help("缩小")
+            Button { instrument.scale = min(12, instrument.scale + 1) } label: { Image(systemName: "plus.magnifyingglass") }
+                .disabled(instrument.scale == 12).help("放大")
+            Picker("游标", selection: $cursor) {
+                Text("A").tag(0); Text("B").tag(1)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 65)
+            if instrument.face == .scope {
+                Picker("垂直刻度", selection: $instrument.voltsPerDiv) {
+                    ForEach([0.2, 0.5, 1, 2, 5], id: \.self) { Text("\($0, specifier: "%g") V/div").tag($0) }
+                }.labelsHidden().fixedSize()
+            } else {
+                Button("协议解码") { showDecode.toggle() }
+                    .popover(isPresented: $showDecode) { decodeSettings.padding(14).frame(width: 320) }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        if let frame = instrument.frame {
+            let span = instrument.shownWindow.upperBound - instrument.shownWindow.lowerBound
+            let a = instrument.shownWindow.lowerBound + Int64(Double(span) * instrument.cursorA)
+            let b = instrument.shownWindow.lowerBound + Int64(Double(span) * instrument.cursorB)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("A \(timeLabel(a))    B \(timeLabel(b))    Δt \(timeLabel(abs(a - b)))")
+                    .font(.caption.monospacedDigit())
+                Picker("测量通道", selection: $instrument.focus) {
+                    Text("首个通道").tag(nil as TraceSource?)
+                    ForEach(instrument.shownSources) { Text($0.name).tag(Optional($0)) }
+                }
+                .font(.caption).fixedSize()
+                if let source = resolvedFocus {
+                    Text(source.origin.rawValue + (source.isBus ? " · 字节/事务" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !source.isBus { measurements(frame, source: source, a: a, b: b) }
+                    if source.isDigital, frame.series(source).events.isEmpty,
+                       let pwm = reconstructedPWM(for: source) {
+                        Text("Reconstructed · TIM 寄存器  \(pwm.period, specifier: "%g") µs  \(pwm.duty * 100, specifier: "%g")%")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !annotations.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(Array(annotations.suffix(24).enumerated()), id: \.offset) { item in
+                                Text("\(timeLabel(item.element.time))  \(item.element.text)").padding(4)
+                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                            }
+                        }.font(.caption.monospaced())
+                    }
+                }
+            }
+        }
+    }
+
+    private var resolvedFocus: TraceSource? {
+        if let focus = instrument.focus, instrument.shownSources.contains(focus) { return focus }
+        return instrument.shownSources.first
+    }
+
+    private func measurements(_ frame: TraceFrame, source: TraceSource, a: Int64, b: Int64) -> some View {
+        let series = frame.series(source)
+        let stats = series.statistics(digital: source.isDigital)
+        let factor = source.isDigital ? 3.3 : 0.001
+        func volts(_ value: Double?) -> String { value.map { String(format: "%.3g V", $0) } ?? "—" }
+        let cursorValues = [a, b].map { volts(series.value(at: $0).map { Double($0) * factor }) }
+        let delta = series.value(at: a).flatMap { first in series.value(at: b).map { Double($0 - first) * factor } }
+        return VStack(alignment: .leading, spacing: 3) {
+            if instrument.face == .scope {
+                Text("A \(cursorValues[0])  B \(cursorValues[1])  ΔV \(volts(delta))")
+                Text("最小 \(volts(stats.min))  最大 \(volts(stats.max))  峰峰 \(volts(stats.peakToPeak))")
+                Text("平均 \(volts(stats.average))  RMS \(volts(stats.rms))")
+            }
+            if let width = stats.highNS { Text("高脉宽 \(timeLabel(width))") }
+            if let period = stats.periodNS, let frequency = stats.frequency, let duty = stats.duty {
+                Text("周期 \(timeLabel(period))  \(frequency, specifier: "%.4g") Hz  \(duty * 100, specifier: "%.3g")%")
+            }
+        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    private func reconstructedPWM(for source: TraceSource) -> LessonSignal? {
+        for module in lab.modules where module.enabled && (module.kind == .servo || module.kind == .rgb) {
+            guard let pins = module.lesson?.pins, let index = pins.firstIndex(of: source.name),
+                  let signals = lab.lessonReadings[module.id]?.signals,
+                  signals.indices.contains(index), signals[index].mode == "TIM" else { continue }
+            return signals[index]
+        }
+        return nil
+    }
+
+    private var decodeSettings: some View {
+        Form {
+            Picker("协议", selection: $decoder) {
+                ForEach(Decoder.allCases) { Text($0.rawValue).tag($0) }
+            }
+            switch decoder {
+            case .uart:
+                decoderPicker("TX 或 RX", 0, fallback: "PA9")
+                Picker("波特率", selection: $baud) {
+                    ForEach([9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1_000_000, 2_000_000], id: \.self) { Text("\($0)").tag($0) }
+                }
+                Stepper("数据位 \(bits)", value: $bits, in: 5...8)
+                Picker("奇偶校验", selection: $parity) {
+                    ForEach(TraceParity.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Stepper("停止位 \(stops)", value: $stops, in: 1...2)
+            case .i2c:
+                decoderPicker("SCL", 0, fallback: "PB6")
+                decoderPicker("SDA", 1, fallback: "PB7")
+            case .spi:
+                decoderPicker("SCK", 0, fallback: "PA5")
+                decoderPicker("MOSI", 1, fallback: "PA7")
+                decoderPicker("MISO", 2, fallback: "PA6")
+                decoderPicker("CS", 3, fallback: "PB14")
+                Picker("SPI 模式", selection: $spiMode) {
+                    ForEach(0..<4, id: \.self) { Text("\($0)").tag($0) }
+                }
+                Toggle("MSB first", isOn: $msb)
+                Toggle("CS 高有效", isOn: $csHigh)
+            }
+            Text("GPIO 解码使用探针边沿。硬件 UART、I²C1 EEPROM 与 SPI1 NOR 的事务可通过专用探针查看。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func decoderPicker(_ label: String, _ index: Int, fallback: String) -> some View {
+        Picker(label, selection: $decoderPins[index]) {
+            Text(fallback + " · 默认").tag(nil as TraceSource?)
+            ForEach(instrument.shownSources.filter(\.isDigital)) { Text($0.name).tag(Optional($0)) }
+        }
+    }
+
+    private var annotations: [TraceAnnotation] {
+        guard instrument.face == .logic, let frame = instrument.frame else { return [] }
+        let active = instrument.shownSources
+        let transactions = Dictionary(uniqueKeysWithValues: active.filter(\.isBus).map { ($0.id, $0) })
+        var result = frame.events.compactMap { event -> TraceAnnotation? in
+            guard let source = transactions[event.source] else { return nil }
+            return TraceAnnotation(time: event.time, end: event.time, text: source.name + " " + source.busLabel(event.value))
+        }
+        func pin(_ index: Int, _ fallback: String) -> TraceSource? {
+            let selection = decoderPins[index] ?? .gpio(Pin(fallback)!)
+            return active.contains(selection) ? selection : nil
+        }
+        switch decoder {
+        case .uart:
+            if let signal = pin(0, "PA9") {
+                result += TraceDecoder.uart(frame.series(signal), baud: baud, bits: bits, parity: parity, stops: stops)
+            }
+        case .i2c:
+            if let scl = pin(0, "PB6"), let sda = pin(1, "PB7") { result += TraceDecoder.i2c(frame, scl: scl, sda: sda) }
+        case .spi:
+            if let sck = pin(0, "PA5"), let mosi = pin(1, "PA7"), let miso = pin(2, "PA6"), let cs = pin(3, "PB14") {
+                result += TraceDecoder.spi(frame, sck: sck, mosi: mosi, miso: miso, cs: cs, mode: spiMode, msbFirst: msb, activeHigh: csHigh)
+            }
+        }
+        return result.sorted { $0.time < $1.time }
+    }
+
+    private func exportPNG() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "STM32F407-waveform.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let height = max(440, instrument.shownSources.count * 28 + 48)
+        let renderer = ImageRenderer(content: makePlot(window: instrument.shownWindow).frame(width: 1060, height: CGFloat(height)))
+        renderer.scale = 2
+        do {
+            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+                throw LabFailure("无法生成 PNG。")
+            }
+            try png.write(to: url, options: .atomic)
+        } catch { instrument.report(error) }
+    }
+}

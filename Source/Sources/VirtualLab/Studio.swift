@@ -24,6 +24,9 @@ struct BoardDock: View {
                 RoundedRectangle(cornerRadius:2).fill(Studio.orange).frame(width:4,height:31)
                 VStack(alignment:.leading,spacing:3){Text("开发板").font(.title3.bold());Text("XYD-DEVB  /  STM32F407VGT6").font(.system(size:10,weight:.medium,design:.monospaced)).foregroundStyle(.white.opacity(0.65))}
                 Spacer()
+                Toggle(isOn: $model.boardProbeMode) {
+                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                }.toggleStyle(.button).help("点选板上 LED、按键或蜂鸣器添加探针")
                 Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}}
                 label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
             }.padding(.horizontal,16).padding(.vertical,13).foregroundStyle(.white).background(Studio.ink)
@@ -51,8 +54,8 @@ struct BoardDock: View {
     var duration:some View{Picker("按键时长",selection:$model.duration){Text("短按 60 ms").tag(60);Text("长按 500 ms").tag(500)}.labelsHidden().fixedSize()}
 }
 enum WorkspaceTab:String,CaseIterable,Identifiable {
-    case circuits="板载电路",modules="外接模块",serial="串口",debug="调试"
+    case circuits="板载电路",modules="外接模块",serial="串口",debug="调试",instruments="仪器"
     var id:Self{self}
-    var icon:String{switch self{case .circuits:return "cpu";case .modules:return "puzzlepiece.extension";case .serial:return "terminal";case .debug:return "waveform.path.ecg"}}
+    var icon:String{switch self{case .circuits:return "cpu";case .modules:return "puzzlepiece.extension";case .serial:return "terminal";case .debug:return "waveform.path.ecg";case .instruments:return "waveform"}}
 }
 

@@ -187,7 +187,10 @@ struct HeaderPins:View {
         if group=="J12" {Text("1 MISO · 2 MOSI · 3 SCK · 4 CS · 5 GND").font(.caption.monospaced())}
         HStack{TextField("查找引脚，例如 PC4",text:$filter);Button("采样"){let list=pins.compactMap(Pin.init);model.boardAction({try $0.pins(list)}){levels=$0}}.disabled(!model.available || model.busy)}
         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],alignment:.leading){
-            ForEach(pins.indices.filter{filter.isEmpty || pins[$0].localizedCaseInsensitiveContains(filter)},id:\.self){i in HStack{Text(String(format:"%02d",i+1)).foregroundStyle(.secondary);Text(pins[i]);Spacer();Text(levels[pins[i]].map{$0 ? "H":"L"} ?? "").foregroundStyle(Studio.accent)}.font(.caption.monospaced()).padding(4)}
+            ForEach(pins.indices.filter{filter.isEmpty || pins[$0].localizedCaseInsensitiveContains(filter)},id:\.self){i in HStack{Text(String(format:"%02d",i+1)).foregroundStyle(.secondary);Text(pins[i]);Spacer();if let pin=Pin(pins[i]) {
+                    Button { model.probe(pin) } label: { Image(systemName: "plus.circle") }
+                        .buttonStyle(.borderless).help("将 \(pin) 添加到仪器")
+                };Text(levels[pins[i]].map{$0 ? "H":"L"} ?? "").foregroundStyle(Studio.accent)}.font(.caption.monospaced()).padding(4)}
         }
     }}
 }

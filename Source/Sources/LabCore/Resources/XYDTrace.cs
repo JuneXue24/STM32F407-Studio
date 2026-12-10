@@ -1,0 +1,279 @@
+using System;
+using System.Globalization;
+using System.IO;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Time;
+
+namespace Antmicro.Renode.Peripherals.Lab
+{
+    // Sources 0–127 are GPIO, 128–255 are analog model inputs, 256+ are bus events.
+    public sealed class XYDTrace : IPeripheral, IGPIOReceiver
+    {
+        public XYDTrace(IMachine machine)
+        {
+            this.machine = machine;
+            outputPath = Path.Combine(Environment.GetEnvironmentVariable("XYD_SESSION_ROOT")
+                ?? throw new InvalidOperationException("Trace requires a private session directory."), "trace.bin");
+            Array.Fill(levels, Unknown, 128, levels.Length - 128);
+        }
+
+        public void OnGPIO(int number, bool value) => Record(number, value ? 1 : 0);
+        public void Analog(int pin, int millivolts) => Record(128 + pin, millivolts);
+        public void Bus(int source, int value) => Record(source, value);
+
+        // All acquisition settings travel in one Monitor command and take effect together.
+        public void Arm(string settings)
+        {
+            var fields = settings.Split(':');
+            var sources = Array.ConvertAll(fields[0].Split(','), int.Parse);
+            var requested = int.Parse(fields[1]);
+            var mask = new bool[levels.Length];
+            foreach(var source in sources) mask[source] = true;
+            var now = Now(false);
+            lock(gate)
+            {
+                if(ring.Length != requested) ring = new TraceEvent[requested];
+                Array.Copy(levels, baseline, levels.Length);
+                enabled = mask;
+                mode = int.Parse(fields[2]);
+                kind = int.Parse(fields[3]);
+                triggerSource = int.Parse(fields[4]);
+                threshold = int.Parse(fields[5]);
+                secondary = int.Parse(fields[6]);
+                window = long.Parse(fields[7]);
+                pre = window * int.Parse(fields[8]) / 100;
+                first = count = 0;
+                overwritten = 0;
+                triggered = pulseStart = -1;
+                armedAt = availableFrom = lastTime = now;
+                state = Armed;
+            }
+        }
+
+        public void Rearm()
+        {
+            var now = Now(false);
+            lock(gate)
+            {
+                if(state != Complete || mode == 2) return;
+                Array.Copy(levels, baseline, levels.Length);
+                first = count = 0;
+                overwritten = 0;
+                triggered = pulseStart = -1;
+                armedAt = availableFrom = lastTime = now;
+                state = Armed;
+            }
+        }
+
+        public void Stop()
+        {
+            var now = Now(false);
+            lock(gate)
+            {
+                if(state != Idle && state != Complete)
+                {
+                    stopTime = Math.Max(now, lastTime);
+                    state = Complete;
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                state = Idle;
+                first = count = 0;
+                Array.Clear(levels, 0, 128);
+                Array.Fill(levels, Unknown, 128, levels.Length - 128);
+            }
+        }
+
+        // Write packed batches to the session directory instead of printing edges into the Monitor transcript.
+        // A zero limit exports the complete time window after Stop/Single has frozen it.
+        public string Snapshot(int limit)
+        {
+            var now = Now(false);
+            lock(gate)
+            {
+                if(state == Idle) return "TRACE_IDLE";
+                now = Math.Max(now, lastTime);
+                FinishIfDue(now);
+                if(limit == 0 && state != Complete) return "TRACE_BUSY";
+                var end = state == Complete ? stopTime : now;
+                var start = Math.Max(armedAt, triggered < 0 ? end - window : triggered - pre);
+                var lower = LowerBound(start);
+                var upper = LowerBound(end + 1);
+                var missing = Math.Max(0, upper - lower - limit);
+                if(limit > 0 && missing > 0)
+                {
+                    // Keep the trigger in view when possible and report the clipped display.
+                    lower = triggered < 0 ? upper - limit : Math.Max(lower, LowerBound(triggered) - limit / 2);
+                    upper = Math.Min(upper, lower + limit);
+                    start = At(lower).Time;
+                    end = At(upper - 1).Time;
+                }
+                var initial = (int[])baseline.Clone();
+                var found = new bool[baseline.Length];
+                var outstanding = 0;
+                for(var i = 0; i < enabled.Length; i++) if(enabled[i] && i < 256) outstanding++;
+                for(var i = lower - 1; i >= 0 && outstanding > 0; i--)
+                {
+                    var item = At(i);
+                    if(item.Source >= 256 || found[item.Source]) continue;
+                    initial[item.Source] = item.Value;
+                    found[item.Source] = true;
+                    outstanding--;
+                }
+
+                using(var stream = new FileStream(outputPath, FileMode.Create, FileAccess.Write))
+                using(var writer = new BinaryWriter(stream))
+                {
+                    writer.Write(1);
+                    writer.Write(state);
+                    writer.Write(start);
+                    writer.Write(end);
+                    writer.Write(triggered);
+                    writer.Write(overwritten);
+                    writer.Write(availableFrom);
+                    writer.Write(limit == 0 ? 0 : missing);
+                    writer.Write(upper - lower);
+                    foreach(var value in initial) writer.Write(value);
+                    for(var i = lower; i < upper; i++)
+                    {
+                        var item = At(i);
+                        writer.Write(item.Time);
+                        writer.Write(item.Source);
+                        writer.Write(item.Value);
+                    }
+                }
+                return "TRACE_READY";
+            }
+        }
+
+        private void Record(int source, int value)
+        {
+            // Unselected lines still maintain their current level for the next Arm.
+            lock(gate)
+            {
+                if(source < 256 && levels[source] == value) return;
+                if(state == Idle || state == Complete || !enabled[source])
+                {
+                    if(source < 256) levels[source] = value;
+                    return;
+                }
+            }
+            // SyncTime may dispatch another peripheral event on this thread.
+            var now = Now(true);
+            lock(gate)
+            {
+                var previous = levels[source];
+                if(source < 256) levels[source] = value;
+                if(state == Idle || state == Complete || !enabled[source]) return;
+                now = Math.Max(now, lastTime);
+                FinishIfDue(now);
+                if(state == Complete) return;
+                lastTime = now;
+                if(count == ring.Length)
+                {
+                    var oldest = ring[first];
+                    baseline[oldest.Source] = oldest.Value;
+                    availableFrom = oldest.Time;
+                    overwritten++;
+                    first = (first + 1) % ring.Length;
+                    count--;
+                }
+                ring[(first + count++) % ring.Length] = new TraceEvent(now, source, value);
+                if(state == Armed && Match(source, previous, value, now))
+                {
+                    triggered = now;
+                    state = Triggered;
+                }
+            }
+        }
+
+        private bool Match(int source, int previous, int value, long now)
+        {
+            if(kind == 6)
+            {
+                if(source != triggerSource && source != secondary) return false;
+                var mask = (levels[triggerSource] << 1) | levels[secondary];
+                var before = source == triggerSource ? (previous << 1) | levels[secondary] : (levels[triggerSource] << 1) | previous;
+                return mask == threshold && before != mask;
+            }
+            if(source != triggerSource) return false;
+            switch(kind)
+            {
+                case 1: return previous == 0 && value == 1;
+                case 2: return previous == 1 && value == 0;
+                case 3: return previous != Unknown && previous != value;
+                case 4: return previous != Unknown && (previous < threshold) != (value < threshold);
+                case 5:
+                    if(value == 1) { pulseStart = now; return false; }
+                    var matches = pulseStart >= 0 && now - pulseStart >= threshold;
+                    pulseStart = -1;
+                    return matches;
+                case 7:
+                    if(source == 260 && (value & 0x100) != 0) return ((value & 0xff) >> 1) == threshold;
+                    if(source == 261) return (value & 0x400) != 0 && ((value >> 12) & 0xff) == threshold;
+                    return (value & 0xff) == threshold;
+                default: return false;
+            }
+        }
+
+        private void FinishIfDue(long now)
+        {
+            if(state == Triggered && now > triggered + window - pre)
+            {
+                stopTime = triggered + window - pre;
+                state = Complete;
+            }
+        }
+
+        private long Now(bool synchronize)
+        {
+            if(synchronize && !syncing && machine.SystemBus.TryGetCurrentCPU(out ICPU cpu))
+            {
+                syncing = true;
+                try { cpu.SyncTime(); }
+                finally { syncing = false; }
+            }
+            return (long)machine.ClockSource.CurrentValue.TotalNanoseconds;
+        }
+
+        private TraceEvent At(int offset) => ring[(first + offset) % ring.Length];
+
+        private int LowerBound(long time)
+        {
+            var low = 0;
+            var high = count;
+            while(low < high)
+            {
+                var middle = low + (high - low) / 2;
+                if(At(middle).Time < time) low = middle + 1;
+                else high = middle;
+            }
+            return low;
+        }
+
+        private readonly struct TraceEvent
+        {
+            public TraceEvent(long time, int source, int value) { Time = time; Source = source; Value = value; }
+            public readonly long Time;
+            public readonly int Source, Value;
+        }
+
+        private const int Unknown = int.MinValue;
+        private const int Idle = 0, Armed = 1, Triggered = 2, Complete = 3;
+        private readonly IMachine machine;
+        private readonly string outputPath;
+        private readonly object gate = new object();
+        private readonly int[] levels = new int[264], baseline = new int[264];
+        private bool[] enabled = new bool[264];
+        private TraceEvent[] ring = Array.Empty<TraceEvent>();
+        private int first, count, state, mode, kind, triggerSource, secondary, threshold;
+        private long overwritten, lastTime, stopTime, armedAt, availableFrom, triggered, window, pre, pulseStart;
+        [ThreadStatic] private static bool syncing;
+    }
+}
