@@ -1,0 +1,44 @@
+name: Publish the verified STM32F407 Studio v0.7.0 package
+on:
+  push:
+    branches: ['release/v0.7.0']
+    paths: ['.github/workflows/publish-verified-v070.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      VERIFIED_RUN: '48455089235'
+      VERSION_COMMIT: 'fbbaf7cb2c7d1b3a797de524ad01b78e947e34c5'
+    steps:
+      - name: Verify the source run and revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN"
+          test "$(gh api "$api" --jq .head_sha)" = "$VERSION_COMMIT"
+          test "$(gh api "$api" --jq .conclusion)" = success
+      - uses: actions/download-artifact@v4
+        with:
+          name: STM32F407-Studio-0.7.0-Mac
+          run-id: ${{ env.VERIFIED_RUN }}
+          github-token: ${{ github.token }}
+      - name: Publish the verified Mac package and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check STM32F407-Studio-0.7.0-Mac.sha256
+          unzip -tq STM32F407-Studio-0.7.0-Mac.zip
+          if gh release view v0.7.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release view v0.7.0 --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
+          gh release create v0.7.0 --repo "$GITHUB_REPOSITORY" --target "$VERSION_COMMIT" \
+            --title "STM32F407 Studio v0.7.0" \
+            --notes "新增四通道虚拟示波器、16 通道逻辑分析仪、触发、协议解码和波形导出。Apple Silicon 构建通过 Renode 1.17.1 的 102 项自动化检查。" \
+            STM32F407-Studio-0.7.0-Mac.zip STM32F407-Studio-0.7.0-Mac.sha256
+          gh release view v0.7.0 --repo "$GITHUB_REPOSITORY" --json url,assets
