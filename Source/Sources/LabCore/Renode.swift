@@ -119,6 +119,11 @@ final class RenodeMonitor {
         var environment = ProcessInfo.processInfo.environment
         environment["CFFIXED_USER_HOME"] = directory.path
         environment["XYD_SESSION_ROOT"] = directory.path
+        // Renode compiles the peripheral sources into temporary DLLs.
+        // Isolate them across app instances and CLI checks.
+        environment["TMPDIR"] = directory.path
+        environment["TMP"] = directory.path
+        environment["TEMP"] = directory.path
         environment["TERM"] = "dumb"
         process.environment = environment
 

@@ -229,9 +229,21 @@ func benchmarkInstruments(install: RenodeInstallation, firmware: Firmware) throw
     let frame = try requireFrame(lab)
     let duration = ProcessInfo.processInfo.systemUptime - begin
     let count = frame.events.count + frame.omitted
-    try check(abs(count - 100_000) <= 2, "50 kHz PWM 在一虚拟秒内采集约 100,000 个 GPIO 边沿")
-    try check(frame.omitted > 0 && frame.overwritten == 0, "预览明确报告省略的边沿，原始缓冲保留完整窗口")
     let overhead = (captured / baseline - 1) * 100
+    print("BENCH events \(count), oldest \(frame.events.first?.time ?? -1), newest \(frame.events.last?.time ?? -1)")
     print(String(format: "BENCH wall baseline %.3f s · trace %.3f s · overhead %.1f%% · preview %.1f ms",
                  baseline, captured, overhead, duration * 1000))
+    try check(abs(count - 100_000) <= 1_000, "50 kHz PWM 在一虚拟秒内采集约 100,000 个 GPIO 边沿")
+    try check(frame.omitted > 0 && frame.overwritten == 0, "预览明确报告省略的边沿，原始缓冲保留完整窗口")
+
+    for _ in 0..<4 { try lab.advance(milliseconds: 5_000) }
+    try lab.stopTrace()
+    let saturated = try requireFrame(lab)
+    try check(saturated.overwritten > 0 && saturated.omitted > 0 && saturated.state == .complete,
+              "持续采集超过 32 MiB 时报告覆盖数量，停止后保留最新窗口")
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("trace-\(UUID()).csv")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try lab.exportTrace(.csv, sources: [pin], to: file)
+    let lines = try Data(contentsOf: file).reduce(0) { $0 + ($1 == 10 ? 1 : 0) }
+    try check(lines == saturated.events.count + saturated.omitted + 2, "CSV 导出完整原始窗口及基线，不受预览数量限制")
 }

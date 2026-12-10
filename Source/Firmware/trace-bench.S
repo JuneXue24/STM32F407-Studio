@@ -19,11 +19,11 @@ vectors:
 reset:
     store 0x40023830, 8
     store 0x40023840, 4
-    @ PD12 delivers TIM4_CH1, 50 kHz from Renode's default timer clock of 10 MHz.
+    @ PD12 delivers 50 kHz using the TIM4 reload limit of the 1.17.1 Renode model.
     store 0x40020c00, 0x02000000
     store 0x40020c24, 0x00020000
     store 0x40000828, 0
-    store 0x4000082c, 199
+    store 0x4000082c, 200
     store 0x40000834, 100
     store 0x40000818, 0x68
     store 0x40000820, 1

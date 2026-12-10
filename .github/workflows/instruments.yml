@@ -17,6 +17,20 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
+      - name: Smoke test the native app process
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/studio/STM32 Virtual Lab.app"
+          "$app/Contents/MacOS/STM32VirtualLab" >"$RUNNER_TEMP/studio-launch.log" 2>&1 &
+          studio_pid=$!
+          sleep 4
+          if ! kill -0 "$studio_pid"; then
+            cat "$RUNNER_TEMP/studio-launch.log"
+            exit 1
+          fi
+          kill "$studio_pid"
+          wait "$studio_pid" || true
       - name: Mount Renode 1.17.1 and test instrument captures
         shell: bash
         run: |
@@ -44,7 +58,7 @@ jobs:
           cp README.md 使用说明.md AGENTS.md "$dist/"
           cp -R Modules "$dist/"
           mkdir "$dist/Source"
-          git ls-files -z Source | tar --null -T - -cf "$RUNNER_TEMP/source.tar"
+          git ls-files -z Source | tar -cf "$RUNNER_TEMP/source.tar" --null -T -
           tar -xf "$RUNNER_TEMP/source.tar" -C "$dist"
           python3 Source/Model/build.py "$dist/BoardModel"
           cd "$RUNNER_TEMP"
