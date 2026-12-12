@@ -117,6 +117,7 @@ private struct Workbench: View {
         .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
         .task { await checkWorkspace(model, open: openWindow) }
         .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
+        .onChange(of: model.registerFocus) { _, _ in detail = .registers }
         .onChange(of: model.adcFocus) { _, _ in detail = .adc }
         .onChange(of: model.irqFocus) { _, _ in detail = .irq }
         .onChange(of: model.instrumentFocus) { _, _ in model.select(.instruments) }

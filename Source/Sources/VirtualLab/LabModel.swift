@@ -41,8 +41,17 @@ final class LabModel: ObservableObject {
     @Published var state = State.empty
     @Published var firmware: Firmware?
     @Published private(set) var snapshot: BoardSnapshot?
-    @Published var changedRegisters = Set<UInt32>()
-    @Published private(set) var registers: [UInt32: UInt32] = [:]
+    @Published private(set) var history = RegisterHistory()
+    var registers: [UInt32: UInt32] { history.values }
+    var changedRegisters: Set<UInt32> { history.changed }
+    var watchedRegister: Register?
+    @Published var registerPin: Pin?
+    @Published var registerFocus = 0
+    func locateRegister(_ pin: Pin) {
+        registerPin = pin
+        select(.debug)
+        registerFocus += 1
+    }
     @Published var adcFocus = 0
     @Published var irqFocus = 0
     @Published var serialDock = false
@@ -263,7 +272,7 @@ final class LabModel: ObservableObject {
             analogLevels = [:]
             waves = [:]
             snapshot = nil
-            registers = [:]
+            history = RegisterHistory()
             syncSound()
             record("已停止。")
         }
@@ -380,13 +389,7 @@ final class LabModel: ObservableObject {
                 }
                 if let next = result.0 { state = next }
                 accept(result.1)
-                if !capture.isEmpty {
-                    changedRegisters = Set(result.2.compactMap { key, value in
-                        if let old = registers[key], old != value { return key }
-                        return nil
-                    })
-                }
-                registers.merge(result.2) { _, updated in updated }
+                if !result.2.isEmpty { history.record(result.2) }
                 onSuccess?()
                 errorText = nil
             } catch {
@@ -401,6 +404,7 @@ final class LabModel: ObservableObject {
         guard available, !busy, !polling else { return }
         polling = true
         count += 1
+        let watched = watchedRegister
         let refreshClocks = count % 8 == 1 && (workspace.inspector || page == .debug)
         let refreshLessons = page == .modules || page == .instruments || instruments.visible > 0
         Task {
@@ -408,7 +412,10 @@ final class LabModel: ObservableObject {
             do {
                 let result = try await worker.run(priority: .normal) { session -> (BoardSnapshot, [UInt32: UInt32], String,[UUID:LessonReading])? in
                     guard let session else { return nil }
-                    let registers = refreshClocks ? Register.all.filter { [0x40023804, 0x40023808].contains($0.address) } : []
+                    var registers = refreshClocks ? Register.all.filter { [0x40023804, 0x40023808].contains($0.address) } : []
+                    if let watched, !registers.contains(where: { $0.address == watched.address }) {
+                        registers.append(watched)
+                    }
                     return (try session.snapshot(), try session.read(registers), session.log, refreshLessons ? try session.lessonReadings() : [:])
                 }
                 guard let result, available, !busy else {
@@ -418,7 +425,7 @@ final class LabModel: ObservableObject {
                 }
                 accept(result.0)
                 if !result.3.isEmpty {lessonReadings=result.3}
-                registers.merge(result.1) { _, updated in updated }
+                if !result.1.isEmpty { history.record(result.1) }
                 if result.2 != diagnostic {
                     let new = result.2.hasPrefix(diagnostic) ? result.2.dropFirst(diagnostic.count) : Substring(result.2)
                     for line in new.split(whereSeparator: \.isNewline).suffix(12) { record(String(line)) }
@@ -453,8 +460,7 @@ final class LabModel: ObservableObject {
     func clearSnapshots() {
         instruments.clear()
         snapshot = nil
-        registers = [:]
-        changedRegisters = []
+        history = RegisterHistory()
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:];waves=[:]
         frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()
         diagnostic = ""

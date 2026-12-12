@@ -67,6 +67,11 @@ struct BoardSceneView: NSViewRepresentable {
                 }
                 return
             }
+            if let name = event["registerPin"] as? String, let pin = Pin(name),
+               model.jumperModule?.assignments.contains(where: { $0.pin == pin }) == true {
+                model.locateRegister(pin)
+                return
+            }
             if let name = event["inspect"] as? String, let pin = Pin(name),
                let serial = event["serial"] as? Int {
                 Task { [weak self] in

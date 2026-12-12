@@ -41,6 +41,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(await waitUntil { model.checkedWires == "R=PD12,G=PD13,B=PD14" }, "杜邦线断开后回到已接入模块")
     model.showJumpers = false
     check(await waitUntil { model.checkedWires.isEmpty }, "关闭杜邦线")
+    model.locateRegister(Pin("PD12")!)
+    check(await waitUntil { model.watchedRegister?.address == 0x40020c00 }, "PD12 联动 GPIOD_MODER")
+    model.locateRegister(Pin("PB10")!)
+    check(await waitUntil { model.watchedRegister?.address == 0x40020400 }, "PB10 切换 GPIOB_MODER")
+    model.select(.modules)
+    check(await waitUntil { model.watchedRegister == nil }, "离开寄存器页停止跟踪")
     model.modules = originalModules
     model.selectedModule = previousSelection
     for item in Example.allCases {

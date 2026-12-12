@@ -110,11 +110,21 @@ enum BoardOverlay {
           if(t)hover(t.px,t.py);
         }
       }
-      canvas.parentElement.addEventListener('pointermove',e=>{
-        if(!leads.length||e.buttons)return;
+      function socket(e){
+        if(!leads.length)return -1;
         const [x,y]=local(e),[w,h]=size(),width=Math.min(104,w/leads.length);
         const i=Math.floor((x-w/2)/width+leads.length/2);
-        pickLead(y>=h && i>=0 && i<leads.length?i:-1);
+        return y>=h && y<h+strip && i>=0 && i<leads.length?i:-1;
+      }
+      canvas.parentElement.addEventListener('click',e=>{
+        const i=socket(e);
+        if(i>=0)host.postMessage({registerPin:leads[i][1]});
+      });
+      canvas.parentElement.addEventListener('pointermove',e=>{
+        if(e.buttons)return;
+        const i=socket(e);
+        canvas.parentElement.style.cursor=i>=0?'pointer':'';
+        pickLead(i);
       },true);
       canvas.parentElement.addEventListener('pointerleave',()=>pickLead(-1));
       function labels() {

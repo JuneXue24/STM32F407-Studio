@@ -63,3 +63,7 @@ XYDADCRequest 在 Stream0 和 Stream4 间单选，调试不读 ADC_DR。dma4-dem
 ## 0.9.4 Build 18
 
 BoardDock 的杜邦线模式复用 ModuleSpec.assignments 和 P1/P2 的投影，按 UUID 选择单个已启用模块，不改变仿真接线。WorkspaceCheck 覆盖 RGB、背面切换 PWM、移除模块与关闭图层。
+
+## 0.9.5 Build 19
+
+杜邦线常驻顶部工具栏，状态栏使用 Info.plist 的版本与构建号。RegisterHistory 按地址保留变化，额外轮询只读当前跟踪的 Register.all 条目。WorkspaceCheck 验证 PD12、PB10 定位和离开页面停止跟踪。

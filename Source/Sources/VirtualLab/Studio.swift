@@ -19,6 +19,9 @@ struct BoardDock: View {
                     Toggle("显示排针名称（悬停查看状态）", isOn: $model.showPins)
                     Toggle("高亮已接线引脚", isOn: $model.highlightPins)
                 } label: { Label("视角", systemImage: "cube") }.fixedSize()
+                Toggle("杜邦线", isOn: $model.showJumpers)
+                    .toggleStyle(.button).controlSize(.small)
+                    .help("点模块名切换连线，点信号名查看寄存器")
                 Spacer()
                 Toggle(isOn: $model.boardProbeMode) {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
@@ -26,12 +29,14 @@ struct BoardDock: View {
                 Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}} label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
             }.padding(8).studioGlass().padding(8)
             BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
-            if model.modules.contains(where:{$0.enabled}) {
+            if model.showJumpers && model.jumperModule == nil {
+                Button("前往「我的模块」接入模块") {
+                    model.select(.modules)
+                    if detached { openWindow(id: "workbench") }
+                }.padding(.vertical, 6)
+            } else if model.modules.contains(where:{$0.enabled}) {
                 HStack(spacing: 8) {
-                    Toggle("杜邦线", isOn: $model.showJumpers)
-                        .toggleStyle(.button).controlSize(.small)
-                        .help("开启后点模块名切换信号线，关闭后点模块名定位模块")
-                    Divider().frame(height: 16)
+                    Text(model.showJumpers ? "切换连线" : "已接入").font(.caption).foregroundStyle(.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 7) {
                             ForEach(model.modules.filter(\.enabled)) { module in

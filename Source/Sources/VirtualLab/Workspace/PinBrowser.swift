@@ -55,6 +55,8 @@ struct PinBrowser: View {
                     if let owner = model.modules.first(where: { $0.enabled && $0.assignments.contains { $0.pin == pin } }) {
                         Button { model.selectedModule = owner.id; model.moduleFocus += 1 } label: { Image(systemName: "arrow.up.right") }.help("定位到 \(owner.name)")
                     }
+                    Button { model.locateRegister(pin) } label: { Image(systemName: "memorychip") }
+                        .help("查看 \(pin) 的 GPIO 寄存器")
                     Button { model.probe(pin) } label: { Image(systemName: "plus.circle") }.help("添加探针")
                 }.buttonStyle(.borderless).padding(.vertical, 4)
             }

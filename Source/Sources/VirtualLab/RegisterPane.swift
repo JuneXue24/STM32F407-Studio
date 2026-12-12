@@ -11,6 +11,9 @@ struct RegisterPane: View {
         @Published var selected: UInt32?
     }
     @AppStorage("registerFavorites") private var favorites = ""
+    @State private var tracking = false
+    @State private var showingHistory = false
+    @State private var pin: Pin?
     @State private var binary = false
     private var stars: Set<String> { Set(favorites.split(separator: ",").map(String.init)) }
     private let groups = ["收藏", "TIM1","TIM2","TIM3","TIM4","TIM5","TIM6","TIM7","TIM8","GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "ADC1", "ADC_COMMON", "SDIO", "RTC", "USBFS"]
@@ -57,13 +60,31 @@ struct RegisterPane: View {
             .listStyle(.plain)
             if let selected = fields.selected, let register = Register.all.first(where: { $0.address == selected }) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(register.description).font(.caption)
+                    HStack {
+                        Text(register.description).font(.caption)
+                        Spacer()
+                        Toggle("跟踪", isOn: $tracking).toggleStyle(.button)
+                            .help("按工作区刷新周期读取当前寄存器")
+                        Button("历史") { showingHistory = true }
+                            .popover(isPresented: $showingHistory) {
+                                RegisterChanges(name: register.name, entries: model.history.changes[selected] ?? [])
+                            }
+                    }.controlSize(.small)
+                    if let pin, let range = pin.field(at: selected) {
+                        Text(fieldLabel(pin, range, model.registers[selected]))
+                            .font(.caption.monospaced()).foregroundStyle(Studio.accent)
+                    }
                     if let value = model.registers[selected] {
                         HStack(spacing: 1) {
                             ForEach(0..<32, id: \.self) { i in
                                 let bit = 31 - i
                                 Text(String((value >> bit) & 1)).frame(maxWidth: .infinity)
                                     .background((value >> bit) & 1 == 1 ? Studio.accent.opacity(0.24) : Color.clear)
+                                    .overlay {
+                                        if pin?.field(at: selected)?.contains(bit) == true {
+                                            Rectangle().strokeBorder(Studio.accent, lineWidth: 1)
+                                        }
+                                    }
                                     .help("位 \(bit)")
                             }
                         }.font(.caption.monospaced())
@@ -80,5 +101,69 @@ struct RegisterPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
+        .onChange(of: model.registerFocus, initial: true) { _, _ in
+            guard let target = model.registerPin else { return }
+            model.registerPin = nil
+            fields.search = ""
+            fields.group = "GPIO" + target.port
+            pin = target
+            fields.selected = target.gpioBase
+            tracking = true
+            updateWatch()
+        }
+        .onChange(of: fields.selected) { _, _ in updateWatch() }
+        .onChange(of: tracking) { _, _ in updateWatch() }
+        .onChange(of: rows.map(\.address)) { _, addresses in
+            if let selected = fields.selected, !addresses.contains(selected) { fields.selected = nil }
+        }
+        .onDisappear { model.watchedRegister = nil }
+        .onAppear { updateWatch() }
+    }
+
+    private func updateWatch() {
+        model.watchedRegister = tracking ? rows.first { $0.address == fields.selected } : nil
+    }
+
+    private func fieldLabel(_ pin: Pin, _ range: Range<Int>, _ word: UInt32?) -> String {
+        let bits = range.count == 1 ? "\(range.lowerBound)" : "\(range.upperBound - 1):\(range.lowerBound)"
+        let title = "\(pin) · 位 [\(bits)]"
+        guard let word else { return title }
+        let value = (word >> range.lowerBound) & ((UInt32(1) << range.count) - 1)
+        let mode = fields.selected == pin.gpioBase ? " · " + ["输入","输出","复用","模拟"][Int(value)] : ""
+        return "\(title) = \(value)" + mode
+    }
+}
+
+private struct RegisterChanges: View {
+    let name: String
+    let entries: [RegisterChange]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(name) · 变化历史").font(.headline)
+            Text("最近 32 次变化 · 本机采样时间 · 采样间的短脉冲可能遗漏")
+                .font(.caption).foregroundStyle(.secondary)
+            if entries.isEmpty {
+                Text("尚未观察到变化。开启跟踪或手动刷新后再比较。")
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(entries.indices, id: \.self) { i in
+                            let entry = entries[i]
+                            HStack {
+                                Text(entry.time, style: .time)
+                                Spacer()
+                                Text(hex(entry.before) + " → " + hex(entry.after))
+                            }
+                            Text("变化位 " + changedBits(entry.mask)).foregroundStyle(Studio.accent)
+                            Divider()
+                        }
+                    }.font(.caption.monospaced()).textSelection(.enabled)
+                }.frame(height: 230)
+            }
+        }.padding().frame(width: 388)
+    }
+
+    private func changedBits(_ mask: UInt32) -> String {
+        (0..<32).filter { mask & (UInt32(1) << $0) != 0 }.map { String($0) }.joined(separator: ", ")
     }
 }

@@ -108,6 +108,9 @@ struct StudioStatus: View {
             Text(model.state.rawValue)
             if model.busy { ProgressView().controlSize(.mini) }
             Spacer()
+            Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发版")
+                 + " (" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–") + ")")
+                .foregroundStyle(.secondary)
             Text(model.lessonClock.rawValue)
             Divider().frame(height: 12)
             Label(instrument.collecting ? "采集中" : instrument.frame == nil ? "未采集" : "波形已保留", systemImage: "waveform")
