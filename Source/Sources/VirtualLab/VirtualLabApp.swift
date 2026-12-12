@@ -79,7 +79,7 @@ private struct Workbench: View {
     @Environment(\.openWindow) private var openWindow
 
     enum Detail: String, CaseIterable, Identifiable {
-        case registers = "寄存器", clocks = "时钟", firmware = "固件", log = "日志"
+        case registers = "寄存器", adc = "ADC/DMA", irq = "中断", clocks = "时钟", firmware = "固件", log = "日志"
         var id: String { rawValue }
     }
 
@@ -117,6 +117,7 @@ private struct Workbench: View {
         .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
         .task { await checkWorkspace(model, open: openWindow) }
         .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
+        .onChange(of: model.adcFocus) { _, _ in detail = .adc }
         .onChange(of: model.instrumentFocus) { _, _ in model.select(.instruments) }
         .onChange(of: model.circuitFocus) { _, _ in model.select(.circuits) }
         .onChange(of: model.moduleFocus) { _, _ in model.select(.modules) }
@@ -191,6 +192,8 @@ private struct Workbench: View {
             Divider()
             switch detail {
             case .registers: RegisterPane(model: model)
+            case .adc: DiagnosticsPane(model: model, interrupts: false)
+            case .irq: DiagnosticsPane(model: model, interrupts: true)
             case .clocks: clocks
             case .firmware: firmware
             case .log: log

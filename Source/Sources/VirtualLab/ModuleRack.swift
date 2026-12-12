@@ -238,6 +238,9 @@ private struct InputControls: View {
     let module: ModuleSpec
     @State private var count = 1
     @State private var duration = 100
+    @State private var width = 3
+    @State private var gap = 7
+    @State private var pulses = 3
 
     private var title: String {
         switch module.kind {
@@ -256,6 +259,24 @@ private struct InputControls: View {
                 Toggle(title, isOn: Binding(get: { active }, set: { model.setInput(module, active: $0) }))
                 Spacer()
                 Text(model.available ? (high ? "高电平" : "低电平") : "未加载").font(.caption.monospaced())
+            }
+            if module.kind == .digitalInput, let pin = Pin(module.pin) {
+                DisclosureGroup("脉冲发生器") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Stepper("有效时长 \(width) ms", value: $width, in: 1...1000)
+                        Stepper("间隔 \(gap) ms", value: $gap, in: 1...1000)
+                        Stepper("脉冲数 \(pulses)", value: $pulses, in: 1...20)
+                        Text(String(format: "%.2f Hz · 高电平 %.1f%% · 共 %d ms", 1000.0 / Double(width + gap),
+                                    100.0 * Double(module.activeHigh ? width : gap) / Double(width + gap),
+                                    (width + gap) * pulses)).font(.caption.monospaced())
+                        Button("发送脉冲到 " + pin.description) {
+                            let w = width, g = gap, n = pulses, idle = !module.activeHigh
+                            model.boardAction({ try $0.generatePulseTrain(pin: pin, idleHigh: idle, widthMS: w, gapMS: g, count: n) }) {}
+                        }.disabled(active || (width + gap) * pulses > 10000)
+                        Text(active ? "请先关闭激活输入。" : "暂停时也会推进虚拟时间，最长 10 秒。结束后返回空闲电平。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.padding(.top, 6)
+                }
             }
             if module.kind == .infraredSensor {
                 HStack {

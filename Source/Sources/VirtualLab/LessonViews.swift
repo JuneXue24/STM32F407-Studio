@@ -161,7 +161,7 @@ struct LessonCard:View {
 
 
 
-private struct AnalogInputCard: View {
+struct AnalogInputCard: View {
     @ObservedObject var model: LabModel
     let module: ModuleSpec
     let config: LessonConfiguration

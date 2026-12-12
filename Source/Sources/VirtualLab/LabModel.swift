@@ -43,6 +43,7 @@ final class LabModel: ObservableObject {
     @Published private(set) var snapshot: BoardSnapshot?
     @Published var changedRegisters = Set<UInt32>()
     @Published private(set) var registers: [UInt32: UInt32] = [:]
+    @Published var adcFocus = 0
     @Published var serialDock = false
     @Published var terminals = [SerialFields(), SerialFields()]
     var lastWorkspaceTab = WorkspaceTab.modules

@@ -11,7 +11,7 @@ enum AnalysisPreset: String, CaseIterable {
         case .exti: return .encoder
         case .pwm: return .servo
         case .ranging: return .ranging
-        case .analog: return .analog
+        case .analog, .dma: return .analog
         case .serial: return .uart
         case .i2c: return .eeprom
         case .spi: return .spi
