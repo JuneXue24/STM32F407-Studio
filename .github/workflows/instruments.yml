@@ -27,11 +27,11 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
+      - name: Check native workspace, WebKit and windows in both appearances
+        run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Run Swift unit tests
         working-directory: Source
         run: swift test -c release
-      - name: Check native workspace, WebKit and windows in both appearances
-        run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Mount Renode 1.17.1 and test instrument captures
         shell: bash
         run: |

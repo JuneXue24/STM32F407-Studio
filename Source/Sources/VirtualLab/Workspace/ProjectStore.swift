@@ -59,9 +59,15 @@ extension LabModel {
 
     private func canSwitch() -> Bool {
         guard !busy, !available else { report(LabFailure("请先停止仿真，再切换实验。")); return false }
-        guard projectURL != nil || !notes.isEmpty else { return true }
+        guard recoveryError == nil else { select(.modules); return false }
+        return confirmChanges()
+    }
+
+    func confirmChanges() -> Bool {
+        if projectURL == nil && notes.isEmpty { return true }
+        if let lastSaved, lastSaved == signature() { return true }
         let alert = NSAlert()
-        alert.messageText = "切换实验前保存当前配置和备注？"
+        alert.messageText = "是否保存当前实验的配置和备注？"
         alert.addButton(withTitle: "保存")
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "不保存")
@@ -77,6 +83,7 @@ extension LabModel {
         var project = ProjectDocument()
         project.modules = modules.map { var m = $0; m.enabled = false; return m }
         project.workspace.layout = WorkspaceLayout(rawValue: UserDefaults.standard.string(forKey: "defaultLayout") ?? "") ?? .linked
+        if project.workspace.layout == .focus { project.workspace.page = WorkspaceTab.instruments.rawValue }
         project.manifest.clock = lessonClock.rawValue
         let buffer = UserDefaults.standard.integer(forKey: "buffer")
         if [32, 64, 128].contains(buffer) {
@@ -112,6 +119,30 @@ extension LabModel {
         guard !busy, recoveryError == nil else { return false }
         guard let url = (asCopy ? nil : projectURL) ?? destination() else { return false }
         if available && url != projectURL { report(LabFailure("请先停止仿真，再切换工程存储目录。")); return false }
+        let doc = currentDocument()
+        do {
+            try doc.write(to: url, embed: embedFirmware)
+            projectURL = url
+            lastSaved = signature()
+            remember(url)
+            dismissError()
+            return true
+        } catch { report(error); return false }
+    }
+
+    private func signature() -> Data? {
+        let doc = currentDocument()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        do {
+            return try encoder.encode([encoder.encode(doc.modules), encoder.encode(doc.workspace),
+                                       encoder.encode(doc.manifest), encoder.encode(doc.instruments),
+                                       encoder.encode(doc.notes), encoder.encode(doc.firmware?.sha256),
+                                       encoder.encode(doc.firmware?.url), encoder.encode(embedFirmware)])
+        } catch { return nil }
+    }
+
+    private func currentDocument() -> ProjectDocument {
         var doc = ProjectDocument()
         doc.modules = modules
         doc.notes = notes
@@ -128,13 +159,7 @@ extension LabModel {
         doc.manifest.bridgeRX = bridgeRX
         doc.manifest.powered = powered
         doc.manifest.shortcuts = shortcuts
-        do {
-            try doc.write(to: url, embed: embedFirmware)
-            projectURL = url
-            remember(url)
-            dismissError()
-            return true
-        } catch { report(error); return false }
+        return doc
     }
 
     private func apply(_ doc: ProjectDocument, at url: URL?) {
@@ -162,6 +187,7 @@ extension LabModel {
         bridgeRX = info.bridgeRX
         powered = info.powered
         shortcuts = info.shortcuts
+        lastSaved = url == nil ? nil : signature()
         dismissError()
     }
 

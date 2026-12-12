@@ -4,7 +4,10 @@ import LabCore
 // Run from the signed application so Bundle and WKWebView use production resources.
 @MainActor
 func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
-    guard CommandLine.arguments.contains("--studio-ui-check") else { return }
+    guard let theme = ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] else { return }
+    print("UI_CHECK_START " + theme)
+    NSApp.activate()
+    try? await Task.sleep(for: .milliseconds(500))
     func check(_ value: Bool, _ name: String) {
         if !value { print("UI_CHECK_FAILED \(name) \(model.errorText ?? "")"); exit(1) }
         print("UI_CHECK \(name)")

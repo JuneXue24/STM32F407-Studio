@@ -62,7 +62,7 @@ final class LabModel: ObservableObject {
     @Published var mute = true { didSet { syncSound() } }
 
     @Published var lessonClock=LessonClock(rawValue:UserDefaults.standard.string(forKey:"lesson-clock") ?? "") ?? .course {
-        didSet{UserDefaults.standard.set(lessonClock.rawValue,forKey:"lesson-clock")}
+        didSet { if projectURL == nil { UserDefaults.standard.set(lessonClock.rawValue, forKey: "lesson-clock") } }
     }
     @Published var lessonReadings:[UUID:LessonReading] = [:]
     @Published var analogLevels: [UUID: Int] = [:]
@@ -95,6 +95,7 @@ final class LabModel: ObservableObject {
     @Published var embedFirmware = true
     @Published var recent = (UserDefaults.standard.stringArray(forKey: "recentLabs") ?? []).map { URL(fileURLWithPath: $0) }
     var restored = false
+    var lastSaved: Data?
     var boardReady = false
     var savedCamera: String?
     var frameRevision = -1

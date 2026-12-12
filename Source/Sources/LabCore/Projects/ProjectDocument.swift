@@ -1,9 +1,12 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
 
 extension Firmware {
     public var sha256: String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 }
+
+#endif
 
 public struct ProjectManifest: Codable {
     public var version = 1
@@ -45,7 +48,9 @@ public struct InstrumentSettings: Codable {
                   (10_000...50_000_000_000).contains(config.windowNS), [32, 64, 128].contains(config.bufferMiB),
                   (10...90).contains(config.pretrigger) else { throw LabFailure("仪器配置无效。") }
         }
-        guard decoderPins.count == 4, scopeConfig.sources.count <= 4, !scopeConfig.sources.contains(where: \.isBus),
+        guard ["UART", "I²C", "SPI"].contains(decoder), (300...2_000_000).contains(baud),
+              (5...8).contains(bits), (1...2).contains(stops), (0...3).contains(spiMode),
+              decoderPins.count == 4, scopeConfig.sources.count <= 4, !scopeConfig.sources.contains(where: \.isBus),
               !logicConfig.sources.contains(where: \.isAnalog),
               [scopeZoom, logicZoom].allSatisfy({ (0...12).contains($0) }),
               [scopeCursors, logicCursors].allSatisfy({ $0.count == 2 && $0.allSatisfy { (0...1).contains($0) } }),
@@ -64,6 +69,7 @@ public struct WorkspaceSettings: Codable {
     public init() {}
 }
 
+#if canImport(CryptoKit)
 public struct ProjectDocument {
     public var manifest = ProjectManifest()
     public var modules: [ModuleSpec] = []
@@ -137,3 +143,5 @@ public enum ProjectError: Error, LocalizedError {
     case locateFirmware
     public var errorDescription: String? { "固件缺失或 SHA-256 不一致，请重新定位原固件。" }
 }
+
+#endif

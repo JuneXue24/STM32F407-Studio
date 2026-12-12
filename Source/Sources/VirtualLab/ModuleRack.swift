@@ -119,7 +119,7 @@ private struct ModuleRow: View {
             if module.enabled {
                 ForEach(module.assignments, id: \.pin) { item in
                     if let shared = PinRegistry.shared(item.pin) {
-                        Text("\(item.pin) 与 \(shared) 复用").font(.caption2).foregroundStyle(.secondary)
+                        Text("\(item.pin.description) 与 \(shared) 复用").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 Button("添加到逻辑分析仪") { model.probeModule(module) }

@@ -189,7 +189,7 @@ struct HeaderPins:View {
         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],alignment:.leading){
             ForEach(pins.indices.filter{filter.isEmpty || pins[$0].localizedCaseInsensitiveContains(filter)},id:\.self){i in HStack{Text(String(format:"%02d",i+1)).foregroundStyle(.secondary);Text(pins[i]);Spacer();if let pin=Pin(pins[i]) {
                     Button { model.probe(pin) } label: { Image(systemName: "plus.circle") }
-                        .buttonStyle(.borderless).help("将 \(pin) 添加到仪器")
+                        .buttonStyle(.borderless).help("将 \(pin.description) 添加到仪器")
                 };Text(levels[pins[i]].map{$0 ? "H":"L"} ?? "").foregroundStyle(Studio.accent)}.font(.caption.monospaced()).padding(4)}
         }
     }}

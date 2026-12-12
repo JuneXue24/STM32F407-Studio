@@ -11,13 +11,25 @@ struct VirtualLabApp: App {
     @AppStorage("appearance") private var appearance = "跟随系统"
     private var scheme: ColorScheme? { appearance == "深色" ? .dark : appearance == "浅色" ? .light : nil }
 
+    init() {
+        if let theme = ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] {
+            setvbuf(stdout, nil, _IOLBF, 0)
+            print("UI_CHECK_INIT " + theme)
+            UserDefaults.standard.set(theme, forKey: "appearance")
+        }
+    }
+
     var body: some Scene {
         Window("STM32F407 Studio", id: "workbench") {
             Workbench(model: model)
                 .frame(minWidth: 810, minHeight: 610)
                 .preferredColorScheme(scheme)
                 .onAppear {
-                    appDelegate.stop = { await model.stopForQuit() }
+                    appDelegate.stop = {
+                        guard model.confirmChanges() else { return false }
+                        await model.stopForQuit()
+                        return true
+                    }
                     model.restoreOnce()
                 }
                 .onOpenURL { model.openDocument($0) }
@@ -39,13 +51,21 @@ struct VirtualLabApp: App {
 
 @MainActor
 final class ClosingDelegate: NSObject, NSApplicationDelegate {
-    var stop: (() async -> Void)?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] != nil {
+            print("UI_CHECK_LAUNCHED")
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate()
+        }
+    }
+
+    var stop: (() async -> Bool)?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let stop else { return .terminateNow }
         Task {
-            await stop()
-            sender.reply(toApplicationShouldTerminate: true)
+            let confirmed = await stop()
+            sender.reply(toApplicationShouldTerminate: confirmed)
         }
         return .terminateLater
     }
