@@ -1,16 +1,26 @@
-# STM32F407 Studio 0.7.0
+# STM32F407 Studio 0.8.0
 
-在 Apple Silicon Mac 上运行 Keil 的 AXF/ELF 固件，操作 XYD-DEVB-STM32F407-V3.2.1 教学板。左侧三维板卡可拖动翻转、缩放、平移或移到独立窗口，右侧可接模块、观察寄存器并使用双串口。
+在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
-**[v0.7.0 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)** · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [v0.6.1 Mac 完整包](dist/STM32F407-Studio-0.6.1-Mac.zip) · [中文使用说明](使用说明.md) · [源码与构建](Source/README.md) · [维护交接](AGENTS.md)
+**[下载 v0.8.0 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0)** · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
-需要 macOS 14 或以上。运行固件使用本机 Renode，已在 1.17.1 上验证。压缩包包含应用、源码、四个示例固件、模块模板和可单独打开的三维模型。
+## 第一次运行
 
-历史包 v0.6.1 启用深蓝底的「青蓝悬浮玻璃电路板」应用图标。下载包 SHA-256 为 `b43fb8205a877a06b332f8e70ae438e3c3d15337a2f9bb49bdbe1945601198d0`。
+1. 使用 macOS 14 或更高版本，解压后打开 **STM32F407 Studio.app**。运行固件前安装 [Renode 1.17.1](https://github.com/renode/renode/releases/tag/v1.17.1)，必要时在「设置」选择 Renode.app。应用使用本地签名。
+2. 打开「实验工程」，选择「EXTI · 传感器与编码器」。它会创建独立工程，加载板卡自检固件、三种输入模块和编码器逻辑探针。
+3. 点运行，在「我的模块」切换火焰或红外，观察 PE0 蜂鸣器状态。要看编码器边沿，先在「虚拟仪器」开始采集，再回到模块页转动编码器。
+4. 按 ⌘S 保存。要将实验交给其他人，勾选嵌入固件，另存为 .stm32lab。仿真状态、介质镜像和波形须分别处理。
+
+## 本版变化
+
+- 「我的模块」统一管理 13 种类型。旧接线先备份，新增火焰、红外、编码器默认断开。引脚资源页支持查看占用、板载复用、常用 AF、跳转和复制。
+- 原生 macOS 工具栏与三种工作区布局。macOS 26 起使用 Liquid Glass，14/15 使用 Material。外观可跟随系统或手动选择浅色、深色。
+- 支持实验工程、快捷操作、定时器寄存器与收发日志。示波器和逻辑分析仪分别保存设置，共享采集引擎。停机后可测量和导出。
+- 板卡模型、固件、模板与源码均随包提供。工程包与 JSON 模板各有版本字段，旧模块 JSON v1 可继续导入。
 
 ## 虚拟示波器与逻辑分析仪
 
-1. 加载固件后，打开「仪器」。示波器可查看四路波形，逻辑分析仪采集最多 16 路数字信号和事务。
+1. 加载固件后，打开「虚拟仪器」。示波器可查看四路波形，逻辑分析仪采集最多 16 路数字信号和事务。
 2. 使用「添加探针」选择信号。三维板卡工具栏的探针按钮支持点选 LED、按键和蜂鸣器。扩展排针页可从引脚表直接添加。
 3. 设置时基、采集模式及触发条件，点「开始采集」，再运行仿真。暂停仿真时采集时间也暂停。
 4. 点 A 或 B 后在波形上放置游标。可缩放、拖动、切换测量通道。停止采集后可导出 CSV 或 VCD。PNG 保存当前波形视图。
@@ -19,14 +29,14 @@
 
 ## 光敏电阻与 MQ-2
 
-导入 `Modules/analog-demo.json`，再从「示例固件」选择「光敏与 MQ-2（ADC1 扫描）」。启动后，滑块决定 PC0 / ADC1_IN10 与 PC1 / ADC1_IN11 的两路输入，USART1 输出固件实际读到的 ADC 值。MQ-2 示例还在 PE1 上输出可调阈值信号。
+在「实验工程」选择「光敏与 MQ-2（ADC1 扫描）」。启动后，滑块决定 PC0 / ADC1_IN10 与 PC1 / ADC1_IN11 的两路输入，USART1 输出固件实际读到的 ADC 值。MQ-2 示例还在 PE1 上输出可调阈值信号。
 
 AT24C02 可在「板载电路 → EEPROM / NOR / TF」使用，接线为 PB6/PB7、I²C1 地址 0x50。
 
 ## 跑通测距、双灯和舵机示例
 
-1. 进入「外接模块 → 我的模块」，导入 `Modules/lesson-demo.json`，选择「课程 168 MHz」。
-2. 从「示例固件」选择「测距、双 RGB 与舵机」，点播放。
+1. 在「实验工程」选择「PWM · 双 RGB 与舵机」，使用「课程 168 MHz」时钟。
+2. 点运行，进入「我的模块」。
 3. 改变目标距离可观察 ECHO 脉宽。两盏 RGB 分别读取 TIM4 PWM 与三个 GPIO。按住 K1 可将 PB10 上的舵机指令从 90° 改为 180°。
 
 | 外接模块 | 可调整的设置 |

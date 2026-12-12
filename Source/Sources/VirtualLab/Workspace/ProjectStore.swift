@@ -101,6 +101,9 @@ extension LabModel {
         do {
             var project = ProjectDocument()
             project.modules = try ModuleMigration.load(defaults: .standard)
+            project.manifest.clock = UserDefaults.standard.string(forKey: "lesson-clock") ?? LessonClock.course.rawValue
+            project.workspace.layout = WorkspaceLayout(rawValue: UserDefaults.standard.string(forKey: "defaultLayout") ?? "") ?? .linked
+            if project.workspace.layout == .focus { project.workspace.page = WorkspaceTab.instruments.rawValue }
             apply(project, at: nil)
         } catch { report(error) }
     }

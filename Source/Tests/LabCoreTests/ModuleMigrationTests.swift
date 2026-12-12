@@ -38,6 +38,25 @@ final class ModuleMigrationTests: XCTestCase {
         }
     }
 
+    func testRepairCompletesOnlyPendingMigration() throws {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let corrupt = Data("broken".utf8)
+        let item = ModuleSpec.template(.digitalInput)
+        let data = try JSONEncoder().encode(ModuleFile(modules: [item]))
+        defaults.set(corrupt, forKey: ModuleMigration.legacy)
+        XCTAssertThrowsError(try ModuleMigration.load(defaults: defaults))
+        let fixed = try ModuleMigration.repair(data, defaults: defaults)
+        XCTAssertEqual(fixed.count, 4)
+        XCTAssertTrue(fixed.dropFirst().allSatisfy { !$0.enabled })
+        XCTAssertEqual(defaults.data(forKey: ModuleMigration.backup), corrupt)
+        defaults.set(corrupt, forKey: ModuleMigration.current)
+        let repaired = try ModuleMigration.repair(data, defaults: defaults)
+        XCTAssertEqual(repaired.map(\.id), [item.id])
+        XCTAssertEqual(try ModuleMigration.load(defaults: defaults).count, 1)
+    }
+
     func testTemplates() throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Modules")

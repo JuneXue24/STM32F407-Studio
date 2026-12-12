@@ -90,6 +90,11 @@ public struct ProjectDocument {
         var info = manifest
         info.firmwareHash = firmware?.sha256
         info.externalPath = embed ? nil : firmware?.url.path
+        if !embed, let firmware {
+            guard let image = try? Firmware(url: firmware.url), image.sha256 == info.firmwareHash else {
+                throw LabFailure("外部固件已移动或更改。请嵌入当前固件或重新导入后保存。")
+            }
+        }
         if embed, let firmware {
             try fm.createDirectory(at: staging.appendingPathComponent("Firmware"), withIntermediateDirectories: false)
             try firmware.data.write(to: staging.appendingPathComponent("Firmware/firmware.axf"))

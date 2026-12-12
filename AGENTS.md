@@ -2,6 +2,16 @@
 
 本目录维护 XYD-DEVB-STM32F407-V3.2.1 教学开发板的 macOS 仿真工作台。面板和使用文档使用中文。板卡接线依据 M4 核心板 V3.2 原理图，外形按实物近似建模。版本 0.6.0 以 Renode 1.17.1 在 Apple Silicon Mac 上验证。
 
+## 0.8.0 Liquid Glass 与实验工程
+
+- 开发与验收过程见 [agent.md](agent.md)。最低 macOS 14，发布使用 macOS 26 SDK。应用名称为 STM32F407 Studio，保持 lab.xyd.stm32virtuallab。版本号由 Source/VERSION 提供。
+- LabCore/Modules 中的配置与运行态按 UUID 关联。ModuleMigration 先备份旧键，再校验和补充三个断开实例。不可根据新列表为空判断首次运行。模块 JSON 版本仍为 1，本机存储键升级到 module-rack-v2。
+- LabCore/Wiring 是接线规则入口。板载复用信息不等于已启用该硬件功能。多个被动探针允许共用 GPIO。I²C2 和 SPI2 模型仍各限一个从机。保留 LessonModules、XYDLesson、XYDTrace 及旧 rotate 接口。
+- VirtualLab/Workspace 管理工具栏、工作区、引脚页与工程。切页共用 LabModel，LabWorker 串行进入 Renode。新窗口不能创建额外的仿真会话。板卡控制层使用 DesignSystem，波形使用不透明背景。
+- LabCore/Projects 管理工程包。保存前检查接线与固件引用，原子替换，保护额外文件。打开工程不自动执行固件。本机模块、各工程和同名 .media 目录的生命周期不同。
+- InstrumentModel 保存两套前端配置和一个采集会话。先归档再退出 Renode，保留最近四次捕获。采集事件、模型电压和总线事务须继续注明来源。新增寄存器需排除会消费数据或清标志的读取。
+- 在 Source 下运行 swift test -c release，再按 [Source/README.md](Source/README.md) 回归固件和仪器。发布工作流验证签名、macOS 26 和 15 的窗口及 WebKit、Renode 与 SHA-256。版本标签或对应的发布分支可触发发布，已有 Release 保持原样。
+
 ## 0.7.0 虚拟仪器
 
 - `XYDTrace.cs` 接收 Renode GPIO 回调、AO 模型电压和 UART / I²C1 / SPI1 事务。触发和原始环形缓冲在 Renode 侧运行。Swift 通过会话目录里的定长二进制批次读取数据。
@@ -32,7 +42,7 @@
 | 主窗左右布局、三维独立窗口、板载电路、固件控制 | `Source/Sources/VirtualLab/VirtualLabApp.swift`、`Studio.swift`、`LabModel.swift`、`BoardCircuits.swift` |
 | 建模、自包含离线查看器、拾取与缩放 | `Source/Model/`、`Source/Sources/VirtualLab/BoardSceneView.swift` |
 | 自定义模块选择、接线编辑、状态卡片、JSON | `Source/Sources/VirtualLab/ModuleRack.swift`、`LessonViews.swift`、`ModuleModel.swift`，公开模板在 `Modules/` |
-| Renode、各板载外设与接线 | `Source/Sources/LabCore/` 和 `Resources/`。同一会话驱动两个窗口。 |
+| Renode、各板载外设与接线 | `Source/Sources/LabCore/` 和 `Resources/`。同一会话驱动三个窗口。 |
 | 测距、RGB、舵机 | `LessonModules.swift` 管理分配、校验与采样，`Resources/XYDLesson.cs` 处理虚拟时间回波、GPIO 边沿及定时器 PWM |
 | 示例固件与验收 | `Source/Firmware/`、`Source/Sources/LabCheck/`、`Source/Scripts/` |
 

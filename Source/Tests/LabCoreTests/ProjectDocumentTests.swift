@@ -28,6 +28,10 @@ final class ProjectDocumentTests: XCTestCase {
         try doc.write(to: url, embed: false)
         try fm.removeItem(at: external)
         XCTAssertThrowsError(try ProjectDocument.read(url))
+        doc.notes = "不能覆盖旧工程"
+        XCTAssertThrowsError(try doc.write(to: url, embed: false))
+        XCTAssertEqual(try ProjectDocument.read(url, replacement: fixture).notes, "实验一")
+        doc.notes = "实验一"
         XCTAssertEqual(try ProjectDocument.read(url, replacement: fixture).firmware?.sha256, doc.firmware?.sha256)
         doc.modules = [.template(.i2c), .template(.servo)]
         XCTAssertThrowsError(try doc.write(to: url, embed: true))

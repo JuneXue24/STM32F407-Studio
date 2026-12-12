@@ -83,7 +83,7 @@ jobs:
           mkdir verified
           ditto -x -k $name.zip verified
           codesign --verify --deep --strict "verified/studio/STM32F407 Studio.app"
-          shasum -a 256 $name.zip > $name.sha256
+          shasum -a 256 $name.zip | tee $name.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.name }}

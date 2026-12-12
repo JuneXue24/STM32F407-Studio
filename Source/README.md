@@ -1,10 +1,15 @@
-# STM32F407 电路工作台 0.6.1
+# STM32F407 Studio 0.8.0
 
 Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
+使用 Xcode 26 或更高版本构建正式应用，最低系统为 macOS 14。版本号读取 VERSION，打包脚本同时复制仓库根目录的 Modules。请保留目录结构。
+
 ## 源码入口
 
-- Sources/VirtualLab 负责双窗口工作区、模块配置、总线面板与 3D 交互桥。
+- LabCore/Modules 处理 JSON 与一次性迁移，Wiring 负责接线和引脚角色，Projects 处理实验工程。VirtualLab/Workspace 管理布局、工具栏和工程操作。
+- 测试包含所有 Modules 模板、冲突、旧配置与工程包。smoke-ui.sh 在两个外观下启动应用，检查三维桥接、实验资源、页面切换及多窗口。
+
+- Sources/VirtualLab 负责主工作台、板卡和仪器窗口、模块配置、总线面板与 3D 交互桥。
 - Sources/LabCore 提供固件解析、Renode 会话、原理图和平台模型。
 - Model 生成 GLB 和单文件离线查看器。已生成的 HTML 随源码提供，构建应用无需重新生成。
 - Firmware 包含按键与串口示例、显示与存储示例、超声波和双 RGB 与舵机示例，ADC1 光敏与 MQ-2 示例，以及各自的 Thumb 汇编源文件。
@@ -13,16 +18,18 @@ Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《
 
 ## 构建及验收
 
-在 Source 目录执行以下命令。最后一个脚本将已签名的应用放在 Build 目录。仿真测试使用临时介质。
+在 Source 目录执行以下命令。打包脚本将已签名的应用放在 Build 目录，最后一个脚本启动界面检查。仿真测试使用临时介质。
 
 ```sh
 swift build -c release
+swift test -c release
 swift run stm32-lab-check --self-test Firmware/board-fixture.elf
 swift run stm32-lab-check /Applications/Renode.app Firmware/board-fixture.elf --fixture
 swift run stm32-lab-check /Applications/Renode.app Firmware/peripheral-demo.elf --peripherals
 swift run stm32-lab-check /Applications/Renode.app Firmware/lesson-demo.elf --lessons
 swift run stm32-lab-check /Applications/Renode.app Firmware/analog-demo.elf --analog
 bash Scripts/package-app.sh
+bash Scripts/smoke-ui.sh "Build/STM32F407 Studio.app"
 ```
 
 更新示例时可运行 python3 Scripts/build-fixture.py 或 python3 Scripts/build-fixture.py Firmware/peripheral-demo.elf Firmware/peripheral-demo.S。生成三维资产的 Python 脚本需要 Pillow 和 NumPy。

@@ -32,7 +32,7 @@ extension LabModel {
     }
     func repairModules(export: Bool) {
         let defaults = UserDefaults.standard
-        let key = defaults.data(forKey: ModuleMigration.current) == nil ? ModuleMigration.legacy : ModuleMigration.current
+        let key = defaults.object(forKey: ModuleMigration.current) == nil ? ModuleMigration.legacy : ModuleMigration.current
         do {
             if export {
                 let save = NSSavePanel()
@@ -44,12 +44,8 @@ extension LabModel {
                 let panel = NSOpenPanel()
                 panel.allowedContentTypes = [.json]
                 guard panel.runModal() == .OK, let url = panel.url else { return }
-                let repaired = try ModuleMigration.decode(Data(contentsOf: url))
-                if let old = defaults.data(forKey: key) {
-                    defaults.set(old, forKey: key + "-recovery-" + UUID().uuidString)
-                }
-                try ModuleMigration.save(repaired, defaults: defaults)
-                modules = repaired
+                modules = try ModuleMigration.repair(Data(contentsOf: url), defaults: defaults)
+                runtime = ModuleRuntimeState()
                 recoveryError = nil
                 dismissError()
             }

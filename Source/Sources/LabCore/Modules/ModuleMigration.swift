@@ -20,6 +20,22 @@ public enum ModuleMigration {
             if defaults.object(forKey: backup) == nil { defaults.set(data, forKey: backup) }
             modules = try decode(data)
         } else if defaults.object(forKey: legacy) != nil { throw LabFailure("旧模块存储格式异常。") }
+        return try completeUpgrade(modules, defaults: defaults)
+    }
+
+    public static func repair(_ data: Data, defaults: UserDefaults) throws -> [ModuleSpec] {
+        let checked = try decode(data)
+        let key = defaults.object(forKey: current) == nil ? legacy : current
+        if let original = defaults.object(forKey: key) {
+            defaults.set(original, forKey: key + "-recovery-" + UUID().uuidString)
+        }
+        if key == legacy { return try completeUpgrade(checked, defaults: defaults) }
+        try save(checked, defaults: defaults)
+        return checked
+    }
+
+    private static func completeUpgrade(_ original: [ModuleSpec], defaults: UserDefaults) throws -> [ModuleSpec] {
+        var modules = original
         for kind in [ModuleKind.flameSensor, .infraredSensor, .rotaryEncoder] where !modules.contains(where: { $0.kind == kind }) {
             var item = ModuleSpec.template(kind)
             item.enabled = false
