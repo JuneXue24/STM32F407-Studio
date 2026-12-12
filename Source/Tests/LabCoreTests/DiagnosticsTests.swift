@@ -2,6 +2,19 @@ import XCTest
 @testable import LabCore
 
 final class DiagnosticsTests: XCTestCase {
+    func testStreamMapping() {
+        XCTAssertEqual(DMAStream.all.map(\.irq), [11,12,13,14,15,16,17,47,56,57,58,59,60,68,69,70])
+        XCTAssertEqual(Set(DMAStream.all.map(\.controlAddress)).count, 16)
+        XCTAssertNil(DMAStream(3, 0))
+        XCTAssertNil(DMAStream(1, 8))
+        XCTAssertEqual(DMAStream(2,4)?.controlAddress, 0x40026470)
+        XCTAssertEqual(DMAStream(1,7)?.statusAddress, 0x40026004)
+        for stream in DMAStream.all {
+            let bit = [5,11,21,27][stream.index % 4]
+            XCTAssertEqual(stream.status(1 << bit), 32)
+            XCTAssertEqual(stream.status(0), 0)
+        }
+    }
     func testSequenceOrderAcrossRegisters() {
         let six: UInt32 = 1 | (2 << 5) | (3 << 10) | (4 << 15) | (5 << 20) | (6 << 25)
         XCTAssertEqual(ADCSnapshot.ranks((13 << 20) | 15 | (16 << 5), six, six),

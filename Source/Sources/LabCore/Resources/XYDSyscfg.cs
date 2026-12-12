@@ -5,6 +5,30 @@ using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
+    // STM32DMA does not model CHSEL. Forward each ADC conversion once, only
+    // to an enabled peripheral-to-memory stream pointing at ADC1_DR.
+    public sealed class XYDADCRequest : IPeripheral, IGPIOReceiver
+    {
+        public XYDADCRequest(IMachine machine) { this.machine = machine; }
+        private readonly IMachine machine;
+        public GPIO Stream0 { get; } = new GPIO();
+        public GPIO Stream4 { get; } = new GPIO();
+        public void Reset() { Stream0.Unset(); Stream4.Unset(); }
+        private bool Ready(uint address)
+        {
+            var bus = machine.SystemBus;
+            return (bus.ReadDoubleWord(address) & 0xc1) == 1
+                && bus.ReadDoubleWord(address + 8) == 0x4001204c
+                && (bus.ReadDoubleWord(address + 4) & 0xffff) != 0;
+        }
+        public void OnGPIO(int number, bool value)
+        {
+            if(!value) return;
+            if(Ready(0x40026410)) Stream0.Blink();
+            else if(Ready(0x40026470)) Stream4.Blink();
+        }
+    }
+
     // STM32F407 SYSCFG external interrupt port multiplexer.
     public sealed class XYDSyscfg : IDoubleWordPeripheral, IKnownSize, IGPIOReceiver, INumberedGPIOOutput
     {

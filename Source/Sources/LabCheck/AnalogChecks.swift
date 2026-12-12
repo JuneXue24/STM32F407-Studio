@@ -41,13 +41,21 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
     options.lessons = [light, gas]
     let session = try LabSession(install: install, firmware: firmware, options: options)
     try session.advance(milliseconds: 12)
+    let index = firmware.url.lastPathComponent == "dma4-demo.elf" ? 4 : 0
+    let chosen = DMAStream(2, index)!
     let first = try session.adcDiagnostics()
+    try check(first.stream == chosen && first.isADC, "自动定位 ADC1 到 \(chosen.name)")
+    for stream in DMAStream.all {
+        let snapshot = try session.adcDiagnostics(stream: stream)
+        try check(snapshot.stream == stream && (stream == chosen ? snapshot.samples == first.samples : snapshot.samples.isEmpty),
+                  "\(stream.name) 寄存器读取与缓冲区隔离")
+    }
     let cycles = try session.readRAMWord(0x20000008)
     print("ADC \(first) IRQ count \(cycles)")
     try check(first.sequence == [10,11] && first.scan && first.dma && first.dds, "ADC1 两通道扫描与 DMA 请求配置")
-    try check(first.samples == [2048,1229] && cycles > 1, "DMA2 Stream0 写入两路 SRAM 数据并由固件中断重装")
+    try check(first.samples == [2048,1229] && cycles > 1, "\(chosen.name) 写入两路 SRAM 数据并由固件中断重装")
     let irq = try session.irqDiagnostics()
-    try check(irq.contains { $0.id == 56 && $0.enabled }, "NVIC 使能 DMA2 Stream0 IRQ56")
+    try check(irq.contains { $0.id == chosen.irq && $0.enabled }, "NVIC 使能 \(chosen.name) IRQ\(chosen.irq)")
     try session.setAnalogLevel(light.id, level: 80)
     try session.setAnalogLevel(gas.id, level: 60)
     try session.advance(milliseconds: 12)

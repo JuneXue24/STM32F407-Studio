@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case dma4 = "ADC1 + DMA2 · Stream4"
     case dma = "ADC1 + DMA2 · 双通道采集"
     case irq = "NVIC · 嵌套中断"
     case i2c = "I²C · EEPROM", spi = "SPI · 屏幕、总线与存储"
@@ -15,6 +16,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .dma4: return ("dma4-demo", "analog-demo")
         case .dma: return ("dma-demo", "analog-demo")
         case .analog: return ("analog-demo", "analog-demo")
         case .spi, .i2c: return ("peripheral-demo", "peripheral-demo")
@@ -211,7 +213,7 @@ extension LabModel {
             var doc = ProjectDocument()
             doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
             doc.firmware = try Firmware(url: image)
-            doc.workspace.page = ((item == .dma || item == .irq) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
+            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("lab.xyd.stm32virtuallab/Examples", isDirectory: true)
@@ -220,7 +222,7 @@ extension LabModel {
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
-            if item == .dma { adcFocus += 1 }
+            if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }
             remember(url)
         } catch { report(error) }

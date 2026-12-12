@@ -1,6 +1,29 @@
 import Foundation
 
+public struct DMAStream: Hashable, Sendable {
+    public let controller, index: Int
+    public init?(_ controller: Int, _ index: Int) {
+        guard (1...2).contains(controller), (0...7).contains(index) else { return nil }
+        self.controller = controller
+        self.index = index
+    }
+    public var name: String { "DMA\(controller) Stream\(index)" }
+    public var irq: Int {
+        controller == 1 ? (index == 7 ? 47 : 11 + index) : (index < 5 ? 56 : 63) + index
+    }
+    var base: UInt32 { controller == 1 ? 0x40026000 : 0x40026400 }
+    var controlAddress: UInt32 { base + 16 + UInt32(index * 24) }
+    var statusAddress: UInt32 { base + (index < 4 ? 0 : 4) }
+    func status(_ word: UInt32) -> UInt32 { (word >> [0,6,16,22][index % 4]) & 0x3d }
+    public static let all = [1,2].flatMap { c in (0...7).compactMap { DMAStream(c, $0) } }
+}
+
 public struct ADCSnapshot: Sendable {
+    public let stream: DMAStream
+    public var isADC: Bool {
+        stream.controller == 2 && [0,4].contains(stream.index) && peripheral == 0x4001204c && control & 0xc0 == 0
+    }
+    public var direction: String { ["外设 → 内存","内存 → 外设","内存 → 内存","保留"][Int(control >> 6 & 3)] }
     public let sequence: [Int]
     public let scan, dma, dds: Bool
     public let control, remaining, peripheral, memory, flags: UInt32
@@ -37,6 +60,8 @@ public struct IRQState: Identifiable, Sendable {
     public var name: String {
         switch id {
         case 6...10: return "EXTI\(id-6)"
+        case 11...17: return "DMA1 Stream\(id-11)"
+        case 47: return "DMA1 Stream7"
         case 18: return "ADC"
         case 23: return "EXTI9_5"
         case 28...30: return "TIM\(id-26)"
@@ -53,13 +78,25 @@ public struct IRQState: Identifiable, Sendable {
 }
 
 extension LabSession {
-    public func adcDiagnostics() throws -> ADCSnapshot {
+    public func adcDiagnostics(stream selected: DMAStream? = nil) throws -> ADCSnapshot {
+        let stream: DMAStream
+        if let selected { stream = selected }
+        else {
+            let candidates = try readWords([0x40026410, 0x40026418, 0x40026470, 0x40026478])
+            let zero = candidates[1] == 0x4001204c && candidates[0] & 0xc0 == 0
+            let four = candidates[3] == 0x4001204c && candidates[2] & 0xc0 == 0
+            let preferFour = four && (!zero || (candidates[0] & 1 == 0 && candidates[2] & 1 != 0))
+            stream = DMAStream(2, preferFour ? 4 : 0)!
+        }
+        let base = stream.controlAddress
         let r = try readWords([0x40012004, 0x40012008, 0x4001202c, 0x40012030, 0x40012034,
-                               0x40026410, 0x40026414, 0x40026418, 0x4002641c, 0x40026400])
+                               base, base + 4, base + 8, base + 12, stream.statusAddress])
         let ranks = ADCSnapshot.ranks(r[2], r[3], r[4])
         let scan = r[0] & 256 != 0
         let sequence = scan ? ranks : Array(ranks.prefix(1))
-        let addresses = r[7] == 0x4001204c ? ADCSnapshot.previewAddresses(memory: r[8], control: r[5], count: sequence.count) : []
+        let adc = stream.controller == 2 && [0,4].contains(stream.index) && r[7] == 0x4001204c
+        // For a generic stream show a fixed memory window, not a claim of bytes transferred.
+        let addresses = ADCSnapshot.previewAddresses(memory: r[8], control: r[5], count: adc ? sequence.count : 8)
         let aligned = Array(Set(addresses.map { $0 & ~UInt32(3) })).sorted()
         let values = aligned.isEmpty ? [] : try readWords(aligned)
         let words = Dictionary(uniqueKeysWithValues: zip(aligned, values))
@@ -68,8 +105,8 @@ extension LabSession {
             let value = words[address & ~UInt32(3)] ?? 0
             return (value >> ((address & 3) * 8)) & mask
         }
-        return ADCSnapshot(sequence: sequence, scan: scan, dma: r[1] & 256 != 0, dds: r[1] & 512 != 0,
-                           control: r[5], remaining: r[6] & 65535, peripheral: r[7], memory: r[8], flags: r[9], samples: samples)
+        return ADCSnapshot(stream: stream, sequence: sequence, scan: scan, dma: r[1] & 256 != 0, dds: r[1] & 512 != 0,
+                           control: r[5], remaining: r[6] & 65535, peripheral: r[7], memory: r[8], flags: stream.status(r[9]), samples: samples)
     }
 
     public func irqDiagnostics() throws -> [IRQState] {

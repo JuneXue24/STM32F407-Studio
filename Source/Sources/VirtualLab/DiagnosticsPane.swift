@@ -4,6 +4,7 @@ import LabCore
 struct DiagnosticsPane: View {
     @ObservedObject var model: LabModel
     let interrupts: Bool
+    @State private var selection: DMAStream?
     @State private var completed: UInt32?
     @State private var adc: ADCSnapshot?
     @State private var irq: [IRQState]?
@@ -16,22 +17,31 @@ struct DiagnosticsPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(interrupts ? "NVIC 中断状态" : "ADC1 → DMA2 → SRAM").font(.headline)
+                    Text(interrupts ? "NVIC 中断状态" : "DMA 监控").font(.headline)
                     Spacer()
                     if let updated { Text(updated, style: .time).font(.caption.monospacedDigit()) }
                     Button(frozen ? "继续刷新" : "冻结显示") { frozen.toggle() }
                         .controlSize(.small).disabled(!model.available)
                 }
                 if interrupts && model.available { IRQTimelineView(model: model, frozen: $frozen) }
+                if !interrupts && model.available {
+                    Picker("数据流", selection: $selection) {
+                        Text("自动 · ADC1").tag(nil as DMAStream?)
+                        ForEach(DMAStream.all, id: \.self) { item in
+                            Text(item.name).tag(Optional(item))
+                        }
+                    }
+                }
                 if let completed {
-                    LabeledContent("示例固件 · DMA2 完成中断次数", value: String(completed))
+                    LabeledContent("示例固件 · ADC1 传输完成中断次数", value: String(completed))
                         .monospacedDigit().foregroundStyle(Studio.accent)
                 }
                 if !model.available {
                     Text("运行固件后显示寄存器快照。").foregroundStyle(.secondary)
                     if interrupts { Button("打开嵌套中断示例") { model.example(.irq) }.disabled(model.busy) }
                     if !interrupts {
-                        Button("打开双通道 DMA 示例") { model.example(.dma) }.disabled(model.busy)
+                        Button("双通道采集 · Stream4") { model.example(.dma4) }.disabled(model.busy)
+                        Button("双通道采集 · Stream0") { model.example(.dma) }.disabled(model.busy)
                     }
                 } else if let error {
                     Text(error).foregroundStyle(.orange)
@@ -44,12 +54,15 @@ struct DiagnosticsPane: View {
                 }
             }.padding(14)
         }
-        .task(id: model.available) {
+        .task(id: "\(model.available)-\(selection?.name ?? "auto")-\(interrupts)") {
             completed = nil; adc = nil; irq = nil; history = []; error = nil; updated = nil; frozen = false
             guard model.available else { return }
-            let demo = Bundle.main.url(forResource: "dma-demo", withExtension: "elf")
-            let knownImage = demo.flatMap { try? Firmware(url: $0) }
-            let countIRQ = knownImage != nil && knownImage?.sha256 == model.firmware?.sha256
+            let selected = selection
+            let countIRQ = ["dma-demo", "dma4-demo"].contains { name in
+                guard let url = Bundle.main.url(forResource: name, withExtension: "elf"),
+                      let image = try? Firmware(url: url) else { return false }
+                return image.sha256 == model.firmware?.sha256
+            }
             while !Task.isCancelled {
                 if !frozen && !model.busy {
                     do {
@@ -58,12 +71,12 @@ struct DiagnosticsPane: View {
                             guard let session else { return (nil, nil, nil) }
                             let count = countIRQ ? try session.readRAMWord(0x20000008) : nil
                             if readIRQ { return (nil, try session.irqDiagnostics(), count) }
-                            return (try session.adcDiagnostics(), nil, count)
+                            return (try session.adcDiagnostics(stream: selected), nil, count)
                         }
                         guard !Task.isCancelled, model.available else { return }
                         if !frozen && !model.busy {
                             if let next = result.0 {
-                                if adc?.sequence != next.sequence || adc?.memory != next.memory ||
+                                if adc?.stream != next.stream || adc?.peripheral != next.peripheral || adc?.sequence != next.sequence || adc?.memory != next.memory ||
                                     adc?.memoryBits != next.memoryBits || next.samples.isEmpty { history = [] }
                                 if !next.samples.isEmpty && history.first != next.samples {
                                     history = Array(([next.samples] + history).prefix(6))
@@ -101,18 +114,23 @@ struct DiagnosticsPane: View {
 
     @ViewBuilder private func adcRows(_ value: ADCSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ADC1 常规序列").font(.headline)
-            Text(value.sequence.map { "IN\($0)" }.joined(separator: " → ")).monospaced()
-            Text("SCAN \(value.scan ? 1 : 0)    DMA \(value.dma ? 1 : 0)    DDS \(value.dds ? 1 : 0)")
-                .font(.caption.monospaced())
+            LabeledContent(value.stream.name, value: value.enabled ? "已使能" : "未使能").font(.headline)
+            Text("\(value.direction) · IRQ\(value.stream.irq) · TCIF\(value.stream.index) \((value.flags >> 5) & 1)")
+                .font(.callout.monospacedDigit())
+            if value.isADC {
+                Text("ADC1 · " + value.sequence.map { "IN\($0)" }.joined(separator: " → "))
+                Text("SCAN \(value.scan ? 1 : 0)    DMA \(value.dma ? 1 : 0)    DDS \(value.dds ? 1 : 0)")
+                    .font(.caption.monospaced())
+            } else if selection == nil {
+                Text("未找到 ADC1 数据流，暂显示 Stream0。").foregroundStyle(.secondary)
+            }
             Divider()
-            LabeledContent("DMA2 Stream0 · CH\(value.channel)", value: value.enabled ? "已使能" : "未使能")
             LabeledContent("剩余传输数 NDTR", value: String(value.remaining))
             LabeledContent("外设 PAR", value: hex(value.peripheral))
             LabeledContent("内存 M0AR", value: hex(value.memory))
-            Text("\(value.peripheralBits) → \(value.memoryBits) 位   ·   TCIF0 \((value.flags >> 5) & 1)   ·   CIRC \(value.circular ? 1 : 0)")
+            Text("PAR \(value.peripheralBits) 位 · 内存 \(value.memoryBits) 位 · MINC \((value.control >> 10) & 1)")
                 .font(.caption.monospaced())
-            Text("本模型接入 Stream0。示例由传输完成中断重装 NDTR，未模拟硬件循环重装。")
+            Text("ADC1 接入 DMA2 Stream0 / 4。可检查其他流的寄存器，外设请求依赖平台接线。示例由中断重装 NDTR。")
                 .font(.caption).foregroundStyle(.secondary)
         }.panelCard()
         if !history.isEmpty {
@@ -124,20 +142,23 @@ struct DiagnosticsPane: View {
                             HStack {
                                 Text(i == 0 ? "当前" : "−\(i)").frame(width: 40)
                                 ForEach(Array(history[i].enumerated()), id: \.offset) { index, sample in
-                                    Text("[\(index)] \(sample)").foregroundStyle(i == 0 ? Studio.accent : Color.secondary)
+                                    let changed = i == 0 && history.count > 1 && history[1].indices.contains(index) && history[1][index] != sample
+                                    Text("\(changed ? "◆ " : "")[\(index)] \(sample)")
+                                        .foregroundStyle(changed ? Studio.accent : Color.primary)
+                                        .help(hex(value.memory + UInt32(index * value.memoryBits / 8)))
                                 }
                             }.font(.callout.monospaced())
                         }
                     }
                 }
-                Text("从 M0AR 起按内存位宽预览，最多一个扫描序列。保留最近 6 组不同读数。运行中各项分批读取，暂停后可查看稳定值。")
+                Text("◆ 表示相比上一组发生变化。M0AR 起最多预览一个 ADC 序列或 8 个内存单元，不代表已传输数量。保留最近 6 组不同读数。运行中各项分批读取，暂停后可查看稳定值。")
                     .font(.caption).foregroundStyle(.secondary)
             }.panelCard()
         } else {
-            Text("暂无可预览的 ADC1 缓冲区。请检查 Stream0 的 PAR、M0AR 和传输方向。")
+            Text("仅预览外设到内存的单缓冲 SRAM。请检查 M0AR、对齐与传输方向。")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        ForEach(model.modules.filter { $0.enabled && $0.kind.lesson?.isAnalog == true }) { module in
+        ForEach(model.modules.filter { (value.isADC || selection == nil) && $0.enabled && $0.kind.lesson?.isAnalog == true }) { module in
             if let config = module.lesson {
                 AnalogInputCard(model: model, module: module, config: config).panelCard()
             }

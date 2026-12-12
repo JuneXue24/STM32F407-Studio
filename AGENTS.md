@@ -80,3 +80,7 @@ BoardOverlay 共用排针投影与命中坐标。PinInspection 只读 MODER、ID
 ## 0.9.2 Build 16
 
 中断记录默认关闭。XYDTrace 独立保存 256 条进入与返回事件，使用当前向量表、入口地址和活动异常号。仅在暂停时安装或移除自己的钩子。签名包内用 stm32-lab-check <Renode> irq-demo.elf --irq 验证软件挂起、嵌套、停止和重新记录。
+
+## 0.9.3 Build 17
+
+XYDADCRequest 在 Stream0 和 Stream4 间单选，调试不读 ADC_DR。dma4-demo.S 复用 dma-demo.S，编译时切换向量、流基址、清标志地址与 NVIC 位。两份固件分别执行 --dma，验证双通道、IRQ 和各流缓冲区隔离。

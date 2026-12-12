@@ -34,6 +34,7 @@ install -m 644 Firmware/peripheral-demo.elf "$bundle/Contents/Resources/peripher
 install -m 644 Firmware/lesson-demo.elf "$bundle/Contents/Resources/lesson-demo.elf"
 install -m 644 Firmware/analog-demo.elf "$bundle/Contents/Resources/analog-demo.elf"
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/dma-demo.elf" Firmware/dma-demo.S
+python3 Scripts/build-fixture.py "$bundle/Contents/Resources/dma4-demo.elf" Firmware/dma4-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/irq-demo.elf" Firmware/irq-demo.S
 cp -R ../Modules "$bundle/Contents/Resources/Modules"
 iconset="$app/AppIcon.iconset"
@@ -76,7 +77,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleVersion</key><string>17</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>
