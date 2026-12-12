@@ -1,7 +1,7 @@
 name: Verify and package STM32F407 Studio
 on:
   push:
-    branches: [main, 'feature/v0.8.0-liquid-glass', 'release/v0.8.0']
+    branches: [main, 'feature/v0.9.0-workbench', 'feature/v0.8.0-liquid-glass', 'release/v0.8.0']
     tags: ['v*']
   workflow_dispatch:
 permissions:

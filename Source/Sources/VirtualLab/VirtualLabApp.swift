@@ -73,7 +73,8 @@ final class ClosingDelegate: NSObject, NSApplicationDelegate {
 
 private struct Workbench: View {
     @ObservedObject var model: LabModel
-    @State private var uart = 1
+    @AppStorage("consoleHeight") private var consoleHeight = 212.0
+    @State private var dragOrigin: CGFloat?
     @State private var detail = Detail.registers
     @Environment(\.openWindow) private var openWindow
 
@@ -85,18 +86,27 @@ private struct Workbench: View {
     var body: some View {
         VStack(spacing: 0) {
             if let error = model.errorText { errorBar(error) }
+            QuickBar(model: model)
+            Divider()
             GeometryReader { proxy in
-                let focus = model.workspace.layout == .focus
-                let linked = model.workspace.layout == .linked && model.page != .board && !model.detached
-                let minimum: CGFloat = linked ? 800 : 440
-                let showSidebar = !focus && model.workspace.sidebar && proxy.size.width >= minimum + 196
-                let showInspector = !focus && model.workspace.inspector && proxy.size.width >= minimum + 270 + (showSidebar ? 196 : 0)
-                HStack(spacing: 0) {
-                    if showSidebar { StudioSidebar(model: model).frame(width: 196) }
-                    if linked {
-                        BoardSplit(model: model) { currentPage }
-                    } else { currentPage.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    if showInspector { Divider(); StudioInspector(model: model).frame(width: 268) }
+                let height = min(max(164, CGFloat(consoleHeight)), max(164, proxy.size.height - 310))
+                VStack(spacing: 0) {
+                    workspace(width: proxy.size.width)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if model.serialDock && model.page != .serial {
+                        Capsule().fill(.secondary).frame(width: 36, height: 3)
+                            .frame(maxWidth: .infinity).frame(height: 9)
+                            .background(Studio.surface).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                                .onChanged { event in
+                                    if dragOrigin == nil { dragOrigin = height }
+                                    consoleHeight = Double(max(164, min(proxy.size.height - 310,
+                                        (dragOrigin ?? height) - event.translation.height)))
+                                }.onEnded { _ in dragOrigin = nil })
+                            .onTapGesture(count: 2) { consoleHeight = 212 }
+                            .help("拖动调整串口高度，双击恢复")
+                        DualConsole(model: model, docked: true).frame(height: height)
+                    }
                 }
             }
             Divider()
@@ -121,6 +131,21 @@ private struct Workbench: View {
         }
     }
 
+    private func workspace(width: CGFloat) -> some View {
+        let focus = model.workspace.layout == .focus
+        let linked = model.workspace.layout == .linked && model.page != .board && model.page != .serial && !model.detached
+        let minimum: CGFloat = linked ? 800 : 440
+        let showSidebar = !focus && model.workspace.sidebar && width >= minimum + 196
+        let showInspector = !focus && model.workspace.inspector && width >= minimum + 270 + (showSidebar ? 196 : 0)
+        return HStack(spacing: 0) {
+            if showSidebar { StudioSidebar(model: model).frame(width: 196) }
+            if linked {
+                BoardSplit(model: model) { currentPage }
+            } else { currentPage.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if showInspector { Divider(); StudioInspector(model: model).frame(width: 268) }
+        }
+    }
+
     @ViewBuilder private var currentPage: some View {
         switch model.page {
         case .board:
@@ -129,14 +154,7 @@ private struct Workbench: View {
             } else { BoardDock(model: model) }
         case .circuits: CircuitsPane(model: model)
         case .modules: ModuleRack(model: model)
-        case .serial:
-            VStack {
-                Picker("串口", selection: $uart) {
-                    Text("USART1 · CH340").tag(1)
-                    Text("USART2 · 扩展口").tag(2)
-                }.pickerStyle(.segmented).labelsHidden().padding(10)
-                SerialPane(model: model, uart: uart, expanded: true).id(uart)
-            }
+        case .serial: DualConsole(model: model)
         case .debug: details
         case .instruments: InstrumentsView(lab: model, instrument: model.instruments)
         case .pins: PinBrowser(model: model, instrument: model.instruments)

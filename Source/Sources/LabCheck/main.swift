@@ -47,6 +47,11 @@ func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws 
             try check(result[uart - 1] == Data([byte]) && result[2 - uart].isEmpty,
                       "USART\(uart) 独立回显 \(byte)；另一串口无回显")
         }
+        try session.send(Data([0x41]), uart: 1)
+        try session.send(Data([0x5A]), uart: 2)
+        try session.advance(milliseconds: 20)
+        let dual = try session.snapshot().uart
+        try check(dual == [Data([0x41]), Data([0x5A])], "同一次快照独立收到两路回显")
         for _ in 0..<10 { try session.rotate(clockwise: true) }
         for _ in 0..<5 { try session.rotate(clockwise: false) }
         try check(try session.readRAMWord(0x20000000) == 5, "实际编码器 ISR 处理 10 正转、5 反转，RAM 计数为 5")

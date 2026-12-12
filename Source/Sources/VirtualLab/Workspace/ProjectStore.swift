@@ -171,6 +171,8 @@ extension LabModel {
         selectedModule = nil
         firmware = doc.firmware
         state = firmware == nil ? .empty : .chosen
+        terminals = [SerialFields(), SerialFields()]
+        lastWorkspaceTab = .modules
         workspace = doc.workspace
         savedCamera = workspace.camera
         cameraAction = "restore"

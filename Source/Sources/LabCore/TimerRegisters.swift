@@ -40,7 +40,12 @@ public enum TimerRegisters {
                             ("DIR 向下计数",4,1), ("OPM 单脉冲",3,1), ("CEN 计数使能",0,1)]
         } else if name.hasSuffix("_BDTR") { descriptions = [("MOE 主输出使能",15,1)] }
         else if name.hasSuffix("_DIER") { descriptions = [("UIE 更新中断",0,1), ("UDE 更新 DMA",8,1)] }
-        else if name == "ADC1_CR1" { descriptions = [("SCAN 扫描",8,1), ("EOCIE 转换完成中断",5,1)] }
+        else if name == "ADC1_CR1" { descriptions = [("RES 分辨率编码",24,3), ("SCAN 扫描",8,1), ("EOCIE 转换完成中断",5,1)] }
+        else if name == "ADC1_CR2" {
+            descriptions = [("ADON 使能",0,1), ("CONT 连续转换",1,1), ("DMA 请求",8,1),
+                            ("DDS 持续请求",9,1), ("EOCS 每次转换置位",10,1)]
+        }
+        else if name == "ADC1_SQR1" { return ["常规序列长度  \(((value >> 20) & 15) + 1)"] }
         else if name == "ADC1_SR" { descriptions = [("EOC 转换完成",1,1), ("OVR 溢出",5,1)] }
         else { return [] }
         return descriptions.map { label, start, mask in

@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.8.0
+# STM32F407 Studio 0.9.0 开发版
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 

@@ -53,6 +53,30 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             check(model.page == tab && model.errorText == nil, layout.rawValue + " " + tab.rawValue)
         }
     }
+    model.layout(.linked)
+    model.select(.debug)
+    model.serialDock = true
+    model.terminals[0].command = "LED1 ON"
+    model.terminals[1].showHex = true
+    for width in [810, 1320] {
+        window?.setContentSize(NSSize(width: width, height: 650))
+        for tab in [WorkspaceTab.debug, .serial] {
+            model.select(tab)
+            try? await Task.sleep(for: .milliseconds(200))
+            window?.contentView?.layoutSubtreeIfNeeded()
+            check(model.page == tab && model.terminals[0].command == "LED1 ON"
+                  && !model.terminals[0].showHex && model.terminals[1].showHex
+                  && model.terminals[1].command.isEmpty, "双串口独立输入及显示偏好")
+        }
+        model.closeSerial()
+        check(model.page == .debug && model.serialDock, "返回寄存器并保留串口栏")
+    }
+    model.serialLog = [[SerialEntry(outgoing: false, data: Data([65]))],
+                       [SerialEntry(outgoing: false, data: Data([90]))]]
+    model.clearSerial(1)
+    check(model.serialLog[0].isEmpty && model.serialLog[1].first?.data == Data([90]), "单路清屏")
+    model.serialDock = false
+    model.layout(.focus)
     open(id: "board-window")
     open(id: "instrument-window")
     let windowsReady = await waitUntil { model.detached && model.instruments.visible >= 2 }

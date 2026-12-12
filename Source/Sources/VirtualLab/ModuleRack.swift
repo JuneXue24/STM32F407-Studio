@@ -40,6 +40,14 @@ struct ModuleRack: View {
                     Spacer()
                     Button {choosing.toggle()} label:{Label(choosing ? "收起模板":"添加模块",systemImage:choosing ? "chevron.up":"plus")}.disabled(model.available || model.busy)
                 }
+                if model.available {
+                    HStack {
+                        Text("可直接操作已接入的模块。修改接线前请先停止仿真。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("停止仿真", action: model.stop).disabled(model.busy)
+                    }
+                }
                 if choosing || model.modules.isEmpty {
                     TemplateBrowser(model:model){k in draft=model.suggestedModule(k)}.disabled(model.available || model.busy)
                 }
@@ -137,7 +145,7 @@ private struct ModuleRow: View {
                         Button("读"){reg(false)};Button("写"){reg(true)};Text(reading).monospaced()
                     }.disabled(!model.available || model.busy)
                     Text(module.kind == .spi ? "HEX · 命令 bit7=1 读，bit7=0 写，低 7 位为地址。":"HEX · 首个写入字节指定寄存器地址，连续读写自动递增。").font(.caption).foregroundStyle(.secondary)
-                case .uart: SerialPane(model:model,uart:module.uart).frame(height:160)
+                case .uart: SerialPane(model:model,uart:module.uart,fields:model.terminals[module.uart - 1]).frame(height:160)
                 }
             }
         }.panelCard()

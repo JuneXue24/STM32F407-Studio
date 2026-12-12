@@ -43,6 +43,9 @@ final class LabModel: ObservableObject {
     @Published private(set) var snapshot: BoardSnapshot?
     @Published var changedRegisters = Set<UInt32>()
     @Published private(set) var registers: [UInt32: UInt32] = [:]
+    @Published var serialDock = false
+    @Published var terminals = [SerialFields(), SerialFields()]
+    var lastWorkspaceTab = WorkspaceTab.modules
     @Published var serialLog = [[SerialEntry](), [SerialEntry]()]
     @Published var sendHistory = [[String](), [String]()]
     @Published private(set) var serial = [Data(), Data()]

@@ -70,8 +70,12 @@ enum WorkspaceTab: String, CaseIterable, Identifiable, Codable {
 extension LabModel {
     var page: WorkspaceTab { WorkspaceTab(rawValue: workspace.page) ?? .modules }
     func select(_ tab: WorkspaceTab) {
+        if tab == .serial && page != .serial { lastWorkspaceTab = page }
         if workspace.layout == .focus && tab != .instruments { workspace.layout = .standard }
         workspace.page = tab.rawValue
+    }
+    func closeSerial() {
+        select(lastWorkspaceTab)
     }
     func layout(_ value: WorkspaceLayout) {
         workspace.layout = value

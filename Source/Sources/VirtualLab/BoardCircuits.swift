@@ -77,7 +77,7 @@ struct CircuitsPane:View {
             Text("J9 · Wi-Fi 插座").font(.headline)
             Text("1  PA3 / RX     2  GND     3  PA1     4  PC0\n5  PE1            6  PC1     7  3V3     8  PA2 / TX").font(.caption.monospaced())
             Text("J9 与 J10 共用 USART2。在模块页添加 UART 终端即可手动收发 Wi-Fi 模组的串口字节。").font(.callout).foregroundStyle(.secondary)
-            SerialPane(model:model,uart:2).frame(height:170)
+            SerialPane(model:model,uart:2,fields:model.terminals[2 - 1]).frame(height:170)
         }
     }
     var power:some View {
