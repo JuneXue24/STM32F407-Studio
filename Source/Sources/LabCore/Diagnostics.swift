@@ -20,7 +20,9 @@ public struct ADCSnapshot: Sendable {
     // Only preview SRAM, never follow arbitrary firmware pointers into MMIO.
     static func previewAddresses(memory: UInt32, control: UInt32, count: Int) -> [UInt32] {
         let code = Int(control >> 13 & 3)
-        guard code < 3, Board.sram.contains(memory), control & 0x40060 == 0 else { return [] }
+        let direction = (control >> 6) & 3
+        let doubleBuffer = control & (1 << 18) != 0
+        guard code < 3, count > 0, Board.sram.contains(memory), direction == 0, !doubleBuffer else { return [] }
         let stride = UInt32(1 << code)
         guard memory.isMultiple(of: stride) else { return [] }
         let n = control & 0x400 == 0 ? 1 : min(count, 16)

@@ -4,6 +4,7 @@ import LabCore
 struct DiagnosticsPane: View {
     @ObservedObject var model: LabModel
     let interrupts: Bool
+    @State private var completed: UInt32?
     @State private var adc: ADCSnapshot?
     @State private var irq: [IRQState]?
     @State private var history = [[UInt32]]()
@@ -20,6 +21,10 @@ struct DiagnosticsPane: View {
                     if let updated { Text(updated, style: .time).font(.caption.monospacedDigit()) }
                     Button(frozen ? "继续刷新" : "冻结显示") { frozen.toggle() }
                         .controlSize(.small).disabled(!model.available)
+                }
+                if let completed {
+                    LabeledContent("示例固件 · DMA2 完成中断次数", value: String(completed))
+                        .monospacedDigit().foregroundStyle(Studio.accent)
                 }
                 if !model.available {
                     Text("运行固件后显示寄存器快照。").foregroundStyle(.secondary)
@@ -38,16 +43,20 @@ struct DiagnosticsPane: View {
             }.padding(14)
         }
         .task(id: model.available) {
-            adc = nil; irq = nil; history = []; error = nil; updated = nil; frozen = false
+            completed = nil; adc = nil; irq = nil; history = []; error = nil; updated = nil; frozen = false
             guard model.available else { return }
+            let demo = Bundle.main.url(forResource: "dma-demo", withExtension: "elf")
+            let knownImage = demo.flatMap { try? Firmware(url: $0) }
+            let countIRQ = knownImage != nil && knownImage?.sha256 == model.firmware?.sha256
             while !Task.isCancelled {
                 if !frozen && !model.busy {
                     do {
                         let readIRQ = interrupts
-                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, [IRQState]?) in
-                            guard let session else { return (nil, nil) }
-                            if readIRQ { return (nil, try session.irqDiagnostics()) }
-                            return (try session.adcDiagnostics(), nil)
+                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, [IRQState]?, UInt32?) in
+                            guard let session else { return (nil, nil, nil) }
+                            let count = countIRQ ? try session.readRAMWord(0x20000008) : nil
+                            if readIRQ { return (nil, try session.irqDiagnostics(), count) }
+                            return (try session.adcDiagnostics(), nil, count)
                         }
                         guard !Task.isCancelled, model.available else { return }
                         if !frozen && !model.busy {
@@ -58,7 +67,7 @@ struct DiagnosticsPane: View {
                                     history = Array(([next.samples] + history).prefix(6))
                                 }
                             }
-                            adc = result.0; irq = result.1; updated = Date(); error = nil
+                            completed = result.2; adc = result.0; irq = result.1; updated = Date(); error = nil
                         }
                     } catch {
                         if !Task.isCancelled { self.error = error.localizedDescription }
