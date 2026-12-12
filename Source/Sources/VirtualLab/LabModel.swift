@@ -96,6 +96,12 @@ final class LabModel: ObservableObject {
     var lastRX=Date.distantPast, lastTX=Date.distantPast
     @Published var cameraAction = ""
     @Published var cameraRevision = 0
+    @Published var showJumpers = false
+    var jumperModule: ModuleSpec? {
+        guard showJumpers else { return nil }
+        return modules.first { $0.enabled && $0.id == selectedModule } ?? modules.first { $0.enabled }
+    }
+    var checkedWires = ""
     @Published var showPins = false
     @Published var highlightPins = true
     @Published var searching = false

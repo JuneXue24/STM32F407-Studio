@@ -55,15 +55,78 @@ enum BoardOverlay {
       for(const type of ['pointerdown','pointerleave','pointercancel','wheel'])canvas.addEventListener(type,clearPin);
       window.addEventListener('blur',clearPin);
       document.addEventListener('visibilitychange',clearPin);
+      // Endpoints use the same projected coordinates as the GPIO inspector.
+      // Reserve a strip outside the interactive board for the module sockets.
+      let leads=[], darkMode=false, picked=-1;
+      const strip=52;
+      function drawLeads(dots,w,h){
+        if(!leads.length)return '';
+        const colors={R:'#ff5361',G:'#28ce88',B:'#419cff',AO:'#14c7ad',DO:'#ffac38',
+                      TX:'#23c9ea',RX:'#ffac38',PWM:'#ad81ff',SCL:'#ffac38',SDA:'#22c1ca'};
+        const width=Math.min(104,w/leads.length), left=(w-width*leads.length)/2;
+        const paths=leads.map(([signal,pin],i)=>{
+          const target=dots.find(t=>t.name===pin);
+          const visible=target && target.px>=0 && target.px<=w && target.py>=0 && target.py<=h;
+          return {signal,pin,i,target,visible,x:left+(i+.5)*width,
+                  color:colors[signal]||['#12bdd1','#ffad31','#ac84ff','#f26782'][i%4]};
+        });
+        g.save();
+        g.fillStyle=darkMode?'#192936':'#e5edf2';
+        g.fillRect(0,h,w,strip);
+        g.lineCap='round';
+        for(const p of paths){
+          if(!p.visible)continue;
+          const {px,py}=p.target;
+          const bend=Math.min(60,Math.max(14,(h-py)*.38));
+          g.globalAlpha=picked<0||picked===p.i?1:.16;
+          g.beginPath();g.moveTo(px,py);
+          const lift=cssScale(w,h)*(matrix3[8]<0?-12:12);
+          g.bezierCurveTo(px+matrix3[6]*lift+(px<w/2?-1:1)*bend,
+                          py-matrix3[7]*lift-bend,p.x,h-bend,p.x,h+5);
+          for(const [weight,ink] of [[5,'#0c1b2bcc'],[3,p.color],[.8,'#ffffff77']]){
+            g.lineWidth=weight;g.strokeStyle=ink;g.stroke();
+          }
+          g.fillStyle='#142332';g.strokeStyle=p.color;g.lineWidth=2;
+          g.beginPath();g.arc(px,py,4,0,Math.PI*2);g.fill();g.stroke();
+        }
+        g.globalAlpha=1;g.textAlign='center';
+        for(const {i,x,color,signal,pin,target,visible} of paths){
+          if(i===picked){g.fillStyle=darkMode?'#324756':'#cbdce8';g.fillRect(x-width/2,h+9,width,43)}
+          g.fillStyle='#142332';g.fillRect(x-6,h,12,10);
+          g.fillStyle=color;g.fillRect(x-4,h+2,8,5);
+          g.fillStyle=darkMode?'#f3f9ff':'#102938';g.font='bold 12px Menlo,monospace';
+          g.fillText(signal,x,h+26,width-4);
+          g.font='11px Menlo,monospace';
+          g.fillText(!target?pin+' · 未引出':visible?pin:pin+' · 画外',x,h+42,width-4);
+        }
+        g.restore();
+        return paths.filter(p=>p.visible).map(p=>p.signal+'='+p.pin).join(',');
+      }
+      function pickLead(index){
+        if(index===picked)return;
+        picked=index;labels();
+        if(index>=0){
+          const t=targets.find(t=>t.name===leads[index][1]);
+          if(t)hover(t.px,t.py);
+        }
+      }
+      canvas.parentElement.addEventListener('pointermove',e=>{
+        if(!leads.length||e.buttons)return;
+        const [x,y]=local(e),[w,h]=size(),width=Math.min(104,w/leads.length);
+        const i=Math.floor((x-w/2)/width+leads.length/2);
+        pickLead(y>=h && i>=0 && i<leads.length?i:-1);
+      },true);
+      canvas.parentElement.addEventListener('pointerleave',()=>pickLead(-1));
       function labels() {
         clearPin(); targets=[]; boxes=[];
         const [w,h] = size(), d = devicePixelRatio || 1;
-        if (!w || !h) return;
-        if (overlay.width !== Math.round(w*d) || overlay.height !== Math.round(h*d)) {
-          overlay.width = Math.round(w*d); overlay.height = Math.round(h*d);
+        if (!w || !h) return '';
+        const total=h+(leads.length?strip:0);
+        if (overlay.width !== Math.round(w*d) || overlay.height !== Math.round(total*d)) {
+          overlay.width = Math.round(w*d); overlay.height = Math.round(total*d);
         }
         g.setTransform(d,0,0,d,0,0);
-        g.clearRect(0,0,w,h);
+        g.clearRect(0,0,w,total);
 
         const s = cssScale(w,h), m = matrix3;
         const rects = [];
@@ -84,6 +147,7 @@ enum BoardOverlay {
           const {px,py,name,hot,side}=target;
           if(px<0||py<0||px>w||py>h)continue;
           targets.push(target);
+          if(leads.length && leads.some(pair=>pair[1]===name))continue;
           if(!hot && !show)continue;
           g.fillStyle = hot ? '#ffb04c' : '#55cce2';
           g.beginPath();g.arc(px,py,hot?3:1.6,0,Math.PI*2);g.fill();
@@ -93,6 +157,7 @@ enum BoardOverlay {
           g.fillStyle=hot?'#854203':'#103549';g.fillRect(tx-16,py-6,32,12);
           g.fillStyle='white';g.font='10px Menlo,monospace';g.textAlign='center';g.fillText(name,tx,py+3);
         }
+        return drawLeads(dots,w,h);
       }
       const original = window.redraw;
       let camera;
@@ -102,11 +167,14 @@ enum BoardOverlay {
         if(camera !== next){camera=next;labels()}
       };
       new ResizeObserver(labels).observe(canvas);
-      window.studioPins = (dark, names, used, visible, wired) => {
+      window.studioPins = (dark, names, used, visible, wired, wires=[]) => {
+        leads=wires;darkMode=dark;picked=-1;
+        canvas.style.height=leads.length?'calc(100% - '+strip+'px)':'100%';
+        tag.style.bottom=(leads.length?strip+10:10)+'px';
         document.documentElement.classList.toggle('dark', dark);
         card.style.background=dark?'#182735':'#f9fcff';
         card.style.color=dark?'#edf7ff':'#102638';
-        headers=names; active=new Set(used); show=visible; highlight=wired; labels();
+        headers=names; active=new Set(used); show=visible; highlight=wired; return labels();
       };
       window.studioCamera = (action, saved) => {
         if(action==='restore' && saved) { window.boardRestoreCamera(JSON.parse(saved)); return; }

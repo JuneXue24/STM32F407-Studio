@@ -24,10 +24,25 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     model.showPins = true
     let ready = await waitUntil { model.boardReady || model.errorText != nil }
     check(ready && model.boardReady && model.errorText == nil, "加载三维模型和排针图层")
+    let originalModules = model.modules
+    let previousSelection = model.selectedModule
+    let rgb = ModuleSpec.template(.rgb), servo = ModuleSpec.template(.servo)
+    model.modules = [rgb, servo]
+    model.selectedModule = rgb.id
+    model.showJumpers = true
+    check(await waitUntil { model.checkedWires == "R=PD12,G=PD13,B=PD14" }, "杜邦线 RGB 三路投影")
     model.cameraAction = "背面"
     model.cameraRevision += 1
     let rotated = await waitUntil { model.savedCamera?.contains("back") == true }
     check(rotated, "三维视角桥接")
+    model.selectedModule = servo.id
+    check(await waitUntil { model.checkedWires == "PWM=PB10" }, "杜邦线背面切换舵机")
+    model.modules = [rgb]
+    check(await waitUntil { model.checkedWires == "R=PD12,G=PD13,B=PD14" }, "杜邦线断开后回到已接入模块")
+    model.showJumpers = false
+    check(await waitUntil { model.checkedWires.isEmpty }, "关闭杜邦线")
+    model.modules = originalModules
+    model.selectedModule = previousSelection
     for item in Example.allCases {
         let files = item.files
         let json = Bundle.main.url(forResource: files.1, withExtension: "json", subdirectory: "Modules")

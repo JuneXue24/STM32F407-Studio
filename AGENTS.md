@@ -84,3 +84,7 @@ BoardOverlay 共用排针投影与命中坐标。PinInspection 只读 MODER、ID
 ## 0.9.3 Build 17
 
 XYDADCRequest 在 Stream0 和 Stream4 间单选，调试不读 ADC_DR。dma4-demo.S 复用 dma-demo.S，编译时切换向量、流基址、清标志地址与 NVIC 位。两份固件分别执行 --dma，验证双通道、IRQ 和各流缓冲区隔离。
+
+## 0.9.4 Build 18
+
+BoardDock 的杜邦线模式复用 ModuleSpec.assignments 和 P1/P2 的投影，按 UUID 选择单个已启用模块，不改变仿真接线。WorkspaceCheck 覆盖 RGB、背面切换 PWM、移除模块与关闭图层。

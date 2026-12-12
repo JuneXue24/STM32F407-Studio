@@ -27,15 +27,30 @@ struct BoardDock: View {
             }.padding(8).studioGlass().padding(8)
             BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
             if model.modules.contains(where:{$0.enabled}) {
-                ScrollView(.horizontal,showsIndicators:false){
-                    HStack(spacing:7){
-                        Text("已接入").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(model.modules.filter(\.enabled)){m in Button{
-                            model.selectedModule = m.id; model.moduleFocus+=1;if detached{openWindow(id:"workbench")}
-                        }label:{Label(m.name,systemImage:m.kind.icon).font(.caption).foregroundStyle(Studio.accent)}
-                            .buttonStyle(.bordered).controlSize(.small).help(m.wiring)}
-                    }.padding(.horizontal,12).padding(.vertical,6)
-                }.frame(maxWidth:.infinity,alignment:.leading)
+                HStack(spacing: 8) {
+                    Toggle("杜邦线", isOn: $model.showJumpers)
+                        .toggleStyle(.button).controlSize(.small)
+                        .help("开启后点模块名切换信号线，关闭后点模块名定位模块")
+                    Divider().frame(height: 16)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(model.modules.filter(\.enabled)) { module in
+                                Button {
+                                    model.selectedModule = module.id
+                                    if !model.showJumpers {
+                                        model.moduleFocus += 1
+                                        if detached { openWindow(id: "workbench") }
+                                    }
+                                } label: {
+                                    Label(module.name, systemImage: model.jumperModule?.id == module.id
+                                          ? "checkmark.circle.fill" : module.kind.icon).font(.caption)
+                                }
+                                .buttonStyle(.bordered).controlSize(.small)
+                                .help(module.wiring)
+                            }
+                        }
+                    }
+                }.padding(.horizontal, 12).padding(.vertical, 6)
             }
             ViewThatFits(in:.horizontal){
                 HStack(spacing:10){signals;Spacer();sound;duration}

@@ -45,6 +45,7 @@ struct BoardSceneView: NSViewRepresentable {
         var dark = false
         private var revision = -1
         private var lastPins = ""
+        private var lastWires = [[String]]()
 
         init(model: LabModel, duration: Int) {
             self.model = model
@@ -122,12 +123,21 @@ struct BoardSceneView: NSViewRepresentable {
             }
             let used = model.modules.filter(\.enabled).flatMap(\.assignments).map { $0.pin.description }
             let key = "\(dark) \(model.showPins) \(model.highlightPins) " + used.joined(separator: " ")
-            if lastPins != key {
+            let wires = model.jumperModule?.assignments.map { [$0.signal, $0.pin.description] } ?? []
+            if lastPins != key || lastWires != wires {
+                lastWires = wires
                 lastPins = key
                 let headers = ["P1", "P2"].map { (HeaderPins.wiring[$0] ?? "").components(separatedBy: " ") }
-                web.callAsyncJavaScript("window.studioPins(dark, names, used, visible, wired)", arguments: [
-                    "dark": dark, "names": headers, "used": used, "visible": model.showPins, "wired": model.highlightPins
-                ], in: nil, in: .page, completionHandler: nil)
+                web.callAsyncJavaScript("return window.studioPins(dark, names, used, visible, wired, wires)", arguments: [
+                    "dark": dark, "names": headers, "used": used, "visible": model.showPins, "wired": model.highlightPins,
+                    "wires": wires
+                ], in: nil, in: .page) { [weak self] result in
+                    guard let self else { return }
+                    switch result {
+                    case .success(let value): self.model.checkedWires = value as? String ?? ""
+                    case .failure(let error): self.model.report(error)
+                    }
+                }
             }
             let leds = Board.leds.indices.map { model.snapshot?.leds[$0] == true ? "true" : "false" }.joined(separator: ",")
             let state = "[\(leds)],\(model.snapshot?.buzzer == true),\(model.available && !model.busy),\(model.powered),\(Date().timeIntervalSince(model.lastRX) < 0.45),\(Date().timeIntervalSince(model.lastTX) < 0.45)"
