@@ -34,6 +34,7 @@ struct SerialPane: View {
     let uart: Int
     var expanded = false
     @ObservedObject var fields: SerialFields
+    @State private var viewID = UUID()
     @State private var options = false
     @State private var repeating = false
 
@@ -122,7 +123,11 @@ struct SerialPane: View {
         }
         .onChange(of: model.isRunning) { _, running in if !running { repeating = false } }
         .onChange(of: ObjectIdentifier(fields)) { _, _ in repeating = false; options = false }
-        .onDisappear { repeating = false }
+        .onAppear { if expanded { model.visibleTerminals[viewID] = uart } }
+        .onDisappear {
+            if expanded { model.visibleTerminals[viewID] = nil }
+            repeating = false
+        }
     }
 
     private var controls: some View {

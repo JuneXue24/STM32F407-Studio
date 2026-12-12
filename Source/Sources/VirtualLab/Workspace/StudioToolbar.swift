@@ -33,16 +33,11 @@ struct StudioToolbar: ToolbarContent {
             } label: { Label("示例固件", systemImage: "books.vertical") }.disabled(model.busy)
         }
         ToolbarItemGroup {
-            Button { model.isRunning ? model.pause() : model.run() } label: {
-                Label(model.isRunning ? "暂停" : "运行", systemImage: model.isRunning ? "pause.fill" : "play.fill")
-            }.disabled(model.busy || model.firmware == nil)
             Button(action: model.step) { Label("单步", systemImage: "forward.frame") }
                 .disabled(!model.available || model.isRunning || model.busy)
             Button { model.load(start: model.isRunning, fresh: true) } label: {
                 Label("复位", systemImage: "arrow.counterclockwise")
             }.disabled(model.busy || model.firmware == nil)
-            Button(action: model.stop) { Label("停止", systemImage: "stop.fill") }
-                .disabled(model.busy || (!model.available && model.state != .failed))
         }
         ToolbarItemGroup {
             Menu {
@@ -86,6 +81,10 @@ struct StudioCommands: Commands {
             ForEach(Array(WorkspaceTab.allCases.prefix(5).enumerated()), id: \.offset) { index, tab in
                 Button(tab.rawValue) { model.select(tab) }.keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
+            Button(model.page == .serial ? "返回工作区" : "显示或隐藏底部双串口") {
+                if model.page == .serial { model.closeSerial() }
+                else { model.serialDock.toggle() }
+            }.keyboardShortcut("4", modifiers: [.command, .option])
             Button("快捷操作…") { model.searching = true }.keyboardShortcut("k")
             Button("显示或隐藏检查器") { model.workspace.inspector.toggle() }.keyboardShortcut("i", modifiers: [.option, .command])
         }

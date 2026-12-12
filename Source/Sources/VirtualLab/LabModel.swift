@@ -46,6 +46,8 @@ final class LabModel: ObservableObject {
     @Published var serialDock = false
     @Published var terminals = [SerialFields(), SerialFields()]
     var lastWorkspaceTab = WorkspaceTab.modules
+    var lastWorkspaceLayout: WorkspaceLayout?
+    var visibleTerminals = [UUID: Int]()
     @Published var serialLog = [[SerialEntry](), [SerialEntry]()]
     @Published var sendHistory = [[String](), [String]()]
     @Published private(set) var serial = [Data(), Data()]

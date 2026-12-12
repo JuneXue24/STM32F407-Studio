@@ -23,8 +23,7 @@ struct BoardDock: View {
                 Toggle(isOn: $model.boardProbeMode) {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
                 }.toggleStyle(.button).help("点选板上 LED、按键或蜂鸣器添加探针")
-                Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}}
-                label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
+                Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}} label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
             }.padding(8).studioGlass().padding(8)
             BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
             if model.modules.contains(where:{$0.enabled}) {
@@ -70,12 +69,19 @@ enum WorkspaceTab: String, CaseIterable, Identifiable, Codable {
 extension LabModel {
     var page: WorkspaceTab { WorkspaceTab(rawValue: workspace.page) ?? .modules }
     func select(_ tab: WorkspaceTab) {
-        if tab == .serial && page != .serial { lastWorkspaceTab = page }
+        if tab == .serial && page != .serial {
+            lastWorkspaceTab = page
+            lastWorkspaceLayout = workspace.layout
+        }
         if workspace.layout == .focus && tab != .instruments { workspace.layout = .standard }
         workspace.page = tab.rawValue
     }
     func closeSerial() {
-        select(lastWorkspaceTab)
+        if lastWorkspaceLayout == .focus && lastWorkspaceTab == .instruments {
+            layout(.focus)
+        } else {
+            select(lastWorkspaceTab)
+        }
     }
     func layout(_ value: WorkspaceLayout) {
         workspace.layout = value

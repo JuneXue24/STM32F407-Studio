@@ -64,6 +64,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             model.select(tab)
             try? await Task.sleep(for: .milliseconds(200))
             window?.contentView?.layoutSubtreeIfNeeded()
+            check(Set(model.visibleTerminals.values) == [1, 2], "两路终端同时出现")
             check(model.page == tab && model.terminals[0].command == "LED1 ON"
                   && !model.terminals[0].showHex && model.terminals[1].showHex
                   && model.terminals[1].command.isEmpty, "双串口独立输入及显示偏好")
