@@ -3,46 +3,85 @@ import LabCore
 
 struct QuickBar: View {
     @ObservedObject var model: LabModel
+    @Environment(\.openWindow) private var openWindow
+    let hasSidebar: Bool
+
     var body: some View {
-        HStack(spacing: 8) {
-            if model.install == nil {
-                Button("选择 Renode…", action: model.chooseEngine).disabled(model.busy || model.available)
+        HStack(spacing: 12) {
+            if hasSidebar {
+                Button { model.workspace.sidebar = false } label: { Image(systemName: "sidebar.left") }
+                    .help("收起导航")
+            } else {
+                Menu {
+                    ForEach(WorkspaceTab.allCases) { tab in
+                        Button { model.select(tab) } label: { Label(tab.rawValue, systemImage: tab.icon) }
+                    }
+                    if !model.workspace.sidebar {
+                        Divider()
+                        Button("显示导航栏") { model.workspace.sidebar = true }
+                    }
+                } label: { Label(model.page.rawValue, systemImage: model.page.icon) }.fixedSize()
             }
-            Button(action: model.chooseDocument) {
-                Label("打开", systemImage: "folder")
-            }.disabled(model.busy).help("打开工程或 AXF / ELF 固件，也可以直接拖入窗口")
-            if model.firmware == nil && model.install != nil {
-                Menu("试用示例") {
+            Menu("文件") {
+                Button("打开工程或固件…", action: model.chooseDocument)
+                Button("新建实验…") { model.newProject() }
+                Menu("示例实验") {
                     ForEach(Example.allCases, id: \.self) { item in
                         Button(item.rawValue) { model.example(item) }
                     }
-                }.fixedSize().disabled(model.busy)
+                }
+                if !model.recent.isEmpty {
+                    Menu("最近打开") {
+                        ForEach(model.recent, id: \.self) { url in
+                            Button(url.lastPathComponent) { model.openDocument(url) }
+                        }
+                    }
+                }
+                Divider()
+                Button("保存") { model.saveProject() }
+                Button("另存为…") { model.saveProject(asCopy: true) }
+                Button("重新读取固件") { if let file = model.firmware { model.importFirmware(file.url) } }
+                    .disabled(model.firmware == nil)
+            }.fixedSize().disabled(model.busy)
+            Divider().frame(height: 18)
+            if model.install == nil {
+                Button("选择 Renode…", action: model.chooseEngine).disabled(model.busy || model.available)
+            } else if model.firmware == nil {
+                Button("打开固件…", action: model.chooseFirmware).buttonStyle(.borderedProminent).disabled(model.busy)
+            } else {
+                Button {
+                    model.isRunning ? model.pause() : model.run()
+                } label: {
+                    Label(model.isRunning ? "暂停" : model.state == .paused ? "继续" : "运行",
+                          systemImage: model.isRunning ? "pause.fill" : "play.fill")
+                }.buttonStyle(.borderedProminent).disabled(model.busy)
+                Button("停止", action: model.stop)
+                    .disabled(model.busy || (!model.available && model.state != .failed))
+                Menu {
+                    Button("单步", action: model.step).disabled(!model.available || model.isRunning)
+                    Button("复位") { model.load(start: model.isRunning, fresh: true) }
+                } label: { Image(systemName: "ellipsis.circle") }.fixedSize().help("单步与复位").disabled(model.busy)
             }
-            Button {
-                model.isRunning ? model.pause() : model.run()
-            } label: {
-                Label(model.isRunning ? "暂停" : model.state == .paused ? "继续" : "运行",
-                      systemImage: model.isRunning ? "pause.fill" : "play.fill")
-            }.buttonStyle(.borderedProminent)
-                .disabled(model.busy || model.firmware == nil || model.install == nil)
-            Button("停止", action: model.stop)
-                .disabled(model.busy || (!model.available && model.state != .failed))
-            Divider().frame(height: 16)
-            ForEach([WorkspaceTab.modules, .instruments, .debug], id: \.self) { tab in
-                Button(tab == .modules ? "模块接线" : tab == .debug ? "寄存器" : "仪器") {
-                    model.select(tab)
-                }.tint(model.page == tab ? Studio.accent : Color.secondary)
-            }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
             if model.page == .serial {
                 Button("返回工作区") { model.closeSerial() }
             } else {
-                Toggle("底部双串口", isOn: $model.serialDock).toggleStyle(.button)
-                    .help("在当前页面下方同时查看 USART1 和 USART2  ⌥⌘4")
-                Button("放大串口") { model.select(.serial) }.help("打开双串口工作区  ⌘4")
+                Toggle(isOn: $model.serialDock) { Label("底部双串口", systemImage: "rectangle.bottomthird.inset.filled") }
+                    .toggleStyle(.button).help("展开或收起 ⌥⌘4，放大 ⌘4")
             }
-        }.controlSize(.small).padding(.horizontal, 12).frame(height: 36)
-            .background(Studio.surface)
+            Menu("视图") {
+                Picker("布局", selection: Binding(get: { model.workspace.layout }, set: model.layout)) {
+                    ForEach(WorkspaceLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("导航栏", isOn: $model.workspace.sidebar)
+                Toggle("检查器", isOn: $model.workspace.inspector)
+                Button("恢复等宽分栏") { model.workspace.ratio = 0.5 }
+                Divider()
+                Toggle("板卡探针", isOn: $model.boardProbeMode)
+                Button("独立开发板窗口") { openWindow(id: "board-window") }
+                Button("独立仪器窗口") { openWindow(id: "instrument-window") }
+            }.fixedSize()
+        }.padding(.horizontal, 16).frame(height: 46).background(Studio.surface)
     }
 }
 

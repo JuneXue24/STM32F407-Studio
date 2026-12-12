@@ -11,31 +11,33 @@ struct TracePlot: View {
     let cursors: [Double]
     let annotations: [TraceAnnotation]
 
-    private let colors: [Color] = [
-        Color(red: 0.28, green: 0.96, blue: 0.72), .cyan, .orange, .pink,
-        .yellow, .mint, .indigo, .purple
-    ]
+    let theme: WaveTheme
 
     var body: some View {
         Canvas { context, size in
-            let plot = CGRect(x: 72, y: 16, width: max(1, size.width - 80), height: max(1, size.height - 41))
+            let plot = CGRect(x: 72, y: 22, width: max(1, size.width - 80), height: max(1, size.height - 49))
             let span = Double(window.upperBound - window.lowerBound)
             func x(_ time: Int64) -> CGFloat { plot.minX + plot.width * CGFloat(Double(time - window.lowerBound) / span) }
             grid(context, plot: plot)
-            guard let frame else { return }
+            guard let frame else {
+                let hint = sources.isEmpty ? "添加探针后开始采集" : "等待采集"
+                context.draw(Text(hint).font(.callout).foregroundStyle(theme.axis),
+                             at: CGPoint(x: plot.midX, y: plot.midY))
+                return
+            }
             let shown = sources.enumerated()
             let rowHeight = plot.height / CGFloat(max(1, sources.count))
             var clipped = context
             clipped.clip(to: Path(plot))
             for (index, source) in shown {
                 let style = styles[source.id] ?? ChannelStyle()
-                let ink = colors[style.color ?? (index % colors.count)]
+                let ink = theme.line(style.color, index: index)
                 let row = plot.minY + CGFloat(index) * rowHeight
-                let baseline = scope ? plot.maxY - CGFloat(index) * 13 - CGFloat(style.shift) * plot.height / 8 : row + rowHeight * 0.76
+                let baseline = scope ? plot.maxY - 2 - CGFloat(index) * 13 - CGFloat(style.shift) * plot.height / 8 : row + rowHeight * 0.76
                 let labelY = scope ? plot.minY + 12 + CGFloat(index) * 15 : row + rowHeight / 2
-                context.draw(Text(String((style.name.isEmpty ? source.name : style.name).prefix(10))).font(.system(size: 9, design: .monospaced)).foregroundStyle(ink),
+                context.draw(Text(String((style.name.isEmpty ? source.name : style.name).prefix(10))).font(.system(size: 10, design: .monospaced)).foregroundStyle(ink),
                              at: CGPoint(x: 5, y: labelY), anchor: .leading)
-                if !scope { rule(context, CGPoint(x: plot.minX, y: row), CGPoint(x: plot.maxX, y: row), color: .white.opacity(0.08)) }
+                if !scope { rule(context, CGPoint(x: plot.minX, y: row), CGPoint(x: plot.maxX, y: row), color: theme.axis.opacity(0.14)) }
                 let signal = frame.series(source)
                 if source.isBus {
                     drawBus(signal, in: clipped, row: row, height: rowHeight, color: ink, x: x)
@@ -51,10 +53,10 @@ struct TracePlot: View {
             }
             for (index, fraction) in cursors.enumerated() {
                 let px = plot.minX + plot.width * CGFloat(fraction)
-                marker(context, plot: plot, x: px, color: .white.opacity(0.65), name: index == 0 ? "A" : "B")
+                marker(context, plot: plot, x: px, color: theme.axis.opacity(0.76), name: index == 0 ? "A" : "B")
             }
             if let trigger = frame.trigger, window.contains(trigger) {
-                marker(context, plot: plot, x: x(trigger), color: .orange, name: "T")
+                marker(context, plot: plot, x: x(trigger), color: theme.trigger, name: "T")
             }
             let visible = annotations.lazy.filter { window.contains($0.time) }
             var labelEnd = plot.minX - 1
@@ -63,23 +65,24 @@ struct TracePlot: View {
                 guard left > labelEnd else { continue }
                 let right = x(min(item.end, window.upperBound))
                 let y = plot.maxY + 8
-                let label = Text(item.text).font(.system(size: 8, design: .monospaced)).foregroundStyle(.cyan)
+                let label = Text(item.text).font(.system(size: 10, design: .monospaced)).foregroundStyle(theme.annotation)
                 let resolved = context.resolve(label)
                 let width = resolved.measure(in: size).width
                 if left + width > plot.maxX { continue }
                 context.draw(resolved, at: CGPoint(x: left, y: y), anchor: .topLeading)
-                rule(context, CGPoint(x: left, y: y - 2), CGPoint(x: max(left + 4, right), y: y - 2), color: .cyan)
+                rule(context, CGPoint(x: left, y: y - 2), CGPoint(x: max(left + 4, right), y: y - 2), color: theme.annotation)
                 labelEnd = left + width + 8
             }
         }
-        .background(Color(red: 0.055, green: 0.081, blue: 0.105))
+        .background(theme.background)
         .accessibilityLabel(scope ? "示波器波形" : "逻辑分析仪波形")
     }
 
     private func grid(_ context: GraphicsContext, plot: CGRect) {
-        let ink = Color.white.opacity(0.1)
+        let ink = theme.axis.opacity(0.14)
         for column in 0...10 {
             let x = plot.minX + plot.width * CGFloat(column) / 10
+            let ink = column == 5 ? theme.axis.opacity(0.28) : theme.axis.opacity(0.14)
             rule(context, CGPoint(x: x, y: plot.minY), CGPoint(x: x, y: plot.maxY), color: ink)
         }
         if scope {
@@ -94,7 +97,7 @@ struct TracePlot: View {
             : nanos >= 1e3 ? String(format: "%.3g µs/div", nanos / 1e3)
             : String(format: "%.3g ns/div", nanos)
         let unit = scope ? " · " + sources.map { String(format: "%g", styles[$0.id]?.volts ?? 1) }.joined(separator: "/") + " V/div" : ""
-        context.draw(Text(scale + unit).font(.system(size: 9, design: .monospaced)).foregroundStyle(.white.opacity(0.7)),
+        context.draw(Text(scale + unit).font(.system(size: 10, design: .monospaced)).foregroundStyle(theme.axis),
                      at: CGPoint(x: plot.minX + 1, y: plot.minY - 3), anchor: .bottomLeading)
     }
 
@@ -120,7 +123,7 @@ struct TracePlot: View {
             value = event.value
         }
         if let value { path.addLine(to: CGPoint(x: x(end), y: y(value))) }
-        context.stroke(path, with: .color(color), lineWidth: 1.35)
+        context.stroke(path, with: .color(color), lineWidth: 1.65)
     }
 
     private func drawBus(_ signal: TraceSeries, in context: GraphicsContext, row: CGFloat,

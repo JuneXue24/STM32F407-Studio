@@ -320,3 +320,14 @@ extension LabSession {
         return try TraceRecording(url: directory.appendingPathComponent("trace.bin"))
     }
 }
+
+// A deterministic pulse for the packaged UI check only. Never enters a live session.
+extension TraceFrame {
+    package static func displayTestPulse() -> TraceFrame {
+        let pin = TraceSource.pins[0]
+        return TraceFrame(state: .complete, start: 0, end: 1000, trigger: nil, overwritten: 0,
+                          availableFrom: 0, omitted: 0, initial: Array(repeating: 0, count: 262),
+                          events: [TraceEvent(time: 200, source: pin.id, value: 1),
+                                   TraceEvent(time: 800, source: pin.id, value: 0)])
+    }
+}

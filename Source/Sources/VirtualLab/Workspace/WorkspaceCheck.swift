@@ -40,6 +40,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         } catch { check(false, item.rawValue + " " + error.localizedDescription) }
     }
     check(true, "内置实验固件、接线和预设")
+    for palette in WaveTheme.allCases {
+        check(checkPlot(palette, scope: true), "示波器像素 " + palette.rawValue)
+        check(checkPlot(palette, scope: false), "逻辑分析仪像素 " + palette.rawValue)
+    }
     let window = NSApp.windows.first { $0.isVisible && $0.contentView != nil }
     check(window != nil, "主窗口")
     for layout in WorkspaceLayout.allCases {
@@ -84,4 +88,31 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(windowsReady, "独立板卡及仪器窗口")
     print("UI_CHECK_OK")
     exit(0)
+}
+
+// Exercise the same SwiftUI canvas used for PNG export, independently of system appearance.
+@MainActor
+private func checkPlot(_ theme: WaveTheme, scope: Bool) -> Bool {
+    let pin = TraceSource.pins[0]
+    var style = ChannelStyle()
+    style.color = 1
+    let plot = TracePlot(frame: .displayTestPulse(), sources: [pin], window: 0...1000,
+                         scope: scope, styles: [pin.id: style], reference: nil, cursors: [],
+                         annotations: [], theme: theme)
+    let renderer = ImageRenderer(content: plot.frame(width: 480, height: 240))
+    renderer.scale = 2
+    guard let image = renderer.cgImage else { return false }
+    let bitmap = NSBitmapImageRep(cgImage: image)
+    guard let bg = bitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB) else { return false }
+    if theme == .midnight {
+        guard bg.blueComponent < 0.3 else { return false }
+    } else if min(bg.redComponent, bg.greenComponent, bg.blueComponent) < 0.98 { return false }
+    // Cross the pulse plateau between grid columns, away from the labels.
+    for y in 48..<420 {
+        guard let c = bitmap.colorAt(x: 505, y: y)?.usingColorSpace(.sRGB) else { continue }
+        if theme == .ink {
+            if max(c.redComponent, c.greenComponent, c.blueComponent) < 0.1 { return true }
+        } else if c.blueComponent - c.redComponent > 0.45 { return true }
+    }
+    return false
 }

@@ -35,20 +35,32 @@ struct BoardSplit<Content: View>: View {
 struct StudioSidebar: View {
     @ObservedObject var model: LabModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("工作区").font(.caption.bold()).foregroundStyle(.secondary).padding(8)
-            ForEach(WorkspaceTab.allCases) { tab in
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                group("实验", [.project, .board, .modules, .circuits, .pins])
+                group("调试", [.instruments, .serial, .debug])
+                Divider().padding(.vertical, 8)
+                Button { model.searching = true } label: {
+                    Label("搜索   ⌘K", systemImage: "magnifyingglass")
+                }.buttonStyle(.plain).foregroundStyle(.secondary).padding(8)
+            }.padding(10)
+        }.background(Studio.surface)
+    }
+
+    private func group(_ title: String, _ tabs: [WorkspaceTab]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(8)
+            ForEach(tabs) { tab in
                 Button { model.select(tab) } label: {
                     Label(tab.rawValue, systemImage: tab.icon)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(9)
-                        .background(model.page == tab ? Studio.accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .foregroundStyle(model.page == tab ? Studio.accent : Color.primary)
+                        .background(model.page == tab ? Studio.accent.opacity(0.12) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
-            Spacer()
-            Button { model.searching = true } label: { Label("快捷操作  ⌘K", systemImage: "magnifyingglass") }
-                .buttonStyle(.borderless).padding(8)
-        }.padding(9).studioGlass().padding(8)
+        }
     }
 }
 

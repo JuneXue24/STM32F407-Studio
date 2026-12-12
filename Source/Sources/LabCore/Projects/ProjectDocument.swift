@@ -61,7 +61,7 @@ public struct InstrumentSettings: Codable {
 
 public enum WorkspaceLayout: String, CaseIterable, Codable { case standard = "标准", linked = "联动", focus = "仪器专注" }
 public struct WorkspaceSettings: Codable {
-    public var sidebar = true, inspector = true
+    public var sidebar = true, inspector = false
     public var layout = WorkspaceLayout.linked
     public var ratio = 0.5
     public var page = "我的模块"

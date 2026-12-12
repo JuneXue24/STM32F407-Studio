@@ -1,64 +1,6 @@
 import LabCore
 import SwiftUI
 
-struct StudioToolbar: ToolbarContent {
-    @ObservedObject var model: LabModel
-    @Environment(\.openWindow) var openWindow
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button { model.workspace.sidebar.toggle() } label: { Image(systemName: "sidebar.left") }.help("显示或隐藏侧边栏")
-            Menu {
-                ForEach(WorkspaceTab.allCases) { tab in
-                    Button { model.select(tab) } label: { Label(tab.rawValue, systemImage: tab.icon) }
-                }
-            } label: { Label(model.page.rawValue, systemImage: model.page.icon) }
-        }
-        ToolbarItemGroup {
-            Menu {
-                Button("新建实验…") { model.newProject() }
-                Button("打开工程或固件…") { model.chooseDocument() }
-                Button("保存") { model.saveProject() }
-                Button("另存为…") { model.saveProject(asCopy: true) }
-                Divider()
-                ForEach(model.recent, id: \.self) { url in
-                    Button(url.lastPathComponent) { model.openDocument(url) }
-                }
-            } label: { Label("工程", systemImage: "folder") }.disabled(model.busy)
-            Button(action: model.chooseFirmware) { Label("导入固件", systemImage: "square.and.arrow.down") }.disabled(model.busy)
-            Menu {
-                Button("重新读取固件文件") { if let file = model.firmware { model.importFirmware(file.url) } }
-                    .disabled(model.firmware == nil)
-                Divider()
-                ForEach(Example.allCases, id: \.self) { item in Button(item.rawValue) { model.example(item) } }
-            } label: { Label("示例固件", systemImage: "books.vertical") }.disabled(model.busy)
-        }
-        ToolbarItemGroup {
-            Button(action: model.step) { Label("单步", systemImage: "forward.frame") }
-                .disabled(!model.available || model.isRunning || model.busy)
-            Button { model.load(start: model.isRunning, fresh: true) } label: {
-                Label("复位", systemImage: "arrow.counterclockwise")
-            }.disabled(model.busy || model.firmware == nil)
-        }
-        ToolbarItemGroup {
-            Menu {
-                ForEach(InstrumentModel.Face.allCases) { face in
-                    Button(face.rawValue) { model.instruments.face = face; model.select(.instruments) }
-                }
-                Toggle("板卡探针", isOn: $model.boardProbeMode)
-                Button("独立仪器窗口") { openWindow(id: "instrument-window") }
-                Button("独立开发板窗口") { openWindow(id: "board-window") }
-            } label: { Label("仪器", systemImage: "waveform") }
-            Menu {
-                Picker("工作区布局", selection: Binding(get: { model.workspace.layout }, set: model.layout)) {
-                    ForEach(WorkspaceLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                Button("恢复等宽分栏") { model.workspace.ratio = 0.5 }
-            } label: { Label("布局", systemImage: "rectangle.split.2x1") }
-            Button { model.workspace.inspector.toggle() } label: { Label("检查器", systemImage: "sidebar.right") }
-        }
-    }
-}
-
 struct StudioCommands: Commands {
     @ObservedObject var model: LabModel
     var body: some Commands {

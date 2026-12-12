@@ -19,6 +19,11 @@ struct InstrumentsView: View {
     @ObservedObject var instrument: InstrumentModel
     @Environment(\.openWindow) private var openWindow
     var standalone = false
+    @AppStorage("scope.waveTheme") private var scopeTheme = WaveTheme.daylight
+    @AppStorage("logic.waveTheme") private var logicTheme = WaveTheme.daylight
+    @State private var expanded = false
+    private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
+    private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
     @State private var showSettings = false
     @State private var showDecode = false
     @State private var cursor = 0
@@ -50,10 +55,16 @@ struct InstrumentsView: View {
             }
             channels
             graph
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.axis.opacity(0.18)))
+
             navigation
-            ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: instrument.frame == nil ? 0 : 158)
+            if expanded && instrument.frame != nil {
+                ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 146)
+            }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Studio.paper)
         .onAppear { instrument.visible += 1 }
@@ -67,67 +78,73 @@ struct InstrumentsView: View {
                     ForEach(InstrumentModel.Face.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
-                Menu {
-                    ForEach(AnalysisPreset.allCases, id: \.self) { preset in
-                        Button(preset.rawValue) {
-                            do {
-                                instrument.settings = try preset.settings(for: lab.modules, current: instrument.settings)
-                                instrument.focus = instrument.config.sources.first
-                            } catch { instrument.report(error) }
-                        }
-                    }
-                } label: { Image(systemName: "slider.horizontal.3") }.fixedSize().disabled(configLocked).help("分析预设")
-                Menu {
-                    Button("保存参考波形") { instrument.reference = instrument.frame }.disabled(instrument.frame == nil)
-                    Button("取消参考波形") { instrument.reference = nil }
-                    Toggle("游标吸附边沿", isOn: $instrument.snap)
-                    Toggle("自动测量", isOn: $showStatistics)
-                    Divider()
-                    ForEach(instrument.history) { shot in
-                        Button(timeLabel(shot.frame.end) + " · " + String(shot.firmwareHash.prefix(8)) + " · " + String(shot.sessionID.uuidString.prefix(6))) {
-                            instrument.recall(shot)
-                        }.disabled(configLocked)
-                    }
-                } label: { Image(systemName: "clock.arrow.circlepath") }.fixedSize().help("捕获历史与参考波形")
-                if !standalone {
-                    Button { openWindow(id: "instrument-window") } label: { Image(systemName: "macwindow.on.rectangle") }
-                        .help("在独立窗口打开")
-                }
-            }
-            HStack(spacing: 8) {
+                .frame(maxWidth: 226)
+                Spacer(minLength: 2)
+                Picker("波形外观", selection: appearance) {
+                    ForEach(WaveTheme.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
+                }.labelsHidden().fixedSize().help("波形背景和线色，同时用于 PNG")
                 Button(instrument.collecting ? "停止采集" : "开始采集") {
                     if instrument.collecting { instrument.stop(lab) }
                     else { instrument.arm(lab) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!lab.available || lab.busy || instrument.busy)
-                Button { showSettings.toggle() } label: { Label("采集设置", systemImage: "slider.horizontal.3") }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(!lab.available || lab.busy || instrument.busy)
+                Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                    .help("采集与触发设置")
                     .popover(isPresented: $showSettings) { settings.padding(14).frame(width: 340) }
-                Spacer(minLength: 0)
-                Menu {
-                    Button("CSV") { instrument.export(.csv) }
-                        .disabled(instrument.collecting || instrument.frozen == nil)
-                    Button("VCD") { instrument.export(.vcd) }
-                        .disabled(instrument.collecting || instrument.frozen == nil)
-                    Button("PNG") { exportPNG() }.disabled(instrument.frame == nil)
-                } label: { Image(systemName: "square.and.arrow.up") }
-                .fixedSize()
-                .accessibilityLabel("导出")
+                more
             }
-            if let frame = instrument.frame {
-                let status = instrument.collecting ? (frame.state == .triggered ? "已触发" : "采集中") : "已停止"
-                HStack {
-                    Text(status)
-                    if let trigger = frame.trigger { Text("触发 \(timeLabel(trigger))") }
-                    if frame.overwritten > 0 { Text("覆盖 \(frame.overwritten) 条").foregroundStyle(.orange) }
-                    if frame.omitted > 0 { Text("显示省略 \(frame.omitted) 条").foregroundStyle(.orange) }
+            Group {
+                if let frame = instrument.frame {
+                    let status = instrument.collecting ? (frame.state == .triggered ? "已触发" : "采集中") : "已停止"
+                    HStack {
+                        Text(status)
+                        if let trigger = frame.trigger { Text("触发 \(timeLabel(trigger))") }
+                        if frame.overwritten > 0 { Text("覆盖 \(frame.overwritten) 条").foregroundStyle(.orange) }
+                        if frame.omitted > 0 { Text("显示省略 \(frame.omitted) 条").foregroundStyle(.orange) }
+                    }
+                    .font(.caption.monospacedDigit())
+                } else {
+                    Text(instrument.collecting ? "等待触发" : lab.available ? "待采集" : "请先打开并运行固件")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .font(.caption.monospacedDigit())
-            } else {
-                Text(instrument.collecting ? "等待触发" : lab.available ? "待采集" : "请先加载固件")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            }.lineLimit(1)
         }
+    }
+
+    private var more: some View {
+        Menu {
+            Menu("分析预设") {
+                ForEach(AnalysisPreset.allCases, id: \.self) { preset in
+                    Button(preset.rawValue) {
+                        do {
+                            instrument.settings = try preset.settings(for: lab.modules, current: instrument.settings)
+                            instrument.focus = instrument.config.sources.first
+                        } catch { instrument.report(error) }
+                    }
+                }
+            }.disabled(configLocked)
+            Menu("导出") {
+                Button("PNG 图片") { exportPNG() }.disabled(instrument.frame == nil)
+                Button("CSV 数据") { instrument.export(.csv) }.disabled(instrument.collecting || instrument.frozen == nil)
+                Button("VCD 波形") { instrument.export(.vcd) }.disabled(instrument.collecting || instrument.frozen == nil)
+            }
+            Menu("参考波形与历史") {
+                Button("保存参考波形") { instrument.reference = instrument.frame }.disabled(instrument.frame == nil)
+                Button("取消参考波形") { instrument.reference = nil }.disabled(instrument.reference == nil)
+                Divider()
+                ForEach(instrument.history) { shot in
+                    Button(timeLabel(shot.frame.end) + " · " + String(shot.firmwareHash.prefix(8)) + " · " + String(shot.sessionID.uuidString.prefix(6))) {
+                        instrument.recall(shot)
+                    }.disabled(configLocked)
+                }
+            }
+            Toggle("游标吸附边沿", isOn: $instrument.snap)
+            Toggle("自动测量", isOn: $showStatistics)
+            if !standalone {
+                Divider()
+                Button("独立仪器窗口") { openWindow(id: "instrument-window") }
+            }
+        } label: { Image(systemName: "ellipsis") }.fixedSize().help("预设、导出、历史与窗口")
     }
 
     private var settings: some View {
@@ -195,19 +212,42 @@ struct InstrumentsView: View {
                 HStack {
                     ForEach(configuredSources) { source in
                         Menu {
-                            Button(source.origin.rawValue) { instrument.focus = source }
+                            Button("选中 · " + source.origin.rawValue) { instrument.focus = source }
+                            Menu("线条颜色") {
+                                colorOptions(source)
+                            }
                             Button("移除", role: .destructive) {
                                 instrument.config.sources.removeAll { $0 == source }
                                 if instrument.config.primary == source { instrument.config.primary = nil }
                                 if instrument.config.secondary == source { instrument.config.secondary = nil }
                                 if instrument.focus == source { instrument.focus = nil }
                             }.disabled(configLocked)
-                        } label: { Text(source.name).font(.caption.monospaced()) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle().fill(theme.line(instrument.settings.styles[source.id]?.color,
+                                    index: configuredSources.firstIndex(of: source) ?? 0))
+                                    .overlay(Circle().strokeBorder(Color.gray.opacity(0.6)))
+                                    .frame(width: 9, height: 9)
+                                Text(source.name).font(.caption.monospaced())
+                            }
+                        }
                         .fixedSize()
                     }
                 }
             }.scrollIndicators(.hidden)
         }
+    }
+
+    @ViewBuilder private func colorOptions(_ source: TraceSource) -> some View {
+        Button("自动配色") { setColor(nil, for: source) }
+        ForEach(WaveTheme.names.indices, id: \.self) { i in
+            Button(WaveTheme.names[i]) { setColor(i, for: source) }
+        }
+    }
+
+    private func setColor(_ value: Int?, for source: TraceSource) {
+        instrument.settings.styles[source.id, default: ChannelStyle()].color = value
+        if theme == .ink { appearance.wrappedValue = .daylight }
     }
 
     private var configuredSources: [TraceSource] {
@@ -244,13 +284,13 @@ struct InstrumentsView: View {
                     if cursor == 0 { instrument.cursorA = position } else { instrument.cursorB = position }
                 }
         }
-        .frame(minHeight: 175, idealHeight: 300, maxHeight: .infinity)
+        .frame(minHeight: 124, maxHeight: .infinity)
     }
 
     private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
         TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
                   scope: instrument.face == .scope, styles: instrument.settings.styles, reference: instrument.reference,
-                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations)
+                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme)
     }
 
     private var navigation: some View {
@@ -270,7 +310,7 @@ struct InstrumentsView: View {
                 Button("协议解码") { showDecode.toggle() }
                     .popover(isPresented: $showDecode) { decodeSettings.padding(14).frame(width: 320) }
             }
-            Button { channelSettings = true } label: { Image(systemName: "paintpalette") }
+            Button("通道") { channelSettings = true }
                 .disabled(instrument.shownSources.isEmpty)
                 .popover(isPresented: $channelSettings) {
                     Form {
@@ -279,11 +319,8 @@ struct InstrumentsView: View {
                             ForEach(instrument.shownSources) { Text($0.name).tag(Optional($0)) }
                         }
                         TextField("别名", text: $instrument.style.name)
-                        Picker("颜色", selection: $instrument.style.color) {
-                            Text("默认").tag(nil as Int?)
-                            ForEach(Array(["绿","青","橙","粉","黄","薄荷","靛","紫"].enumerated()), id: \.offset) { pair in
-                                Text(pair.element).tag(Optional(pair.offset))
-                            }
+                        if let source = resolvedFocus {
+                            Menu("线条颜色") { colorOptions(source) }
                         }
                         if instrument.face == .scope {
                             Slider(value: $instrument.style.shift, in: -4...4, step: 0.25) { Text("垂直偏移") }
@@ -292,6 +329,9 @@ struct InstrumentsView: View {
                     }.frame(width: 280).padding()
                 }
             Spacer(minLength: 0)
+            if instrument.frame != nil {
+                Toggle("测量", isOn: $expanded).toggleStyle(.button)
+            }
         }.controlSize(.small)
     }
 
