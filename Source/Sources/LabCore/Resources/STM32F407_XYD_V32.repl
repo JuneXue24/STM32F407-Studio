@@ -14,6 +14,7 @@ trace: Lab.XYDTrace @ sysbus
 
 adc1: Analog.STM32_ADC @ sysbus 0x40012000
     IRQ -> nvic@18
+    DMARequest -> dma2@0
 adcCommon: Memory.ArrayMemory @ sysbus 0x40012300
     size: 0x10
 
