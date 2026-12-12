@@ -98,6 +98,11 @@ struct InstrumentsView: View {
                     let status = instrument.collecting ? (frame.state == .triggered ? "已触发" : "采集中") : "已停止"
                     HStack {
                         Text(status)
+                        if !instrument.collecting, let captured = instrument.activeConfig,
+                           captured.sources != instrument.config.sources {
+                            Text("已冻结 " + captured.sources.map(\.name).joined(separator: "、") + " · 下方配置用于下次采集")
+                                .foregroundStyle(.secondary)
+                        }
                         if let trigger = frame.trigger { Text("触发 \(timeLabel(trigger))") }
                         if frame.overwritten > 0 { Text("覆盖 \(frame.overwritten) 条").foregroundStyle(.orange) }
                         if frame.omitted > 0 { Text("显示省略 \(frame.omitted) 条").foregroundStyle(.orange) }

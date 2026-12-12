@@ -238,6 +238,7 @@ private struct InputControls: View {
     let module: ModuleSpec
     @State private var count = 1
     @State private var duration = 100
+    @State private var microseconds = false
     @State private var width = 3
     @State private var gap = 7
     @State private var pulses = 3
@@ -263,16 +264,39 @@ private struct InputControls: View {
             if module.kind == .digitalInput, let pin = Pin(module.pin) {
                 DisclosureGroup("脉冲发生器") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Stepper("有效时长 \(width) ms", value: $width, in: 1...1000)
-                        Stepper("间隔 \(gap) ms", value: $gap, in: 1...1000)
+                        let unit = microseconds ? "µs" : "ms"
+                        let factor = microseconds ? 1 : 1000
+                        let period = (width + gap) * factor
+                        Picker("时间单位", selection: $microseconds) {
+                            Text("毫秒 ms").tag(false)
+                            Text("微秒 µs").tag(true)
+                        }.pickerStyle(.segmented)
+                        HStack {
+                            Stepper("有效时长 \(width) \(unit)", value: $width, in: 1...1000)
+                            Spacer()
+                            Menu("预设") {
+                                Button("10 µs · 10 kHz") { microseconds = true; width = 10; gap = 90 }
+                                Button("500 µs · 1 kHz") { microseconds = true; width = 500; gap = 500 }
+                                Button("3 ms · 100 Hz") { microseconds = false; width = 3; gap = 7 }
+                            }.fixedSize()
+                        }
+                        Stepper("间隔 \(gap) \(unit)", value: $gap, in: 1...1000)
                         Stepper("脉冲数 \(pulses)", value: $pulses, in: 1...20)
-                        Text(String(format: "%.2f Hz · 高电平 %.1f%% · 共 %d ms", 1000.0 / Double(width + gap),
-                                    100.0 * Double(module.activeHigh ? width : gap) / Double(width + gap),
-                                    (width + gap) * pulses)).font(.caption.monospaced())
-                        Button("发送脉冲到 " + pin.description) {
-                            let w = width, g = gap, n = pulses, idle = !module.activeHigh
-                            model.boardAction({ try $0.generatePulseTrain(pin: pin, idleHigh: idle, widthMS: w, gapMS: g, count: n) }) {}
-                        }.disabled(active || (width + gap) * pulses > 10000)
+                        Text(String(format: "%.2f Hz · 高电平 %.1f%%", 1_000_000.0 / Double(period),
+                                    100.0 * Double(module.activeHigh ? width : gap) / Double(width + gap))
+                             + " · 共 \((width + gap) * pulses) \(unit)").font(.caption.monospaced())
+                        HStack {
+                            Button("发送并查看波形") {
+                                model.instruments.captureBurst(model, pin: pin, idleHigh: !module.activeHigh,
+                                    width: width * factor, gap: gap * factor, count: pulses)
+                            }.buttonStyle(.glassProminent)
+                                .disabled(model.instruments.busy || model.instruments.collecting)
+                                .help("单独采集并冻结这组脉冲。已有采集时请选择仅发送。")
+                            Button("仅发送") {
+                                let w = width * factor, g = gap * factor, n = pulses, idle = !module.activeHigh
+                                model.boardAction({ try $0.generatePulseTrain(pin: pin, idleHigh: idle, widthUS: w, gapUS: g, count: n) }) {}
+                            }
+                        }.disabled(active || period * pulses > 10_000_000)
                         Text(active ? "请先关闭激活输入。" : "暂停时也会推进虚拟时间，最长 10 秒。结束后返回空闲电平。")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(.top, 6)

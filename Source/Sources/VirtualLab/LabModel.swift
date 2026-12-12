@@ -71,6 +71,7 @@ final class LabModel: ObservableObject {
         didSet { if projectURL == nil { UserDefaults.standard.set(lessonClock.rawValue, forKey: "lesson-clock") } }
     }
     @Published var lessonReadings:[UUID:LessonReading] = [:]
+    @Published var waves = [UUID: WaveSettings]()
     @Published var analogLevels: [UUID: Int] = [:]
     @Published var rangeOverrides:[UUID:(Int,Bool)] = [:]
     @Published var modules: [ModuleSpec] = []
@@ -253,6 +254,7 @@ final class LabModel: ObservableObject {
             rangeOverrides = [:]
             lessonReadings = [:]
             analogLevels = [:]
+            waves = [:]
             snapshot = nil
             registers = [:]
             syncSound()
@@ -446,7 +448,7 @@ final class LabModel: ObservableObject {
         snapshot = nil
         registers = [:]
         changedRegisters = []
-        lessonReadings=[:];rangeOverrides=[:];analogLevels=[:]
+        lessonReadings=[:];rangeOverrides=[:];analogLevels=[:];waves=[:]
         frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()
         diagnostic = ""
         serialLog = [[], []]

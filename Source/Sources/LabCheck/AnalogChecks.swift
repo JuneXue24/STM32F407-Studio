@@ -67,6 +67,11 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
     print("pulse high \(String(describing: micro.highNS)), period \(String(describing: micro.periodNS))")
     try check(micro.highNS == 10_000 && micro.periodNS == 100_000, "数字输入探针测得 10 µs 脉宽、100 µs 周期")
     try session.stopTrace()
+    try session.drive(Pin("PD3")!, high: true)
+    let (_, shot, _) = try session.captureBurst(pin: Pin("PD3")!, idleHigh: true, widthUS: 20, gapUS: 80, count: 3)
+    let edges = shot.series(signal).events
+    try check(!session.running && shot.state == .complete && edges.count == 6 &&
+              edges[1].time - edges[0].time == 20_000 && edges.last?.value == 1, "低有效脉冲自动冻结，恢复高电平并保留暂停状态")
     let source = TraceSource.analog(Pin("PC0")!)
     var wave = WaveSettings()
     wave.shape = .dc

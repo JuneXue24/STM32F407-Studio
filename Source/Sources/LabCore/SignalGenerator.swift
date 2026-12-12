@@ -41,3 +41,28 @@ extension LabSession {
         if resume { try start() }
     }
 }
+
+extension LabSession {
+    // Freeze a finite burst before resuming the CPU, so a short signal cannot scroll away.
+    public func captureBurst(pin: Pin, idleHigh: Bool, widthUS: Int, gapUS: Int, count: Int) throws
+        -> (TraceConfig, TraceFrame, TraceArchive) {
+        let resume = running
+        try pause()
+        var config = TraceConfig(sources: [.gpio(pin)])
+        config.windowNS = 20_000_000_000
+        do {
+            try armTrace(config)
+            try advanceUS(min(1000, max(1, gapUS)))
+            try generatePulseTrain(pin: pin, idleHigh: idleHigh, widthUS: widthUS, gapUS: gapUS, count: count)
+            try stopTrace()
+            guard let frame = try traceFrame() else { throw LabFailure("未收到脉冲采集结果。") }
+            let archive = try archiveTrace()
+            if resume { try start() }
+            return (config, frame, archive)
+        } catch {
+            try? stopTrace()
+            if resume { try? start() }
+            throw error
+        }
+    }
+}

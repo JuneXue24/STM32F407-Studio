@@ -186,25 +186,30 @@ struct AnalogInputCard: View {
                 Spacer()
                 Text("\(level)%").font(.headline.monospacedDigit())
             }
-            Slider(value: $draftLevel, in: 0...100, step: 1, onEditingChanged: { isEditing in
-                editing = isEditing
-                if !isEditing {
-                    let value = Int(draftLevel)
-                    model.boardAction({ try $0.setAnalogLevel(module.id, level: value) }) {
-                        model.analogLevels[module.id] = value
+            if model.waves[module.id] == nil {
+                Slider(value: $draftLevel, in: 0...100, step: 1, onEditingChanged: { isEditing in
+                    editing = isEditing
+                    if !isEditing {
+                        let value = Int(draftLevel)
+                        model.boardAction({ try $0.setAnalogLevel(module.id, level: value) }) {
+                            model.analogLevels[module.id] = value
+                        }
                     }
-                }
-            }) { Text(label) }
-            .labelsHidden()
-            .disabled(!model.available || model.busy)
-            HStack {
-                Text("AO \(voltage) mV")
-                if !config.digitalPin.isEmpty {
-                    Text(config.digitalHigh(at: level) ? "DO 高电平" : "DO 低电平")
-                    Spacer()
-                    Text(level >= config.threshold ? "已达阈值" : "低于阈值")
-                }
-            }.font(.caption.monospacedDigit())
+                }) { Text(label) }
+                .labelsHidden()
+                .disabled(!model.available || model.busy)
+                HStack {
+                    Text("AO \(voltage) mV")
+                    if !config.digitalPin.isEmpty {
+                        Text(config.digitalHigh(at: level) ? "DO 高电平" : "DO 低电平")
+                        Spacer()
+                        Text(level >= config.threshold ? "已达阈值" : "低于阈值")
+                    }
+                }.font(.caption.monospacedDigit())
+            } else if !config.digitalPin.isEmpty {
+                Text(config.digitalHigh(at: actual) ? "DO 高电平" : "DO 低电平").font(.caption)
+            }
+            WaveControls(model: model, instrument: model.instruments, module: module, level: actual)
         }
         .onChange(of: actual) { _, value in draftLevel = Double(value) }
     }

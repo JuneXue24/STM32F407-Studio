@@ -237,3 +237,24 @@ final class InstrumentModel: ObservableObject {
         }
     }
 }
+
+extension InstrumentModel {
+    func captureBurst(_ lab: LabModel, pin: Pin, idleHigh: Bool, width: Int, gap: Int, count: Int) {
+        guard lab.available, !lab.busy, !busy, !collecting else { return }
+        lab.boardAction({ session in
+            try session.captureBurst(pin: pin, idleHigh: idleHigh, widthUS: width, gapUS: gap, count: count)
+        }) { result in
+            let (captured, final, archive) = result
+            self.error = nil
+            self.face = .logic
+            self.armedFace = .logic
+            self.hash = lab.firmware?.sha256 ?? ""
+            self.activeConfig = captured
+            self.focus = captured.sources.first
+            self.scale = 0
+            self.offset = 1
+            self.retain(final, archive, captured)
+            lab.select(.instruments)
+        }
+    }
+}
