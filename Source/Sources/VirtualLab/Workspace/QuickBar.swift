@@ -7,7 +7,18 @@ struct QuickBar: View {
     let hasSidebar: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 12) {
+                documents
+                simulation
+                Spacer(minLength: 4)
+                display
+            }
+        }.padding(.horizontal, 12).frame(height: 58)
+    }
+
+    private var documents: some View {
+        HStack(spacing: 10) {
             if hasSidebar {
                 Button { model.workspace.sidebar = false } label: { Image(systemName: "sidebar.left") }
                     .help("收起导航")
@@ -43,18 +54,23 @@ struct QuickBar: View {
                 Button("重新读取固件") { if let file = model.firmware { model.importFirmware(file.url) } }
                     .disabled(model.firmware == nil)
             }.fixedSize().disabled(model.busy)
-            Divider().frame(height: 18)
+        }.buttonStyle(.borderless).menuStyle(.borderlessButton)
+            .padding(.horizontal, 14).frame(height: 36).studioGlass()
+    }
+
+    private var simulation: some View {
+        HStack(spacing: 8) {
             if model.install == nil {
                 Button("选择 Renode…", action: model.chooseEngine).disabled(model.busy || model.available)
             } else if model.firmware == nil {
-                Button("打开固件…", action: model.chooseFirmware).buttonStyle(.borderedProminent).disabled(model.busy)
+                Button("打开固件…", action: model.chooseFirmware).buttonStyle(.glassProminent).disabled(model.busy)
             } else {
                 Button {
                     model.isRunning ? model.pause() : model.run()
                 } label: {
                     Label(model.isRunning ? "暂停" : model.state == .paused ? "继续" : "运行",
                           systemImage: model.isRunning ? "pause.fill" : "play.fill")
-                }.buttonStyle(.borderedProminent).disabled(model.busy)
+                }.buttonStyle(.glassProminent).disabled(model.busy)
                 Button("停止", action: model.stop)
                     .disabled(model.busy || (!model.available && model.state != .failed))
                 Menu {
@@ -62,7 +78,11 @@ struct QuickBar: View {
                     Button("复位") { model.load(start: model.isRunning, fresh: true) }
                 } label: { Image(systemName: "ellipsis.circle") }.fixedSize().help("单步与复位").disabled(model.busy)
             }
-            Spacer(minLength: 4)
+        }.buttonStyle(.glass)
+    }
+
+    private var display: some View {
+        HStack(spacing: 10) {
             if model.page == .serial {
                 Button("返回工作区") { model.closeSerial() }
             } else {
@@ -81,7 +101,9 @@ struct QuickBar: View {
                 Button("独立开发板窗口") { openWindow(id: "board-window") }
                 Button("独立仪器窗口") { openWindow(id: "instrument-window") }
             }.fixedSize()
-        }.padding(.horizontal, 16).frame(height: 46).background(Studio.surface)
+        }.menuStyle(.borderlessButton)
+            .padding(.horizontal, 12).frame(height: 36).studioGlass()
+
     }
 }
 
@@ -98,6 +120,6 @@ struct DualConsole: View {
                     .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
                 SerialPane(model: model, uart: 2, expanded: true, fields: model.terminals[1])
             }
-        }.background(Studio.paper)
+        }.background { StudioBackdrop() }
     }
 }

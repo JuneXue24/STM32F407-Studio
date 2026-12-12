@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -19,14 +19,23 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "name=STM32F407-Studio-$version-Mac" >> "$GITHUB_OUTPUT"
           echo "name=STM32F407-Studio-$version-Mac" >> "$GITHUB_ENV"
+          sw_vers
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
           xcodebuild -version
-          test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 26
+          test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27
       - name: Build and sign Apple Silicon app
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
+      - name: Verify macOS 27 deployment in metadata and Mach-O
+        run: |
+          app="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents"
+          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "27.0"
+          for binary in "$app/MacOS/STM32VirtualLab" "$app/Helpers/stm32-lab-check"; do
+            xcrun vtool -show-build "$binary" | grep -E 'minos +27[.]0([.]0)?$'
+          done
       - name: Check native workspace, WebKit and windows in both appearances
         run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Run Swift unit tests
@@ -90,22 +99,9 @@ jobs:
           path: |
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
-  fallback:
-    needs: mac
-    runs-on: macos-15
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - name: Exercise the packaged Material fallback on macOS 15
-        run: |
-          ditto -x -k "STM32F407-Studio-$(cat Source/VERSION)-Mac.zip" "$RUNNER_TEMP/verified"
-          bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/verified/studio/STM32F407 Studio.app"
   release:
     if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.8.0'
-    needs: [mac, fallback]
+    needs: mac
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,6 +124,6 @@ jobs:
             test "$GITHUB_REF_TYPE" = tag || test "$(cut -f1 tag.txt)" = "$GITHUB_SHA"
           fi
           gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
-            --notes "统一模块管理、Liquid Glass 工作区、实验工程与离线波形分析。Apple Silicon，macOS 14+。附 SHA-256 校验文件。" \
+            --notes "统一模块管理、Liquid Glass 工作区、实验工程与离线波形分析。Apple Silicon，macOS 27+。附 SHA-256 校验文件。" \
             "$name.zip" "$name.sha256"
           gh release view "v$version" --json url,assets

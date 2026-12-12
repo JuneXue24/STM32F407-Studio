@@ -87,10 +87,9 @@ private struct Workbench: View {
         VStack(spacing: 0) {
             if let error = model.errorText { errorBar(error) }
             GeometryReader { proxy in
-                let height = min(max(164, CGFloat(consoleHeight)), max(164, proxy.size.height - 350))
+                let height = min(max(164, CGFloat(consoleHeight)), max(164, proxy.size.height - 372))
                 VStack(spacing: 0) {
                     QuickBar(model: model, hasSidebar: showsNavigation(proxy.size.width))
-                    Divider()
                     workspace(width: proxy.size.width)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if model.serialDock && model.page != .serial {
@@ -100,7 +99,7 @@ private struct Workbench: View {
                             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                                 .onChanged { event in
                                     if dragOrigin == nil { dragOrigin = height }
-                                    consoleHeight = Double(max(164, min(proxy.size.height - 350,
+                                    consoleHeight = Double(max(164, min(proxy.size.height - 372,
                                         (dragOrigin ?? height) - event.translation.height)))
                                 }.onEnded { _ in dragOrigin = nil })
                             .onTapGesture(count: 2) { consoleHeight = 212 }
@@ -112,7 +111,7 @@ private struct Workbench: View {
             Divider()
             StudioStatus(model: model, instrument: model.instruments)
         }
-        .background(Studio.paper)
+        .background { StudioBackdrop() }
         .tint(Studio.accent)
         .navigationTitle(model.projectURL?.deletingPathExtension().lastPathComponent ?? "STM32F407 Studio")
         .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
@@ -145,11 +144,11 @@ private struct Workbench: View {
         let showSidebar = showsNavigation(width)
         let showInspector = !focus && model.workspace.inspector && width >= minimum + 270 + (showSidebar ? 160 : 0)
         return HStack(spacing: 0) {
-            if showSidebar { StudioSidebar(model: model).frame(width: 159); Divider() }
+            if showSidebar { StudioSidebar(model: model).frame(width: 160) }
             if linked {
                 BoardSplit(model: model) { currentPage }
             } else { currentPage.frame(maxWidth: .infinity, maxHeight: .infinity) }
-            if showInspector { Divider(); StudioInspector(model: model).frame(width: 268) }
+            if showInspector { StudioInspector(model: model).studioGlass(radius: 20).padding(8).frame(width: 270) }
         }
     }
 

@@ -1,8 +1,8 @@
-# STM32F407 Studio 0.8.0
+# STM32F407 Studio 0.9.0 Build 12
 
-Apple Silicon / macOS 14+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
+Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
-使用 Xcode 26 或更高版本构建正式应用，最低系统为 macOS 14。版本号读取 VERSION，打包脚本同时复制仓库根目录的 Modules。请保留目录结构。
+使用 Xcode 27 或更高版本构建正式应用，最低系统为 macOS 27。版本号读取 VERSION，打包脚本同时复制仓库根目录的 Modules。请保留目录结构。
 
 ## 源码入口
 

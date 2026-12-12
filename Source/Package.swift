@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "STM32VirtualLab",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("27.0")],
     products: [
         .executable(name: "STM32VirtualLab", targets: ["VirtualLab"]),
         .executable(name: "stm32-lab-check", targets: ["LabCheck"]),

@@ -108,7 +108,7 @@ struct SerialPane: View {
                 Toggle("HEX", isOn: $fields.hexMode).toggleStyle(.button).controlSize(.small).help("以 HEX 解析发送内容")
                 Picker("换行", selection: $fields.ending) { ForEach(LineEnding.allCases) { Text($0.rawValue).tag($0) } }
                     .labelsHidden().frame(width: 78)
-                Button("发送", action: send).disabled(!model.isRunning || model.busy || (fields.command.isEmpty && fields.ending == .none))
+                Button("发送", action: send).buttonStyle(.glassProminent).controlSize(.small).disabled(!model.isRunning || model.busy || (fields.command.isEmpty && fields.ending == .none))
             }
         }
         .padding(8)

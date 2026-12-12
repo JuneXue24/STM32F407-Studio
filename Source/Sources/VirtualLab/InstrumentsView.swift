@@ -58,7 +58,7 @@ struct InstrumentsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.axis.opacity(0.18)))
 
-            navigation
+            navigation.padding(.horizontal, 12).frame(height: 36).studioGlass()
             if expanded && instrument.frame != nil {
                 ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 146)
@@ -66,7 +66,7 @@ struct InstrumentsView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Studio.paper)
+        .background { StudioBackdrop() }
         .onAppear { instrument.visible += 1 }
         .onDisappear { instrument.visible = max(0, instrument.visible - 1) }
     }
@@ -86,10 +86,10 @@ struct InstrumentsView: View {
                 Button(instrument.collecting ? "停止采集" : "开始采集") {
                     if instrument.collecting { instrument.stop(lab) }
                     else { instrument.arm(lab) }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(.glassProminent)
                     .disabled(!lab.available || lab.busy || instrument.busy)
                 Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
-                    .help("采集与触发设置")
+                    .buttonStyle(.glass).help("采集与触发设置")
                     .popover(isPresented: $showSettings) { settings.padding(14).frame(width: 340) }
                 more
             }

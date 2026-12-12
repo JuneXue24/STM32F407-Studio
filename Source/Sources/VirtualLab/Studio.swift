@@ -41,7 +41,7 @@ struct BoardDock: View {
                 HStack(spacing:10){signals;Spacer();sound;duration}
                 VStack(alignment:.leading,spacing:8){signals;HStack{sound;duration}}
             }.font(.caption.monospaced()).padding(10).background(Studio.surface)
-        }.background(Studio.paper)
+        }.background { StudioBackdrop() }
     }
     var signals:some View{HStack(spacing:8){ForEach(Board.leds.indices,id:\.self){i in indicator("L\(i+1)",model.snapshot?.leds[i] == true,color:.blue)};indicator("BEEP",model.snapshot?.buzzer == true,color:.orange)}}
     func indicator(_ label:String,_ on:Bool,color:Color)->some View{HStack(spacing:3){Circle().fill(on ? color : Color.gray.opacity(0.35)).frame(width:7,height:7);Text(label).foregroundStyle(.secondary)}}

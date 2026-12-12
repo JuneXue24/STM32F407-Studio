@@ -8,6 +8,11 @@ mkdir -p "$destination"
 destination="$(cd "$destination" && pwd)"
 cd "$root"
 version="$(cat VERSION)"
+export MACOSX_DEPLOYMENT_TARGET=27.0
+if [[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -lt 27 ]]; then
+    echo "需要 Xcode 27 或更高版本和 macOS 27 SDK。" >&2
+    exit 1
+fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
 if [[ -n "${LAB_BIN_DIR:-}" ]]; then
@@ -69,8 +74,8 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>11</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleVersion</key><string>12</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>
 <key>UTTypeIdentifier</key><string>lab.xyd.stm32lab</string>

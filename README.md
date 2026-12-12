@@ -1,12 +1,12 @@
-# STM32F407 Studio 0.9.0 开发版
+# STM32F407 Studio 0.9.0 开发版 · Build 12
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
-**[下载 v0.8.0 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0)** · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
+**[历史版 v0.8.0 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0)** · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
 ## 第一次运行
 
-1. 使用 macOS 14 或更高版本，解压后打开 **STM32F407 Studio.app**。运行固件前安装 [Renode 1.17.1](https://github.com/renode/renode/releases/tag/v1.17.1)，必要时在「设置」选择 Renode.app。应用使用本地签名。
+1. 使用 macOS 27 或更高版本，解压后打开 **STM32F407 Studio.app**。运行固件前安装 [Renode 1.17.1](https://github.com/renode/renode/releases/tag/v1.17.1)，必要时在「设置」选择 Renode.app。应用使用本地签名。
 2. 打开「实验工程」，选择「EXTI · 传感器与编码器」。它会创建独立工程，加载板卡自检固件、三种输入模块和编码器逻辑探针。
 3. 点运行，在「我的模块」切换火焰或红外，观察 PE0 蜂鸣器状态。要看编码器边沿，先在「虚拟仪器」开始采集，再回到模块页转动编码器。
 4. 按 ⌘S 保存。要将实验交给其他人，勾选嵌入固件，另存为 .stm32lab。仿真状态、介质镜像和波形须分别处理。
@@ -14,7 +14,7 @@
 ## 本版变化
 
 - 「我的模块」统一管理 13 种类型。旧接线先备份，新增火焰、红外、编码器默认断开。引脚资源页支持查看占用、板载复用、常用 AF、跳转和复制。
-- 原生 macOS 工具栏与三种工作区布局。macOS 26 起使用 Liquid Glass，14/15 使用 Material。外观可跟随系统或手动选择浅色、深色。
+- 原生 macOS 工具栏与三种工作区布局。控制层使用原生 Liquid Glass，数据绘图区保留不透明背景。外观可跟随系统或手动选择浅色、深色。
 - 支持实验工程、快捷操作、定时器寄存器与收发日志。示波器和逻辑分析仪分别保存设置，共享采集引擎。停机后可测量和导出。
 - 板卡模型、固件、模板与源码均随包提供。工程包与 JSON 模板各有版本字段，旧模块 JSON v1 可继续导入。
 

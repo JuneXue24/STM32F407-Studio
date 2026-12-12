@@ -44,7 +44,7 @@ struct StudioSidebar: View {
                     Label("搜索   ⌘K", systemImage: "magnifyingglass")
                 }.buttonStyle(.plain).foregroundStyle(.secondary).padding(8)
             }.padding(10)
-        }.background(Studio.surface)
+        }.studioGlass(radius: 22).padding(.leading, 10).padding(.trailing, 4).padding(.bottom, 10)
     }
 
     private func group(_ title: String, _ tabs: [WorkspaceTab]) -> some View {
@@ -55,8 +55,8 @@ struct StudioSidebar: View {
                     Label(tab.rawValue, systemImage: tab.icon)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                         .foregroundStyle(model.page == tab ? Studio.accent : Color.primary)
-                        .background(model.page == tab ? Studio.accent.opacity(0.12) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 7))
+                        .background(model.page == tab ? Studio.accent.opacity(0.18) : .clear,
+                                    in: Capsule())
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }

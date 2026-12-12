@@ -2,6 +2,10 @@
 
 本目录维护 XYD-DEVB-STM32F407-V3.2.1 教学开发板的 macOS 仿真工作台。面板和使用文档使用中文。板卡接线依据 M4 核心板 V3.2 原理图，外形按实物近似建模。版本 0.6.0 以 Renode 1.17.1 在 Apple Silicon Mac 上验证。
 
+## 0.9.0 Build 12
+- 最低 macOS 27.0，使用 Xcode 27 或更高版本。工作流核对 SDK、运行系统、Info.plist 与两个 Mach-O 部署目标，取消旧系统回退测试。
+- 保留 Build 11 的入口。玻璃用于控件和导航，波形与日志保持不透明。降低透明度、增强对比度和减少动态效果遵循系统设置。
+
 ## 0.8.0 Liquid Glass 与实验工程
 
 - 开发与验收过程见 [agent.md](agent.md)。最低 macOS 14，发布使用 macOS 26 SDK。应用名称为 STM32F407 Studio，保持 lab.xyd.stm32virtuallab。版本号由 Source/VERSION 提供。
