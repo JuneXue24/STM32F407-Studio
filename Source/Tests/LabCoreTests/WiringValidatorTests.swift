@@ -39,3 +39,14 @@ final class WiringValidatorTests: XCTestCase {
         XCTAssertThrowsError(try e.checked())
     }
 }
+
+extension WiringValidatorTests {
+    func testSafeTimers() throws {
+        let names = Set(Register.all.map(\.name))
+        XCTAssertTrue(names.isDisjoint(with: ["SysTick_CTRL","ADC1_DR","USART1_SR","USART1_DR","USART2_SR","USART2_DR"]))
+        XCTAssertFalse(names.contains { $0.hasPrefix("TIM") && $0.contains("_CCR") })
+        let values: [UInt32: UInt32] = [0x40000000:1, 0x40000028:83, 0x4000002C:19999]
+        let text = try XCTUnwrap(TimerRegisters.summary("TIM2_CR1", values: values, clock: .course))
+        XCTAssertTrue(text.contains("50 Hz"))
+    }
+}

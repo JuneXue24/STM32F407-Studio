@@ -1,0 +1,59 @@
+import SwiftUI
+import LabCore
+
+// Run from the signed application so Bundle and WKWebView use production resources.
+@MainActor
+func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
+    guard CommandLine.arguments.contains("--studio-ui-check") else { return }
+    func check(_ value: Bool, _ name: String) {
+        if !value { print("UI_CHECK_FAILED \(name) \(model.errorText ?? "")"); exit(1) }
+        print("UI_CHECK \(name)")
+    }
+    func waitUntil(_ predicate: () -> Bool) async -> Bool {
+        for _ in 0..<120 {
+            if predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return false
+    }
+    model.layout(.linked)
+    model.select(.modules)
+    model.showPins = true
+    let ready = await waitUntil { model.boardReady || model.errorText != nil }
+    check(ready && model.boardReady && model.errorText == nil, "加载三维模型和排针图层")
+    model.cameraAction = "背面"
+    model.cameraRevision += 1
+    let rotated = await waitUntil { model.savedCamera?.contains("back") == true }
+    check(rotated, "三维视角桥接")
+    for item in Example.allCases {
+        let files = item.files
+        let json = Bundle.main.url(forResource: files.1, withExtension: "json", subdirectory: "Modules")
+        let elf = Bundle.main.url(forResource: files.0, withExtension: "elf")
+        do {
+            guard let json, let elf else { throw LabFailure("缺少实验资源") }
+            let modules = try ModuleMigration.decode(Data(contentsOf: json))
+            _ = try Firmware(url: elf)
+            _ = try AnalysisPreset.example(item).settings(for: modules, current: InstrumentSettings())
+        } catch { check(false, item.rawValue + " " + error.localizedDescription) }
+    }
+    check(true, "内置实验固件、接线和预设")
+    let window = NSApp.windows.first { $0.isVisible && $0.contentView != nil }
+    check(window != nil, "主窗口")
+    for layout in WorkspaceLayout.allCases {
+        model.layout(layout)
+        window?.setContentSize(layout == .linked ? NSSize(width: 1320, height: 810) : NSSize(width: 850, height: 640))
+        let tabs: [WorkspaceTab] = layout == .focus ? [.instruments] : WorkspaceTab.allCases
+        for tab in tabs {
+            model.select(tab)
+            try? await Task.sleep(for: .milliseconds(180))
+            window?.contentView?.layoutSubtreeIfNeeded()
+            check(model.page == tab && model.errorText == nil, layout.rawValue + " " + tab.rawValue)
+        }
+    }
+    open(id: "board-window")
+    open(id: "instrument-window")
+    let windowsReady = await waitUntil { model.detached && model.instruments.visible >= 2 }
+    check(windowsReady, "独立板卡及仪器窗口")
+    print("UI_CHECK_OK")
+    exit(0)
+}

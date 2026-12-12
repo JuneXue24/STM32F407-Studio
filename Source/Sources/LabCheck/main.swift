@@ -16,7 +16,7 @@ func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws 
     let session = try LabSession(install: install, firmware: firmware) { print($0) }
     try check(true, "Renode 中的两个启动向量与 ELF 完全一致")
     if fixture {
-        for pin in [Pin("PD4")!, Pin("PD2")!] + Board.encoder { try session.drive(pin, high: true) }
+        _ = try session.initializeInputs([.template(.flameSensor), .template(.infraredSensor), .template(.rotaryEncoder)])
         try session.advance(milliseconds: 15)
         let first = try session.snapshot()
         try check(first.leds == [false, false, false, false], "PC4–PC7 输出高电平，四个 LED 熄灭")
@@ -50,6 +50,7 @@ func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws 
         for _ in 0..<10 { try session.rotate(clockwise: true) }
         for _ in 0..<5 { try session.rotate(clockwise: false) }
         try check(try session.readRAMWord(0x20000000) == 5, "实际编码器 ISR 处理 10 正转、5 反转，RAM 计数为 5")
+        try checkModules(install: install, fixture: firmware)
         let reset = try LabSession(install: install, firmware: firmware)
         let beforeStep = try reset.snapshot().pc
         try reset.step()

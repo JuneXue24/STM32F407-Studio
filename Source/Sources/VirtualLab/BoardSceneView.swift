@@ -6,6 +6,7 @@ import WebKit
 struct BoardSceneView: NSViewRepresentable {
     @ObservedObject var model: LabModel
     let duration: Int
+    @Environment(\.colorScheme) var colorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, duration: duration) }
 
@@ -15,6 +16,7 @@ struct BoardSceneView: NSViewRepresentable {
         config.userContentController.add(context.coordinator, name: "board")
         let view = WKWebView(frame: .zero, configuration: config)
         context.coordinator.web = view
+        context.coordinator.dark = colorScheme == .dark
         view.navigationDelegate = context.coordinator
         if let file = Board.asset("BoardViewer", "html") {
             view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
@@ -24,6 +26,7 @@ struct BoardSceneView: NSViewRepresentable {
 
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.duration = duration
+        context.coordinator.dark = colorScheme == .dark
         context.coordinator.refresh()
     }
 
@@ -39,6 +42,9 @@ struct BoardSceneView: NSViewRepresentable {
         weak var web: WKWebView?
         private var ready = false
         private var lastState = ""
+        var dark = false
+        private var revision = -1
+        private var lastPins = ""
 
         init(model: LabModel, duration: Int) {
             self.model = model
@@ -48,10 +54,16 @@ struct BoardSceneView: NSViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, let event = message.body as? [String: Any] else { return }
             if event["ready"] as? Bool == true {
-                ready = true
-                if let camera=model.savedCamera{web?.evaluateJavaScript("window.boardRestoreCamera(\(camera))",completionHandler:nil)}
-                lastState = ""
-                refresh()
+                web?.evaluateJavaScript(BoardOverlay.script) { [weak self] _, error in
+                    guard let self else { return }
+                    if let error { model.report(error) }
+                    model.boardReady = error == nil
+                    ready = true
+                    lastState = ""
+                    lastPins = ""
+                    revision = -1
+                    refresh()
+                }
                 return
             }
             if let v=event["camera"] as? [String:Any], JSONSerialization.isValidJSONObject(v),let bytes=try? JSONSerialization.data(withJSONObject:v),bytes.count<800{
@@ -88,6 +100,24 @@ struct BoardSceneView: NSViewRepresentable {
 
         func refresh() {
             guard ready, let web else { return }
+            if revision != model.cameraRevision {
+                let action = revision < 0 ? "restore" : model.cameraAction
+                revision = model.cameraRevision
+                if action != "restore" || model.savedCamera != nil || model.cameraRevision > 0 {
+                    web.callAsyncJavaScript("window.studioCamera(action, saved)", arguments: [
+                        "action": action, "saved": model.savedCamera ?? ""
+                    ], in: nil, in: .page, completionHandler: nil)
+                }
+            }
+            let used = model.modules.filter(\.enabled).flatMap(\.assignments).map { $0.pin.description }
+            let key = "\(dark) \(model.showPins) \(model.highlightPins) " + used.joined(separator: " ")
+            if lastPins != key {
+                lastPins = key
+                let headers = ["P1", "P2"].map { (HeaderPins.wiring[$0] ?? "").components(separatedBy: " ") }
+                web.callAsyncJavaScript("window.studioPins(dark, names, used, visible, wired)", arguments: [
+                    "dark": dark, "names": headers, "used": used, "visible": model.showPins, "wired": model.highlightPins
+                ], in: nil, in: .page, completionHandler: nil)
+            }
             let leds = Board.leds.indices.map { model.snapshot?.leds[$0] == true ? "true" : "false" }.joined(separator: ",")
             let state = "[\(leds)],\(model.snapshot?.buzzer == true),\(model.available && !model.busy),\(model.powered),\(Date().timeIntervalSince(model.lastRX) < 0.45),\(Date().timeIntervalSince(model.lastTX) < 0.45)"
             guard state != lastState else { return }

@@ -41,7 +41,10 @@ final class LabModel: ObservableObject {
     @Published var state = State.empty
     @Published var firmware: Firmware?
     @Published private(set) var snapshot: BoardSnapshot?
+    @Published var changedRegisters = Set<UInt32>()
     @Published private(set) var registers: [UInt32: UInt32] = [:]
+    @Published var serialLog = [[SerialEntry](), [SerialEntry]()]
+    @Published var sendHistory = [[String](), [String]()]
     @Published private(set) var serial = [Data(), Data()]
     @Published private(set) var sent = [0, 0]
     @Published private(set) var received = [0, 0]
@@ -92,6 +95,7 @@ final class LabModel: ObservableObject {
     @Published var embedFirmware = true
     @Published var recent = (UserDefaults.standard.stringArray(forKey: "recentLabs") ?? []).map { URL(fileURLWithPath: $0) }
     var restored = false
+    var boardReady = false
     var savedCamera: String?
     var frameRevision = -1
     let worker = SessionScheduler()
@@ -299,14 +303,33 @@ final class LabModel: ObservableObject {
             guard uart != 1 || bridgeTX else { throw LabFailure("J8 的 CH340 TX 跳帽已断开。") }
             let bytes = try ending.encode(text, hexMode: hexMode)
             guard !bytes.isEmpty else { return }
-            perform(onSuccess: { self.sent[uart - 1] += bytes.count; if uart == 1 { self.lastTX=Date() } }) { session in
+            perform(onSuccess: {
+                self.sent[uart - 1] += bytes.count
+                if uart == 1 { self.lastTX = Date() }
+                self.logSerial(bytes, index: uart - 1, outgoing: true)
+                let history = self.sendHistory[uart-1].filter { $0 != text }
+                self.sendHistory[uart-1] = Array(([text] + history).prefix(30))
+            }) { session in
                 try session.send(bytes, uart: uart)
                 return nil
             }
         } catch { report(error) }
     }
 
+    private func logSerial(_ bytes: Data, index: Int, outgoing: Bool) {
+        serialLog[index].append(SerialEntry(outgoing: outgoing, data: bytes))
+        var total = 0
+        for (offset, item) in serialLog[index].reversed().enumerated() {
+            total += item.data.count
+            if offset >= 500 || (offset > 0 && total > 96_000) {
+                serialLog[index].removeFirst(serialLog[index].count - offset)
+                break
+            }
+        }
+    }
+
     func clearSerial(_ uart: Int) {
+        serialLog[uart - 1] = []
         serial[uart - 1].removeAll()
         sent[uart - 1] = 0
         received[uart - 1] = 0
@@ -341,6 +364,12 @@ final class LabModel: ObservableObject {
                 }
                 if let next = result.0 { state = next }
                 accept(result.1)
+                if !capture.isEmpty {
+                    changedRegisters = Set(result.2.compactMap { key, value in
+                        if let old = registers[key], old != value { return key }
+                        return nil
+                    })
+                }
                 registers.merge(result.2) { _, updated in updated }
                 onSuccess?()
                 errorText = nil
@@ -398,6 +427,7 @@ final class LabModel: ObservableObject {
         for (index, data) in value.uart.enumerated() where !data.isEmpty && (index != 0 || bridgeRX) {
             if index == 0 { lastRX=Date() }
             received[index] += data.count
+            logSerial(data, index: index, outgoing: false)
             serial[index].append(data)
             if serial[index].count > 96_000 { serial[index] = Data(serial[index].suffix(96_000)) }
         }
@@ -408,9 +438,12 @@ final class LabModel: ObservableObject {
         instruments.clear()
         snapshot = nil
         registers = [:]
+        changedRegisters = []
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:]
         frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()
         diagnostic = ""
+        serialLog = [[], []]
+        sendHistory = [[], []]
         serial = [Data(), Data()]
         received = [0, 0]
         sent = [0, 0]

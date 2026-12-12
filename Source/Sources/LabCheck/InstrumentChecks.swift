@@ -153,7 +153,7 @@ func checkInstruments(install: RenodeInstallation, fixture: Firmware) throws {
     }
 }
 
-private func requireFrame(_ lab: LabSession) throws -> TraceFrame {
+func requireFrame(_ lab: LabSession) throws -> TraceFrame {
     guard let frame = try lab.traceFrame() else { throw LabFailure("FAIL 未取得仪器采集帧") }
     return frame
 }

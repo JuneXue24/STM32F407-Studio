@@ -86,6 +86,7 @@ private struct Workbench: View {
         .tint(Studio.accent)
         .navigationTitle(model.projectURL?.deletingPathExtension().lastPathComponent ?? "STM32F407 Studio")
         .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
+        .task { await checkWorkspace(model, open: openWindow) }
         .toolbar { StudioToolbar(model: model) }
         .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
         .onChange(of: model.instrumentFocus) { _, _ in model.select(.instruments) }
@@ -223,127 +224,5 @@ private struct Workbench: View {
                 .textSelection(.enabled)
                 .padding(12)
         }
-    }
-}
-
-private struct RegisterPane: View {
-    @ObservedObject var model: LabModel
-    @StateObject private var fields = Fields()
-
-    private final class Fields: ObservableObject {
-        @Published var group = "GPIOC"
-        @Published var search = ""
-        @Published var selected: UInt32?
-    }
-    private let groups = ["GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "ADC1", "ADC_COMMON", "SDIO", "RTC", "USBFS"]
-    private var rows: [Register] {
-        if fields.search.isEmpty { return Register.all.filter { $0.name.hasPrefix(fields.group + "_") } }
-        return Register.all.filter { $0.name.localizedCaseInsensitiveContains(fields.search) || hex($0.address).localizedCaseInsensitiveContains(fields.search) }
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Picker("外设", selection: $fields.group) { ForEach(groups, id: \.self) { Text($0) } }
-                    .labelsHidden().frame(width: 100)
-                TextField("搜索名称或地址", text: $fields.search)
-                Button { model.inspect(rows) } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(!model.available || model.busy || rows.isEmpty)
-                    .help("读取当前所列寄存器")
-            }
-            List(rows, selection: $fields.selected) { register in
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(register.name).font(.caption.weight(.medium).monospaced())
-                        Text(hex(register.address)).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(model.registers[register.address].map(hex) ?? "—").font(.caption.monospaced())
-                }
-                .tag(register.address)
-            }
-            .listStyle(.plain)
-            if let selected = fields.selected, let register = Register.all.first(where: { $0.address == selected }) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(register.description).font(.caption)
-                    if let value = model.registers[selected] {
-                        let binary = String(value, radix: 2)
-                        let padded = String(repeating: "0", count: 32 - binary.count) + binary
-                        Text(padded).font(.caption2.monospaced()).textSelection(.enabled)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Text("只读。为避免改变固件状态，USART_SR、USART_DR 和 SysTick_CTRL 不在读取列表。")
-                .font(.caption2).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(12)
-    }
-}
-
-struct SerialPane: View {
-    @ObservedObject var model: LabModel
-    let uart: Int
-    var expanded = false
-    @StateObject private var fields = Fields()
-
-    private final class Fields: ObservableObject {
-        @Published var command = ""
-        @Published var hexMode = false
-        @Published var showHex = false
-        @Published var ending = LineEnding.none
-    }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("USART\(uart)").font(.subheadline.weight(.semibold).monospaced())
-                    Text(uart == 1 ? "TX PA9 · RX PA10" : "TX PA2 · RX PA3").font(.caption2.monospaced()).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("RX \(model.received[uart - 1]) · TX \(model.sent[uart - 1])")
-                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
-                Toggle("HEX", isOn: $fields.showHex).toggleStyle(.button).controlSize(.small).help("以 HEX 查看接收字节")
-                Button { model.exportSerial(uart) } label: { Image(systemName: "square.and.arrow.up") }
-                    .help("导出已缓冲的原始接收字节")
-                Button { model.clearSerial(uart) } label: { Image(systemName: "trash") }.help("清空串口显示")
-            }
-            .buttonStyle(.borderless)
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(display).font(.caption.monospaced()).textSelection(.enabled)
-                            .foregroundStyle(model.serial[uart - 1].isEmpty ? .secondary : .primary)
-                        Color.clear.frame(height: 1).id("serial-end")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                }
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .onChange(of: model.received[uart - 1]) { _, _ in reader.scrollTo("serial-end", anchor: .bottom) }
-            }
-            HStack {
-                TextField(fields.hexMode ? "HEX 字节，例如 4C 45 44 31" : "输入要发送的内容", text: $fields.command).onSubmit(send)
-                Toggle("HEX", isOn: $fields.hexMode).toggleStyle(.button).controlSize(.small).help("以 HEX 解析发送内容")
-                Picker("换行", selection: $fields.ending) { ForEach(LineEnding.allCases) { Text($0.rawValue).tag($0) } }
-                    .labelsHidden().frame(width: 78)
-                Button("发送", action: send).disabled(!model.isRunning || model.busy || (fields.command.isEmpty && fields.ending == .none))
-            }
-        }
-        .padding(10)
-    }
-
-    private var display: String {
-        let bytes = model.serial[uart - 1]
-        if bytes.isEmpty { return "等待固件输出" }
-        if fields.showHex { return bytes.map { String(format: "%02X", $0) }.joined(separator: " ") }
-        return decodeSerialText(bytes)
-    }
-
-    private func send() {
-        guard model.isRunning, !model.busy else { return }
-        model.send(fields.command, uart: uart, hexMode: fields.hexMode, ending: fields.ending)
     }
 }

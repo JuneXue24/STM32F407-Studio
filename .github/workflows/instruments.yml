@@ -30,20 +30,8 @@ jobs:
       - name: Run Swift unit tests
         working-directory: Source
         run: swift test -c release
-      - name: Smoke test the native app process
-        shell: bash
-        run: |
-          set -euo pipefail
-          app="$RUNNER_TEMP/studio/STM32F407 Studio.app"
-          "$app/Contents/MacOS/STM32VirtualLab" >"$RUNNER_TEMP/studio-launch.log" 2>&1 &
-          studio_pid=$!
-          sleep 4
-          if ! kill -0 "$studio_pid"; then
-            cat "$RUNNER_TEMP/studio-launch.log"
-            exit 1
-          fi
-          kill "$studio_pid"
-          wait "$studio_pid" || true
+      - name: Check native workspace, WebKit and windows in both appearances
+        run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Mount Renode 1.17.1 and test instrument captures
         shell: bash
         run: |
@@ -102,9 +90,22 @@ jobs:
           path: |
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
+  fallback:
+    needs: mac
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Exercise the packaged Material fallback on macOS 15
+        run: |
+          ditto -x -k "STM32F407-Studio-$(cat Source/VERSION)-Mac.zip" "$RUNNER_TEMP/verified"
+          bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/verified/studio/STM32F407 Studio.app"
   release:
     if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.8.0'
-    needs: mac
+    needs: [mac, fallback]
     runs-on: ubuntu-latest
     permissions:
       contents: write

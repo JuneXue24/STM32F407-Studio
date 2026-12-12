@@ -108,7 +108,7 @@ public struct Register: Identifiable, Sendable {
             (52,"SQR3","常规组第 1–6 项")
         ])
         extra += block("ADC_COMMON", 0x40012300, [(4,"CCR","ADC 公共配置")])
-        return primary+extra
+        return primary + extra + TimerRegisters.make()
     }()
 }
 
