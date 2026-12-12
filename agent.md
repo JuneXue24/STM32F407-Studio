@@ -27,3 +27,23 @@
 3. 工作区脚本从签名应用加载三维模型，验证视角回传、内置资源、页面切换、两档窗口尺寸和两个独立窗口。在 macOS 15 使用同一压缩包复验 Material。脚本只核对状态与视图加载，无法判断每个像素或物理键盘组合键冲突。
 4. 新增 Renode 检查覆盖输入空闲电平、红外脉冲、SW 按下和释放、多格反向编码、定时器读取、关闭后 CSV/VCD 导出。新增单元测试覆盖迁移修复、模板、冲突、固件重定位与原工程保护。命令见 [构建说明](Source/README.md)。
 5. 发布仅使用测试通过的同一份压缩包。解压复查签名和 ZIP，校验 SHA-256，保留历史 v0.7.0。未在 macOS 14 真机逐页验收，未在同一台 Mac 对比两个版本的帧率和内存。虚拟信号发生器留待后续版本。
+
+## v0.8.0 发布结果
+
+2026-12-12 11:29（北京时间），[发布工作流](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/48924736065) 成功。版本标签对应 [0bdde858](https://github.com/JuneXue24/STM32F407-Studio/commit/0bdde858c2b520d4c08188e0cbf067235f818389)。从远端重新拉取后的源码树与本地索引一致，Git tree 为 af7d26506fd166bbaaca9c42d0f9ab645de9a76c。此节为发布后追加记录。
+
+| 验收项 | 结果 |
+|---|---|
+| Apple Silicon，Xcode 26.6 | Release 构建成功，9 个 XCTest 全部通过，覆盖 18 份 JSON、13 类模块 |
+| Renode 1.17.1 与核心自检 | 110 项通过，包含原有回归与 8 项新增检查。PD2 遮挡两次边沿相差 12 ms，编码器正向三格再反向两格后固件记录为 1 |
+| 仪器压力固件 | 50 kHz PWM 在一秒虚拟时间内采到 100001 个 GPIO 事件，本轮预览耗时 22.3 ms。单次 CI 结果仅用于回归 |
+| 窗口与三维 | macOS 26 与 15 各用浅色、深色运行一次，每次通过 22 个检查点 |
+| 分发完整性 | ZIP 解压、应用本地签名、发布前校验与 GitHub 资产摘要一致性检查均通过 |
+
+[Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.8.0/STM32F407-Studio-0.8.0-Mac.zip) 共 9359047 字节。[SHA-256 文件](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.8.0/STM32F407-Studio-0.8.0-Mac.sha256) 与压缩包放到同一目录后，运行以下命令。
+
+```sh
+shasum -a 256 -c STM32F407-Studio-0.8.0-Mac.sha256
+```
+
+期望摘要为 `aaf8dc1ff7658ba794b566ff916d793436dd37244c4da5cc14f6de8c3032105c`。
