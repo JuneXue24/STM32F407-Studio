@@ -16,7 +16,7 @@ struct BoardDock: View {
                     ForEach(["立体", "正面", "背面", "俯视", "放大", "缩小"], id: \.self) { name in
                         Button(name) { model.cameraAction = name; model.cameraRevision += 1 }
                     }
-                    Toggle("显示排针名称", isOn: $model.showPins)
+                    Toggle("显示排针名称（悬停查看状态）", isOn: $model.showPins)
                     Toggle("高亮已接线引脚", isOn: $model.highlightPins)
                 } label: { Label("视角", systemImage: "cube") }.fixedSize()
                 Spacer()

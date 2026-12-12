@@ -66,6 +66,17 @@ struct BoardSceneView: NSViewRepresentable {
                 }
                 return
             }
+            if let name = event["inspect"] as? String, let pin = Pin(name),
+               let serial = event["serial"] as? Int {
+                Task { [weak self] in
+                    guard let self else { return }
+                    let lines = await model.pinCard(pin)
+                    web?.callAsyncJavaScript("window.studioReading(id, lines)", arguments: [
+                        "id": serial, "lines": lines
+                    ], in: nil, in: .page, completionHandler: nil)
+                }
+                return
+            }
             if let v=event["camera"] as? [String:Any], JSONSerialization.isValidJSONObject(v),let bytes=try? JSONSerialization.data(withJSONObject:v),bytes.count<800{
                 model.savedCamera=String(decoding:bytes,as:UTF8.self);return
             }

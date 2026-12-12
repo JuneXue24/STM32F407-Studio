@@ -204,9 +204,9 @@ extension LabSession {
               (mod.config.minimumDistance...mod.config.maximumDistance).contains(distance) else{throw LabFailure("当前距离超出模块量程。")}
         try command("sysbus.\(mod.device) Distance \(distance); sysbus.\(mod.device) Target \(present)")
     }
-    public func lessonReadings()throws->[UUID:LessonReading] {
+    public func lessonReadings(only id: UUID? = nil)throws->[UUID:LessonReading] {
         var values=[UUID:LessonReading]()
-        for mod in settings.lessons where !mod.kind.isAnalog {
+        for mod in settings.lessons where !mod.kind.isAnalog && (id == nil || mod.id == id) {
             var result=LessonReading()
             if mod.kind == .ultrasonic {
                 let v=try tagged("sysbus.\(mod.device) Sample","RANGE_").split(separator:",").compactMap{Int($0)}

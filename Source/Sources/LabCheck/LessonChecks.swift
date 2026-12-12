@@ -13,6 +13,8 @@ func checkLessons(install:RenodeInstallation,firmware:Firmware)throws{
     let s=try LabSession(install:install,firmware:firmware,options:opts)
     try s.advance(milliseconds:95)
     let data=try s.lessonReadings()
+    let pwm = try s.inspectPin(Pin("PB10")!)
+    try expect(pwm.mode == 2 && pwm.alternate == 1 && pwm.signal?.pulse == 1500, "排针 PB10 复用 AF1 与舵机脉宽一致")
     let width=try s.readRAMWord(0x20000000)
     let triggers=data[range.id]?.triggers ?? 0, generated=data[range.id]?.echoUS ?? 0
     print("TRIG \(triggers) · ECHO \(generated) µs · MCU TIM6 \(width) µs")

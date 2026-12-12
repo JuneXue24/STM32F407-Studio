@@ -11,6 +11,7 @@ func checkAnalog(install: RenodeInstallation, firmware: Firmware) throws {
     options.lessons = [light, gas]
     let session = try LabSession(install: install, firmware: firmware, options: options)
     try session.advance(milliseconds: 8)
+    try check(try session.inspectPin(Pin("PC0")!).mode == 3, "排针 PC0 模拟模式与后续 ADC 采样")
     try check(try session.readRAMWord(0x20000010) >= 8, "SWSTART 重复触发双通道 ADC1 扫描，固件从 ADC_IRQn 每次读取两个值")
     try check(try session.readRAMWord(0x20000000) == 2048, "PC0 / ADC1_IN10 的 1650 mV 读为 2048")
     try check(try session.readRAMWord(0x20000004) == 1229, "PC1 / ADC1_IN11 的 990 mV 读为 1229")

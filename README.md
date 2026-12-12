@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.9.0 开发版 · Build 14
+# STM32F407 Studio 0.9.1 开发版 · Build 15
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
@@ -12,6 +12,8 @@
 4. 按 ⌘S 保存。要将实验交给其他人，勾选嵌入固件，另存为 .stm32lab。仿真状态、介质镜像和波形须分别处理。
 
 ## 本版变化
+
+- Build 15 在三维板卡 P1、P2 上悬停即可查看 GPIO、模块接线与模拟源或 PWM 参数。
 
 - Build 14 支持微秒数字脉冲、自动冻结和 ADC 模拟信号源。光敏与 MQ-2 的 AO 可切换到直流、正弦、三角、方波。
 

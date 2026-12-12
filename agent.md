@@ -47,3 +47,7 @@ shasum -a 256 -c STM32F407-Studio-0.8.0-Mac.sha256
 ```
 
 期望摘要为 `aaf8dc1ff7658ba794b566ff916d793436dd37244c4da5cc14f6de8c3032105c`。
+
+## 0.9.1 Build 15
+
+BoardOverlay 共用排针投影与命中坐标。PinInspection 只读 MODER、IDR、ODR 和 AFR，PWM 复用已有课程模块解码。按窗口在悬停期间低优先级串行采样。板卡、模拟量、课程回归分别覆盖 PC4、PC0、PB10。

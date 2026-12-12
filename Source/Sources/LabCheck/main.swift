@@ -19,6 +19,8 @@ func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws 
         _ = try session.initializeInputs([.template(.flameSensor), .template(.infraredSensor), .template(.rotaryEncoder)])
         try session.advance(milliseconds: 15)
         let first = try session.snapshot()
+        let ledPin = try session.inspectPin(Pin("PC4")!)
+        try check(ledPin.mode == 1 && ledPin.outputHigh, "排针悬停读取 PC4 输出锁存高电平")
         try check(first.leds == [false, false, false, false], "PC4–PC7 输出高电平，四个 LED 熄灭")
         try check(first.uart[0].contains(49) && first.uart[1].contains(50), "固件通过 USART1/2 分别发送 1/2")
         try check(first.keys == [false, true, true, true], "四键释放电平符合原理图")

@@ -72,3 +72,7 @@ GitHub 下载包由 Apple Silicon 构建节点从公开源码重新生成。`Boa
 ## 2026-12-09 独立仓库迁移
 
 从原 `JuneXue24/Codex` 的 `6332acc890c699237b8f3a62cf345d0c05acdbb1` 提取项目相关提交历史；独立仓库迁移提交为 `0e0cce37e731b65d05183e56cd0f4e4de7feaabf`。迁移时根目录 Git tree SHA 与原项目子目录完全相同：`94c38afd166ab2d807f91c36b5c6f0ef8c5effc1`，共 69 份文件，含三个版本的 Mac 安装包。原仓库未改动。此次仅验证迁移完整性，未重新编译或运行固件。一次性迁移任务位于 `migration/stm32-studio` 分支；[验收记录](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/48305055656)。
+
+## 0.9.1 Build 15
+
+BoardOverlay 共用排针投影与命中坐标。PinInspection 只读 MODER、IDR、ODR 和 AFR，PWM 复用已有课程模块解码。按窗口在悬停期间低优先级串行采样。板卡、模拟量、课程回归分别覆盖 PC4、PC0、PB10。
