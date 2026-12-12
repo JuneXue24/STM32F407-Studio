@@ -22,12 +22,14 @@ struct DiagnosticsPane: View {
                     Button(frozen ? "继续刷新" : "冻结显示") { frozen.toggle() }
                         .controlSize(.small).disabled(!model.available)
                 }
+                if interrupts && model.available { IRQTimelineView(model: model, frozen: $frozen) }
                 if let completed {
                     LabeledContent("示例固件 · DMA2 完成中断次数", value: String(completed))
                         .monospacedDigit().foregroundStyle(Studio.accent)
                 }
                 if !model.available {
                     Text("运行固件后显示寄存器快照。").foregroundStyle(.secondary)
+                    if interrupts { Button("打开嵌套中断示例") { model.example(.irq) }.disabled(model.busy) }
                     if !interrupts {
                         Button("打开双通道 DMA 示例") { model.example(.dma) }.disabled(model.busy)
                     }

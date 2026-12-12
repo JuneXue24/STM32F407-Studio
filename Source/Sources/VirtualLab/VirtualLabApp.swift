@@ -118,6 +118,7 @@ private struct Workbench: View {
         .task { await checkWorkspace(model, open: openWindow) }
         .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
         .onChange(of: model.adcFocus) { _, _ in detail = .adc }
+        .onChange(of: model.irqFocus) { _, _ in detail = .irq }
         .onChange(of: model.instrumentFocus) { _, _ in model.select(.instruments) }
         .onChange(of: model.circuitFocus) { _, _ in model.select(.circuits) }
         .onChange(of: model.moduleFocus) { _, _ in model.select(.modules) }

@@ -54,6 +54,7 @@ jobs:
           renode="$mount/Renode.app"
           helper="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Helpers/stm32-lab-check"
           "$helper" --self-test Source/Firmware/board-fixture.elf
+          "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/irq-demo.elf" --irq
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/dma-demo.elf" --dma
           "$helper" "$renode" Source/Firmware/board-fixture.elf --fixture
           "$helper" "$renode" Source/Firmware/peripheral-demo.elf --peripherals

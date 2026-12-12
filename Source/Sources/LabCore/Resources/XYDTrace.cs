@@ -20,6 +20,96 @@ namespace Antmicro.Renode.Peripherals.Lab
             Array.Fill(levels, Unknown, 128, levels.Length - 128);
         }
 
+        // On Cortex-M the generic interrupt-begin index is a CPU exception category,
+        // not an NVIC vector. Match first instruction addresses with VECTACTIVE instead.
+        private ICPUWithHooks irqCpu;
+        private readonly uint[] handlers = new uint[98];
+        private readonly System.Collections.Generic.Stack<(int vector, long start)> frames =
+            new System.Collections.Generic.Stack<(int, long)>();
+        private readonly System.Collections.Generic.Queue<string> events =
+            new System.Collections.Generic.Queue<string>();
+        private readonly object irqGate = new object();
+        private volatile bool recording;
+        private long dropped;
+
+        // Called only with the machine paused. Keep the single return callback
+        // for the CPU lifetime, removing only this recorder's address hooks.
+        public void ConfigureIRQ(bool enable)
+        {
+            recording = false;
+            if(irqCpu == null)
+            {
+                foreach(var candidate in machine.SystemBus.GetCPUs())
+                    if(candidate is ICPUWithHooks cpu) { irqCpu = cpu; break; }
+                if(irqCpu == null) throw new InvalidOperationException("No hookable CPU");
+                irqCpu.AddHookAtInterruptEnd(LeaveIRQ);
+            }
+            irqCpu.RemoveHooks(EnterIRQ);
+            frames.Clear();
+            if(!enable) return;
+            var table = machine.SystemBus.ReadDoubleWord(0xE000ED08, irqCpu);
+            if(!SafeAddress(table, 392)) throw new InvalidOperationException("Unsupported VTOR");
+            var installed = new System.Collections.Generic.HashSet<uint>();
+            for(var i = 2; i < handlers.Length; i++)
+            {
+                var pointer = machine.SystemBus.ReadDoubleWord(table + 4u * (uint)i, irqCpu);
+                handlers[i] = pointer & ~1u;
+                if((pointer & 1) != 0 && SafeAddress(handlers[i], 2) && installed.Add(handlers[i]))
+                    irqCpu.AddHook(handlers[i], EnterIRQ);
+            }
+            lock(irqGate) { events.Clear(); dropped = 0; recording = true; }
+        }
+
+        private static bool SafeAddress(uint address, uint size)
+        {
+            return (address >= 0x08000000 && address <= 0x08100000 - size)
+                || (address >= 0x20000000 && address <= 0x20020000 - size)
+                || (address >= 0x1fff0000 && address <= 0x1fff7800 - size)
+                || address <= 0x100000 - size;
+        }
+
+        private void EnterIRQ(ICpuSupportingGdb cpu, ulong pc)
+        {
+            if(!recording) return;
+            int vector = (int)(machine.SystemBus.ReadDoubleWord(0xE000ED04, irqCpu) & 511);
+            if(vector < 2 || vector >= handlers.Length || handlers[vector] != pc
+                || (frames.Count != 0 && frames.Peek().vector == vector)) return;
+            var time = Now(true);
+            frames.Push((vector, time));
+            PushIRQ(time, vector, -1);
+        }
+
+        private void LeaveIRQ(ulong ignored)
+        {
+            if(!recording || frames.Count == 0) return;
+            var time = Now(true);
+            var frame = frames.Peek();
+            PushIRQ(time, frame.vector, time - frame.start);
+            frames.Pop();
+        }
+
+        private void PushIRQ(long time, int vector, long elapsed)
+        {
+            lock(irqGate)
+            {
+                if(events.Count == 256) { events.Dequeue(); dropped++; }
+                events.Enqueue(FormattableString.Invariant($"{time},{vector},{frames.Count},{elapsed}"));
+            }
+        }
+
+        public string IRQSnapshot()
+        {
+            string[] rows;
+            lock(irqGate)
+            {
+                rows = new string[events.Count + 1];
+                rows[0] = (recording ? "1," : "0,") + dropped.ToString(CultureInfo.InvariantCulture);
+                events.CopyTo(rows, 1);
+            }
+            File.WriteAllLines(Path.ChangeExtension(outputPath, "irq"), rows);
+            return "IRQ_OK";
+        }
+
         public void OnGPIO(int number, bool value) => Record(number, value ? 1 : 0);
         public void Analog(int pin, int millivolts) => Record(128 + pin, millivolts);
         public void Bus(int source, int value) => Record(source, value);

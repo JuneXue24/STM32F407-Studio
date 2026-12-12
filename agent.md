@@ -51,3 +51,7 @@ shasum -a 256 -c STM32F407-Studio-0.8.0-Mac.sha256
 ## 0.9.1 Build 15
 
 BoardOverlay 共用排针投影与命中坐标。PinInspection 只读 MODER、IDR、ODR 和 AFR，PWM 复用已有课程模块解码。按窗口在悬停期间低优先级串行采样。板卡、模拟量、课程回归分别覆盖 PC4、PC0、PB10。
+
+## 0.9.2 Build 16
+
+中断记录默认关闭。XYDTrace 独立保存 256 条进入与返回事件，使用当前向量表、入口地址和活动异常号。仅在暂停时安装或移除自己的钩子。签名包内用 stm32-lab-check <Renode> irq-demo.elf --irq 验证软件挂起、嵌套、停止和重新记录。
