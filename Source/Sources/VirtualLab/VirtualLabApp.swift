@@ -8,39 +8,32 @@ struct VirtualLabApp: App {
     @NSApplicationDelegateAdaptor(ClosingDelegate.self) private var appDelegate
     @StateObject private var model = LabModel()
 
+    @AppStorage("appearance") private var appearance = "跟随系统"
+    private var scheme: ColorScheme? { appearance == "深色" ? .dark : appearance == "浅色" ? .light : nil }
+
     var body: some Scene {
-        Window("STM32 Virtual Lab", id: "workbench") {
+        Window("STM32F407 Studio", id: "workbench") {
             Workbench(model: model)
-                .frame(minWidth: 845, minHeight: 630)
-                .onAppear { appDelegate.stop = { await model.stopForQuit() } }
-                .onOpenURL { model.importFirmware($0) }
-        }
-        .defaultSize(width: 1180, height: 820)
-        .commands {
-            CommandGroup(replacing: .newItem) {
-                if let example = Bundle.main.url(forResource: "board-fixture", withExtension: "elf") {
-                    Button("导入板卡自检固件") { model.importFirmware(example) }.disabled(model.busy)
+                .frame(minWidth: 810, minHeight: 610)
+                .preferredColorScheme(scheme)
+                .onAppear {
+                    appDelegate.stop = { await model.stopForQuit() }
+                    model.restoreOnce()
                 }
-                if let analog = Bundle.main.url(forResource: "analog-demo", withExtension: "elf") {
-                    Button("导入光敏与 MQ-2 示例") { model.importFirmware(analog) }.disabled(model.busy)
-                }
-                if let lesson=Bundle.main.url(forResource:"lesson-demo",withExtension:"elf"){Button("导入测距、双 RGB 与舵机示例"){model.importFirmware(lesson)}.disabled(model.busy)}
-                if let demo=Bundle.main.url(forResource:"peripheral-demo",withExtension:"elf"){Button("导入屏幕与存储示例"){model.importFirmware(demo)}.disabled(model.busy)}
-                Button("导入固件…", action: model.chooseFirmware)
-                    .keyboardShortcut("o")
-                    .disabled(model.busy)
-            }
+                .onOpenURL { model.openDocument($0) }
         }
-        Window("开发板 · STM32F407",id:"board-window"){
-            BoardDock(model:model,detached:true).frame(minWidth:430,minHeight:380)
-                .preferredColorScheme(.light)
-                .onAppear{model.detached=true}.onDisappear{model.detached=false}
-        }.defaultSize(width:850,height:680)
+        .defaultSize(width: 1320, height: 840)
+        .commands { StudioCommands(model: model) }
+        Window("开发板 · STM32F407", id: "board-window") {
+            BoardDock(model: model, detached: true).frame(minWidth: 430, minHeight: 380)
+                .preferredColorScheme(scheme)
+                .onAppear { model.detached = true }.onDisappear { model.detached = false }
+        }.defaultSize(width: 850, height: 680)
         Window("虚拟仪器 · STM32F407", id: "instrument-window") {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
-                .frame(minWidth: 660, minHeight: 500)
-        }.defaultSize(width: 960, height: 650)
-
+                .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
+        }.defaultSize(width: 960, height: 680)
+        Settings { StudioSettings(model: model).preferredColorScheme(scheme) }
     }
 }
 
@@ -60,67 +53,73 @@ final class ClosingDelegate: NSObject, NSApplicationDelegate {
 
 private struct Workbench: View {
     @ObservedObject var model: LabModel
-    @StateObject private var settings = Settings()
-
-    private final class Settings: ObservableObject {
-        @Published var tab = WorkspaceTab.circuits
-        @Published var preset = false
-        @Published var uart = 1
-        @Published var view = Detail.firmware
-        @Published var duration = 60
-        @Published var inspector = true
-    }
+    @State private var uart = 1
+    @State private var detail = Detail.registers
+    @Environment(\.openWindow) private var openWindow
 
     enum Detail: String, CaseIterable, Identifiable {
-        case inputs = "外接模块", registers = "寄存器", clocks = "时钟", firmware = "固件", log = "日志"
+        case registers = "寄存器", clocks = "时钟", firmware = "固件", log = "日志"
         var id: String { rawValue }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Header(model: model)
             if let error = model.errorText { errorBar(error) }
-            GeometryReader{g in
-                HStack(spacing:0){
-                    if !model.detached{
-                        BoardDock(model:model).frame(width:(g.size.width-1)/2)
-                        Rectangle().fill(Color.black.opacity(0.15)).frame(width:1)
-                    }
-                    VStack(spacing:0){
-                        HStack(spacing:4){
-                            ForEach(WorkspaceTab.allCases){t in
-                                Button{settings.tab=t}label:{Label(t.rawValue,systemImage:t.icon).font(.callout.weight(.semibold))
-                                        .frame(maxWidth:.infinity).padding(.vertical,8)
-                                        .foregroundStyle(settings.tab==t ? .white : Studio.ink)
-                                        .background(settings.tab==t ? Studio.accent : Color.clear,in:RoundedRectangle(cornerRadius:7))}
-                                    .buttonStyle(.plain)
-                            }
-                        }.padding(8).background(Color.white)
-                        Divider()
-                        switch settings.tab {
-                        case .circuits:CircuitsPane(model:model)
-                        case .modules:
-                            Picker("模块来源",selection:$settings.preset){Text("我的模块").tag(false);Text("课程配件").tag(true)}
-                                .pickerStyle(.segmented).labelsHidden().padding(12)
-                            if settings.preset{inputs}else{ModuleRack(model:model)}
-                        case .serial:
-                            Picker("串口",selection:$settings.uart){Text("USART1 · CH340").tag(1);Text("USART2 · 扩展口").tag(2)}
-                                .pickerStyle(.segmented).labelsHidden().padding(12)
-                            SerialPane(model:model,uart:settings.uart).id(settings.uart)
-                        case .debug:details
-                        case .instruments: InstrumentsView(lab: model, instrument: model.instruments)
-                        }
-                        Spacer(minLength:0)
-                    }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Studio.paper)
+            GeometryReader { proxy in
+                let focus = model.workspace.layout == .focus
+                let linked = model.workspace.layout == .linked && model.page != .board && !model.detached
+                let minimum: CGFloat = linked ? 800 : 440
+                let showSidebar = !focus && model.workspace.sidebar && proxy.size.width >= minimum + 196
+                let showInspector = !focus && model.workspace.inspector && proxy.size.width >= minimum + 270 + (showSidebar ? 196 : 0)
+                HStack(spacing: 0) {
+                    if showSidebar { StudioSidebar(model: model).frame(width: 196) }
+                    if linked {
+                        BoardSplit(model: model) { currentPage }
+                    } else { currentPage.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    if showInspector { Divider(); StudioInspector(model: model).frame(width: 268) }
                 }
             }
-        }.onChange(of: model.instrumentFocus) { _, _ in settings.tab = .instruments }.onChange(of:model.circuitFocus){_,_ in settings.tab = .circuits}.onChange(of:model.moduleFocus){_,_ in settings.tab = .modules;settings.preset=false}.tint(Studio.accent).preferredColorScheme(.light)
+            Divider()
+            StudioStatus(model: model, instrument: model.instruments)
+        }
+        .background(Studio.paper)
+        .tint(Studio.accent)
+        .navigationTitle(model.projectURL?.deletingPathExtension().lastPathComponent ?? "STM32F407 Studio")
+        .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
+        .toolbar { StudioToolbar(model: model) }
+        .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
+        .onChange(of: model.instrumentFocus) { _, _ in model.select(.instruments) }
+        .onChange(of: model.circuitFocus) { _, _ in model.select(.circuits) }
+        .onChange(of: model.moduleFocus) { _, _ in model.select(.modules) }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard !model.busy, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { value, _ in
-                if let url = value { Task { @MainActor in model.importFirmware(url) } }
+                if let url = value { Task { @MainActor in model.openDocument(url) } }
             }
             return true
+        }
+    }
+
+    @ViewBuilder private var currentPage: some View {
+        switch model.page {
+        case .board:
+            if model.detached {
+                Button("显示独立开发板") { openWindow(id: "board-window") }
+            } else { BoardDock(model: model) }
+        case .circuits: CircuitsPane(model: model)
+        case .modules: ModuleRack(model: model)
+        case .serial:
+            VStack {
+                Picker("串口", selection: $uart) {
+                    Text("USART1 · CH340").tag(1)
+                    Text("USART2 · 扩展口").tag(2)
+                }.pickerStyle(.segmented).labelsHidden().padding(10)
+                SerialPane(model: model, uart: uart, expanded: true).id(uart)
+            }
+        case .debug: details
+        case .instruments: InstrumentsView(lab: model, instrument: model.instruments)
+        case .pins: PinBrowser(model: model, instrument: model.instruments)
+        case .project: ProjectPane(model: model)
         }
     }
 
@@ -138,76 +137,19 @@ private struct Workbench: View {
 
     private var details: some View {
         VStack(spacing: 0) {
-            Picker("检查器", selection: $settings.view) {
-                ForEach(Detail.allCases.filter{$0 != .inputs}) { option in Text(option.rawValue).tag(option) }
+            Picker("检查器", selection: $detail) {
+                ForEach(Detail.allCases) { option in Text(option.rawValue).tag(option) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(12)
             Divider()
-            switch settings.view {
-            case .inputs: inputs
+            switch detail {
             case .registers: RegisterPane(model: model)
             case .clocks: clocks
             case .firmware: firmware
             case .log: log
             }
-        }
-    }
-
-    private var inputs: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(model.sensors.indices, id: \.self) { i in
-                    let item = model.sensors[i]
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(item.label).font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Toggle("接线", isOn: Binding(get: { item.connected }, set: { _ in model.configureSensor(i) }))
-                                .toggleStyle(.switch).controlSize(.small).disabled(model.busy)
-                        }
-                        HStack(spacing: 8) {
-                            TextField("GPIO", text: $model.sensors[i].pinText).font(.system(.callout, design: .monospaced))
-                                .frame(width: 66).disabled(item.connected || model.busy)
-                            Picker("有效电平", selection: $model.sensors[i].activeHigh) {
-                                Text("低电平有效").tag(false)
-                                Text("高电平有效").tag(true)
-                            }
-                            .labelsHidden().disabled(item.connected || model.busy)
-                        }
-                        Toggle(item.activeLabel, isOn: Binding(get: { item.active }, set: { _ in model.toggleSensor(i) }))
-                            .disabled(!item.connected || !model.available || model.busy)
-                        if item.pin?.description == "PD4" || item.pin?.description == "PD5" {
-                            Text("此引脚也连接 TFT 并口。").font(.caption2).foregroundStyle(.secondary)
-                        } else if item.pin?.description == "PD2" {
-                            Text("此引脚也接板载 TF 卡 CMD。").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(10)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("旋转编码器").font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Toggle("接线", isOn: Binding(get: { model.encoderConnected }, set: { _ in model.connectEncoder() }))
-                            .toggleStyle(.switch).controlSize(.small).disabled(model.busy)
-                    }
-                    Text("CLK PE10 · DT PE11 · SW PE12").font(.caption.monospaced()).foregroundStyle(.secondary)
-                    HStack {
-                        Button { model.turn(false) } label: { Label("逆时针", systemImage: "arrow.counterclockwise") }
-                        Button { model.turn(true) } label: { Label("顺时针", systemImage: "arrow.clockwise") }
-                    }
-                    .disabled(!model.encoderConnected || !model.available || model.busy)
-                    Toggle("按住 SW", isOn: Binding(get: { model.encoderSwitch }, set: { _ in model.pressEncoder() }))
-                        .disabled(!model.encoderConnected || !model.available || model.busy)
-                    Text("PE10–PE12 与 TFT 数据线共用。").font(.caption2).foregroundStyle(.secondary)
-                }
-                .padding(10)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
-            }
-            .padding(12)
         }
     }
 
@@ -284,57 +226,6 @@ private struct Workbench: View {
     }
 }
 
-private struct Header: View {
-    @ObservedObject var model: LabModel
-    @Environment(\.openWindow) var openWindow
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "cpu.fill").font(.title2.weight(.medium)).foregroundStyle(Studio.accent)
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("F407  电路工作台").font(.system(size:19,weight:.bold,design:.rounded))
-                Text(model.firmware?.url.lastPathComponent ?? Board.name)
-                    .font(.caption.monospaced()).lineLimit(1).foregroundStyle(.secondary)
-            }
-            .frame(minWidth: 140, alignment: .leading)
-            Spacer(minLength: 5)
-            if model.firmware == nil,let example=Bundle.main.url(forResource:"board-fixture",withExtension:"elf"){
-                Menu("示例固件"){
-                    if let analog = Bundle.main.url(forResource: "analog-demo", withExtension: "elf") {
-                        Button("光敏与 MQ-2（ADC1 扫描）") { model.importFirmware(analog) }
-                    }
-                    if let lesson=Bundle.main.url(forResource:"lesson-demo",withExtension:"elf"){Button("测距、双 RGB 与舵机"){model.importFirmware(lesson)}};Button("按键、串口与编码器"){model.importFirmware(example)};if let demo=Bundle.main.url(forResource:"peripheral-demo",withExtension:"elf"){Button("屏幕、总线与存储"){model.importFirmware(demo)}}}.fixedSize().disabled(model.busy)
-            }
-            Button(action: model.chooseFirmware) { Label("导入 AXF", systemImage: "square.and.arrow.down") }
-                .disabled(model.busy)
-            ControlGroup {
-                if model.isRunning {
-                    Button(action: model.pause) { Image(systemName: "pause.fill") }.help("暂停")
-                } else {
-                    Button(action: model.run) { Image(systemName: "play.fill") }.help("启动或继续")
-                }
-                Button(action: model.step) { Image(systemName: "forward.frame") }
-                    .disabled(!model.available || model.isRunning).help("单步执行")
-                Button { model.load(start: model.isRunning, fresh: true) } label: { Image(systemName: "arrow.counterclockwise") }
-                    .help("复位并重新加载固件")
-                Button(action: model.stop) { Image(systemName: "stop.fill") }
-                    .disabled(!model.available && model.state != .failed).help("停止引擎")
-            }
-            .disabled(model.busy || model.firmware == nil)
-            if model.busy && model.state == .loading {
-                ProgressView().controlSize(.small)
-            } else {
-                Circle().fill(model.isRunning ? Color.green : model.state == .failed ? Color.orange : Color.secondary)
-                    .frame(width: 7, height: 7)
-            }
-            Text(model.state.rawValue).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            if model.detached { Button { openWindow(id:"board-window") } label: { Label("显示开发板",systemImage:"macwindow") } }
-        }
-        .padding(.horizontal, 17).padding(.vertical, 12).background(Color.white)
-    }
-}
-
 private struct RegisterPane: View {
     @ObservedObject var model: LabModel
     @StateObject private var fields = Fields()
@@ -394,6 +285,7 @@ private struct RegisterPane: View {
 struct SerialPane: View {
     @ObservedObject var model: LabModel
     let uart: Int
+    var expanded = false
     @StateObject private var fields = Fields()
 
     private final class Fields: ObservableObject {

@@ -5,7 +5,34 @@ struct ModuleRack: View {
     @ObservedObject var model: LabModel
     @StudioState private var draft: ModuleSpec?
     @StudioState private var choosing=false
+    @State private var search = ""
+    @State private var category = 0
+    private var filtered: [ModuleSpec] {
+        model.modules.filter {
+            (category == 0 || TemplateBrowser.group($0.kind) == category)
+                && (search.isEmpty || ($0.name + $0.wiring + $0.notes + $0.kind.title).localizedCaseInsensitiveContains(search))
+        }
+    }
     var body: some View {
+        if let message = model.recoveryError {
+            VStack {
+                Text(message)
+                Button("导出原始配置…") { model.repairModules(export: true) }
+                Button("使用修复后的 JSON…") { model.repairModules(export: false) }
+            }.panelCard().padding()
+        } else {
+            ScrollViewReader { proxy in
+                contents.task(id: model.moduleFocus) {
+                    guard let id = model.selectedModule else { return }
+                    search = ""
+                    category = 0
+                    await Task.yield()
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
+        }
+    }
+    private var contents: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
                 HStack {
@@ -21,13 +48,32 @@ struct ModuleRack: View {
                     Text("定时器输入 APB1  \(model.lessonClock.lowMHz) MHz  ·  APB2  \(model.lessonClock.highMHz) MHz").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 if !model.modules.isEmpty {
-                    ForEach(model.modules) {m in ModuleRow(model:model,module:m,edit:{draft=m})}
+                    HStack {
+                        TextField("搜索模块、备注或引脚", text: $search)
+                        Picker("类别", selection: $category) {
+                            Text("全部").tag(0)
+                            Text("传感器").tag(1)
+                            Text("输入与控制").tag(2)
+                            Text("执行器").tag(3)
+                            Text("通信").tag(4)
+                        }.labelsHidden().fixedSize()
+                    }
+                    ForEach(filtered) { m in
+                        ModuleRow(model: model, module: m, edit: { draft = m }).id(m.id)
+                            .overlay {
+                                if model.selectedModule == m.id {
+                                    RoundedRectangle(cornerRadius: 14).stroke(Studio.accent, lineWidth: 2)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                    }
+                    if filtered.isEmpty { Text("没有匹配的模块").foregroundStyle(.secondary) }
                 }
                 HStack{
                     Button("导入 JSON…"){model.moduleFile(export:false)}.disabled(model.available || model.busy)
                     Button("导出模块组合…"){model.moduleFile(export:true)}.disabled(model.modules.isEmpty)
                 }
-                Text("停止仿真后可编辑、断开或删除接线。模块组合会自动保存在此 Mac 上。").font(.caption).foregroundStyle(.secondary)
+                Text("停止仿真后可编辑、断开或删除接线。本机模块自动保存，实验工程请按 ⌘S 保存。").font(.caption).foregroundStyle(.secondary)
             }.padding(18)
         }.sheet(item:$draft){m in ModuleEditor(model:model,spec:m)}
     }
@@ -45,23 +91,44 @@ private struct ModuleRow: View {
                 Image(systemName:module.kind.icon).foregroundStyle(Studio.accent)
                 Text(module.name).font(.headline)
                 Spacer()
-                Text(module.enabled ? "已接线":"已断开").font(.caption).foregroundStyle(.secondary)
+                Button(module.enabled ? "断开" : "接入") {
+                    var item = module
+                    item.enabled.toggle()
+                    model.setModules(model.modules.map { $0.id == item.id ? item : $0 })
+                }.controlSize(.small).disabled(model.available || model.busy)
+
                 Menu {
                     Button("编辑模块",action:edit)
                     Button(module.enabled ? "断开接线":"接入模块"){
                         var m=module;m.enabled.toggle();_=model.setModules(model.modules.map{$0.id==m.id ? m:$0})
                     }
+                    Button("复制为未接线副本") {
+                        var copy = module
+                        copy.id = UUID()
+                        copy.enabled = false
+                        copy.name = String(copy.name.prefix(76)) + " 副本"
+                        model.setModules(model.modules + [copy])
+                    }
+                    Button("上移") { move(-1) }.disabled(model.modules.first?.id == module.id)
+                    Button("下移") { move(1) }.disabled(model.modules.last?.id == module.id)
                     Button("删除模块",role:.destructive){_=model.setModules(model.modules.filter{$0.id != module.id})}
                 } label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).fixedSize().disabled(model.available || model.busy)
             }
             if !module.notes.isEmpty {Text(module.notes).font(.caption).foregroundStyle(.secondary)}
             Text(module.wiring).font(.caption.monospaced()).foregroundStyle(.secondary)
             if module.enabled {
+                ForEach(module.assignments, id: \.pin) { item in
+                    if let shared = PinRegistry.shared(item.pin) {
+                        Text("\(item.pin) 与 \(shared) 复用").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Button("添加到逻辑分析仪") { model.probeModule(module) }
+                    .buttonStyle(.borderless).controlSize(.small)
                 switch module.kind {
                 case .ultrasonic,.rgb,.servo,.photoresistor,.mq2:
                     if let config=module.lesson{LessonCard(model:model,module:module,config:config)}
-                case .digitalInput:
-                    Button(model.levels[module.id] == true ? "恢复空闲":"激活输入"){model.toggleModule(module)}.disabled(!model.available || model.busy)
+                case .digitalInput, .flameSensor, .infraredSensor, .rotaryEncoder:
+                    InputControls(model: model, module: module)
                 case .digitalOutput:
                     HStack{Button("采样引脚"){if let p=Pin(module.pin) {model.boardAction({try $0.pins([p])}){v in if let high=v[p.description]{reading=(high ? "高电平":"低电平")+(high==module.activeHigh ? " · 有效":" · 空闲")}}}};Text(model.available ? reading:"—").font(.callout.monospaced())}.disabled(!model.available || model.busy)
                 case .i2c,.spi:
@@ -74,6 +141,12 @@ private struct ModuleRow: View {
                 }
             }
         }.panelCard()
+    }
+    private func move(_ step: Int) {
+        var items = model.modules
+        guard let i = items.firstIndex(where: { $0.id == module.id }), items.indices.contains(i + step) else { return }
+        items.swapAt(i, i + step)
+        model.setModules(items)
     }
     func reg(_ write:Bool){
         guard let a=Int(address,radix:16), (!write || UInt8(value,radix:16) != nil) else{model.report(LabFailure("请输入十六进制地址和值。"));return}
@@ -99,7 +172,10 @@ private struct ModuleEditor:View {
                     Stepper("同时添加  \(copies)  盏",value:$copies,in:1...6)
                     if copies>1{Text("第一盏使用上方接线，其余自动分配空闲引脚，保存后可逐盏编辑。").font(.caption).foregroundStyle(.secondary)}
                 }
+            } else if draft.kind == .rotaryEncoder {
+                EncoderFields(config: Binding(get: { draft.encoder ?? EncoderConfiguration() }, set: { draft.encoder = $0 }))
             }else if draft.kind.isGPIO {
+                if draft.kind.drivesInput { Toggle("加载时激活输入", isOn: $draft.initialActive) }
                 TextField("引脚，例如 PA4",text:$draft.pin)
                 Picker("有效电平",selection:$draft.activeHigh){Text("高电平").tag(true);Text("低电平").tag(false)}.pickerStyle(.segmented)
             }else if draft.kind == .i2c {
@@ -108,6 +184,11 @@ private struct ModuleEditor:View {
             }else if draft.kind == .uart{
                 Picker("收发通道",selection:$draft.uart){Text("USART1").tag(1);Text("USART2").tag(2)}
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder {
+                let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
+                let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
+                Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())
+            }
             Toggle("接入开发板",isOn:$draft.enabled)
             if let error=model.errorText {Text(error).font(.caption).foregroundStyle(.red)}
             HStack{Spacer();Button("取消"){dismiss()};Button("保存模块"){
@@ -121,7 +202,72 @@ private struct ModuleEditor:View {
                 let rows=model.modules.contains(where:{$0.id==draft.id}) ? model.modules.map{$0.id==draft.id ? draft:$0} : model.modules+[draft]
                 if model.setModules(rows){dismiss()}
             }.keyboardShortcut(.defaultAction)}
-        }.textFieldStyle(.roundedBorder).padding(24).frame(width:450).onAppear{model.dismissError()}
+        }.textFieldStyle(.roundedBorder).padding(24).frame(width:450).background(Studio.paper).onAppear{model.dismissError()}
     }
 }
 
+
+private struct EncoderFields: View {
+    @Binding var config: EncoderConfiguration
+
+    var body: some View {
+        HStack {
+            Text("CLK")
+            TextField("PE10", text: $config.clockPin)
+            Text("DT")
+            TextField("PE11", text: $config.dataPin)
+            Text("SW")
+            TextField("PE12", text: $config.switchPin)
+        }
+        Stepper("相邻边沿间隔 \(config.dwellMS) ms", value: $config.dwellMS, in: 1...100)
+        Toggle("反向旋转", isOn: $config.reversed)
+        Toggle("SW 高电平有效", isOn: $config.switchActiveHigh)
+    }
+}
+
+private struct InputControls: View {
+    @ObservedObject var model: LabModel
+    let module: ModuleSpec
+    @State private var count = 1
+    @State private var duration = 100
+
+    private var title: String {
+        switch module.kind {
+        case .flameSensor: return "检测到火焰"
+        case .infraredSensor: return "障碍物遮挡"
+        case .rotaryEncoder: return "按住 SW"
+        default: return "激活输入"
+        }
+    }
+
+    var body: some View {
+        let active = model.runtime.active[module.id] ?? false
+        let high = active == (module.encoder?.switchActiveHigh ?? module.activeHigh)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Toggle(title, isOn: Binding(get: { active }, set: { model.setInput(module, active: $0) }))
+                Spacer()
+                Text(model.available ? (high ? "高电平" : "低电平") : "未加载").font(.caption.monospaced())
+            }
+            if module.kind == .infraredSensor {
+                HStack {
+                    Stepper("\(duration) ms", value: $duration, in: 10...2000, step: 10)
+                    Button("模拟一次遮挡") { model.obstruct(module, milliseconds: duration) }.disabled(active)
+                }
+            }
+            if module.kind == .rotaryEncoder {
+                HStack {
+                    Button("逆时针") { model.turn(module, clockwise: false, count: count) }
+                    Button("顺时针") { model.turn(module, clockwise: true, count: count) }
+                    Stepper("\(count) 格", value: $count, in: 1...20)
+                }
+                HStack {
+                    Text("累计 \(model.runtime.turns[module.id] ?? 0) 格").monospacedDigit()
+                    if model.available && !model.busy { Text("CLK 1 · DT 1").font(.caption.monospaced()) }
+                    Spacer()
+                    Button("计数清零") { model.runtime.turns[module.id] = 0 }.controlSize(.small)
+                }
+            }
+        }.disabled(!model.available || model.busy)
+    }
+}

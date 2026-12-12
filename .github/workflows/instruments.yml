@@ -1,27 +1,40 @@
 name: Verify and package STM32F407 Studio
 on:
   push:
-    branches: [main, 'feature/v0.7.0-virtual-instruments']
+    branches: [main, 'feature/v0.8.0-liquid-glass', 'release/v0.8.0']
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Check SDK and project version
+        id: version
+        run: |
+          version=$(cat Source/VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "name=STM32F407-Studio-$version-Mac" >> "$GITHUB_OUTPUT"
+          echo "name=STM32F407-Studio-$version-Mac" >> "$GITHUB_ENV"
+          xcodebuild -version
+          test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 26
       - name: Build and sign Apple Silicon app
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
+      - name: Run Swift unit tests
+        working-directory: Source
+        run: swift test -c release
       - name: Smoke test the native app process
         shell: bash
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/studio/STM32 Virtual Lab.app"
+          app="$RUNNER_TEMP/studio/STM32F407 Studio.app"
           "$app/Contents/MacOS/STM32VirtualLab" >"$RUNNER_TEMP/studio-launch.log" 2>&1 &
           studio_pid=$!
           sleep 4
@@ -42,7 +55,7 @@ jobs:
           hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           renode="$mount/Renode.app"
-          helper="$RUNNER_TEMP/studio/STM32 Virtual Lab.app/Contents/Helpers/stm32-lab-check"
+          helper="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Helpers/stm32-lab-check"
           "$helper" --self-test Source/Firmware/board-fixture.elf
           "$helper" "$renode" Source/Firmware/board-fixture.elf --fixture
           "$helper" "$renode" Source/Firmware/peripheral-demo.elf --peripherals
@@ -55,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/studio"
-          cp README.md 使用说明.md AGENTS.md "$dist/"
+          cp README.md 使用说明.md AGENTS.md agent.md "$dist/"
           cp -R Modules "$dist/"
           mkdir "$dist/Source"
           git ls-files -z Source | tar -cf "$RUNNER_TEMP/source.tar" --null -T -
@@ -77,42 +90,43 @@ jobs:
           pathlib.Path(sys.argv[2]).write_bytes(data)
           PYMODEL
           cd "$RUNNER_TEMP"
-          ditto -c -k --sequesterRsrc --keepParent studio STM32F407-Studio-0.7.0-Mac.zip
-          unzip -tq STM32F407-Studio-0.7.0-Mac.zip
+          ditto -c -k --sequesterRsrc --keepParent studio $name.zip
+          unzip -tq $name.zip
           mkdir verified
-          ditto -x -k STM32F407-Studio-0.7.0-Mac.zip verified
-          codesign --verify --deep --strict "verified/studio/STM32 Virtual Lab.app"
-          shasum -a 256 STM32F407-Studio-0.7.0-Mac.zip > STM32F407-Studio-0.7.0-Mac.sha256
+          ditto -x -k $name.zip verified
+          codesign --verify --deep --strict "verified/studio/STM32F407 Studio.app"
+          shasum -a 256 $name.zip > $name.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: STM32F407-Studio-0.7.0-Mac
+          name: ${{ steps.version.outputs.name }}
           path: |
-            ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.zip
-            ${{ runner.temp }}/STM32F407-Studio-0.7.0-Mac.sha256
-
+            ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
+            ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
   release:
-    if: github.ref == 'refs/heads/main'
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.8.0'
     needs: mac
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: STM32F407-Studio-0.7.0-Mac
-      - name: Publish the verified v0.7.0 package
+          merge-multiple: true
+      - name: Publish verified immutable package
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
-          version=v0.7.0
-          sha256sum --check STM32F407-Studio-0.7.0-Mac.sha256
-          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "The release already exists."
-            exit 0
+          version=$(cat Source/VERSION)
+          test "$GITHUB_REF_NAME" = "v$version" || test "$GITHUB_REF_NAME" = "release/v$version"
+          name="STM32F407-Studio-$version-Mac"
+          sha256sum --check "$name.sha256"
+          if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > tag.txt; then
+            test "$GITHUB_REF_TYPE" = tag || test "$(cut -f1 tag.txt)" = "$GITHUB_SHA"
           fi
-          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "STM32F407 Studio v0.7.0" \
-            --notes "新增虚拟示波器、逻辑分析仪、协议解码及波形导出。附 Apple Silicon macOS 安装包与 SHA-256。" \
-            STM32F407-Studio-0.7.0-Mac.zip STM32F407-Studio-0.7.0-Mac.sha256
+          gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
+            --notes "统一模块管理、Liquid Glass 工作区、实验工程与离线波形分析。Apple Silicon，macOS 14+。附 SHA-256 校验文件。" \
+            "$name.zip" "$name.sha256"
+          gh release view "v$version" --json url,assets

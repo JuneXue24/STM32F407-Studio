@@ -9,6 +9,31 @@ extension LabSession {
         guard let recording = try traceRecording(limit: 0), recording.state == .complete else {
             throw LabFailure("请先停止采集，再导出完整记录。")
         }
+        try TraceArchive.write(recording, format: format, sources: sources, to: url)
+    }
+
+    public func archiveTrace() throws -> TraceArchive {
+        guard let recording = try traceRecording(limit: 0), recording.state == .complete else {
+            throw LabFailure("未取得完整采集记录。")
+        }
+        return try TraceArchive(source: directory.appendingPathComponent("trace.bin"))
+    }
+}
+
+// Keep the full binary batch independent of the session's reusable trace.bin.
+public final class TraceArchive: @unchecked Sendable {
+    private let file: URL
+    fileprivate init(source: URL) throws {
+        file = FileManager.default.temporaryDirectory.appendingPathComponent("studio-trace-" + UUID().uuidString)
+        try FileManager.default.copyItem(at: source, to: file)
+    }
+    deinit { try? FileManager.default.removeItem(at: file) }
+
+    public func export(_ format: TraceExportFormat, sources: [TraceSource], to url: URL) throws {
+        try Self.write(TraceRecording(url: file), format: format, sources: sources, to: url)
+    }
+
+    fileprivate static func write(_ recording: TraceRecording, format: TraceExportFormat, sources: [TraceSource], to url: URL) throws {
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".trace-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temporary) }
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {

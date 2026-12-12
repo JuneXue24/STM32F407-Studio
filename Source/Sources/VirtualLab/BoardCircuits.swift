@@ -90,7 +90,7 @@ struct CircuitsPane:View {
             if model.boot == .rom{Button(model.romURL?.lastPathComponent ?? "选择引导 ROM…"){model.chooseROM()}.disabled(model.available || model.busy)}
             Text("Flash 和 SRAM 模式需要相应链接地址的固件。系统 ROM 模式从所选镜像启动。").font(.caption).foregroundStyle(.secondary)
             Divider()
-            Toggle("U6 · 安装备份电池",isOn:Binding(get:{model.battery},set:{v in model.battery=v;if !v{try? FileManager.default.removeItem(at:LabModel.mediaFolder.appendingPathComponent("backup.json"))}})).disabled(model.available || model.busy)
+            Toggle("U6 · 安装备份电池",isOn:Binding(get:{model.battery},set:{v in model.battery=v;if !v{try? FileManager.default.removeItem(at:model.mediaFolder.appendingPathComponent("backup.json"))}})).disabled(model.available || model.busy)
             HStack{Button("读取 RTC"){model.boardAction({try $0.rtcStatus()}){rtc=$0}}.disabled(!model.available || model.busy);Text(rtc).font(.caption.monospaced())}
             Text("安装时，停止仿真保存 RTC 日历和备份寄存器；移除后清空备份。外部高速晶振接 PH0/PH1，低速晶振接 PC14/PC15。").font(.caption).foregroundStyle(.secondary)
         }

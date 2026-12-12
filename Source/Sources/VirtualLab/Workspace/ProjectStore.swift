@@ -1,0 +1,219 @@
+import SwiftUI
+import LabCore
+import UniformTypeIdentifiers
+
+enum Example: String, CaseIterable {
+    case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
+    case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case i2c = "I²C · EEPROM", spi = "SPI · 屏幕、总线与存储"
+
+    var files: (String, String) {
+        switch self {
+        case .gpio: return ("board-fixture", "digital-probe")
+        case .exti, .serial: return ("board-fixture", "input-demo")
+        case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .analog: return ("analog-demo", "analog-demo")
+        case .spi, .i2c: return ("peripheral-demo", "peripheral-demo")
+        }
+    }
+}
+
+extension LabModel {
+    func restoreOnce() {
+        guard !restored else { return }
+        restored = true
+        if UserDefaults.standard.bool(forKey: "restoreProject"), let url = recent.first, firmware == nil { openDocument(url) }
+    }
+
+    private func remember(_ url: URL) {
+        recent = Array(([url] + recent.filter { $0 != url }).prefix(8))
+        UserDefaults.standard.set(recent.map(\.path), forKey: "recentLabs")
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+    }
+
+    func chooseDocument() {
+        let panel = NSOpenPanel()
+        panel.title = "打开 AXF、ELF 或实验工程"
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
+        if panel.runModal() == .OK, let url = panel.url { openDocument(url) }
+    }
+
+    func openDocument(_ url: URL) {
+        guard !busy else { return }
+        guard url.pathExtension.lowercased() == "stm32lab" else { importFirmware(url); return }
+        guard canSwitch() else { return }
+        do {
+            let document: ProjectDocument
+            do { document = try ProjectDocument.read(url) }
+            catch ProjectError.locateFirmware {
+                let panel = NSOpenPanel()
+                panel.message = "固件缺失或已更改，请定位原始固件（将核对 SHA-256）。"
+                guard panel.runModal() == .OK, let file = panel.url else { return }
+                document = try ProjectDocument.read(url, replacement: file)
+            }
+            apply(document, at: url)
+            remember(url)
+        } catch { report(error) }
+    }
+
+    private func canSwitch() -> Bool {
+        guard !busy, !available else { report(LabFailure("请先停止仿真，再切换实验。")); return false }
+        guard projectURL != nil || !notes.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "切换实验前保存当前配置和备注？"
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "不保存")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return saveProject()
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
+
+    func newProject() {
+        guard canSwitch() else { return }
+        var project = ProjectDocument()
+        project.modules = modules.map { var m = $0; m.enabled = false; return m }
+        project.workspace.layout = WorkspaceLayout(rawValue: UserDefaults.standard.string(forKey: "defaultLayout") ?? "") ?? .linked
+        project.manifest.clock = lessonClock.rawValue
+        let buffer = UserDefaults.standard.integer(forKey: "buffer")
+        if [32, 64, 128].contains(buffer) {
+            project.instruments.scopeConfig.bufferMiB = buffer
+            project.instruments.logicConfig.bufferMiB = buffer
+        }
+        if let url = destination() {
+            do { try project.write(to: url, embed: true); apply(project, at: url); remember(url) }
+            catch { report(error) }
+        }
+    }
+
+    func localWorkspace() {
+        guard canSwitch() else { return }
+        do {
+            var project = ProjectDocument()
+            project.modules = try ModuleMigration.load(defaults: .standard)
+            apply(project, at: nil)
+        } catch { report(error) }
+    }
+
+    private func destination() -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (projectURL?.deletingPathExtension().lastPathComponent ?? "新实验") + ".stm32lab"
+        if let name = UserDefaults.standard.string(forKey: "projectFolder"), !name.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: name)
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url.pathExtension.lowercased() == "stm32lab" ? url : url.appendingPathExtension("stm32lab")
+    }
+
+    @discardableResult func saveProject(asCopy: Bool = false) -> Bool {
+        guard !busy, recoveryError == nil else { return false }
+        guard let url = (asCopy ? nil : projectURL) ?? destination() else { return false }
+        if available && url != projectURL { report(LabFailure("请先停止仿真，再切换工程存储目录。")); return false }
+        var doc = ProjectDocument()
+        doc.modules = modules
+        doc.notes = notes
+        doc.workspace = workspace
+        doc.workspace.camera = savedCamera
+        doc.instruments = instruments.settings
+        doc.firmware = firmware
+        doc.manifest.clock = lessonClock.rawValue
+        doc.manifest.boot = boot
+        doc.manifest.battery = battery
+        doc.manifest.cardInserted = cardInserted
+        doc.manifest.cardSPI = cardSPI
+        doc.manifest.bridgeTX = bridgeTX
+        doc.manifest.bridgeRX = bridgeRX
+        doc.manifest.powered = powered
+        doc.manifest.shortcuts = shortcuts
+        do {
+            try doc.write(to: url, embed: embedFirmware)
+            projectURL = url
+            remember(url)
+            dismissError()
+            return true
+        } catch { report(error); return false }
+    }
+
+    private func apply(_ doc: ProjectDocument, at url: URL?) {
+        clearSnapshots()
+        projectURL = url
+        selectedModule = nil
+        firmware = doc.firmware
+        state = firmware == nil ? .empty : .chosen
+        workspace = doc.workspace
+        savedCamera = workspace.camera
+        cameraAction = "restore"
+        cameraRevision += 1
+        instruments.settings = doc.instruments
+        modules = doc.modules
+        notes = doc.notes
+        let info = doc.manifest
+        embedFirmware = info.externalPath == nil
+        lessonClock = LessonClock(rawValue: info.clock) ?? .course
+        boot = info.boot
+        romURL = nil
+        battery = info.battery
+        cardInserted = info.cardInserted
+        cardSPI = info.cardSPI
+        bridgeTX = info.bridgeTX
+        bridgeRX = info.bridgeRX
+        powered = info.powered
+        shortcuts = info.shortcuts
+        dismissError()
+    }
+
+    func example(_ item: Example) {
+        guard canSwitch() else { return }
+        do {
+            let (elf, json) = item.files
+            guard let image = Bundle.main.url(forResource: elf, withExtension: "elf"),
+                  let config = Bundle.main.url(forResource: json, withExtension: "json", subdirectory: "Modules")
+            else { throw LabFailure("请在打包后的应用中打开示例。") }
+            var doc = ProjectDocument()
+            doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
+            doc.firmware = try Firmware(url: image)
+            doc.workspace.page = item == .serial ? WorkspaceTab.serial.rawValue : WorkspaceTab.modules.rawValue
+            doc.notes = item.rawValue
+            let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("lab.xyd.stm32virtuallab/Examples", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
+            doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
+            try doc.write(to: url, embed: true)
+            apply(doc, at: url)
+            remember(url)
+        } catch { report(error) }
+    }
+}
+
+struct ProjectPane: View {
+    @ObservedObject var model: LabModel
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(model.projectURL?.lastPathComponent ?? "本机工作区").font(.title2.bold())
+                HStack {
+                    Button("新建…") { model.newProject() }
+                    Button("打开…") { model.chooseDocument() }
+                    Button("保存") { model.saveProject() }
+                    Button("另存为…") { model.saveProject(asCopy: true) }
+                }
+                Toggle("将固件副本嵌入工程", isOn: $model.embedFirmware)
+                Text("仅保存配置和备注。每个工程使用同目录下独立的 .media 文件夹，另存时从空白介质开始。").font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: $model.notes).frame(height: 120)
+                Button("回到本机模块") { model.localWorkspace() }
+                Text("内置实验").font(.headline)
+                ForEach(Example.allCases, id: \.self) { example in
+                    Button(example.rawValue) { model.example(example) }
+                }
+                Text("最近打开").font(.headline)
+                ForEach(model.recent, id: \.self) { url in
+                    Button(url.lastPathComponent) { model.openDocument(url) }.help(url.path)
+                }
+            }.panelCard().padding()
+        }
+    }
+}

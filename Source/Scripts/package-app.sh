@@ -7,6 +7,8 @@ scratch="${LAB_BUILD_DIR:-$root/.build}"
 mkdir -p "$destination"
 destination="$(cd "$destination" && pwd)"
 cd "$root"
+version="$(cat VERSION)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
 if [[ -n "${LAB_BIN_DIR:-}" ]]; then
     bin="$LAB_BIN_DIR"
@@ -17,7 +19,7 @@ else
 fi
 app="$(mktemp -d "$destination/.stm32-build.XXXXXXXX")"
 trap 'rm -rf -- "$app"' EXIT
-bundle="$app/STM32 Virtual Lab.app"
+bundle="$app/STM32F407 Studio.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents/Helpers"
 install -m 755 "$bin/STM32VirtualLab" "$bundle/Contents/MacOS/STM32VirtualLab"
 install -m 755 "$bin/stm32-lab-check" "$bundle/Contents/Helpers/stm32-lab-check"
@@ -26,6 +28,7 @@ install -m 644 Firmware/board-fixture.elf "$bundle/Contents/Resources/board-fixt
 install -m 644 Firmware/peripheral-demo.elf "$bundle/Contents/Resources/peripheral-demo.elf"
 install -m 644 Firmware/lesson-demo.elf "$bundle/Contents/Resources/lesson-demo.elf"
 install -m 644 Firmware/analog-demo.elf "$bundle/Contents/Resources/analog-demo.elf"
+cp -R ../Modules "$bundle/Contents/Resources/Modules"
 iconset="$app/AppIcon.iconset"
 mkdir "$iconset"
 for size in 16 32 128 256 512; do
@@ -54,22 +57,33 @@ for kind, size in representations:
 contents = b"".join(chunks)
 pathlib.Path(sys.argv[2]).write_bytes(struct.pack(">4sI", b"icns", len(contents) + 8) + contents)
 PYICON
-cat > "$bundle/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
-<key>CFBundleDisplayName</key><string>STM32 Virtual Lab</string>
+<key>CFBundleDisplayName</key><string>STM32F407 Studio</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleExecutable</key><string>STM32VirtualLab</string>
 <key>CFBundleIdentifier</key><string>lab.xyd.stm32virtuallab</string>
-<key>CFBundleName</key><string>STM32 Virtual Lab</string>
+<key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>9</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>lab.xyd.stm32lab</string>
+<key>UTTypeDescription</key><string>STM32F407 Studio 实验工程</string>
+<key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>stm32lab</string></array></dict>
+</dict></array>
 <key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>STM32F407 Studio 实验工程</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSItemContentTypes</key><array><string>lab.xyd.stm32lab</string></array>
+<key>LSTypeIsPackage</key><true/>
+</dict><dict>
 <key>CFBundleTypeName</key><string>ARM ELF firmware</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
@@ -81,9 +95,9 @@ PLIST
 codesign --force --sign - "$bundle/Contents/Helpers/stm32-lab-check"
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
-if [[ -e "$destination/STM32 Virtual Lab.app" ]]; then
+if [[ -e "$destination/STM32F407 Studio.app" ]]; then
     echo "Output app already exists. Choose a fresh destination." >&2
     exit 1
 fi
-mv "$bundle" "$destination/STM32 Virtual Lab.app"
-echo "$destination/STM32 Virtual Lab.app"
+mv "$bundle" "$destination/STM32F407 Studio.app"
+echo "$destination/STM32F407 Studio.app"

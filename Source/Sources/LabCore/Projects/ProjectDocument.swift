@@ -1,0 +1,139 @@
+import Foundation
+import CryptoKit
+
+extension Firmware {
+    public var sha256: String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+}
+
+public struct ProjectManifest: Codable {
+    public var version = 1
+    public var firmwareHash: String?
+    public var externalPath: String?
+    public var clock = LessonClock.course.rawValue
+    public var boot = BoardBoot.flash
+    public var battery = true, cardInserted = true, cardSPI = false
+    public var bridgeTX = true, bridgeRX = true, powered = true
+    public var shortcuts = ["LED1 ON", "LED1 OFF", "BEEP OFF"]
+    public init() {}
+}
+
+public struct ChannelStyle: Codable {
+    public var name = ""
+    public var color: Int?
+    public var volts = 1.0
+    public var shift = 0.0
+    public init() {}
+}
+
+public struct InstrumentSettings: Codable {
+    public var logic = false
+    public var decoder = "UART"
+    public var decoderPins: [TraceSource?] = [nil,nil,nil,nil]
+    public var baud = 115200, bits = 8, stops = 1, spiMode = 0
+    public var parity = TraceParity.none
+    public var msb = true, csHigh = false
+    public var scopeConfig = TraceConfig(sources: [.gpio(Board.leds[0].pin), .gpio(Board.keys[0].pin)])
+    public var logicConfig = TraceConfig(sources: [.gpio(Board.keys[0].pin), .gpio(Board.leds[0].pin)])
+    public var styles: [Int: ChannelStyle] = [:]
+    public var scopeCursors = [0.3, 0.7], logicCursors = [0.3, 0.7]
+    public var scopeZoom = 0, logicZoom = 0
+    public init() {}
+
+    func check() throws {
+        for config in [scopeConfig, logicConfig] {
+            guard config.sources.count <= 16, Set(config.sources).count == config.sources.count,
+                  (10_000...50_000_000_000).contains(config.windowNS), [32, 64, 128].contains(config.bufferMiB),
+                  (10...90).contains(config.pretrigger) else { throw LabFailure("仪器配置无效。") }
+        }
+        guard decoderPins.count == 4, scopeConfig.sources.count <= 4, !scopeConfig.sources.contains(where: \.isBus),
+              !logicConfig.sources.contains(where: \.isAnalog),
+              [scopeZoom, logicZoom].allSatisfy({ (0...12).contains($0) }),
+              [scopeCursors, logicCursors].allSatisfy({ $0.count == 2 && $0.allSatisfy { (0...1).contains($0) } }),
+              styles.values.allSatisfy({ (0.1...10).contains($0.volts) && (-8...8).contains($0.shift) && (0...7).contains($0.color ?? 0) })
+        else { throw LabFailure("仪器显示参数无效。") }
+    }
+}
+
+public enum WorkspaceLayout: String, CaseIterable, Codable { case standard = "标准", linked = "联动", focus = "仪器专注" }
+public struct WorkspaceSettings: Codable {
+    public var sidebar = true, inspector = true
+    public var layout = WorkspaceLayout.linked
+    public var ratio = 0.5
+    public var page = "我的模块"
+    public var camera: String?
+    public init() {}
+}
+
+public struct ProjectDocument {
+    public var manifest = ProjectManifest()
+    public var modules: [ModuleSpec] = []
+    public var instruments = InstrumentSettings()
+    public var workspace = WorkspaceSettings()
+    public var notes = ""
+    public var firmware: Firmware?
+    public init() {}
+
+    // Build a complete sibling package before replacing any existing project.
+    public func write(to url: URL, embed: Bool) throws {
+        let fm = FileManager.default
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".studio-" + UUID().uuidString)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: staging) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        var info = manifest
+        info.firmwareHash = firmware?.sha256
+        info.externalPath = embed ? nil : firmware?.url.path
+        if embed, let firmware {
+            try fm.createDirectory(at: staging.appendingPathComponent("Firmware"), withIntermediateDirectories: false)
+            try firmware.data.write(to: staging.appendingPathComponent("Firmware/firmware.axf"))
+        }
+        try instruments.check()
+        try encoder.encode(info).write(to: staging.appendingPathComponent("manifest.json"))
+        try encoder.encode(ModuleFile(modules: WiringValidator.validate(modules))).write(to: staging.appendingPathComponent("modules.json"))
+        try encoder.encode(instruments).write(to: staging.appendingPathComponent("instruments.json"))
+        try encoder.encode(workspace).write(to: staging.appendingPathComponent("workspace.json"))
+        try Data(notes.utf8).write(to: staging.appendingPathComponent("notes.md"))
+        if fm.fileExists(atPath: url.path) {
+            let known: Set<String> = ["manifest.json", "modules.json", "instruments.json", "workspace.json", "notes.md", "Firmware", ".DS_Store"]
+            let existing = try fm.contentsOfDirectory(atPath: url.path)
+            guard Set(existing).isSubset(of: known), existing.contains("manifest.json"),
+                  try Self.readInfo(url).version == 1 else { throw LabFailure("目标包含其他数据，请另存新工程。") }
+            if existing.contains("Firmware") {
+                let files = try fm.contentsOfDirectory(atPath: url.appendingPathComponent("Firmware").path)
+                guard Set(files).isSubset(of: ["firmware.axf", ".DS_Store"]) else { throw LabFailure("固件目录含额外文件，请另存。") }
+            }
+            if let path = info.externalPath, path.hasPrefix(url.path + "/") { throw LabFailure("工程内的固件须选择嵌入保存。") }
+            _ = try fm.replaceItemAt(url, withItemAt: staging)
+        } else { try fm.moveItem(at: staging, to: url) }
+    }
+
+    private static func readInfo(_ url: URL) throws -> ProjectManifest {
+        try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url.appendingPathComponent("manifest.json")))
+    }
+
+    public static func read(_ url: URL, replacement: URL? = nil) throws -> Self {
+        let decoder = JSONDecoder()
+        var result = Self()
+        let info = try readInfo(url)
+        guard info.version == 1, LessonClock(rawValue: info.clock) != nil else { throw LabFailure("不支持该实验工程版本或时钟。") }
+        result.manifest = info
+        result.modules = try ModuleMigration.decode(Data(contentsOf: url.appendingPathComponent("modules.json")))
+        result.instruments = try decoder.decode(InstrumentSettings.self, from: Data(contentsOf: url.appendingPathComponent("instruments.json")))
+        try result.instruments.check()
+        result.workspace = try decoder.decode(WorkspaceSettings.self, from: Data(contentsOf: url.appendingPathComponent("workspace.json")))
+        guard (0.1...0.9).contains(result.workspace.ratio) else { throw LabFailure("分栏比例无效。") }
+        result.notes = try String(contentsOf: url.appendingPathComponent("notes.md"), encoding: .utf8)
+        if let hash = info.firmwareHash {
+            let path = replacement ?? info.externalPath.map { URL(fileURLWithPath: $0) } ?? url.appendingPathComponent("Firmware/firmware.axf")
+            guard let image = try? Firmware(url: path), image.sha256 == hash else { throw ProjectError.locateFirmware }
+            result.firmware = image
+        }
+        return result
+    }
+}
+
+public enum ProjectError: Error, LocalizedError {
+    case locateFirmware
+    public var errorDescription: String? { "固件缺失或 SHA-256 不一致，请重新定位原固件。" }
+}

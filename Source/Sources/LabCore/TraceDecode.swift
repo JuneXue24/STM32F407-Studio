@@ -13,7 +13,7 @@ public struct TraceAnnotation: Identifiable, Sendable {
     }
 }
 
-public enum TraceParity: String, CaseIterable, Identifiable, Sendable {
+public enum TraceParity: String, Codable, CaseIterable, Identifiable, Sendable {
     case none = "无", even = "偶", odd = "奇"
     public var id: Self { self }
 }

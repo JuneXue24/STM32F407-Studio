@@ -6,7 +6,8 @@ struct TracePlot: View {
     let sources: [TraceSource]
     let window: ClosedRange<Int64>
     let scope: Bool
-    let voltsPerDiv: Double
+    let styles: [Int: ChannelStyle]
+    let reference: TraceFrame?
     let cursors: [Double]
     let annotations: [TraceAnnotation]
 
@@ -27,11 +28,12 @@ struct TracePlot: View {
             var clipped = context
             clipped.clip(to: Path(plot))
             for (index, source) in shown {
-                let ink = colors[index % colors.count]
+                let style = styles[source.id] ?? ChannelStyle()
+                let ink = colors[style.color ?? (index % colors.count)]
                 let row = plot.minY + CGFloat(index) * rowHeight
-                let baseline = scope ? plot.maxY - CGFloat(index) * 13 : row + rowHeight * 0.76
+                let baseline = scope ? plot.maxY - CGFloat(index) * 13 - CGFloat(style.shift) * plot.height / 8 : row + rowHeight * 0.76
                 let labelY = scope ? plot.minY + 12 + CGFloat(index) * 15 : row + rowHeight / 2
-                context.draw(Text(source.name).font(.system(size: 9, design: .monospaced)).foregroundStyle(ink),
+                context.draw(Text(String((style.name.isEmpty ? source.name : style.name).prefix(10))).font(.system(size: 9, design: .monospaced)).foregroundStyle(ink),
                              at: CGPoint(x: 5, y: labelY), anchor: .leading)
                 if !scope { rule(context, CGPoint(x: plot.minX, y: row), CGPoint(x: plot.maxX, y: row), color: .white.opacity(0.08)) }
                 let signal = frame.series(source)
@@ -39,7 +41,12 @@ struct TracePlot: View {
                     drawBus(signal, in: clipped, row: row, height: rowHeight, color: ink, x: x)
                     continue
                 }
-                let high = scope ? plot.height / 8 * CGFloat(3.3 / voltsPerDiv) : rowHeight * 0.55
+                let high = scope ? plot.height / 8 * CGFloat(3.3 / style.volts) : rowHeight * 0.55
+                if let reference {
+                    let shift = frame.start - reference.start
+                    drawWave(reference.series(source), in: clipped, baseline: baseline, high: high,
+                             color: ink.opacity(0.35), analog: source.isAnalog, x: { x($0 + shift) }, shift: shift)
+                }
                 drawWave(signal, in: clipped, baseline: baseline, high: high, color: ink, analog: source.isAnalog, x: x)
             }
             for (index, fraction) in cursors.enumerated() {
@@ -86,15 +93,15 @@ struct TracePlot: View {
             : nanos >= 1e6 ? String(format: "%.3g ms/div", nanos / 1e6)
             : nanos >= 1e3 ? String(format: "%.3g µs/div", nanos / 1e3)
             : String(format: "%.3g ns/div", nanos)
-        let unit = scope ? " · \(String(format: "%g", voltsPerDiv)) V/div" : ""
+        let unit = scope ? " · " + sources.map { String(format: "%g", styles[$0.id]?.volts ?? 1) }.joined(separator: "/") + " V/div" : ""
         context.draw(Text(scale + unit).font(.system(size: 9, design: .monospaced)).foregroundStyle(.white.opacity(0.7)),
                      at: CGPoint(x: plot.minX + 1, y: plot.minY - 3), anchor: .bottomLeading)
     }
 
     private func drawWave(_ signal: TraceSeries, in context: GraphicsContext, baseline: CGFloat,
-                          high: CGFloat, color: Color, analog: Bool, x: (Int64) -> CGFloat) {
-        let start = max(signal.start, window.lowerBound)
-        let end = min(signal.end, window.upperBound)
+                          high: CGFloat, color: Color, analog: Bool, x: (Int64) -> CGFloat, shift: Int64 = 0) {
+        let start = max(signal.start, window.lowerBound - shift)
+        let end = min(signal.end, window.upperBound - shift)
         guard start <= end else { return }
         let factor: CGFloat = analog ? 1 / 3300 : 1
         func y(_ value: Int32) -> CGFloat { baseline - high * CGFloat(value) * factor }

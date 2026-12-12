@@ -1,0 +1,31 @@
+import Foundation
+
+public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case flameSensor, infraredSensor, rotaryEncoder, ultrasonic, rgb, servo, photoresistor, mq2
+    case digitalInput, digitalOutput, i2c, spi, uart
+
+    public var id: Self { self }
+    public var lesson: LessonKind? { LessonKind(rawValue: rawValue) }
+    public var drivesInput: Bool { self == .digitalInput || self == .flameSensor || self == .infraredSensor }
+    public var isGPIO: Bool { drivesInput || self == .digitalOutput }
+    public var title: String { display.0 }
+    public var icon: String { display.1 }
+
+    private var display: (String, String) {
+        switch self {
+        case .flameSensor: return ("火焰传感器", "flame")
+        case .infraredSensor: return ("红外避障传感器", "sensor")
+        case .rotaryEncoder: return ("旋转编码器", "dial.medium")
+        case .photoresistor: return ("光敏电阻", "sun.max")
+        case .mq2: return ("MQ-2 烟雾与可燃气体", "smoke")
+        case .ultrasonic: return ("超声波测距", "wave.3.right")
+        case .rgb: return ("RGB 灯", "lightbulb.led")
+        case .servo: return ("舵机", "gauge.with.dots.needle.50percent")
+        case .digitalInput: return ("数字输入", "switch.2")
+        case .digitalOutput: return ("数字输出探头", "lightbulb")
+        case .i2c: return ("I²C 寄存器从机", "memorychip")
+        case .spi: return ("SPI 寄存器从机", "cpu")
+        case .uart: return ("UART 终端", "terminal")
+        }
+    }
+}

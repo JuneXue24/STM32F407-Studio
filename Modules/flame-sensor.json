@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "火焰传感器",
+      "kind": "flameSensor",
+      "pin": "PD4",
+      "activeHigh": false
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "红外避障传感器",
+      "kind": "infraredSensor",
+      "pin": "PD2",
+      "activeHigh": false
+    }
+  ]
+}

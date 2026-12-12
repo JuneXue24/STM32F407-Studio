@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "旋转编码器",
+      "kind": "rotaryEncoder",
+      "encoder": {
+        "clockPin": "PE10",
+        "dataPin": "PE11",
+        "switchPin": "PE12",
+        "dwellMS": 5,
+        "reversed": false,
+        "switchActiveHigh": false
+      }
+    }
+  ]
+}

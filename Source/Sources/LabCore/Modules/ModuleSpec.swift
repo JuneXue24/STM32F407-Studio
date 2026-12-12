@@ -1,0 +1,70 @@
+import Foundation
+
+public struct ModuleSpec: Codable, Identifiable, Sendable {
+    public var id = UUID()
+    public var name: String
+    public var kind: ModuleKind
+    public var pin = "PA4"
+    public var activeHigh = true
+    public var address = 72
+    public var uart = 2
+    public var enabled = true
+    public var notes = ""
+    public var lesson: LessonConfiguration?
+    public var initialActive = false
+    public var encoder: EncoderConfiguration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder }
+    public static func template(_ kind: ModuleKind) -> Self {
+        let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
+            .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端"]
+        let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
+        return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
+                    activeHigh: kind != .flameSensor && kind != .infraredSensor,
+                    lesson: kind.lesson.map(LessonConfiguration.init),
+                    encoder: kind == .rotaryEncoder ? EncoderConfiguration() : nil)
+    }
+    public var wiring: String {
+        switch kind {
+        case .photoresistor, .mq2:
+            guard let config = lesson, let pin = config.pins.first.flatMap(Pin.init),
+                  let channel = LessonConfiguration.adc1Channel(for: pin) else { return "ADC1" }
+            let analog = "AO \(pin) · ADC1_IN\(channel)"
+            return config.digitalPin.isEmpty ? analog : analog + " · DO \(config.digitalPin)"
+        case .ultrasonic,.rgb,.servo:
+            let labels=kind == .ultrasonic ? ["TRIG","ECHO"] : kind == .rgb ? ["R","G","B"]:["PWM"]
+            return zip(labels,lesson?.pins ?? []).map{ $0+" "+$1 }.joined(separator:" · ")
+        case .rotaryEncoder:
+            let e = encoder ?? EncoderConfiguration()
+            return "CLK \(e.clockPin) · DT \(e.dataPin) · SW \(e.switchPin) · \(e.dwellMS) ms"
+        case .flameSensor, .infraredSensor, .digitalInput, .digitalOutput: return "\(pin) · \(activeHigh ? "高":"低")电平有效"
+        case .i2c: return String(format:"J11 · I²C2 · 0x%02X",address)
+        case .spi: return "J12 · SPI2 · PB12 /CS"
+        case .uart: return uart == 1 ? "J8 · USART1 · PA9 / PA10":"J10 / J9 · USART2 · PA2 / PA3"
+        }
+    }
+}
+extension ModuleSpec {
+    public init(from decoder:Decoder)throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        let kind=try c.decode(ModuleKind.self,forKey:.kind)
+        self = .template(kind)
+        if kind == .rotaryEncoder { encoder = try c.decodeIfPresent(EncoderConfiguration.self, forKey: .encoder) ?? EncoderConfiguration() }
+        initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
+        notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
+        if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {
+            lesson = try LessonConfiguration(from: c.superDecoder(forKey: .lesson), defaults: lessonKind)
+        }
+        id=try c.decodeIfPresent(UUID.self,forKey:.id) ?? UUID()
+        name=try c.decode(String.self,forKey:.name)
+        pin=try c.decodeIfPresent(String.self,forKey:.pin) ?? pin
+        address=try c.decodeIfPresent(Int.self,forKey:.address) ?? address
+        activeHigh=try c.decodeIfPresent(Bool.self,forKey:.activeHigh) ?? activeHigh
+        uart=try c.decodeIfPresent(Int.self,forKey:.uart) ?? uart
+        enabled=try c.decodeIfPresent(Bool.self,forKey:.enabled) ?? enabled
+    }
+}
+public struct ModuleFile: Codable, Sendable {
+    public init(modules: [ModuleSpec]) { self.modules = modules }
+    public var version = 1
+    public var modules: [ModuleSpec]
+}

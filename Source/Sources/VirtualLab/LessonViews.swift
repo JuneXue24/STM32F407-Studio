@@ -9,9 +9,10 @@ extension LabModel {
     }
     func availableRGB(excluding extra:Set<String>)->[[String]] {
         let groups=[["PD12","PD13","PD14"],["PE9","PE11","PE13"],["PC8","PC9","PC10"],["PB0","PB1","PB5"],["PA4","PA5","PA6"],["PE7","PE8","PE14"]]
+        let registry = PinRegistry(modules)
         return groups.filter {group in group.allSatisfy{name in
             guard let p=Pin(name) else{return false}
-            return !extra.contains(name) && !moduleUses(p) && !sensors.contains(where:{$0.connected && $0.pin==p}) && !(encoderConnected && Board.encoder.contains(p))
+            return !extra.contains(name) && !registry.occupied(p)
         }}
     }
     func applyRange(_ m:ModuleSpec,distance:Int,present:Bool){
@@ -24,11 +25,19 @@ struct TemplateBrowser:View {
     let select:(ModuleKind)->Void
     @StudioState private var search=""
     @StudioState private var category=0
-    static func group(_ k:ModuleKind)->Int {
-        switch k{case .ultrasonic,.digitalInput,.photoresistor,.mq2:return 1;case .rgb,.servo,.digitalOutput:return 2;default:return 3}
+    static func group(_ kind: ModuleKind) -> Int {
+        switch kind {
+        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2: return 1
+        case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
+        case .rgb, .servo: return 3
+        default: return 4
+        }
     }
     static func detail(_ k:ModuleKind)->String {
         switch k {
+        case .flameSensor: return "DO · PD4 · 火焰检测"
+        case .infraredSensor: return "DO · PD2 · 双边沿遮挡"
+        case .rotaryEncoder: return "CLK / DT / SW · PE10–12"
         case .photoresistor: return "AO · 光照强度"
         case .mq2: return "AO / DO · 烟雾与可燃气体"
         case .ultrasonic:return "TRIG / ECHO · 可调距离"
@@ -44,7 +53,7 @@ struct TemplateBrowser:View {
     var body:some View{
         VStack(alignment:.leading,spacing:10){
             HStack{Text("选择模块").font(.headline);Spacer();TextField("搜索名称或信号",text:$search).frame(maxWidth:155)}
-            Picker("类别",selection:$category){Text("全部").tag(0);Text("输入").tag(1);Text("输出").tag(2);Text("通信").tag(3)}.pickerStyle(.segmented).labelsHidden()
+            Picker("类别",selection:$category){Text("全部").tag(0);Text("传感器").tag(1);Text("输入与控制").tag(2);Text("执行器").tag(3);Text("通信").tag(4)}.pickerStyle(.segmented).labelsHidden()
             let choices=ModuleKind.allCases.filter{(category==0 || Self.group($0)==category) && (search.isEmpty || ($0.title+Self.detail($0)).localizedCaseInsensitiveContains(search))}
             LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:8)],spacing:8){
                 ForEach(choices){kind in

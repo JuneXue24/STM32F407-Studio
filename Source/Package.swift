@@ -11,6 +11,7 @@ let package = Package(
     targets: [
         .target(name: "LabCore", resources: [.process("Resources")]),
         .executableTarget(name: "VirtualLab", dependencies: ["LabCore"]),
+        .testTarget(name: "LabCoreTests", dependencies: ["LabCore"]),
         .executableTarget(name: "LabCheck", dependencies: ["LabCore"]),
     ]
 )

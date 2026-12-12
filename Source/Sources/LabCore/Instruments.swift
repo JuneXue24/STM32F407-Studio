@@ -58,13 +58,29 @@ public struct TraceSource: Hashable, Identifiable, Sendable {
     }
 }
 
-public enum TraceMode: Int, CaseIterable, Identifiable, Sendable {
+extension TraceSource: Codable {
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(id)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let id = try decoder.singleValueContainer().decode(Int.self)
+        if let source = (Self.pins + Self.buses).first(where: { $0.id == id }) { self = source }
+        else if (128..<256).contains(id), let gpio = Self.pins.first(where: { $0.id == id - 128 }),
+                let pin = Pin(gpio.name), LessonConfiguration.adc1Channel(for: pin) != nil {
+            self = .analog(pin)
+        } else { throw LabFailure("未知仪器通道。") }
+    }
+}
+
+public enum TraceMode: Int, Codable, CaseIterable, Identifiable, Sendable {
     case auto, normal, single
     public var id: Self { self }
     public var label: String { ["Auto", "Normal", "Single"][rawValue] }
 }
 
-public enum TraceTrigger: Int, CaseIterable, Identifiable, Sendable {
+public enum TraceTrigger: Int, Codable, CaseIterable, Identifiable, Sendable {
     case off, rising, falling, either, voltage, pulse, logic, protocolByte
     public var id: Self { self }
     public var label: String { ["连续", "上升沿", "下降沿", "任意沿", "电压阈值", "最小高脉宽", "两路逻辑", "事务匹配"][rawValue] }
@@ -78,7 +94,7 @@ public enum TraceTrigger: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public struct TraceConfig: Sendable {
+public struct TraceConfig: Codable, Sendable {
     public var sources: [TraceSource]
     public var mode: TraceMode = .auto
     public var trigger: TraceTrigger = .off

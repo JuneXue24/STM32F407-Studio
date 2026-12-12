@@ -172,15 +172,33 @@ public final class LabSession {
     }
 
     public func rotate(clockwise: Bool, dwellMS: Int = 5) throws {
+        var config = EncoderConfiguration()
+        config.dwellMS = dwellMS
+        try rotate(clockwise: clockwise, config: config)
+    }
+
+    public func obstruct(_ pin: Pin, activeHigh: Bool, milliseconds: Int) throws {
+        guard (1...10_000).contains(milliseconds) else { throw LabFailure("遮挡时间须为 1–10000 ms。") }
         let resume = running
         try pause()
-        let clk = Board.encoder[0]
-        let dt = Board.encoder[1]
-        let transitions = clockwise ? [(clk, false), (dt, false), (clk, true), (dt, true)]
-                                    : [(dt, false), (clk, false), (dt, true), (clk, true)]
-        for (pin, level) in transitions {
-            try drive(pin, high: level)
-            try advance(milliseconds: dwellMS)
+        try drive(pin, high: activeHigh)
+        do { try advance(milliseconds: milliseconds) }
+        catch { try? drive(pin, high: !activeHigh); throw error }
+        try drive(pin, high: !activeHigh)
+        try advance(milliseconds: 1)
+        if resume { try start() }
+    }
+
+    public func rotate(clockwise: Bool, config: EncoderConfiguration, count: Int = 1) throws {
+        guard (1...20).contains(count) else { throw LabFailure("请选择 1–20 格。") }
+        let transitions = try config.transitions(clockwise: clockwise)
+        let resume = running
+        try pause()
+        for _ in 0..<count {
+            for (pin, level) in transitions {
+                try drive(pin, high: level)
+                try advance(milliseconds: config.dwellMS)
+            }
         }
         if resume { try start() }
     }

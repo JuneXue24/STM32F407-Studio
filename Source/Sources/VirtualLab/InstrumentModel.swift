@@ -9,24 +9,60 @@ final class InstrumentModel: ObservableObject {
         case scope = "示波器", logic = "逻辑分析仪"
         var id: Self { self }
     }
+    struct Capture: Identifiable {
+        let id = UUID()
+        let sessionID: UUID
+        let firmwareHash: String
+        let config: TraceConfig
+        let frame: TraceFrame
+        let archive: TraceArchive
+        let face: Face
+    }
 
-    @Published var face: Face = .scope
-    @Published var config = TraceConfig(sources: [TraceSource.gpio(Pin("PC4")!), TraceSource.gpio(Pin("PA0")!)])
+    @Published var settings = InstrumentSettings()
     @Published private(set) var activeConfig: TraceConfig?
     @Published private(set) var frame: TraceFrame?
+    @Published private(set) var history: [Capture] = []
+    @Published private(set) var frozen: Capture?
+    @Published var reference: TraceFrame?
     @Published private(set) var collecting = false
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published var focus: TraceSource?
-    @Published var scale = 0
     @Published var offset = 1.0
-    @Published var cursorA = 0.3
-    @Published var cursorB = 0.7
-    @Published var voltsPerDiv = 1.0
-
+    @Published var snap = true
+    @Published var visible = 0
     private var timer: Task<Void, Never>?
     private var generation = UUID()
+    private var sessionID = UUID()
+    private var hash = ""
+    private var armedFace: Face = .scope
 
+    var face: Face {
+        get { settings.logic ? .logic : .scope }
+        set { settings.logic = newValue == .logic; focus = nil }
+    }
+    var config: TraceConfig {
+        get { settings.logic ? settings.logicConfig : settings.scopeConfig }
+        set { if settings.logic { settings.logicConfig = newValue } else { settings.scopeConfig = newValue } }
+    }
+    var scale: Int {
+        get { settings.logic ? settings.logicZoom : settings.scopeZoom }
+        set { if settings.logic { settings.logicZoom = newValue } else { settings.scopeZoom = newValue } }
+    }
+    var cursorA: Double {
+        get { settings.logic ? settings.logicCursors[0] : settings.scopeCursors[0] }
+        set { if settings.logic { settings.logicCursors[0] = newValue } else { settings.scopeCursors[0] = newValue } }
+    }
+    var cursorB: Double {
+        get { settings.logic ? settings.logicCursors[1] : settings.scopeCursors[1] }
+        set { if settings.logic { settings.logicCursors[1] = newValue } else { settings.scopeCursors[1] = newValue } }
+    }
+    var channel: Int { (focus ?? shownSources.first)?.id ?? 0 }
+    var style: ChannelStyle {
+        get { settings.styles[channel] ?? ChannelStyle() }
+        set { settings.styles[channel] = newValue }
+    }
     var shownSources: [TraceSource] {
         let sources = activeConfig?.sources ?? config.sources
         return face == .scope ? Array(sources.filter { !$0.isBus }.prefix(4)) : sources.filter { !$0.isAnalog }
@@ -41,20 +77,48 @@ final class InstrumentModel: ObservableObject {
         return left...(left + width)
     }
 
+    func snapCursor(_ fraction: Double) -> Double {
+        guard snap, let frame, let source = focus ?? shownSources.first else { return fraction }
+        let window = shownWindow
+        let span = Double(window.upperBound - window.lowerBound)
+        let target = window.lowerBound + Int64(span * fraction)
+        guard let edge = frame.series(source).events.filter({ window.contains($0.time) })
+            .min(by: { abs($0.time - target) < abs($1.time - target) }) else { return fraction }
+        return Double(edge.time - window.lowerBound) / span
+    }
+
+    func autoScale() {
+        guard let frame, let source = focus ?? shownSources.first else { return }
+        let stats = frame.series(source).statistics(digital: source.isDigital)
+        let peak = stats.max ?? 3.3
+        style.volts = [0.2, 0.5, 1, 2, 5].first { $0 * 6 >= peak } ?? 5
+        style.shift = 0
+        scale = 0
+        if let period = stats.periodNS, period > 0 {
+            scale = min(12, max(0, Int(log2(max(1, Double(frame.end - frame.start) / (3 * Double(period)))))))
+        }
+        offset = 1
+    }
+
     func add(_ source: TraceSource) {
-        guard !config.sources.contains(source), config.sources.count < 16 else { return }
+        guard !config.sources.contains(source), config.sources.count < (settings.logic ? 16 : 4) else { return }
         config.sources.append(source)
         focus = source
     }
 
     func clear() {
         generation = UUID()
+        sessionID = UUID()
         timer?.cancel()
         timer = nil
         collecting = false
         busy = false
         frame = nil
         activeConfig = nil
+        history = []
+        reference = nil
+        frozen = nil
+        focus = nil
         error = nil
     }
 
@@ -63,49 +127,69 @@ final class InstrumentModel: ObservableObject {
         let settings = config
         let ticket = generation
         let worker = lab.worker
+        armedFace = face
+        hash = lab.firmware?.sha256 ?? ""
         run {
-            _ = try await worker.run { session in
+            try await worker.run { session in
                 guard let session else { throw LabFailure("请先加载固件。") }
                 try session.armTrace(settings)
             }
             guard self.generation == ticket else { return }
             self.frame = nil
+            self.frozen = nil
+            self.focus = settings.sources.first
             self.activeConfig = settings
             self.collecting = true
             self.startPolling(lab)
         }
     }
 
-    func stop(_ lab: LabModel) {
-        guard !busy, collecting else { return }
-        let worker = lab.worker
-        let ticket = generation
-        run {
-            let final = try await worker.run { session -> TraceFrame? in
-                guard let session else { return nil }
-                try session.stopTrace()
-                return try session.traceFrame()
-            }
-            guard self.generation == ticket else { return }
-            self.timer?.cancel()
-            self.timer = nil
-            self.collecting = false
-            if let final { self.frame = final }
-        }
+    private func retain(_ final: TraceFrame, _ archive: TraceArchive, _ config: TraceConfig) {
+        let shot = Capture(sessionID: sessionID, firmwareHash: hash, config: config, frame: final, archive: archive, face: armedFace)
+        frozen = shot
+        history.insert(shot, at: 0)
+        if history.count > 4 { history.removeLast() }
+        frame = final
     }
 
-    func export(_ format: TraceExportFormat, lab: LabModel) {
-        guard let sources = activeConfig?.sources, frame?.state == .complete, !collecting, !busy, lab.available else { return }
+    func recall(_ shot: Capture) {
+        guard !collecting, !busy else { return }
+        face = shot.face
+        activeConfig = shot.config
+        frozen = shot
+        frame = shot.frame
+        focus = shot.config.sources.first
+    }
+
+    func stop(_ lab: LabModel) {
+        guard !busy, collecting else { return }
+        run { try await self.finish(lab) }
+    }
+
+    func finish(_ lab: LabModel) async throws {
+        guard collecting, let config = activeConfig else { return }
+        timer?.cancel()
+        collecting = false
+        let ticket = generation
+        let result = try await lab.worker.run { session -> (TraceFrame, TraceArchive) in
+            guard let session else { throw LabFailure("当前没有会话。") }
+            try session.stopTrace()
+            guard let final = try session.traceFrame() else { throw LabFailure("采集记录不可用。") }
+            return (final, try session.archiveTrace())
+        }
+        if ticket == generation { retain(result.0, result.1, config) }
+    }
+
+    func export(_ format: TraceExportFormat) {
+        guard let capture = frozen, !collecting, !busy else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: format.rawValue) ?? .plainText]
         panel.nameFieldStringValue = "STM32F407-trace.\(format.rawValue)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let worker = lab.worker
         run {
-            _ = try await worker.run { session in
-                guard let session else { throw LabFailure("会话已关闭。") }
-                try session.exportTrace(format, sources: sources, to: url)
-            }
+            try await Task.detached(priority: .utility) {
+                try capture.archive.export(format, sources: capture.config.sources, to: url)
+            }.value
         }
     }
 
@@ -127,26 +211,22 @@ final class InstrumentModel: ObservableObject {
         timer?.cancel()
         timer = Task { [weak self, weak lab] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(self?.visible == 0 ? 350 : 100))
                 guard let self, let lab, !Task.isCancelled, generation == ticket else { return }
                 guard !busy, !lab.busy, lab.available, let settings = activeConfig else { continue }
                 let repeating = settings.mode != .single && settings.trigger != .off
                 do {
-                    let next = try await lab.worker.run { session -> TraceFrame? in
+                    let result = try await lab.worker.run(priority: .low) { session -> (TraceFrame, TraceArchive?)? in
                         guard let session, let next = try session.traceFrame() else { return nil }
-                        // Normal holds the last completed shot while it waits for the next trigger.
+                        let archive = next.state == .complete ? try session.archiveTrace() : nil
                         if repeating && next.state == .complete { try session.rearmTrace() }
-                        return next
+                        return (next, archive)
                     }
                     guard !Task.isCancelled, generation == ticket, !busy else { continue }
-                    guard let next else { clear(); return }
-                    if next.state != .waiting || settings.mode == .auto {
-                        frame = next
-                    }
-                    if next.state == .complete && !repeating {
-                        collecting = false
-                        return
-                    }
+                    guard let (next, archive) = result else { continue }
+                    if let archive { retain(next, archive, settings) }
+                    else if next.state != .waiting || settings.mode == .auto { frame = next }
+                    if next.state == .complete && !repeating { collecting = false; return }
                 } catch {
                     guard generation == ticket, !Task.isCancelled else { return }
                     collecting = false

@@ -5,35 +5,25 @@ import LabCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-final class LabWorker: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "lab.stm32.renode", qos: .userInitiated)
+final class SessionScheduler: @unchecked Sendable {
+    private let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "lab.stm32.renode"
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
     private var session: LabSession?
 
-    func run<T>(_ operation: @escaping (inout LabSession?) throws -> T) async throws -> T {
+    func run<T>(priority: Operation.QueuePriority = .high, _ operation: @escaping (inout LabSession?) throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            queue.async {
+            let task = BlockOperation {
                 continuation.resume(with: Result { try operation(&self.session) })
             }
+            task.queuePriority = priority
+            queue.addOperation(task)
         }
     }
-}
-
-struct Sensor: Identifiable {
-    let id: String
-    let label: String
-    let activeLabel: String
-    var pinText: String
-    var activeHigh = false
-    var connected = false
-    var active = false
-
-    var pin: Pin? { Pin(pinText) }
-    var high: Bool { active == activeHigh }
-
-    static let examples = [
-        Sensor(id: "fire", label: "火焰传感器", activeLabel: "检测到火焰", pinText: "PD4"),
-        Sensor(id: "ir", label: "红外传感器", activeLabel: "遮挡", pinText: "PD2"),
-    ]
 }
 
 @MainActor
@@ -48,8 +38,8 @@ final class LabModel: ObservableObject {
         case failed = "引擎或固件异常"
     }
 
-    @Published private(set) var state = State.empty
-    @Published private(set) var firmware: Firmware?
+    @Published var state = State.empty
+    @Published var firmware: Firmware?
     @Published private(set) var snapshot: BoardSnapshot?
     @Published private(set) var registers: [UInt32: UInt32] = [:]
     @Published private(set) var serial = [Data(), Data()]
@@ -60,9 +50,12 @@ final class LabModel: ObservableObject {
     @Published var busy = false
     @Published private(set) var engineVersion: String?
     @Published private(set) var install: RenodeInstallation?
-    @Published var sensors = Sensor.examples
-    @Published private(set) var encoderConnected = false
-    @Published private(set) var encoderSwitch = false
+    @Published var runtime = ModuleRuntimeState()
+    @Published var recoveryError: String?
+    @Published var projectURL: URL?
+    @Published var notes = ""
+    @Published var selectedModule: UUID?
+    @Published var workspace = WorkspaceSettings()
     @Published var mute = true { didSet { syncSound() } }
 
     @Published var lessonClock=LessonClock(rawValue:UserDefaults.standard.string(forKey:"lesson-clock") ?? "") ?? .course {
@@ -72,7 +65,6 @@ final class LabModel: ObservableObject {
     @Published var analogLevels: [UUID: Int] = [:]
     @Published var rangeOverrides:[UUID:(Int,Bool)] = [:]
     @Published var modules: [ModuleSpec] = []
-    @Published var levels: [UUID:Bool] = [:]
     @Published var boot: BoardBoot = .flash
     @Published var romURL: URL?
     @Published var battery = true
@@ -91,9 +83,18 @@ final class LabModel: ObservableObject {
     @Published var duration = 60
     @Published var panelImage: NSImage?
     var lastRX=Date.distantPast, lastTX=Date.distantPast
+    @Published var cameraAction = ""
+    @Published var cameraRevision = 0
+    @Published var showPins = false
+    @Published var highlightPins = true
+    @Published var searching = false
+    @Published var shortcuts = ProjectManifest().shortcuts
+    @Published var embedFirmware = true
+    @Published var recent = (UserDefaults.standard.stringArray(forKey: "recentLabs") ?? []).map { URL(fileURLWithPath: $0) }
+    var restored = false
     var savedCamera: String?
     var frameRevision = -1
-    let worker = LabWorker()
+    let worker = SessionScheduler()
     private let buzzer = BuzzerAudio()
     private var timer: Task<Void, Never>?
     private var polling = false
@@ -101,14 +102,25 @@ final class LabModel: ObservableObject {
     private var diagnostic = ""
 
     init() {
-        if let data=UserDefaults.standard.data(forKey:"module-rack-v1"),let file=try? JSONDecoder().decode(ModuleFile.self,from:data),file.version==1{ modules=(try? validated(file.modules)) ?? [] }
+        do { modules = try ModuleMigration.load(defaults: .standard) }
+        catch {
+            recoveryError = "模块配置未加载，原数据已保留。请在我的模块中修复。 " + error.localizedDescription
+            report(LabFailure(recoveryError!))
+        }
         if let saved = UserDefaults.standard.string(forKey: "renodePath") {
             install = try? RenodeInstallation(url: URL(fileURLWithPath: saved))
         }
         if install == nil { install = RenodeInstallation.discover() }
+        layout(WorkspaceLayout(rawValue: UserDefaults.standard.string(forKey: "defaultLayout") ?? "") ?? .linked)
+        let buffer = UserDefaults.standard.integer(forKey: "buffer")
+        if [32,64,128].contains(buffer) {
+            instruments.settings.scopeConfig.bufferMiB = buffer
+            instruments.settings.logicConfig.bufferMiB = buffer
+        }
         timer = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(160))
+                let ms = UserDefaults.standard.integer(forKey: "refreshPeriod")
+                try? await Task.sleep(for: .milliseconds([100,160,320].contains(ms) ? ms : 160))
                 guard let self, !Task.isCancelled else { return }
                 self.poll()
             }
@@ -121,8 +133,8 @@ final class LabModel: ObservableObject {
     func probe(_ pin: Pin) {
         guard !instruments.collecting, !instruments.busy else { return }
         let source = TraceSource.gpio(pin)
+        if instruments.face == .scope && instruments.config.sources.count >= 4 && !instruments.config.sources.contains(source) { instruments.face = .logic }
         instruments.add(source)
-        if !instruments.config.sources.prefix(4).contains(source) { instruments.face = .logic }
         instrumentFocus += 1
     }
 
@@ -171,6 +183,7 @@ final class LabModel: ObservableObject {
 
     func load(start: Bool = false, fresh: Bool = false) {
         guard !busy, let firmware else { return }
+        if let recoveryError { report(LabFailure(recoveryError)); return }
         guard powered else { report(LabFailure("请在供电面板接通 J3。")); return }
         guard let install else { report(LabFailure("请先安装或选择 Apple Silicon 版 Renode。")); return }
         if available && !fresh {
@@ -181,30 +194,21 @@ final class LabModel: ObservableObject {
         state = .loading
         clearSnapshots()
         errorText = nil
-        let inputs = sensors.filter(\.connected)
-        let encoder = encoderConnected
         let boardOptions = options
-        let digital = modules.filter { $0.enabled && $0.kind == .digitalInput }
+        let inputs = modules
         Task {
             defer { busy = false }
             do {
-                let result = try await worker.run { session -> (String, BoardSnapshot) in
+                let result = try await worker.run { session -> (String, BoardSnapshot, ModuleRuntimeState) in
                     session = nil
                     let initialized = try LabSession(install: install, firmware: firmware, options: boardOptions)
-                    for m in digital { if let pin=Pin(m.pin){try initialized.drive(pin,high:!m.activeHigh)} }
-                    for sensor in inputs {
-                        if let pin = sensor.pin { try initialized.drive(pin, high: !sensor.activeHigh) }
-                    }
-                    if encoder {
-                        for pin in Board.encoder { try initialized.drive(pin, high: true) }
-                    }
+                    let runtime = try initialized.initializeInputs(inputs)
                     if start { try initialized.start() }
                     let view = try initialized.snapshot()
                     session = initialized
-                    return (initialized.version, view)
+                    return (initialized.version, view, runtime)
                 }
-                for i in sensors.indices { sensors[i].active = false }
-                encoderSwitch = false
+                runtime = result.2
                 engineVersion = result.0
                 accept(result.1)
                 state = start ? .running : .ready
@@ -230,9 +234,13 @@ final class LabModel: ObservableObject {
         busy = true
         Task {
             defer { busy = false }
+            while instruments.busy { try? await Task.sleep(for: .milliseconds(30)) }
+            do { try await instruments.finish(self) } catch { report(error) }
             _ = try? await worker.run { $0 = nil }
-            instruments.clear()
             state = firmware == nil ? .empty : .chosen
+            runtime = ModuleRuntimeState()
+            rangeOverrides = [:]
+            lessonReadings = [:]
             analogLevels = [:]
             snapshot = nil
             registers = [:]
@@ -247,70 +255,45 @@ final class LabModel: ObservableObject {
         perform { session in try session.pulse(device, milliseconds: milliseconds); return nil }
     }
 
-    func configureSensor(_ index: Int) {
-        guard !busy else { return }
-        let current = sensors[index]
-        guard let pin = current.pin else { report(LabFailure("请输入本板支持的 GPIO，例如 PD4。")); return }
-        let otherPins = sensors.enumerated().compactMap { i, sensor in i != index && sensor.connected ? sensor.pin : nil }
-        guard !Board.reserved.contains(pin), !otherPins.contains(pin), !(encoderConnected && Board.encoder.contains(pin)) else {
-            report(LabFailure("\(pin) 已由板载器件、调试接口或其他虚拟接线占用。")); return
-        }
-        if !current.connected && moduleUses(pin) { report(LabFailure("该引脚已接入自定义模块。")); return }
-        let attaching = !current.connected
-        if available {
-            perform(onSuccess: { self.sensors[index].connected = attaching; self.sensors[index].active = false }) { session in
-                // Digital idle represents the disconnected module's configured idle level.
-                try session.drive(pin, high: !current.activeHigh)
-                return nil
-            }
-        } else {
-            sensors[index].connected = attaching
-            sensors[index].active = false
-        }
-    }
-
-    func toggleSensor(_ index: Int) {
-        let sensor = sensors[index]
-        guard sensor.connected, let pin = sensor.pin else { return }
-        perform(onSuccess: { self.sensors[index].active = !sensor.active }) {
-            try $0.drive(pin, high: !sensor.high)
+    func setInput(_ module: ModuleSpec, active: Bool) {
+        guard module.enabled, let pin = Pin(module.encoder?.switchPin ?? module.pin) else { return }
+        let polarity = module.encoder?.switchActiveHigh ?? module.activeHigh
+        perform(onSuccess: { self.runtime.active[module.id] = active }) { session in
+            try session.drive(pin, high: active == polarity)
             return nil
         }
     }
 
-    func connectEncoder() {
-        guard !busy else { return }
-        let attached = sensors.filter(\.connected).compactMap(\.pin)
-        guard encoderConnected || Set(attached).isDisjoint(with: Board.encoder) else {
-            report(LabFailure("PE10、PE11 或 PE12 已被其他虚拟输入占用。")); return
-        }
-        if !encoderConnected && Board.encoder.contains(where:moduleUses) { report(LabFailure("编码器引脚已接入自定义模块。")); return }
-        let connecting = !encoderConnected
-        if available {
-            perform(onSuccess: { self.encoderConnected = connecting; self.encoderSwitch = false }) { session in
-                for pin in Board.encoder { try session.drive(pin, high: true) }
-                return nil
-            }
-        } else { encoderConnected = connecting }
-    }
-
-    func turn(_ clockwise: Bool) {
-        guard encoderConnected else { return }
-        perform { try $0.rotate(clockwise: clockwise); return nil }
-    }
-
-    func pressEncoder() {
-        guard encoderConnected else { return }
-        let pressed = !encoderSwitch
-        perform(onSuccess: { self.encoderSwitch = pressed }) {
-            try $0.drive(Board.encoder[2], high: !pressed)
+    func obstruct(_ module: ModuleSpec, milliseconds: Int) {
+        guard module.enabled, module.kind == .infraredSensor, let pin = Pin(module.pin) else { return }
+        perform(onSuccess: { self.runtime.active[module.id] = false }) { session in
+            try session.obstruct(pin, activeHigh: module.activeHigh, milliseconds: milliseconds)
             return nil
         }
     }
 
-    func moduleUses(_ p: Pin) -> Bool {
-        modules.contains { m in m.enabled && ((m.lesson?.wiringPins.contains(p.description) == true) || (m.kind == .digitalInput && m.pin == p.description) || (m.kind == .i2c && ["PB10","PB11"].contains(p.description)) || (m.kind == .spi && ["PB12","PB13","PC2","PC3"].contains(p.description))) }
+    func turn(_ module: ModuleSpec, clockwise: Bool, count: Int) {
+        guard module.enabled, let config = module.encoder else { return }
+        perform(onSuccess: {
+            self.runtime.turns[module.id, default: 0] += clockwise != config.reversed ? count : -count
+        }) { session in
+            try session.rotate(clockwise: clockwise, config: config, count: count)
+            return nil
+        }
     }
+
+    func probeModule(_ module: ModuleSpec) {
+        guard !instruments.collecting, !instruments.busy else { return }
+        let signals = module.assignments.map { TraceSource.gpio($0.pin) }
+        guard Set(signals + instruments.settings.logicConfig.sources).count <= 16 else {
+            report(LabFailure("探针总数超过 16，请先移除部分通道。")); return
+        }
+        instruments.face = .logic
+        for signal in signals { instruments.add(signal) }
+        instruments.focus = signals.first
+        instrumentFocus += 1
+    }
+
     func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding) {
         do {
             guard uart != 1 || bridgeTX else { throw LabFailure("J8 的 CH340 TX 跳帽已断开。") }
@@ -373,14 +356,15 @@ final class LabModel: ObservableObject {
         guard available, !busy, !polling else { return }
         polling = true
         count += 1
-        let refreshClocks = count % 8 == 1
+        let refreshClocks = count % 8 == 1 && (workspace.inspector || page == .debug)
+        let refreshLessons = page == .modules || page == .instruments || instruments.visible > 0
         Task {
             defer { polling = false }
             do {
-                let result = try await worker.run { session -> (BoardSnapshot, [UInt32: UInt32], String,[UUID:LessonReading])? in
+                let result = try await worker.run(priority: .normal) { session -> (BoardSnapshot, [UInt32: UInt32], String,[UUID:LessonReading])? in
                     guard let session else { return nil }
                     let registers = refreshClocks ? Register.all.filter { [0x40023804, 0x40023808].contains($0.address) } : []
-                    return (try session.snapshot(), try session.read(registers), session.log, try session.lessonReadings())
+                    return (try session.snapshot(), try session.read(registers), session.log, refreshLessons ? try session.lessonReadings() : [:])
                 }
                 guard let result, available, !busy else {
                     // UART drains shouldn't occur while loading or stopping.
@@ -420,12 +404,12 @@ final class LabModel: ObservableObject {
         syncSound()
     }
 
-    private func clearSnapshots() {
+    func clearSnapshots() {
         instruments.clear()
         snapshot = nil
         registers = [:]
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:]
-        frameRevision = -1; panelImage = nil; levels = [:]
+        frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()
         diagnostic = ""
         serial = [Data(), Data()]
         received = [0, 0]

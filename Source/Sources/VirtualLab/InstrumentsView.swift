@@ -22,15 +22,8 @@ struct InstrumentsView: View {
     @State private var showSettings = false
     @State private var showDecode = false
     @State private var cursor = 0
-    @State private var decoder = Decoder.uart
-    @State private var decoderPins: [TraceSource?] = [nil, nil, nil, nil]
-    @State private var baud = 115200
-    @State private var bits = 8
-    @State private var parity = TraceParity.none
-    @State private var stops = 1
-    @State private var spiMode = 0
-    @State private var msb = true
-    @State private var csHigh = false
+    @State private var channelSettings = false
+    @State private var showStatistics = true
     @GestureState private var drag: CGFloat = 0
 
     private enum Decoder: String, CaseIterable, Identifiable {
@@ -58,11 +51,13 @@ struct InstrumentsView: View {
             channels
             graph
             navigation
-            details
+            ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: instrument.frame == nil ? 0 : 158)
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Studio.paper)
+        .onAppear { instrument.visible += 1 }
+        .onDisappear { instrument.visible = max(0, instrument.visible - 1) }
     }
 
     private var toolbar: some View {
@@ -72,6 +67,28 @@ struct InstrumentsView: View {
                     ForEach(InstrumentModel.Face.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
+                Menu {
+                    ForEach(AnalysisPreset.allCases, id: \.self) { preset in
+                        Button(preset.rawValue) {
+                            do {
+                                instrument.settings = try preset.settings(for: lab.modules, current: instrument.settings)
+                                instrument.focus = instrument.config.sources.first
+                            } catch { instrument.report(error) }
+                        }
+                    }
+                } label: { Image(systemName: "slider.horizontal.3") }.fixedSize().disabled(configLocked).help("分析预设")
+                Menu {
+                    Button("保存参考波形") { instrument.reference = instrument.frame }.disabled(instrument.frame == nil)
+                    Button("取消参考波形") { instrument.reference = nil }
+                    Toggle("游标吸附边沿", isOn: $instrument.snap)
+                    Toggle("自动测量", isOn: $showStatistics)
+                    Divider()
+                    ForEach(instrument.history) { shot in
+                        Button(timeLabel(shot.frame.end) + " · " + String(shot.firmwareHash.prefix(8)) + " · " + String(shot.sessionID.uuidString.prefix(6))) {
+                            instrument.recall(shot)
+                        }.disabled(configLocked)
+                    }
+                } label: { Image(systemName: "clock.arrow.circlepath") }.fixedSize().help("捕获历史与参考波形")
                 if !standalone {
                     Button { openWindow(id: "instrument-window") } label: { Image(systemName: "macwindow.on.rectangle") }
                         .help("在独立窗口打开")
@@ -88,10 +105,10 @@ struct InstrumentsView: View {
                     .popover(isPresented: $showSettings) { settings.padding(14).frame(width: 340) }
                 Spacer(minLength: 0)
                 Menu {
-                    Button("CSV") { instrument.export(.csv, lab: lab) }
-                        .disabled(instrument.collecting || instrument.frame?.state != .complete || !lab.available)
-                    Button("VCD") { instrument.export(.vcd, lab: lab) }
-                        .disabled(instrument.collecting || instrument.frame?.state != .complete || !lab.available)
+                    Button("CSV") { instrument.export(.csv) }
+                        .disabled(instrument.collecting || instrument.frozen == nil)
+                    Button("VCD") { instrument.export(.vcd) }
+                        .disabled(instrument.collecting || instrument.frozen == nil)
                     Button("PNG") { exportPNG() }.disabled(instrument.frame == nil)
                 } label: { Image(systemName: "square.and.arrow.up") }
                 .fixedSize()
@@ -223,7 +240,8 @@ struct InstrumentsView: View {
                     })
                 .onTapGesture(coordinateSpace: .local) { point in
                     let ratio = min(1, max(0, Double((point.x - 72) / max(1, proxy.size.width - 80))))
-                    if cursor == 0 { instrument.cursorA = ratio } else { instrument.cursorB = ratio }
+                    let position = instrument.snapCursor(ratio)
+                    if cursor == 0 { instrument.cursorA = position } else { instrument.cursorB = position }
                 }
         }
         .frame(minHeight: 175, idealHeight: 300, maxHeight: .infinity)
@@ -231,7 +249,7 @@ struct InstrumentsView: View {
 
     private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
         TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
-                  scope: instrument.face == .scope, voltsPerDiv: instrument.voltsPerDiv,
+                  scope: instrument.face == .scope, styles: instrument.settings.styles, reference: instrument.reference,
                   cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations)
     }
 
@@ -245,15 +263,36 @@ struct InstrumentsView: View {
                 Text("A").tag(0); Text("B").tag(1)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 65)
             if instrument.face == .scope {
-                Picker("垂直刻度", selection: $instrument.voltsPerDiv) {
+                Picker("垂直刻度", selection: $instrument.style.volts) {
                     ForEach([0.2, 0.5, 1, 2, 5], id: \.self) { Text("\($0, specifier: "%g") V/div").tag($0) }
                 }.labelsHidden().fixedSize()
             } else {
                 Button("协议解码") { showDecode.toggle() }
                     .popover(isPresented: $showDecode) { decodeSettings.padding(14).frame(width: 320) }
             }
+            Button { channelSettings = true } label: { Image(systemName: "paintpalette") }
+                .disabled(instrument.shownSources.isEmpty)
+                .popover(isPresented: $channelSettings) {
+                    Form {
+                        Picker("通道", selection: $instrument.focus) {
+                            Text("首个通道").tag(nil as TraceSource?)
+                            ForEach(instrument.shownSources) { Text($0.name).tag(Optional($0)) }
+                        }
+                        TextField("别名", text: $instrument.style.name)
+                        Picker("颜色", selection: $instrument.style.color) {
+                            Text("默认").tag(nil as Int?)
+                            ForEach(Array(["绿","青","橙","粉","黄","薄荷","靛","紫"].enumerated()), id: \.offset) { pair in
+                                Text(pair.element).tag(Optional(pair.offset))
+                            }
+                        }
+                        if instrument.face == .scope {
+                            Slider(value: $instrument.style.shift, in: -4...4, step: 0.25) { Text("垂直偏移") }
+                            Button("自动量程与时基") { instrument.autoScale() }.disabled(instrument.frame == nil)
+                        }
+                    }.frame(width: 280).padding()
+                }
             Spacer(minLength: 0)
-        }
+        }.controlSize(.small)
     }
 
     @ViewBuilder
@@ -265,6 +304,7 @@ struct InstrumentsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("A \(timeLabel(a))    B \(timeLabel(b))    Δt \(timeLabel(abs(a - b)))")
                     .font(.caption.monospacedDigit())
+                if a != b { Text(String(format: "1/Δt %.5g Hz", 1e9 / Double(abs(a-b)))).font(.caption.monospacedDigit()) }
                 Picker("测量通道", selection: $instrument.focus) {
                     Text("首个通道").tag(nil as TraceSource?)
                     ForEach(instrument.shownSources) { Text($0.name).tag(Optional($0)) }
@@ -273,7 +313,7 @@ struct InstrumentsView: View {
                 if let source = resolvedFocus {
                     Text(source.origin.rawValue + (source.isBus ? " · 字节/事务" : ""))
                         .font(.caption).foregroundStyle(.secondary)
-                    if !source.isBus { measurements(frame, source: source, a: a, b: b) }
+                    if showStatistics && !source.isBus { measurements(frame, source: source, a: a, b: b) }
                     if source.isDigital, frame.series(source).events.isEmpty,
                        let pwm = reconstructedPWM(for: source) {
                         Text("Reconstructed · TIM 寄存器  \(pwm.period, specifier: "%g") µs  \(pwm.duty * 100, specifier: "%g")%")
@@ -331,20 +371,20 @@ struct InstrumentsView: View {
 
     private var decodeSettings: some View {
         Form {
-            Picker("协议", selection: $decoder) {
-                ForEach(Decoder.allCases) { Text($0.rawValue).tag($0) }
+            Picker("协议", selection: $instrument.settings.decoder) {
+                ForEach(Decoder.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
-            switch decoder {
+            switch Decoder(rawValue: instrument.settings.decoder) ?? .uart {
             case .uart:
                 decoderPicker("TX 或 RX", 0, fallback: "PA9")
-                Picker("波特率", selection: $baud) {
+                Picker("波特率", selection: $instrument.settings.baud) {
                     ForEach([9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1_000_000, 2_000_000], id: \.self) { Text("\($0)").tag($0) }
                 }
-                Stepper("数据位 \(bits)", value: $bits, in: 5...8)
-                Picker("奇偶校验", selection: $parity) {
+                Stepper("数据位 \(instrument.settings.bits)", value: $instrument.settings.bits, in: 5...8)
+                Picker("奇偶校验", selection: $instrument.settings.parity) {
                     ForEach(TraceParity.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Stepper("停止位 \(stops)", value: $stops, in: 1...2)
+                Stepper("停止位 \(instrument.settings.stops)", value: $instrument.settings.stops, in: 1...2)
             case .i2c:
                 decoderPicker("SCL", 0, fallback: "PB6")
                 decoderPicker("SDA", 1, fallback: "PB7")
@@ -353,11 +393,11 @@ struct InstrumentsView: View {
                 decoderPicker("MOSI", 1, fallback: "PA7")
                 decoderPicker("MISO", 2, fallback: "PA6")
                 decoderPicker("CS", 3, fallback: "PB14")
-                Picker("SPI 模式", selection: $spiMode) {
+                Picker("SPI 模式", selection: $instrument.settings.spiMode) {
                     ForEach(0..<4, id: \.self) { Text("\($0)").tag($0) }
                 }
-                Toggle("MSB first", isOn: $msb)
-                Toggle("CS 高有效", isOn: $csHigh)
+                Toggle("MSB first", isOn: $instrument.settings.msb)
+                Toggle("CS 高有效", isOn: $instrument.settings.csHigh)
             }
             Text("GPIO 解码使用探针边沿。硬件 UART、I²C1 EEPROM 与 SPI1 NOR 的事务可通过专用探针查看。")
                 .font(.caption).foregroundStyle(.secondary)
@@ -365,7 +405,7 @@ struct InstrumentsView: View {
     }
 
     private func decoderPicker(_ label: String, _ index: Int, fallback: String) -> some View {
-        Picker(label, selection: $decoderPins[index]) {
+        Picker(label, selection: $instrument.settings.decoderPins[index]) {
             Text(fallback + " · 默认").tag(nil as TraceSource?)
             ForEach(instrument.shownSources.filter(\.isDigital)) { Text($0.name).tag(Optional($0)) }
         }
@@ -380,19 +420,19 @@ struct InstrumentsView: View {
             return TraceAnnotation(time: event.time, end: event.time, text: source.name + " " + source.busLabel(event.value))
         }
         func pin(_ index: Int, _ fallback: String) -> TraceSource? {
-            let selection = decoderPins[index] ?? .gpio(Pin(fallback)!)
+            let selection = instrument.settings.decoderPins[index] ?? .gpio(Pin(fallback)!)
             return active.contains(selection) ? selection : nil
         }
-        switch decoder {
+        switch Decoder(rawValue: instrument.settings.decoder) ?? .uart {
         case .uart:
             if let signal = pin(0, "PA9") {
-                result += TraceDecoder.uart(frame.series(signal), baud: baud, bits: bits, parity: parity, stops: stops)
+                result += TraceDecoder.uart(frame.series(signal), baud: instrument.settings.baud, bits: instrument.settings.bits, parity: instrument.settings.parity, stops: instrument.settings.stops)
             }
         case .i2c:
             if let scl = pin(0, "PB6"), let sda = pin(1, "PB7") { result += TraceDecoder.i2c(frame, scl: scl, sda: sda) }
         case .spi:
             if let sck = pin(0, "PA5"), let mosi = pin(1, "PA7"), let miso = pin(2, "PA6"), let cs = pin(3, "PB14") {
-                result += TraceDecoder.spi(frame, sck: sck, mosi: mosi, miso: miso, cs: cs, mode: spiMode, msbFirst: msb, activeHigh: csHigh)
+                result += TraceDecoder.spi(frame, sck: sck, mosi: mosi, miso: miso, cs: cs, mode: instrument.settings.spiMode, msbFirst: instrument.settings.msb, activeHigh: instrument.settings.csHigh)
             }
         }
         return result.sorted { $0.time < $1.time }
