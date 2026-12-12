@@ -93,14 +93,20 @@ extension LabSession {
     public func generatePulseTrain(pin: Pin, idleHigh: Bool, widthMS: Int, gapMS: Int, count: Int) throws {
         guard (1...1000).contains(widthMS), (1...1000).contains(gapMS), (1...20).contains(count),
               (widthMS + gapMS) * count <= 10000 else { throw LabFailure("脉冲总时长不能超过 10 秒。") }
+        try generatePulseTrain(pin: pin, idleHigh: idleHigh, widthUS: widthMS * 1000, gapUS: gapMS * 1000, count: count)
+    }
+
+    public func generatePulseTrain(pin: Pin, idleHigh: Bool, widthUS: Int, gapUS: Int, count: Int) throws {
+        guard (1...1_000_000).contains(widthUS), (1...1_000_000).contains(gapUS), (1...20).contains(count),
+              (widthUS + gapUS) * count <= 10_000_000 else { throw LabFailure("请检查脉宽和周期，总时长上限 10 秒。") }
         let resume = running
         try pause()
         do {
             for _ in 0..<count {
                 try drive(pin, high: !idleHigh)
-                try advance(milliseconds: widthMS)
+                try advanceUS(widthUS)
                 try drive(pin, high: idleHigh)
-                try advance(milliseconds: gapMS)
+                try advanceUS(gapUS)
             }
         } catch {
             try? drive(pin, high: idleHigh)

@@ -171,6 +171,10 @@ extension LabSession {
         }
         for mod in settings.lessons where mod.kind.isAnalog {
             let config = try mod.config.checked(for: mod.kind)
+            guard let pin = config.pins.first.flatMap(Pin.init),
+                  let channel = LessonConfiguration.adc1Channel(for: pin) else { throw LabFailure("无效的 ADC1 引脚。") }
+            definitions += ["\(mod.device)wave: Lab.XYDWave @ sysbus", "    adc: adc1", "    trace: trace",
+                            "    channel: \(channel)", "    pin: \(TraceSource.gpio(pin).id)"]
             try updateAnalog(config, level: config.analogLevel)
         }
         guard !definitions.isEmpty else { return }

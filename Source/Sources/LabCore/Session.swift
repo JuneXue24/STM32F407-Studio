@@ -145,6 +145,14 @@ public final class LabSession {
         try command("emulation RunFor \"\(period)\"", timeout: 35)
     }
 
+    func advanceUS(_ us: Int) throws {
+        guard !running, (1...1_000_000).contains(us) else { throw LabFailure("无效的微秒步长。") }
+        if us.isMultiple(of: 1000) { try advance(milliseconds: us / 1000); return }
+        try setContinuous()
+        let period = String(format: "0.%06d", us)
+        try command("emulation RunFor \"\(period)\"", timeout: 35)
+    }
+
     private func setContinuous() throws {
         if stepped {
             try command("sysbus.cpu ExecutionMode Continuous")

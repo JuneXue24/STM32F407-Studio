@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.IO;
+using Antmicro.Renode.Peripherals.Analog;
+using Antmicro.Renode.Peripherals.Timers;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.CPU;
 using Antmicro.Renode.Time;
@@ -152,11 +154,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        private void Record(int source, int value)
+        internal void Record(int source, int value, bool synchronize = true)
         {
             // Sample the CPU clock before taking the lock because synchronization can dispatch another edge.
             var capturing = state == Armed || state == Triggered;
-            var now = capturing && enabled[source] ? Now(true) : -1;
+            var now = capturing && enabled[source] ? Now(synchronize) : -1;
             lock(gate)
             {
                 var previous = levels[source];
@@ -273,5 +275,58 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int first, count, mode, kind, triggerSource, secondary, threshold;
         private long overwritten, lastTime, stopTime, armedAt, availableFrom, triggered, window, pre, pulseStart;
         [ThreadStatic] private static bool syncing;
+    }
+
+    // One generator per AO. Both the ADC input and the scope use the same sample.
+    public sealed class XYDWave : IPeripheral
+    {
+        public XYDWave(IMachine machine, STM32_ADC adc, XYDTrace trace, int channel, int pin)
+        {
+            this.adc = adc;
+            this.trace = trace;
+            this.channel = (uint)channel;
+            this.pin = pin;
+            timer = new LimitTimer(machine.ClockSource, 3200000, this, "wave",
+                                   workMode: WorkMode.Periodic, eventEnabled: true);
+            timer.Enabled = false;
+            timer.LimitReached += Tick;
+        }
+
+        public void Reset() { timer.Enabled = false; phase = 0; }
+
+        // Called with the machine paused. 32 steps per cycle. Frequencies divide 100000 Hz.
+        public void Configure(int shape, int low, int high, int frequency)
+        {
+            if(shape < 0 || shape > 3 || low < 0 || high > 3300 || high < low ||
+               frequency < 1 || frequency > 1000 || 100000 % frequency != 0)
+                throw new ArgumentException("Invalid waveform");
+            Reset();
+            this.shape = shape;
+            minimum = low;
+            span = high - low;
+            timer.Limit = (ulong)(100000 / frequency);
+            timer.ResetValue();
+            Tick();
+            timer.Enabled = shape != 0;
+        }
+
+        private void Tick()
+        {
+            double t = phase / 32.0;
+            double fraction = shape == 1 ? 0.5 + 0.5 * Math.Sin(2 * Math.PI * t)
+                : shape == 2 ? 1 - Math.Abs(2 * t - 1)
+                : shape == 3 && phase < 16 ? 1 : 0;
+            int mv = minimum + (int)Math.Round(span * fraction, MidpointRounding.AwayFromZero);
+            adc.FeedSample((uint)((mv * 4095 + 1650) / 3300), channel, -1);
+            trace.Record(128 + pin, mv, false);
+            phase = (phase + 1) % 32;
+        }
+
+        private readonly LimitTimer timer;
+        private readonly STM32_ADC adc;
+        private readonly XYDTrace trace;
+        private readonly uint channel;
+        private readonly int pin;
+        private int phase, shape, minimum, span;
     }
 }

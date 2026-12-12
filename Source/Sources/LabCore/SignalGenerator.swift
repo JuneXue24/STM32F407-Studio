@@ -1,0 +1,43 @@
+import Foundation
+
+public struct WaveSettings: Sendable, Equatable {
+    public enum Shape: Int, CaseIterable, Sendable {
+        case dc, sine, triangle, square
+        public var title: String { ["直流", "正弦波", "三角波", "方波"][rawValue] }
+    }
+    public static let rates = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+    public var shape: Shape = .sine
+    public var low = 330
+    public var high = 2970
+    public var hz = 50
+    public var valid: Bool {
+        (0...3300).contains(low) && (shape == .dc || ((0...3300).contains(high) && high > low && Self.rates.contains(hz)))
+    }
+    public var description: String {
+        shape == .dc ? "直流  \(low) mV" : "\(shape.title)  \(hz) Hz · \(low)–\(high) mV"
+    }
+    public init() {}
+}
+
+extension LabSession {
+    public func configureWave(_ id: UUID, settings wave: WaveSettings?, restoreLevel: Int) throws {
+        guard let module = settings.lessons.first(where: { $0.id == id && $0.kind.isAnalog }),
+              (0...100).contains(restoreLevel), wave?.valid != false else { throw LabFailure("请检查模拟通道与电压范围。") }
+        let resume = running
+        try pause()
+        do {
+            let name = "sysbus.\(module.device)wave"
+            if let wave {
+                let dc = wave.shape == .dc
+                try command("\(name) Configure \(wave.shape.rawValue) \(wave.low) \(dc ? wave.low : wave.high) \(dc ? 1 : wave.hz)")
+            } else {
+                try command("\(name) Reset")
+                try setAnalogLevel(id, level: restoreLevel)
+            }
+        } catch {
+            if resume { try? start() }
+            throw error
+        }
+        if resume { try start() }
+    }
+}

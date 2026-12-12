@@ -60,4 +60,35 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
     let frame = try requireFrame(session)
     let stats = frame.series(signal).statistics(digital: true)
     try check(stats.highNS == 3_000_000 && stats.periodNS == 10_000_000, "逻辑分析仪实采 3 ms 高电平与 10 ms 周期")
+    try session.stopTrace()
+    try session.armTrace(TraceConfig(sources: [signal]))
+    try session.generatePulseTrain(pin: Pin("PD3")!, idleHigh: false, widthUS: 10, gapUS: 90, count: 4)
+    let micro = try requireFrame(session).series(signal).statistics(digital: true)
+    print("pulse high \(String(describing: micro.highNS)), period \(String(describing: micro.periodNS))")
+    try check(micro.highNS == 10_000 && micro.periodNS == 100_000, "数字输入探针测得 10 µs 脉宽、100 µs 周期")
+    try session.stopTrace()
+    let source = TraceSource.analog(Pin("PC0")!)
+    var wave = WaveSettings()
+    wave.shape = .dc
+    wave.low = 1650
+    try session.configureWave(light.id, settings: wave, restoreLevel: 80)
+    try session.advance(milliseconds: 4)
+    try check(try session.adcDiagnostics().samples == [2048,2457], "直流 1650 mV 经 ADC 与 DMA 写入 2048，另一路不变")
+    wave.low = 330
+    for shape in [WaveSettings.Shape.sine, .triangle, .square] {
+        wave.shape = shape
+        try session.configureWave(light.id, settings: wave, restoreLevel: 80)
+        try session.armTrace(TraceConfig(sources: [source]))
+        try session.advance(milliseconds: 45)
+        let events = try requireFrame(session).series(source).events
+        let peaks = events.filter { $0.value == 2970 }
+        print("\(shape) events \(events.count) peaks \(peaks.map(\.time))")
+        try check(peaks.count >= 2 && peaks[1].time - peaks[0].time == 20_000_000 &&
+                  events.contains { $0.value == 330 }, "\(shape.title) 50 Hz，AO 330–2970 mV")
+        try session.stopTrace()
+    }
+    try check(try session.adcDiagnostics().samples == [3686,2457], "方波高电平经 DMA 写入 SRAM")
+    try session.configureWave(light.id, settings: nil, restoreLevel: 80)
+    try session.advance(milliseconds: 15)
+    try check(try session.adcDiagnostics().samples == [819,2457], "停止发生器后恢复传感器输入")
 }
