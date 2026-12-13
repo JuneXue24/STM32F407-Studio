@@ -140,3 +140,6 @@ bulk-demo.S 复用 cross-demo.S，传入 BULK_READBACK 切换长度和图案。-
 
 ## Build 34
 UARTCapture.DrainBuffer 用会话文件传递原始数据，队列和 Swift 侧各保留 131072 B。累积 RX 包含溢出计数，缺失后只允许对比连续尾部。--bulk 固件向 USART1 发送 RAM，测试 30,000 B、CRC32 BB944127 及 RAM 单点差异。离线镜像编辑仅在 empty/chosen 时开放，保存前验证完整快照并备份。
+
+## Build 35
+XYDSerialDMA 在载入平台后绑定 DMA 配置和 USART 读取观察器。保留 STM32DMA 原生搬运和 TC 标志，仅为指定 USART RX 流补充 CHSEL/CIRC 等配置、地址检查和循环重装。IDLE 分帧取自固件对 SR 的读取，禁止前端轮询 SR、DR。--idle 检查双路固件 ISR 计数、NDTR、物理缓冲区、跨尾帧顺序和边界哨兵。ADC 与 SDIO 路由不变。

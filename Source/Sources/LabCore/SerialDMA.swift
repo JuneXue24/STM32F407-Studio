@@ -1,0 +1,124 @@
+import Foundation
+
+public struct IdleFrame: Identifiable, Sendable {
+    public let id: Int
+    public let time: Int64
+    public let stream: Int
+    public let remaining: Int
+    public let count: Int
+    public let interruptEnabled: Bool
+    public let bytes: Data
+
+    init(_ text: Substring) throws {
+        let f = text.split(separator: " ")
+        guard f.count == 7, let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
+              let stream = Int(f[2]), [2,5].contains(stream), let left = Int(f[3]), (0...65535).contains(left),
+              let count = Int(f[4]), count >= 0, ["0","1"].contains(f[5]) else { throw LabFailure("IDLE 记录无效。") }
+        self.id = id
+        time = stamp
+        self.stream = stream
+        remaining = left
+        self.count = count
+        interruptEnabled = f[5] == "1"
+        bytes = try LineEnding.none.decodeHex(f[6] == "-" ? "" : String(f[6]), maximum: 128)
+        guard bytes.count == min(128,count) else { throw LabFailure("IDLE 数据长度不一致。") }
+    }
+
+    public static func crc16(_ data: Data) -> UInt16 {
+        var crc: UInt16 = 0xffff
+        for byte in data {
+            crc ^= UInt16(byte)
+            for _ in 0..<8 { crc = crc & 1 == 0 ? crc >> 1 : (crc >> 1) ^ 0xa001 }
+        }
+        return crc
+    }
+
+    public var modbus: String {
+        guard count == bytes.count else { return "仅保留前 128 B，无法核对整帧 CRC。" }
+        guard count >= 4 else { return "至少需要地址、功能码和 2 B CRC。" }
+        let checksum = Self.crc16(Data(bytes.dropLast(2)))
+        let tail = UInt16(bytes[count-2]) | UInt16(bytes[count-1]) << 8
+        let code = bytes[1]
+        let name: [UInt8:String] = [1:"读线圈",2:"读离散输入",3:"读保持寄存器",4:"读输入寄存器",
+                                    5:"写单个线圈",6:"写单个寄存器",15:"写多个线圈",16:"写多个寄存器"]
+        var output = String(format: "站号 %d · 功能码 %02X", Int(bytes[0]), Int(code))
+        if code & 128 != 0, count == 5 { output += String(format: " · 异常码 %02X", Int(bytes[2])) }
+        else if let label = name[code] { output += " · " + label }
+        output += checksum == tail ? " · CRC 正确" : String(format: " · CRC 错误，计算值 %04X", Int(checksum))
+        return output
+    }
+}
+
+public struct SerialDMAState: Sendable {
+    public let uart: Int
+    public let stream: DMAStream
+    public let control, peripheral, memory, fifo, cr1, cr3: UInt32
+    public let capacity, remaining, received, wraps, rejected, pending, first: Int
+    public let bytes: Data
+    public let frames: [IdleFrame]
+    public var circular: Bool { control & 256 != 0 }
+    public var enabled: Bool { control & 1 != 0 }
+    public var idleEnabled: Bool { cr1 & 16 != 0 }
+    public var channel: Int { Int(control >> 25 & 7) }
+    public var cursor: Int? {
+        guard capacity > 0, remaining > 0, remaining <= capacity, enabled, !bytes.isEmpty else { return nil }
+        return capacity - remaining
+    }
+    public var warnings: [String] {
+        var issues: [String] = []
+        if cr1 & 0x2004 != 0x2004 { issues.append("请开启 USART 和接收器（UE、RE）。") }
+        if cr3 & 64 == 0 { issues.append("CR3.DMAR 未开启，接收请求不会送到 DMA。") }
+        if !idleEnabled { issues.append("IDLEIE 未开启，固件需要轮询 IDLE。") }
+        if !enabled { issues.append(!circular && capacity > 0 && remaining == 0 ? "普通模式接收完成，请重新装载。" : "DMA 数据流未使能。") }
+        if channel != 4 { issues.append("USART\(uart) RX 应选 CH4。") }
+        if peripheral != (uart == 1 ? 0x40011004 : 0x40004404) { issues.append("PAR 未指向 USART\(uart)_DR。") }
+        if control & 0x47ec0 != 0x400 || fifo & 4 != 0 { issues.append("仅支持外设到内存、字节宽度、MINC、单缓冲直接模式。") }
+        if capacity == 0 || remaining > capacity { issues.append("请检查 NDTR 初始长度。") }
+        if !Board.sram.contains(memory) || capacity > Int(Board.sram.upperBound - memory) {
+            issues.append("缓冲区超出 SRAM，DMA 无法访问 CCM。已阻止该接收请求。")
+        }
+        if rejected > 0 { issues.append("配置无效或缓冲区已满，累计拒绝 \(rejected) 次请求。") }
+        return issues
+    }
+
+    public init(uart: Int, report: String) throws {
+        let parts = report.split(separator: "|")
+        guard (1...2).contains(uart), let header = parts.first, parts.count <= 33 else {
+            throw LabFailure("串口 DMA 快照无效。")
+        }
+        let f = header.split(separator: " ")
+        let values = f.prefix(14).compactMap { Int($0) }
+        guard f.count == 15, values.count == 14, values.allSatisfy({ $0 >= 0 }),
+              values.prefix(9).allSatisfy({ $0 <= Int(UInt32.max) }),
+              (uart == 1 ? [2,5] : [5]).contains(values[0]), let stream = DMAStream(3-uart,values[0]),
+              values[2] <= 65535, values[3] <= 65535, values[13] <= 65535 else {
+            throw LabFailure("串口 DMA 参数无效。")
+        }
+        self.uart = uart
+        self.stream = stream
+        control = UInt32(values[1])
+        capacity = values[2]
+        remaining = values[3]
+        peripheral = UInt32(values[4])
+        memory = UInt32(values[5])
+        fifo = UInt32(values[6])
+        cr1 = UInt32(values[7])
+        cr3 = UInt32(values[8])
+        received = values[9]
+        wraps = values[10]
+        rejected = values[11]
+        pending = values[12]
+        first = values[13]
+        bytes = try LineEnding.none.decodeHex(f[14] == "-" ? "" : String(f[14]), maximum: 64)
+        guard bytes.isEmpty || (first + bytes.count <= capacity && Board.sram.contains(memory)
+            && capacity <= Int(Board.sram.upperBound-memory)) else { throw LabFailure("DMA 预览范围无效。") }
+        frames = try parts.dropFirst().reversed().map(IdleFrame.init)
+    }
+}
+
+public extension LabSession {
+    func serialDMA(_ uart: Int) throws -> SerialDMAState {
+        guard (1...2).contains(uart) else { throw LabFailure("串口编号无效。") }
+        return try SerialDMAState(uart: uart, report: tagged("sysbus.rx\(uart) Snapshot", "RXDMA_"))
+    }
+}

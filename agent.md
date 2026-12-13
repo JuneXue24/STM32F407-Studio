@@ -119,3 +119,6 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 
 ## v0.10.3 Build 34
 双串口独立切换 GBK 和 UTF-8，增加跨批次中文显示、128 KiB 原始缓存、CRC-32 和文件校验。大容量实验覆盖 Flash／RAM／USART1 三方对比。AT24C02 与 W25Q64 支持离线 HEX 和 ASCII 编辑。
+
+## v0.10.3 Build 35
+新增双串口 DMA 与 IDLE 独立窗口、循环接收示例、SRAM 范围检查、NDTR 和回绕显示、空闲帧 HEX／文本／Modbus RTU 查看。

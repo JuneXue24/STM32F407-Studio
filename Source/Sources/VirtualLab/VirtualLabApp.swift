@@ -45,6 +45,13 @@ struct VirtualLabApp: App {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
+        Window("串口 DMA 与 IDLE", id: "rx-dma-window") {
+            SerialDMAWindow(model: model)
+                .frame(minWidth: 865, minHeight: 595)
+                .preferredColorScheme(scheme)
+                .onAppear { model.dmaWindowVisible = true }
+                .onDisappear { model.dmaWindowVisible = false }
+        }.defaultSize(width: 1020, height: 725)
         Window("AT24C02 页面与 I²C 应答", id: "eeprom-window") {
             EEPROMWindow(model: model).id(model.mediaFolder)
                 .frame(minWidth: 955, minHeight: 630)

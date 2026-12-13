@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case idle = "双串口 · DMA 循环接收与 IDLE"
     case dma4 = "ADC1 + DMA2 · Stream4"
     case dma = "ADC1 + DMA2 · 双通道采集"
     case debugger = "C 固件 · 单步与断点"
@@ -32,6 +33,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .idle: return ("idle-demo", "digital-probe")
         case .dma4: return ("dma4-demo", "analog-demo")
         case .dma: return ("dma-demo", "analog-demo")
         case .analog: return ("analog-demo", "analog-demo")
@@ -229,7 +231,7 @@ extension LabModel {
             var doc = ProjectDocument()
             doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
             doc.firmware = try Firmware(url: image)
-            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
+            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : (item == .serial || item == .idle) ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             if item == .ack { doc.workspace.page = WorkspaceTab.circuits.rawValue }
@@ -240,6 +242,13 @@ extension LabModel {
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
+            if item == .idle {
+                bridgeTX = true
+                dmaPort = 1
+                terminals[0].command = "01 03 00 00 00 02 C4 0B"
+                terminals[0].hexMode = true
+                dmaFocus += 1
+            }
             if item == .ack {
                 circuit = .memory
                 storageChip = .eeprom

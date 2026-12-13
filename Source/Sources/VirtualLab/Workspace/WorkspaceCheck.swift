@@ -142,6 +142,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let serialCheck = SerialCheckSheet(uart: 1, data: Data([65,66]), received: 2)
     check(ImageRenderer(content: edit).cgImage != nil && ImageRenderer(content: serialCheck).cgImage != nil,
           "HEX 编辑与串口校验窗口")
+    open(id: "rx-dma-window")
+    check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
+    check(SerialDMAWindow.checkRendering(), "循环接收缓冲区与 IDLE 帧")
     print("UI_CHECK_OK")
     exit(0)
 }

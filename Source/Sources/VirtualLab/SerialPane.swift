@@ -42,6 +42,7 @@ final class SerialFields: ObservableObject {
 }
 
 struct SerialPane: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
     let uart: Int
     var expanded = false
@@ -87,6 +88,10 @@ struct SerialPane: View {
                 }
             }
             Divider()
+            Button("串口 DMA 与 IDLE…") {
+                model.dmaPort = uart
+                openWindow(id: "rx-dma-window")
+            }
             Button("接收校验与文件对比…") {
                 capture = SerialCapture(data: model.serial[uart-1], total: model.received[uart-1])
             }

@@ -79,6 +79,8 @@ public final class LabSession {
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")
             try command("machine LoadPlatformDescription @STM32F407_XYD_V32.repl", timeout: 42)
+            try command("sysbus.rx1 Attach")
+            try command("sysbus.rx2 Attach")
             try command("sysbus LoadELF @firmware.axf", timeout: 20)
             let vector = try readWords([firmware.vectorAddress, firmware.vectorAddress + 4])
             guard vector == [firmware.stackPointer, firmware.resetVector] else {

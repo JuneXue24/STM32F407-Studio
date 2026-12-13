@@ -69,6 +69,9 @@ final class LabModel: ObservableObject {
     var debugWindowVisible = false
     var eepromWindowVisible = false
     var norWindowVisible = false
+    var dmaWindowVisible = false
+    @Published var dmaPort = 1
+    @Published var dmaFocus = 0
     @Published var debugFocus = 0
     @Published var debugWatches: [DebugWatch] = []
     var debugSymbols: [DebugWatch] = []
@@ -369,7 +372,9 @@ final class LabModel: ObservableObject {
         instrumentFocus += 1
     }
 
-    func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding) {
+    func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding, advanceMS: Int? = nil) {
+        let initialize = state == .ready
+        if advanceMS != nil && isRunning { return }
         do {
             guard uart != 1 || bridgeTX else { throw LabFailure("J8 的 CH340 TX 跳帽已断开。") }
             let bytes = try ending.encode(text, hexMode: hexMode, codec: terminals[uart-1].codec)
@@ -381,7 +386,12 @@ final class LabModel: ObservableObject {
                 let history = self.sendHistory[uart-1].filter { $0 != text }
                 self.sendHistory[uart-1] = Array(([text] + history).prefix(30))
             }) { session in
+                if advanceMS != nil && initialize { try session.advance(milliseconds: 2) }
                 try session.send(bytes, uart: uart)
+                if let advanceMS {
+                    try session.advance(milliseconds: advanceMS)
+                    return .paused
+                }
                 return nil
             }
         } catch { report(error) }

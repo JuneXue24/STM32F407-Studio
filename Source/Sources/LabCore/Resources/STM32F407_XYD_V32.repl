@@ -24,9 +24,21 @@ adcCommon: Memory.ArrayMemory @ sysbus 0x40012300
 usart1:
     frequency: 84000000
     AutoUpdateDelay: true
+    DMARequest -> rx1@0
 usart2:
     frequency: 42000000
     AutoUpdateDelay: true
+    DMARequest -> rx2@0
+rx1: Lab.XYDSerialDMA @ sysbus
+    dma: dma2
+    uart: usart1
+    trace: trace
+    port: 1
+rx2: Lab.XYDSerialDMA @ sysbus
+    dma: dma1
+    uart: usart2
+    trace: trace
+    port: 2
 
 uart1Capture: Lab.UARTCapture @ sysbus
     uart: usart1
