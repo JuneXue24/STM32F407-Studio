@@ -1,4 +1,8 @@
-# STM32F407 Studio v0.8.0 开发记录
+# STM32F407 Studio 开发记录
+
+面向使用者的版本变化见 [更新日志](CHANGELOG.md)。以下记录保留各阶段当时的开发与验证环境。
+
+## v0.8.0 · 独立工作台
 
 2026-12-12，基于独立仓库 main 的 fbbaf7cb2c7d1b3a797de524ad01b78e947e34c5 开发。开发分支为 feature/v0.8.0-liquid-glass。
 
@@ -126,3 +130,9 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 ## v0.10.3 Build 36
 
 串口 DMA 窗口新增双缓冲区预览与按流筛选的传输时间轴。新增 flow-demo 固件和 --flow 集成检查，核对两个发送端口、复制结果、CT 切换、IDLE 分帧、固件 ISR 计数及内存边界。串口 TX 和内存复制采用教学时序，适用范围见使用说明。
+
+## v0.10.3 Build 37
+
+新增 IDLE 时间对照、按流导出 DMA 事件 CSV 以及嵌入工程后按内容识别双缓冲示例。测试覆盖旧快照、异常时间、过滤和同一时刻的事件顺序。集成检查用两路串口分别验证未满、写满和双缓冲重装时的 IDLE 与 NDTR。
+
+[构建记录](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49112662926) · [逐版更新](CHANGELOG.md) · [正式版说明](docs/releases/v0.10.3.md)

@@ -147,3 +147,9 @@ XYDSerialDMA 在载入平台后绑定 DMA 配置和 USART 读取观察器。保�
 ## Build 36
 
 XYDSerialDMA 的输入 0–7 接原生 DMA IRQ，输入 8 接 USART DMARequest。每路将原生 IRQ 和扩展标志合并后送 NVIC。RX 走原生 STM32DMA，DBM 在收到 TC 时切换 CT。普通串口 TX 与 DMA2 SRAM 复制由 LimitTimer 驱动，避免原生 EN 写入时一次搬完。DMAFlow 通过会话目录 trace.dma 返回最近 256 个事件。CPU 进出中断沿用 ConfigureIRQ。修改路由后同时回归 --flow、--idle、--dma 及 ADC/SDIO。
+
+## v0.10.3 Build 37
+
+串口帧第八列为末次成功 RX 搬运的仿真时间，空帧填 -1。Swift 仍接受旧七列。IDLE 事件由固件读取 SR 触发，前端保持只读快照。CSV 只导出筛选范围，保持原始采集顺序和全局序号。示例通过固件 SHA-256 识别，允许嵌入工程后重命名。--idle 和 --flow 验证读取时间、NDTR、双缓冲与过滤。
+
+发布时维护根目录 CHANGELOG.md 和对应的 docs/releases/v版本号.md。完整包包含更新日志，发布作业从版本说明文件读取内容。标签或发布分支必须与 Source/VERSION 相符。签名、解压测试和 SHA-256 校验通过后才上传分发包。

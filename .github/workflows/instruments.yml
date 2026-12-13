@@ -1,7 +1,7 @@
 name: Verify and package STM32F407 Studio
 on:
   push:
-    branches: [main, 'feature/v0.10.3-debug', 'feature/v0.10.2-instruments', 'feature/v0.10.1-storage', 'feature/v0.9.0-workbench', 'feature/v0.8.0-liquid-glass', 'release/v0.9.6']
+    branches: [main, 'feature/v0.10.3-debug', 'feature/v0.10.2-instruments', 'feature/v0.10.1-storage', 'feature/v0.9.0-workbench', 'feature/v0.8.0-liquid-glass', 'release/v0.10.3']
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -78,7 +78,8 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/studio"
-          cp README.md 使用说明.md AGENTS.md agent.md "$dist/"
+          cp README.md CHANGELOG.md 使用说明.md AGENTS.md agent.md "$dist/"
+          cp -R docs "$dist/"
           cp -R Modules "$dist/"
           mkdir "$dist/Source"
           git ls-files -z Source | tar -cf "$RUNNER_TEMP/source.tar" --null -T -
@@ -105,6 +106,8 @@ jobs:
           mkdir verified
           ditto -x -k $name.zip verified
           codesign --verify --deep --strict "verified/studio/STM32F407 Studio.app"
+          cmp "$GITHUB_WORKSPACE/CHANGELOG.md" verified/studio/CHANGELOG.md
+          cmp "$GITHUB_WORKSPACE/README.md" verified/studio/README.md
           shasum -a 256 $name.zip | tee $name.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -113,7 +116,7 @@ jobs:
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.9.6'
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.10.3'
     needs: mac
     runs-on: ubuntu-latest
     permissions:
@@ -132,11 +135,18 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version" || test "$GITHUB_REF_NAME" = "release/v$version"
           name="STM32F407-Studio-$version-Mac"
           sha256sum --check "$name.sha256"
-          if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
+          notes="docs/releases/v$version.md"
+          test -s "$notes"
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" > tag.txt; then
             test "$GITHUB_REF_TYPE" = tag || test "$(cut -f1 tag.txt)" = "$GITHUB_SHA"
           fi
-          gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
-            --notes "Build 20 支持双串口同屏、虚拟杜邦线、寄存器跟踪、DMA 与中断分析，以及 SPI / I²C 逐位波形定位。适用于 Apple Silicon 和 macOS 27 及以上系统。运行固件需另装 Renode 1.17.1。应用使用本地签名，附 SHA-256 校验文件。" \
-            "$name.zip" "$name.sha256"
-          gh release view "v$version" --json url,assets
+          if ! gh release view "v$version" >/dev/null 2>&1; then
+            gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
+              --notes-file "$notes" "$name.zip" "$name.sha256"
+          fi
+          gh release view "v$version" --json url,assets,tagName,isDraft,isPrerelease
+          test "$(git ls-remote --tags origin "refs/tags/v$version" | cut -f1)" = "$GITHUB_SHA"
+          gh release download "v$version" --dir "$RUNNER_TEMP/published" --pattern "$name.zip" --pattern "$name.sha256"
+          cmp "$name.sha256" "$RUNNER_TEMP/published/$name.sha256"
+          cd "$RUNNER_TEMP/published"
+          sha256sum --check "$name.sha256"

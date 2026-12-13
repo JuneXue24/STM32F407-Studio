@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.10.3 Build 36
+# STM32F407 Studio 0.10.3 Build 37
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -52,3 +52,13 @@ swift build --product stm32-lab-check
 ## Build 36
 
 `Firmware/flow-demo.S` 由打包脚本生成 flow-demo.elf。运行 `stm32-lab-check <Renode.app> <flow-demo.elf> --flow` 检查双路 TX、SRAM 复制、DBM RX、HT/TC 中断和边界哨兵。串口 DMA 与 IDLE 的单缓冲回归仍使用 --idle。
+
+## Build 37
+
+打包后可直接使用应用内的验收程序。以下两组检查分别覆盖双串口半满与写满的 IDLE 观察时间、CSV 筛选，以及双缓冲切换后的活动缓冲区与剩余长度。
+
+```sh
+contents="Build/STM32F407 Studio.app/Contents"
+"$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/idle-demo.elf" --idle
+"$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/flow-demo.elf" --flow
+```
