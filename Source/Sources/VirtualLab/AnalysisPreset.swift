@@ -14,7 +14,7 @@ enum AnalysisPreset: String, CaseIterable {
         case .analog, .dma, .dma4: return .analog
         case .serial: return .uart
         case .i2c, .ack: return .eeprom
-        case .spi, .cross, .erase, .pages, .nor, .protect: return .spi
+        case .spi, .bulk, .cross, .erase, .pages, .nor, .protect: return .spi
         }
     }
 

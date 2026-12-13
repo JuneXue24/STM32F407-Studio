@@ -323,6 +323,25 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
 
         public long LastSpiTime { get; private set; } = -1;
+        // Only paused SRAM/CCM. Never sample a peripheral register through this path.
+        public string CaptureRAM(uint address, int length)
+        {
+            ulong end = (ulong)address + (uint)length;
+            if(length <= 0 || !((address >= 0x20000000 && end <= 0x20020000)
+                || (address >= 0x10000000 && end <= 0x10010000)))
+                return "RAM_INVALID";
+            var bytes = new byte[length];
+            uint word = 0;
+            for(int i=0; i<length; i++)
+            {
+                uint current = address + (uint)i;
+                if(i==0 || (current & 3)==0) word = machine.SystemBus.ReadDoubleWord(current & ~3u);
+                bytes[i] = (byte)(word >> (8 * (int)(current & 3)));
+            }
+            File.WriteAllBytes(Path.ChangeExtension(outputPath, "ram"), bytes);
+            return "RAM_" + length;
+        }
+
         public long WireTime() { return Now(true); }
         public long MediaTime() { return Now(false); }
         private long Now(bool synchronize)

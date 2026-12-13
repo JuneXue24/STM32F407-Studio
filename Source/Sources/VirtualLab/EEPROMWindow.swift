@@ -112,6 +112,8 @@ struct EEPROMWindow: View {
         }.buttonStyle(.plain).help("地址 0x" + cellHex(n))
     }
 
+    @State private var issueJump = 0
+    private var issues: [EEPROMEvent] { events.reversed().filter(\.hasIssue) }
     private var visible: [EEPROMEvent] { issuesOnly ? events.filter(\.hasIssue) : events }
     private func choose(_ event: EEPROMEvent?) {
         focus = event
@@ -124,6 +126,10 @@ struct EEPROMWindow: View {
             HStack {
                 Text("总线记录 · \(visible.count)").font(.headline)
                 Spacer()
+                Button("定位异常 · \(issues.count)") {
+                    choose(issues.first { $0.id < (focus?.id ?? Int.max) } ?? issues.first)
+                    issueJump += 1
+                }.disabled(issues.isEmpty).controlSize(.small)
                 Toggle("仅显示异常与回绕", isOn: $issuesOnly)
                     .onChange(of: issuesOnly) { _, _ in choose(visible.last) }
             }
@@ -131,21 +137,25 @@ struct EEPROMWindow: View {
                 ContentUnavailableView(events.isEmpty ? "暂无记录" : "没有异常或回绕", systemImage: "waveform.path",
                     description: Text(events.isEmpty ? "推进固件或暂停后刷新。软件 I²C 使用 PB6 / PB7。" : "主机结束读取的 NACK 属于正常应答。"))
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(visible.reversed()) { item in
-                            Button { choose(item) } label: {
-                                HStack {
-                                    Text("\(item.time) ns").font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    Text(item.title)
-                                    if let address = item.address { Text("@\(cellHex(address))").monospaced() }
-                                    Spacer()
-                                    if let byte = item.value { Text("0x" + cellHex(Int(byte))).monospaced() }
-                                    Text(item.badge).foregroundStyle(item.hasIssue ? Color.orange : Studio.accent)
-                                }.padding(7).background(focus?.id == item.id ? Studio.accent.opacity(0.16) : Color.secondary.opacity(0.06),
-                                                        in: RoundedRectangle(cornerRadius: 7))
-                            }.buttonStyle(.plain)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(visible.reversed()) { item in
+                                Button { choose(item) } label: {
+                                    HStack {
+                                        Text("\(item.time) ns").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        Text(item.title)
+                                        if let address = item.address { Text("@\(cellHex(address))").monospaced() }
+                                        Spacer()
+                                        if let byte = item.value { Text("0x" + cellHex(Int(byte))).monospaced() }
+                                        Text(item.badge).foregroundStyle(item.hasIssue ? Color.orange : Studio.accent)
+                                    }.padding(7).background(focus?.id == item.id ? Studio.accent.opacity(0.16) : Color.secondary.opacity(0.06),
+                                                            in: RoundedRectangle(cornerRadius: 7))
+                                }.buttonStyle(.plain).id(item.id)
+                            }
                         }
+                    }.onChange(of: issueJump) { _, _ in
+                        if let focus { reader.scrollTo(focus.id, anchor: .center) }
                     }
                 }
             }

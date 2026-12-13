@@ -1,3 +1,8 @@
+#ifdef BULK_READBACK
+#define TRANSFER_LENGTH 30000
+#else
+#define TRANSFER_LENGTH 300
+#endif
 .syntax unified
 .cpu cortex-m4
 .thumb
@@ -53,6 +58,7 @@ reset:
     ldr r4,=0x40013000
     movw r1,#0x344
     str r1,[r4]
+#ifndef BULK_READBACK
     // Two harmless errors: missing WREN, then a read missing address byte 3.
     select_nor
     send_spi 2
@@ -67,9 +73,10 @@ reset:
     send_spi 0
     release_nor
 
+#endif
     // split = min(256 - (address & 255), remaining), counters wider than u8
     movs r6,#0xfe
-    movw r7,#300
+    movw r7,#TRANSFER_LENGTH
     movs r2,#0
 next_chunk:
     uxtb r8,r6
@@ -90,7 +97,12 @@ next_chunk:
     str r1,[r4,#12]
     ldr r1,[r4,#12]
 send_chunk:
+#ifdef BULK_READBACK
+    eor r1,r2,r2,lsr #8
+    uxtb r1,r1
+#else
     uxtb r1,r2
+#endif
     str r1,[r4,#12]
     ldr r1,[r4,#12]
     adds r2,#1
@@ -103,19 +115,24 @@ send_chunk:
     cmp r7,#0
     bne next_chunk
 
-    // One CS-low interval reads back the entire 300-byte buffer.
+    // One CS-low interval reads back the entire buffer.
     select_nor
     send_spi 3
     send_spi 0
     send_spi 0
     send_spi 0xfe
     movs r2,#0
-    movw r7,#300
+    movw r7,#TRANSFER_LENGTH
     movs r6,#0
 read_loop:
     send_spi 0
     strb r1,[r5,r2]
+#ifdef BULK_READBACK
+    eor r3,r2,r2,lsr #8
+    uxtb r3,r3
+#else
     uxtb r3,r2
+#endif
     cmp r1,r3
     it ne
     addne r6,#1
@@ -123,8 +140,9 @@ read_loop:
     cmp r2,r7
     bne read_loop
     release_nor
-    str r6,[r5,#300]
+    add r5,r5,r7
+    str r6,[r5]
     movw r1,#0x407e
-    str r1,[r5,#304]
+    str r1,[r5,#4]
 idle:
     b idle

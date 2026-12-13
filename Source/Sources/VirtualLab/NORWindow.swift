@@ -19,6 +19,10 @@ struct NORWindow: View {
     @State private var error = ""
     @State private var fileResult: FlashComparison?
     @State private var fileName = ""
+    @State private var changes: [NORChange] = []
+    @State private var comparingRAM = false
+    @State private var history = false
+    @State private var exporting = false
     @State private var planning = false
     @State private var timing: TimingSelection?
     @State private var pending = false
@@ -41,21 +45,7 @@ struct NORWindow: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             navigation
-                            if let result = fileResult {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("\(fileName) · \(norHex(result.range.lowerBound)) · \(result.range.count) B")
-                                        .lineLimit(1).truncationMode(.middle)
-                                    if let first = result.first, let want = result.expected, let got = result.actual {
-                                        HStack {
-                                            Text("\(result.mismatches) B 不一致 · 首处 \(norHex(first)) · 文件 \(byteHex(want)) / 快照 \(byteHex(got))")
-                                                .foregroundStyle(.orange)
-                                            Button("定位") { jump(first) }
-                                        }
-                                    } else {
-                                        Label("文件与当前快照完全一致", systemImage: "checkmark.circle").foregroundStyle(.green)
-                                    }
-                                }.panelCard()
-                            }
+                            if let result = fileResult { resultCard(result) }
                             if let erase {
                                 EraseCard(info: erase, verification: verification, selection: selection, jump: jump)
                             }
@@ -79,11 +69,17 @@ struct NORWindow: View {
             }
         }
         .padding(18).background { StudioBackdrop() }
+        .sheet(isPresented: $comparingRAM) {
+            RAMCompareSheet(flashText: address, bulk: model.notes == Example.bulk.rawValue, submit: compareRAM)
+        }
+        .sheet(isPresented: $history) { FlashHistory(changes: changes, jump: jump) }
         .sheet(isPresented: $planning) { NORPlanSheet(start: selection, jump: jump) }
         .sheet(item: $timing) { SPITimingSheet(item: $0) }
         .onAppear { request() }
         .onChange(of: model.state) { _, state in
+            if state == .running || state == .loading { fileResult = nil; comparingRAM = false }
             if state == .loading {
+                changes = []
                 transactions = []; last = nil; erase = nil; showingWrite = false
             }
             if state != .running && state != .loading { request() }
@@ -106,6 +102,7 @@ struct NORWindow: View {
             } else {
                 if !model.available {
                     Menu("打开实验") {
+                        Button("30,000 B 写入与 RAM 读回") { model.example(.bulk) }
                         Button("跨页连续读写") { model.example(.cross) }
                         Button("软件 SPI 与扇区擦除") { model.example(.erase) }
                         Button("整页读写与回绕") { model.example(.pages) }
@@ -123,7 +120,7 @@ struct NORWindow: View {
                         model.instruments.captureSPI(model)
                     }.help("推进 15 ms 后暂停，采集 PA5、PA7、PA6、PB14 和 SPI1")
                     Menu("推进") {
-                        ForEach([1, 5, 15, 20, 50, 250], id: \.self) { ms in
+                        ForEach([1, 5, 15, 20, 50, 250, 500], id: \.self) { ms in
                             Button("运行 \(ms) ms 后暂停") {
                                 pending = true
                                 model.advanceFirmware(milliseconds: ms)
@@ -147,10 +144,14 @@ struct NORWindow: View {
             HStack {
                 TextField("十六进制地址", text: $address).frame(width: 108).onSubmit(go)
                 Button("跳转", action: go)
+                Button("对比 RAM…") { comparingRAM = true }
+                    .disabled(!model.available || model.isRunning || model.busy)
+                    .help("暂停后读取 SRAM 或 CCM 缓冲区，与同一时刻的 Flash 镜像比较")
                 Button("对比文件…", action: compareFile)
                     .help("从输入的十六进制地址开始，逐字节对照当前快照与原始文件")
                     .disabled(model.busy || model.isRunning)
                 Button("跨页预览") { planning = true }
+                Button("写入历史") { history = true }.disabled(changes.isEmpty)
                 Spacer()
                 Button("上一页") { jump(base-256) }.disabled(base == 0)
                 Button("下一页") { jump(base+256) }.disabled(base+256 >= MediaChip.nor.imageSize)
@@ -165,6 +166,16 @@ struct NORWindow: View {
                 Picker("扇区内页", selection: Binding(get: { (selection >> 8) & 15 }, set: { jump(($0 << 8) | (selection & ~0xf00)) })) {
                     ForEach(0..<16, id: \.self) { Text(String($0)).tag($0) }
                 }
+            }
+            if model.notes == Example.bulk.rawValue && model.available && !model.isRunning {
+                HStack {
+                    Text("30,000 B 实验 · 从 0x0000FE 跨 119 页写入，再读回 RAM")
+                    Spacer()
+                    Button("推进 500 ms") {
+                        pending = true
+                        model.advanceFirmware(milliseconds: 500)
+                    }.disabled(model.busy)
+                }.foregroundStyle(Studio.accent)
             }
             Text("全片页号 \(base / 256)    \(norHex(base)) – \(norHex(base + 255))    从当前地址到页尾还可写 \(256 - (selection & 255)) B")
                 .font(.callout.monospaced())
@@ -226,6 +237,65 @@ struct NORWindow: View {
         jump(Int(n))
     }
 
+    private func resultCard(_ result: FlashComparison) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(fileName) · Flash \(norHex(result.range.lowerBound)) · \(result.range.count) B")
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button(exporting ? "正在导出…" : "导出差异 CSV…") { export(result) }
+                    .disabled(exporting || result.mismatches == 0)
+                Button("关闭") { fileResult = nil }
+            }
+            if let first = result.first, let want = result.expected, let got = result.actual {
+                HStack {
+                    Text("\(result.mismatches) B 不一致 · 首处 \(norHex(first)) · Flash \(byteHex(got))")
+                    if let ram = result.firstRAM {
+                        Text(String(format: "RAM 0x%08X · %02X", ram, want))
+                    } else { Text("文件 \(byteHex(want))") }
+                    Button("定位") { jump(first) }
+                }.foregroundStyle(.orange)
+            } else {
+                Label("逐字节一致", systemImage: "checkmark.circle").foregroundStyle(.green)
+            }
+        }.controlSize(.small).panelCard()
+    }
+
+    private func export(_ result: FlashComparison) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "W25Q64-\(norHex(result.range.lowerBound)).csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        exporting = true
+        Task {
+            defer { exporting = false }
+            do {
+                try await Task.detached(priority: .userInitiated) { try result.exportCSV(to: url) }.value
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func compareRAM(_ flash: Int, _ ram: UInt32, _ count: Int) {
+        comparingRAM = false
+        guard model.available, !model.busy, !model.isRunning else {
+            error = "请等待当前操作完成，并在暂停时对比 RAM。"
+            return
+        }
+        fileResult = nil
+        let old = baseline
+        model.boardAction({ session in
+            let (snap, comparison) = try session.compareRAM(flash: flash, ram: ram, count: count)
+            let delta = old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) }
+            let info = try session.norErase()
+            return (snap, try session.lastNORProgram(), delta, info, info?.verify(snap.bytes), try session.norChanges(), comparison)
+        }) { result in
+            update(result.0, result.1, result.2, result.3, result.4)
+            changes = result.5
+            fileName = String(format: "RAM 0x%08X", ram)
+            fileResult = result.6
+            jump(result.6.first ?? flash)
+        }
+    }
+
     private func compareFile() {
         fileResult = nil
         guard let snapshot, let n = DebugAddress.parse(address), n < UInt32(MediaChip.nor.imageSize) else {
@@ -262,11 +332,13 @@ struct NORWindow: View {
                 let snap = try session.storageSnapshot(.nor)
                 let info = try session.norErase()
                 let delta = old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) }
-                return (snap, try session.lastNORProgram(), delta, info, info?.verify(snap.bytes))
+                return (snap, try session.lastNORProgram(), delta, info, info?.verify(snap.bytes), try session.norChanges())
             }) { result in
                 update(result.0, result.1, result.2, result.3, result.4)
+                changes = result.5
             }
         } else {
+            changes = []
             let url = MediaChip.nor.imageURL(in: model.mediaFolder)
             guard FileManager.default.fileExists(atPath: url.path) else { snapshot = nil; return }
             do {
@@ -351,6 +423,9 @@ private struct NORLog: View {
     let inspect: (NORTransaction) -> Void
     @State private var filter = 0
     @State private var expanded: Int?
+    @State private var scrollToken = 0
+    @State private var target = 0
+    private var issues: [Int] { transactions.indices.filter { transactions[$0].diagnosis != nil } }
 
     private var indices: [Int] {
         transactions.indices.filter { i in
@@ -366,7 +441,19 @@ private struct NORLog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SPI 事务 · \(indices.count)").font(.headline)
+            HStack {
+                Text("SPI 事务 · \(indices.count)").font(.headline)
+                Spacer()
+                Button("定位异常 · \(issues.count)") {
+                    let next = issues.first { $0 > (expanded ?? -1) } ?? issues.first
+                    guard let next else { return }
+                    filter = 0
+                    expanded = next
+                    if let address = transactions[next].address { jump(address) }
+                    target = next
+                    scrollToken += 1
+                }.disabled(issues.isEmpty).controlSize(.small)
+            }
             Picker("筛选", selection: $filter) {
                 Text("全部").tag(0)
                 Text("读写").tag(1)
@@ -378,12 +465,14 @@ private struct NORLog: View {
                 Text(transactions.isEmpty ? "运行固件后暂停并刷新。停机镜像不含事务。" : "没有符合条件的事务。")
                     .foregroundStyle(.secondary)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(indices, id: \.self) { index in
-                        entry(index)
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(indices, id: \.self) { index in
+                            entry(index).id(index)
+                        }
                     }
-                }
+                }.onChange(of: scrollToken) { _, _ in reader.scrollTo(target, anchor: .top) }
             }
         }
     }
@@ -467,7 +556,11 @@ extension NORWindow {
             NORLog(transactions: [tx], image: data, jump: { _ in }, inspect: { _ in }).frame(width: 380)
         }.frame(height: 640)
         let sheet = SPITimingSheet(item: TimingSelection(record: tx, capture: nil))
+        guard let change = NORChange("2200000 PROGRAM 254 2 2") else { return false }
+        let history = FlashHistory(changes: [change], jump: { _ in })
+        let ram = RAMCompareSheet(flashText: "0xFE", bulk: true, submit: { _,_,_ in })
         return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: sheet).cgImage != nil
+            && ImageRenderer(content: history).cgImage != nil && ImageRenderer(content: ram).cgImage != nil
     }
 }
 

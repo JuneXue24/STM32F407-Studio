@@ -11,6 +11,7 @@ enum Example: String, CaseIterable {
     case irq = "NVIC · 嵌套中断"
     case protect = "存储器 · 两种写保护对照"
     case ack = "AT24C02 · 应答与随机读"
+    case bulk = "W25Q64 · 30,000 B 写入与 RAM 读回"
     case cross = "W25Q64 · 跨页连续读写"
     case erase = "W25Q64 · 软件 SPI 与扇区擦除"
     case pages = "W25Q64 · 整页读写与回绕"
@@ -21,6 +22,7 @@ enum Example: String, CaseIterable {
         switch self {
         case .protect: return ("protect-demo", "digital-probe")
         case .ack: return ("ack-demo", "digital-probe")
+        case .bulk: return ("bulk-demo", "digital-probe")
         case .cross: return ("cross-demo", "digital-probe")
         case .erase: return ("erase-demo", "digital-probe")
         case .pages: return ("page-demo", "digital-probe")
@@ -229,7 +231,7 @@ extension LabModel {
             doc.firmware = try Firmware(url: image)
             doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
             doc.notes = item.rawValue
-            if item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
+            if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             if item == .ack { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("lab.xyd.stm32virtuallab/Examples", isDirectory: true)
@@ -248,7 +250,7 @@ extension LabModel {
             if item == .debugger { debugFocus += 1 }
             if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }
-            if item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { circuit = .memory; storageChip = .nor }
+            if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { circuit = .memory; storageChip = .nor }
             remember(url)
         } catch { report(error) }
     }

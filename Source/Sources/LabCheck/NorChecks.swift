@@ -105,6 +105,7 @@ func checkErase(install: RenodeInstallation, firmware: Firmware) throws {
     }, "模式 3 逐位核对地址及读回")
     let first = try lab.readRAMWord(0x20000004)
     try check(first & 0xffff == 0x3412 && first & 0x10000 != 0, "软件 SPI 模式 3 读回页数据及 BUSY")
+    try check(try lab.norChanges().allSatisfy { !$0.erase }, "正在执行的擦除不进入完成历史")
     guard let busy = try lab.norErase() else { throw LabFailure("FAIL 缺少扇区擦除记录") }
     try check(busy.busy && busy.address == 0x1234 && busy.range == 0x1000..<0x2000 &&
               busy.durationUS == 20_000 && busy.verify(early.bytes) == nil, "20h 非对齐请求定位 4 KiB 扇区")
@@ -112,6 +113,9 @@ func checkErase(install: RenodeInstallation, firmware: Firmware) throws {
               events.contains { $0.gpioMode == 3 && $0.opcode == 6 && $0.result == "BUSY" },
               "擦除中保留旧镜像并拒绝写使能")
     try lab.advance(milliseconds: 20)
+    let history = try lab.norChanges()
+    try check(history.first?.erase == true && history.first?.address == 4096 && history.first?.changed == 2,
+              "历史记录扇区实际擦除地址和变化字节数")
     let snap = try lab.storageSnapshot(.nor)
     guard let done = try lab.norErase(), let result = done.verify(snap.bytes) else {
         throw LabFailure("FAIL 擦除未完成")

@@ -91,32 +91,3 @@ public extension LabSession {
         }
     }
 }
-
-public struct FlashComparison {
-    public let range: Range<Int>
-    public let mismatches: Int
-    public let first: Int?
-    public let expected: UInt8?
-    public let actual: UInt8?
-
-    public init(image: Data, address: Int, file: Data) throws {
-        guard image.count == MediaChip.nor.imageSize, !file.isEmpty, address >= 0,
-              file.count <= image.count, address <= image.count - file.count else {
-            throw LabFailure("文件为空或对比范围超出 W25Q64 容量。")
-        }
-        range = address..<(address + file.count)
-        var n = 0, start: Int?
-        image.withUnsafeBytes { (memory: UnsafeRawBufferPointer) in
-            file.withUnsafeBytes { (data: UnsafeRawBufferPointer) in
-                for i in data.indices where data[i] != memory[address+i] {
-                    n += 1
-                    if start == nil { start = i }
-                }
-            }
-        }
-        mismatches = n
-        first = start.map { address + $0 }
-        expected = start.map { file[file.startIndex + $0] }
-        actual = start.map { image[image.startIndex + address + $0] }
-    }
-}

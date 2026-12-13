@@ -134,3 +134,6 @@ XYDNor 由 SPI1 与 GPIO 路径共用。Reply 只准备输出，AcceptByte 只�
 ## Build 32
 XYDEeprom.ByteReport 保留最近 128 项，GPIO 字节在第九个 SCL 上升沿提交，I²C1 不生成采样点。--ack 以空白介质验证地址错误、写忙、回绕、重复起始和 PB7 读回。--protect 核对硬件 I²C1。FlashComparison 只读当前完整快照，不用截断的 SPI 预览。
 XYDPortB 仅在 PB7 开漏输出时把从机拉低反映到 IDR，保留主机输出锁存器。若更新 Renode，需要验证 STM32_GPIOPort 构造参数和 PB7 的 12 个 ACK/NACK 电平、3 个读回字节。
+
+## Build 33
+bulk-demo.S 复用 cross-demo.S，传入 BULK_READBACK 切换长度和图案。--bulk 验证 119 笔提交、完整读回及末段单字节错误。XYDNor.ChangeReport 独立于 SPI 预览，最多保留 128 笔完成的编程与擦除。CaptureRAM 仅允许 SRAM 或 CCM，同一段边界在 Swift 与 Renode 侧各验证一次。对比数据按暂停快照保存，CSV 只写差异。

@@ -161,6 +161,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool sck, mosi, software, idleHigh;
         private int bits, incoming;
         private byte outgoing = 255;
+        private readonly Queue<string> changes = new Queue<string>();
+        private void Remember(string kind, int start, int count, int changed)
+        {
+            if(changes.Count == 128) changes.Dequeue();
+            changes.Enqueue(Clock + " " + kind + " " + start + " " + count + " " + changed);
+        }
+        public string ChangeReport() => "CHANGES_" + (changes.Count == 0 ? "EMPTY" : string.Join("|", changes));
         public string LastProgram() => "PROGRAM_" + lastProgram;
         private byte sr1 => (byte)(protection | (writeEnabled ? 2 : 0) | (pending != null ? 1 : 0));
         private int command, index, address;
@@ -247,8 +254,16 @@ namespace Antmicro.Renode.Peripherals.Lab
                 int requested = index - 4;
                 Begin(2000, () => {
                     string before = Convert.ToHexString(cells,start,256);
-                    for(int i=0;i<payload.Length;i++) cells[start | ((offset+i)&255)] &= payload[i];
+                    int changed = 0;
+                    for(int i=0;i<payload.Length;i++)
+                    {
+                        int cell = start | ((offset+i)&255);
+                        byte old = cells[cell];
+                        cells[cell] &= payload[i];
+                        if(old != cells[cell]) changed++;
+                    }
                     Commit(start,256);
+                    Remember("PROGRAM",start + offset,requested,changed);
                     lastProgram = (start + offset).ToString("X6") + " " + requested + " " +
                         before + " " + Convert.ToHexString(cells,start,256) +
                         (requested <= 256 ? " " + Convert.ToHexString(payload) : "");
@@ -263,6 +278,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 for(int i=start; i<start+size; i++) if(cells[i]!=255) changed++;
                 Array.Fill(cells,(byte)255,start,size);
                 Commit(start,size);
+                Remember("ERASE",start,size,changed);
                 eraseReport = "DONE " + details + " " + changed;
             });
             return " ACCEPT";
@@ -359,7 +375,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             else if(command==2 && writeEnabled) page[(n-4)&255]=value;
         }
         public void FinishTransmission() {}
-        public void Reset(){ lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ changes.Clear(); lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.
