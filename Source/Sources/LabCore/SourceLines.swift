@@ -43,6 +43,19 @@ public struct SourceLines: Sendable {
         }
     }
 
+    // First instruction of each distinct run of a source line, including inlined copies.
+    public func breakpoints(file: String) -> [Int: Set<UInt32>] {
+        var result: [Int: Set<UInt32>] = [:]
+        var last: Row?
+        for row in rows {
+            defer { last = row }
+            guard row.source.file == file, DebugAddress.code(row.start) else { continue }
+            if last?.end == row.start && last?.source == row.source { continue }
+            result[row.source.line, default: []].insert(row.start)
+        }
+        return result
+    }
+
     public func lookup(_ address: UInt32) -> SourceLocation? {
         var lo = 0, hi = rows.count
         while lo < hi {

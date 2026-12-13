@@ -51,6 +51,7 @@ public final class LabSession {
     let directory: URL
     let settings: BoardOptions
     private var backupReady = false
+    var debugFrames: [DebugFrame] = []
     private var stepped = false
     public private(set) var running = false
     public var version: String { monitor.version }
@@ -130,6 +131,11 @@ public final class LabSession {
     }
 
     public func step() throws {
+        debugFrames.removeAll()
+        try stepCPU()
+    }
+
+    func stepCPU() throws {
         try pause()
         try command("sysbus.cpu Step")
         stepped = true
@@ -154,6 +160,7 @@ public final class LabSession {
     }
 
     private func setContinuous() throws {
+        debugFrames.removeAll()
         if stepped {
             try command("sysbus.cpu ExecutionMode Continuous")
             stepped = false

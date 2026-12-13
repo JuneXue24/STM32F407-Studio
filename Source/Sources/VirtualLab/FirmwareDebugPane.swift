@@ -3,43 +3,46 @@ import SwiftUI
 import LabCore
 
 extension LabModel {
-    func inspectCPU(base: UInt32, steps: Int = 0) {
+    func inspectCPU(base: UInt32, mode: DebugMode? = nil, edit: DebugEdit? = nil) {
         guard available, !busy, !isRunning else { return }
         guard DebugAddress.readable(base, count: 64) else {
             report(LabFailure("请输入能读取 64 字节的 Flash、SRAM 或 CCM 对齐地址。"))
             return
         }
-        let targets = debugBreakpoints
-        let image = debugLines == nil ? firmware : nil
+        let targets = debugBreakpoints, lines = debugLines, watches = debugWatches
+        let image = lines == nil ? firmware : nil
         busy = true
         Task {
             defer { busy = false }
             do {
-                let value = try await worker.run { session -> (DebugSnapshot, Int, SourceLines?, BoardSnapshot) in
+                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
-                    var executed = 0
-                    if steps == 1 {
-                        try session.step()
-                        executed = 1
-                    } else if steps > 1 {
-                        executed = try session.debugSteps(until: targets, limit: steps).steps
-                    }
-                    let cpu = try session.debugSnapshot(base: base)
-                    return (cpu, executed, image.map { SourceLines(firmware: $0) }, try session.snapshot())
+                    let mapping = lines ?? image.map { SourceLines(firmware: $0) }
+                    if let edit { try session.editDebugWord(edit.address, expected: edit.old, value: edit.new) }
+                    let result = try mode.map { try session.debugRun($0, lines: mapping, targets: targets) }
+                    let cpu = try session.debugSnapshot(base: base, watches: watches)
+                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols))
                 }
-                if steps > 0 { state = .paused }
-                if let lines = value.2 { debugLines = lines }
-                if steps > 0 || cpuSnapshot?.base != base || cpuSnapshot?.pc != value.0.pc {
-                    previousCPU = cpuSnapshot
-                }
+                if mode != nil { state = .paused }
+                debugLines = value.2
+                if let symbols = value.4 { debugSymbols = symbols }
+                previousCPU = cpuSnapshot
                 cpuSnapshot = value.0
                 accept(value.3)
-                if steps > 1 {
-                    debugNotice = targets.contains(value.0.pc) ? "命中断点 " + hex(value.0.pc) + " · 已执行 \(value.1) 条" :
-                        "已执行 \(value.1) 条，未命中。可继续查找。"
-                } else { debugNotice = steps == 1 ? "已执行一条指令" : "暂停快照已刷新" }
+                if let result = value.1 {
+                    switch result.stop {
+                    case .breakpoint: debugNotice = "命中断点 " + hex(result.pc)
+                    case .limit: debugNotice = "已达 128 条上限，尚未到达目标"
+                    case .completed: debugNotice = "已执行 \(result.steps) 条指令"
+                    }
+                } else if let edit {
+                    debugNotice = hex(edit.address) + " 已写入并读回 " + hex(edit.new)
+                } else { debugNotice = "暂停快照已刷新" }
                 dismissError()
-            } catch { report(error) }
+            } catch {
+                if mode != nil || edit != nil { cpuSnapshot = nil }
+                report(error)
+            }
         }
     }
 }
@@ -49,6 +52,7 @@ struct FirmwareDebugPane: View {
     @State private var address = "20000000"
     @State private var target = ""
     @State private var showRegisters = false
+    @State private var lineAddresses: [Int: Set<UInt32>] = [:]
     @State private var sourceName = ""
     @State private var source: [String] = []
     private var paused: Bool { model.available && !model.isRunning }
@@ -64,8 +68,8 @@ struct FirmwareDebugPane: View {
                         Button("载入并停在入口") { model.load() }.disabled(model.firmware == nil)
                         Button("打开 C 调试示例") { model.example(.debugger) }
                     } else {
-                        Button("单步") { model.inspectCPU(base: base, steps: 1) }
-                        Button("运行到断点") { model.inspectCPU(base: base, steps: 128) }
+                        Button("指令单步") { model.inspectCPU(base: base, mode: .instruction) }
+                        Button("运行到断点") { model.inspectCPU(base: base, mode: .breakpoint) }
                             .buttonStyle(.glassProminent).disabled(model.debugBreakpoints.isEmpty)
                         Button("刷新") { model.inspectCPU(base: base) }
                     }
@@ -75,7 +79,16 @@ struct FirmwareDebugPane: View {
                     if let snap = model.cpuSnapshot {
                         Text(model.debugNotice).foregroundStyle(Studio.accent)
                         core(snap)
+                        HStack {
+                            let mapped = model.debugLines?.lookup(snap.pc) != nil
+                            Text("源码").foregroundStyle(.secondary)
+                            Button("进入") { model.inspectCPU(base: base, mode: .into) }.disabled(!mapped)
+                            Button("跳过") { model.inspectCPU(base: base, mode: .over) }.disabled(!mapped)
+                            Button("跳出") { model.inspectCPU(base: base, mode: .out) }.disabled(snap.frames.isEmpty)
+                        }
                         sourceView(snap)
+                        stack(snap)
+                        DebugWatchPane(model: model, snap: snap)
                         code(snap)
                         memory(snap)
                     }
@@ -85,9 +98,9 @@ struct FirmwareDebugPane: View {
             }.padding().frame(maxWidth: .infinity, alignment: .leading)
         }
         .controlSize(.small).disabled(model.busy)
-        .onAppear { refreshIfNeeded() }
+        .onAppear { address = hex(base); refreshIfNeeded() }
         .onChange(of: model.busy) { _, busy in if !busy { refreshIfNeeded() } }
-        .onChange(of: model.firmware?.url) { _, _ in source = []; sourceName = ""; address = "20000000" }
+        .onChange(of: model.firmware?.sha256) { _, _ in source = []; sourceName = ""; address = "20000000" }
     }
 
     private func refreshIfNeeded() {
@@ -119,16 +132,65 @@ struct FirmwareDebugPane: View {
                     Button("选择源码…") { chooseSource(name) }
                 }
                 if sourceName == name && source.indices.contains(location.line - 1) {
-                    ForEach(max(1,location.line-2)...min(source.count,location.line+2), id: \.self) { line in
-                        Text("\(line)  " + source[line-1]).font(.callout.monospaced())
-                            .foregroundStyle(line == location.line ? Studio.accent : Color.secondary)
-                            .textSelection(.enabled)
-                    }
+                    Text("点行号切换断点 · 空心圆表示可执行行").font(.caption)
+                    sourceRows(location, pc: snap.pc)
                 } else { Text("请选择编译时使用的同名 UTF-8 源文件。").font(.caption) }
             }.panelCard()
-            .onAppear { loadDemoSource(name) }
+            .task(id: location.file) {
+                lineAddresses = model.debugLines?.breakpoints(file: location.file) ?? [:]
+                loadDemoSource(name)
+            }
         } else {
             Text("此地址没有可用的 DWARF 2–4 行号。").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func sourceRows(_ location: SourceLocation, pc: UInt32) -> some View {
+        ScrollViewReader { reader in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(1..<(source.count + 1), id: \.self) { line in
+                        let addresses = lineAddresses[line] ?? []
+                        let active = !addresses.isDisjoint(with: model.debugBreakpoints)
+                        HStack(spacing: 8) {
+                            Button {
+                                if active { model.debugBreakpoints.subtract(addresses) }
+                                else { model.debugBreakpoints.formUnion(addresses) }
+                            } label: {
+                                HStack {
+                                    Image(systemName: active ? "circle.fill" : "circle")
+                                        .foregroundStyle(active ? Color.red : Color.secondary)
+                                        .opacity(addresses.isEmpty ? 0 : 1)
+                                    Text(String(line)).frame(minWidth: 32, alignment: .trailing)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(addresses.isEmpty)
+                            Text(source[line-1]).textSelection(.enabled)
+                        }
+                        .foregroundStyle(line == location.line ? Studio.accent : Color.secondary)
+                        .padding(.vertical, 2)
+                        .background(line == location.line ? Studio.accent.opacity(0.12) : .clear)
+                        .id(line)
+                    }
+                }.font(.callout.monospaced())
+            }
+            .frame(height: 200)
+            .onAppear { reader.scrollTo(location.line, anchor: .center) }
+            .onChange(of: pc) { _, _ in reader.scrollTo(location.line, anchor: .center) }
+        }
+    }
+
+    private func stack(_ snap: DebugSnapshot) -> some View {
+        DisclosureGroup("调用跟踪 · \(snap.frames.count) 层") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("只记录本调试器跟踪的 BL / BLX，普通运行会清空。").font(.caption)
+                ForEach(snap.frames.indices.reversed(), id: \.self) { index in
+                    let frame = snap.frames[index]
+                    let line = model.debugLines?.lookup(frame.call)
+                    Text((line.map { "\($0.file):\($0.line)" } ?? hex(frame.call)) +
+                         " → " + hex(frame.destination) + "  返回 " + hex(frame.resume))
+                        .font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

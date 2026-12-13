@@ -44,6 +44,8 @@ final class LabModel: ObservableObject {
             if oldValue?.sha256 != firmware?.sha256 {
                 debugBreakpoints.removeAll()
                 debugLines = nil
+                debugSymbols = []
+                debugWatches = []
                 clearCPU()
             }
         }
@@ -53,6 +55,8 @@ final class LabModel: ObservableObject {
     @Published var debugNotice = ""
     @Published var debugBreakpoints: Set<UInt32> = []
     @Published var debugFocus = 0
+    @Published var debugWatches: [DebugWatch] = []
+    var debugSymbols: [DebugWatch] = []
     var debugLines: SourceLines?
 
     private func clearCPU() {

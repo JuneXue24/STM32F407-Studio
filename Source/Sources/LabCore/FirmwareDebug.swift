@@ -6,6 +6,20 @@ public struct DebugInstruction: Identifiable, Sendable {
     public let assembly: String
     public var id: UInt32 { address }
 
+    static func callWidth(_ op: Int, _ tail: Int) -> UInt32? {
+        if op & 0xff87 == 0x4780 { return 2 }
+        if op & 0xf800 == 0xf000 && tail & 0xd000 == 0xd000 { return 4 }
+        return nil
+    }
+
+    private static func branchTarget(_ op: Int, _ tail: Int, pc: UInt32) -> UInt32 {
+        let sign = (op >> 10) & 1
+        let i1 = 1 ^ sign ^ ((tail >> 13) & 1)
+        let i2 = 1 ^ sign ^ ((tail >> 11) & 1)
+        let offset = (i1 << 23) | (i2 << 22) | ((op & 1023) << 12) | ((tail & 2047) << 1)
+        return pc &+ 4 &+ UInt32(truncatingIfNeeded: offset - (sign << 24))
+    }
+
     public static func decode(_ data: Data, at base: UInt32) -> [DebugInstruction] {
         let b = Array(data)
         func half(_ index: Int) -> Int { Int(b[index]) | Int(b[index+1]) << 8 }
@@ -21,6 +35,11 @@ public struct DebugInstruction: Identifiable, Sendable {
             let imm = op & 255
             let spec: String
             switch op {
+            case 0xb400...0xb5ff, 0xbc00...0xbdff:
+                let push = op & 0x800 == 0
+                var names = (0..<8).filter { op & (1 << $0) != 0 }.map { "r" + String($0) }
+                if op & 256 != 0 { names.append(push ? "lr" : "pc") }
+                spec = (push ? "push {" : "pop {") + names.joined(separator: ", ") + "}"
             case 0xbf00: spec = "nop"
             case 0x2000...0x3fff:
                 let name = ["movs","cmp","adds","subs"][(op >> 11) & 3]
@@ -43,7 +62,10 @@ public struct DebugInstruction: Identifiable, Sendable {
                 let n = op & 2047
                 spec = "b " + hex(pc &+ 4 &+ UInt32(truncatingIfNeeded: (n < 1024 ? n : n-2048)*2))
             default:
-                if wide && (op & 0xfbf0 == 0xf240 || op & 0xfbf0 == 0xf2c0) && half(i+2) & 0x8000 == 0 {
+                if wide && op & 0xf800 == 0xf000 && [0x9000, 0xd000].contains(half(i+2) & 0xd000) {
+                    let tail = half(i+2)
+                    spec = (tail & 0x4000 != 0 ? "bl " : "b.w ") + hex(branchTarget(op, tail, pc: pc))
+                } else if wide && (op & 0xfbf0 == 0xf240 || op & 0xfbf0 == 0xf2c0) && half(i+2) & 0x8000 == 0 {
                     let tail = half(i+2)
                     let value = ((op & 15) << 12) | ((op & 1024) << 1) | ((tail & 0x7000) >> 4) | (tail & 255)
                     spec = (op & 128 == 0 ? "movw" : "movt") + " r\((tail >> 8) & 15), #\(value)"
@@ -58,6 +80,8 @@ public struct DebugInstruction: Identifiable, Sendable {
 
 public struct DebugSnapshot: Sendable {
     public let pc: UInt32
+    public let watched: [UInt32: UInt32]
+    public let frames: [DebugFrame]
     public let registers: [String:UInt32]
     public let instructions: [DebugInstruction]
     public let memory: Data
@@ -93,7 +117,7 @@ public extension LabSession {
         return data
     }
 
-    func debugSnapshot(base: UInt32) throws -> DebugSnapshot {
+    func debugSnapshot(base: UInt32, watches: [DebugWatch] = []) throws -> DebugSnapshot {
         guard !running else { throw LabFailure("请先暂停固件。") }
         var registers = try debugRegisters()
         for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
@@ -106,20 +130,19 @@ public extension LabSession {
             let bytes = try debugMemory(aligned, count: min(32, Int(limit - aligned)))
             lines = DebugInstruction.decode(Data(bytes.dropFirst(Int(pc-aligned))), at: pc)
         }
-        return DebugSnapshot(pc: pc, registers: registers, instructions: lines,
+        let addresses = Set(watches.map(\.address)).sorted()
+        guard addresses.count <= 12, addresses.allSatisfy(DebugWatch.valid) else {
+            throw LabFailure("最多监视 12 个对齐的 RAM 地址。")
+        }
+        let values = try readWords(addresses)
+        let watched = Dictionary(uniqueKeysWithValues: zip(addresses, values))
+        return DebugSnapshot(pc: pc, watched: watched, frames: debugFrames, registers: registers, instructions: lines,
                              memory: try debugMemory(base), base: base)
     }
 
     // Always leave the CPU paused. A breakpoint on the current PC is stepped over exactly once.
     func debugSteps(until targets: Set<UInt32>, limit: Int) throws -> (pc: UInt32, steps: Int) {
-        guard !running, (1...128).contains(limit), !targets.isEmpty, targets.allSatisfy(DebugAddress.code) else {
-            throw LabFailure("请先暂停并选择 Flash 或 SRAM 内的偶数指令地址。")
-        }
-        for index in 1...limit {
-            try step()
-            let pc = try valuesFor("sysbus.cpu GetRegister 15", count: 1)[0] & ~1
-            if targets.contains(pc) || index == limit { return (pc, index) }
-        }
-        throw LabFailure("调试步数无效。")
+        let result = try debugRun(.breakpoint, lines: nil, targets: targets, limit: limit)
+        return (result.pc, result.steps)
     }
 }

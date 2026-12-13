@@ -115,3 +115,6 @@ ScopeAnalysis 使用同一个 TraceFrame 的窗口，禁用不完整预览的 FF
 ## 0.10.3 Build 26
 - 使用 feature/v0.10.3-debug。打包时通过 build-debug-demo.py 编译 Cortex-M4 示例并重定位 DWARF 4 行号表。工作流用 --debugger 验证真实 Renode 单步、断点和 SRAM。
 - CPU 调试操作在暂停状态下通过 SessionScheduler 串行完成。禁止自动打开外部 ELF 指定的源码路径。只读窗口排除外设地址以免触发寄存器读副作用。
+
+## Build 27
+调试运行统一走 debugRun，普通运行与外部步进使调用跟踪失效。--debugger 依赖 debug-demo.c 第 7 行调用、第 8 行存储，以及三个由打包脚本定义的 RAM 别名。编辑只接受暂停状态、旧值匹配的对齐 RAM 字。
