@@ -1,5 +1,6 @@
 import LabCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SerialDMAWindow: View {
     @ObservedObject var model: LabModel
@@ -115,6 +116,8 @@ private struct DMAInput: View {
             HStack {
                 Menu("填入示例") {
                     Button("8 字节 · Modbus RTU") { fill("01 03 00 00 00 02 C4 0B", hex: true) }
+                    Button("8 字节 · CRC 错误") { fill("01 03 00 00 00 02 C4 0A", hex: true) }
+                    Button("255 字节 · 读寄存器响应") { fill(SerialBytes.hex(IdleFrame.longResponse), hex: true) }
                     Button("8 字节 · 文本") { fill("12345678", hex: false) }
                     Button("20 字节 · 观察回绕") { fill("0123456789ABCDEFGHIJ", hex: false) }
                 }.fixedSize()
@@ -148,6 +151,11 @@ private struct ReceiverPanel: View {
     let state: SerialDMAState
     @ObservedObject var fields: SerialFields
     @State private var mode = 0
+    @State private var filter = IdleFilter.all
+    @State private var exportFailure: String?
+
+    private var activeFilter: IdleFilter { mode == 2 ? filter : .all }
+    private var visible: [IdleFrame] { state.idleFrames(matching: activeFilter) }
 
     var body: some View {
         HSplitView {
@@ -201,20 +209,50 @@ private struct ReceiverPanel: View {
                     Text("文本").tag(1)
                     Text("Modbus RTU").tag(2)
                 }.labelsHidden().pickerStyle(.segmented)
+                HStack {
+                    if mode == 2 {
+                        Picker("筛选", selection: $filter) {
+                            ForEach(IdleFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.labelsHidden().frame(width: 110)
+                    }
+                    Text("显示 \(visible.count) · 已覆盖 \(state.overwrittenFrames)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("导出帧 CSV…", action: exportFrames).disabled(visible.isEmpty)
+                        .help("按接收顺序导出此串口当前筛选的 IDLE 帧。CRC 列按 Modbus RTU 计算。")
+                }.controlSize(.small)
                 if state.frames.isEmpty {
                     ContentUnavailableView("等待固件读取 IDLE", systemImage: "waveform",
                         description: Text("请先发送数据。程序须在中断或轮询中读取 SR，随后读取 DR 清除标志。"))
+                } else if visible.isEmpty {
+                    ContentUnavailableView("没有符合条件的帧", systemImage: "line.3.horizontal.decrease.circle",
+                        description: Text("选择「全部帧」查看其他记录。"))
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
-                            ForEach(state.frames) { frame in frameCard(frame) }
+                            ForEach(visible) { frame in frameCard(frame) }
                         }
                     }
                 }
-                Text("IDLE 表示接收线空闲，TC 表示 DMA 本轮搬运完成。二者可以独立发生。保留最近 32 帧，每帧前 128 B。")
+                Text(mode == 2 ? "按 Modbus RTU 尝试校验，IDLE 不能证明协议帧间隔。保留最近 32 帧，每帧前 256 B。"
+                     : "IDLE 表示接收线空闲，TC 表示 DMA 本轮搬运完成。保留最近 32 帧，每帧前 256 B。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(.leading, 12).frame(minWidth: 360)
         }
+        .alert("IDLE 帧导出失败", isPresented: Binding(get: { exportFailure != nil },
+            set: { if !$0 { exportFailure = nil } })) {
+            Button("好") { exportFailure = nil }
+        } message: { Text(exportFailure ?? "") }
+    }
+
+    private func exportFrames() {
+        let snapshot = state.idleCSV(matching: activeFilter)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "USART\(state.uart)-idle.csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try snapshot.write(to: url, atomically: true, encoding: .utf8) }
+        catch { exportFailure = error.localizedDescription }
     }
 
     private func memoryRow(_ row: Int, bytes: Data, base: UInt32, bank: Int) -> some View {
@@ -249,11 +287,25 @@ private struct ReceiverPanel: View {
                 Text(mode == 1 ? fields.codec.decode(frame.bytes) : SerialBytes.hex(frame.bytes))
                     .font(.callout.monospaced()).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if mode == 2 { Text(frame.modbus).font(.callout) }
-                if frame.count > frame.bytes.count { Text("仅展示前 128 B").foregroundStyle(.orange) }
+                if frame.count > frame.bytes.count {
+                    Text("仅保留前 \(frame.bytes.count) B").foregroundStyle(.orange)
+                }
             }
-            Text("Stream\(frame.stream) · " + (frame.interruptEnabled ? "IDLEIE 开" : "轮询"))
-                .font(.caption).foregroundStyle(.secondary)
+            if let refused = frame.rejectedRequests, refused > 0 {
+                Text("本次分帧期间 DMA 拒绝了 \(refused) 次请求").foregroundStyle(.orange)
+            }
+            if mode == 2 { Text(frame.modbus).font(.callout).textSelection(.enabled) }
+            HStack {
+                Text("Stream\(frame.stream) · " + (frame.interruptEnabled ? "IDLEIE 开" : "IDLEIE 关"))
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if !frame.bytes.isEmpty {
+                    Button(frame.bytes.count == frame.count && frame.crc != .rejected ? "复制 HEX" : "复制已记录部分") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(SerialBytes.hex(frame.bytes), forType: .string)
+                    }.controlSize(.small)
+                }
+            }
         }.frame(maxWidth: .infinity, alignment: .leading).panelCard()
     }
 }

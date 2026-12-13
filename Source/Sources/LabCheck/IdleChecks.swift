@@ -55,4 +55,26 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
     try check(uart2.suffix(2).map(\.action) == ["TC","IDLE"] &&
               csv.components(separatedBy: ",IDLE,").count == 3 && !csv.contains(",2,2,RX,") &&
               csv.contains(",IDLE,8,0,"), "USART2 写满后先 TC 后 IDLE，CSV 只保留选中流并记录重装后的 NDTR")
+
+    let response = IdleFrame.longResponse
+    try lab.send(response, uart: 1)
+    try lab.advance(milliseconds: 10)
+    let longRX = try lab.serialDMA(1)
+    try check(longRX.frames.first?.bytes == response && longRX.frames.first?.crc == .valid(0x8aa4)
+              && longRX.received == 283 && longRX.remaining == 5 && longRX.wraps == 17,
+              "255 B 响应跨越 16 次循环重装，校验原始帧和 NDTR")
+    try lab.send(response + Data([0, 1]), uart: 1)
+    try lab.send(Data([1,3,0,0,0,2,0xc4,0x0a]), uart: 2)
+    try lab.advance(milliseconds: 10)
+    let overflow = try lab.serialDMA(1)
+    let damaged = try lab.serialDMA(2)
+    let errors = damaged.idleCSV(matching: .mismatch)
+    try check(overflow.frames.first?.crc == .truncated && overflow.frames.first?.bytes.count == 256
+              && overflow.frames.first?.count == 257 && overflow.idleCSV().contains(",truncated,,,"),
+              "超长帧只保留 256 B，不对截断数据计算整帧 CRC")
+    try check(errors.contains(",mismatch,0x0AC4,0x0BC4,01 03 00 00 00 02 C4 0A")
+              && damaged.frames.first?.rejectedRequests == 0 && !errors.contains(",ok,"),
+              "USART2 独立筛选 CRC 错误并导出收到值和计算值")
+    try check(try lab.readRAMWord(0x20000110) == 0x12345678 && lab.readRAMWord(0x20000208) == 0xa5a5a5a5,
+              "长帧与截断帧未破坏两个 SRAM 缓冲区的边界")
 }

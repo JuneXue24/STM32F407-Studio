@@ -10,13 +10,15 @@ public struct IdleFrame: Identifiable, Sendable {
     public let count: Int
     public let interruptEnabled: Bool
     public let bytes: Data
+    public let rejectedRequests: Int?
+    public let crc: IdleCRC
 
     init(_ text: Substring) throws {
         let f = text.split(separator: " ")
-        guard (f.count == 7 || f.count == 8), let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
+        guard (7...9).contains(f.count), let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
               let stream = Int(f[2]), [2,5].contains(stream), let left = Int(f[3]), (0...65535).contains(left),
               let count = Int(f[4]), count >= 0, ["0","1"].contains(f[5]) else { throw LabFailure("IDLE 记录无效。") }
-        if f.count == 8 {
+        if f.count >= 8 {
             guard let last = Int64(f[7]), count == 0 ? last == -1 : (0...stamp).contains(last) else {
                 throw LabFailure("IDLE 末字节时间无效。")
             }
@@ -24,14 +26,22 @@ public struct IdleFrame: Identifiable, Sendable {
         } else {
             lastByteTime = nil
         }
+        if f.count == 9 {
+            guard let refused = Int(f[8]), refused >= 0 else { throw LabFailure("IDLE 拒绝次数无效。") }
+            rejectedRequests = refused
+        } else {
+            rejectedRequests = nil
+        }
         self.id = id
         time = stamp
         self.stream = stream
         remaining = left
         self.count = count
         interruptEnabled = f[5] == "1"
-        bytes = try LineEnding.none.decodeHex(f[6] == "-" ? "" : String(f[6]), maximum: 128)
-        guard bytes.count == min(128,count) else { throw LabFailure("IDLE 数据长度不一致。") }
+        let limit = f.count == 9 ? 256 : 128
+        bytes = try LineEnding.none.decodeHex(f[6] == "-" ? "" : String(f[6]), maximum: limit)
+        guard bytes.count == min(limit, count) else { throw LabFailure("IDLE 数据长度不一致。") }
+        crc = IdleCRC(bytes: bytes, count: count, rejected: rejectedRequests ?? 0)
     }
 
     public static func crc16(_ data: Data) -> UInt16 {
@@ -44,17 +54,22 @@ public struct IdleFrame: Identifiable, Sendable {
     }
 
     public var modbus: String {
-        guard count == bytes.count else { return "仅保留前 128 B，无法核对整帧 CRC。" }
+        if crc == .rejected { return "有 DMA 请求被拒，无法核对整帧 CRC。" }
+        if crc == .truncated { return "仅保留前 \(bytes.count) B，无法核对整帧 CRC。" }
         guard count >= 4 else { return "至少需要地址、功能码和 2 B CRC。" }
-        let checksum = Self.crc16(Data(bytes.dropLast(2)))
-        let tail = UInt16(bytes[count-2]) | UInt16(bytes[count-1]) << 8
         let code = bytes[1]
         let name: [UInt8:String] = [1:"读线圈",2:"读离散输入",3:"读保持寄存器",4:"读输入寄存器",
                                     5:"写单个线圈",6:"写单个寄存器",15:"写多个线圈",16:"写多个寄存器"]
         var output = String(format: "站号 %d · 功能码 %02X", Int(bytes[0]), Int(code))
         if code & 128 != 0, count == 5 { output += String(format: " · 异常码 %02X", Int(bytes[2])) }
         else if let label = name[code] { output += " · " + label }
-        output += checksum == tail ? " · CRC 正确" : String(format: " · CRC 错误，计算值 %04X", Int(checksum))
+        switch crc {
+        case .valid(let value):
+            output += String(format: " · CRC 正确 0x%04X", Int(value))
+        case .mismatch(let received, let calculated):
+            output += String(format: " · CRC 错误，收到 0x%04X，计算值 0x%04X", Int(received), Int(calculated))
+        default: break
+        }
         return output
     }
 }
@@ -146,6 +161,10 @@ public struct SerialDMAState: Sendable {
             secondBytes = Data()
         }
         frames = try parts.dropFirst().reversed().map(IdleFrame.init)
+        guard frames.allSatisfy({ uart == 1 || $0.stream == 5 }),
+              zip(frames, frames.dropFirst()).allSatisfy({ $0.id > $1.id }) else {
+            throw LabFailure("IDLE 数据流或帧序号无效。")
+        }
     }
 }
 

@@ -410,7 +410,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(pending>0) Log(id,"RX","IDLE",left,0,0);
                 frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+left
                     +" "+pending+" "+((uart.ReadDoubleWord(12)>>4)&1)+" "+
-                    (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1));
+                    (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1)
+                    +" "+(rejected-rejectedAtIdle));
+                rejectedAtIdle = rejected;
                 pending = 0;
                 preview.Clear();
             }
@@ -456,7 +458,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 moved[id]++;
                 lastByteTime = trace.MediaTime();
                 pending++;
-                if(preview.Count<128) preview.Add(machine.SystemBus.ReadByte(target+index));
+                if(preview.Count<256) preview.Add(machine.SystemBus.ReadByte(target+index));
                 if(left>1 && left-1==count/2)
                 {
                     Log(id,"RX","HT",left-1,dr,target+index);
@@ -512,7 +514,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     tags[id]=capacity[id]=nativeOffset[id]=0;
                     moved[id]=wraps[id]=0;
                 }
-                pending=rejected=sequence=0;
+                pending=rejected=rejectedAtIdle=sequence=0;
                 idleSeen=false;
                 frames.Clear();
                 preview.Clear();
@@ -527,7 +529,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly uint dr;
         private readonly uint[] tags=new uint[8], capacity=new uint[8], nativeOffset=new uint[8];
         private readonly long[] moved=new long[8], wraps=new long[8];
-        private long pending, rejected, sequence, lastByteTime;
+        private long pending, rejected, rejectedAtIdle, sequence, lastByteTime;
         private bool idleSeen;
         private readonly Queue<string> frames = new Queue<string>();
         private readonly List<byte> preview = new List<byte>();
