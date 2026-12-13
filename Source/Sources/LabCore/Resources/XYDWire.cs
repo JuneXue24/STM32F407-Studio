@@ -59,13 +59,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(high){
                 if(ack){ackSeen=true;return;}
                 if(reading && addressed){
-                    if(sendDone){if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;outbound=chip.ReadCells(1)[0];}}
+                    if(sendDone){chip.MasterReply(data);if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;outbound=chip.ReadCells(1)[0];}}
                     else bits++;
                     return;
                 }
                 value=(value<<1)|(data?1:0);
                 if(++bits==8){
-                    if(expectAddress){addressed=(value>>1)==0x50;reading=addressed && (value&1)!=0;expectAddress=false;}
+                    if(expectAddress){addressed=chip.AcceptAddress(value>>1);reading=addressed && (value&1)!=0;expectAddress=false;}
                     else if(addressed)packet.Add((byte)value);
                     bits=value=0;ack=true;ackSeen=false;
                 }

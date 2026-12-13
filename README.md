@@ -1,9 +1,10 @@
-# STM32F407 Studio 0.9.6 正式版 · Build 20
+# STM32F407 Studio 0.10.1 开发版 · Build 21
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
-**[下载 v0.9.6 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.sha256) · [历史版 v0.8.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0) · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
+**[稳定版 v0.9.6 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.sha256) · [历史版 v0.8.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0) · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
+本分支提供 v0.10.1 开发版，下载请在构建与验证中选择 feature/v0.10.1-storage 的成功构建。打开「板载电路 → EEPROM / NOR / TF」，选择 AT24C02 或 W25Q64 后刷新快照。
 ## 第一次运行
 
 1. 使用 macOS 27 或更高版本，解压后打开 **STM32F407 Studio.app**。运行固件前安装 [Renode 1.17.1](https://github.com/renode/renode/releases/tag/v1.17.1)，必要时在「设置」选择 Renode.app。应用使用本地签名。

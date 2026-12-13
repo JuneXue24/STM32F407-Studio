@@ -1,0 +1,178 @@
+import AppKit
+import SwiftUI
+import LabCore
+
+struct StorageInspector: View {
+    @ObservedObject var model: LabModel
+    let chip: MediaChip
+    @StudioState private var snapshot: StorageSnapshot?
+    @StudioState private var baseline: Data?
+    @StudioState private var address = "00"
+    @StudioState private var pattern = ""
+    @StudioState private var selection = 0
+    @StudioState private var message = ""
+    @StudioState private var showHistory = false
+    @StudioState private var previousQuery = ""
+    private var base: Int { selection & ~255 }
+    private var image: URL { chip.imageURL(in: model.mediaFolder) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if chip == .eeprom {
+                Picker("7 位地址", selection: $model.eepromAddress) {
+                    ForEach(80..<88, id: \.self) { n in Text(String(format: "0x%02X", n)).tag(n) }
+                }.disabled(model.available || model.busy)
+                Toggle("GPIO 模拟 I²C 写忙 5 ms", isOn: $model.eepromDelay)
+                    .disabled(model.available || model.busy)
+                Text("本次应用会话有效。硬件 I²C1 记录事务，不模拟写忙。").font(.caption)
+            }
+            HStack {
+                Button("刷新快照", systemImage: "arrow.clockwise", action: refresh).disabled(model.busy)
+                Button("设为对比基准") { baseline = snapshot?.bytes; message = "后续刷新将与当前快照对比。" }
+                    .disabled(snapshot == nil)
+            }
+            if let snapshot {
+                if !snapshot.state.isEmpty {
+                    Text(chip == .nor ? "SR1 / SR2  " + snapshot.state + " · " + (snapshot.state.hasPrefix("02") ? "WEL 1" : "WEL 0") : "地址指针 0x" + snapshot.state)
+                        .font(.callout.monospaced())
+                }
+                if chip == .nor {
+                    Text("模型即时提交，BUSY、保护位和 SR2 固定为 0。").font(.caption)
+                }
+                Picker("内容", selection: $showHistory) {
+                    Text("存储内容").tag(false)
+                    Text("通信记录 · \(snapshot.events.count)").tag(true)
+                }.pickerStyle(.segmented).labelsHidden()
+                if showHistory { history(snapshot) } else { browser(snapshot) }
+            } else {
+                Text("载入固件或导入镜像后查看数据。").foregroundStyle(.secondary)
+            }
+            if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Button("导入镜像…", action: loadImage)
+                Button("导出镜像…", action: saveImage).disabled(snapshot == nil)
+            }.disabled(model.available || model.busy)
+            Text("停机后可导入或导出原始 BIN。导入前自动备份原镜像。").font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { refresh() }
+        .onChange(of: model.available) { _, _ in
+            snapshot = nil
+            if !model.busy { refresh() }
+        }
+        .onChange(of: model.busy) { _, busy in
+            if !busy && snapshot == nil && model.available && message.isEmpty { message = "点击刷新快照查看本次会话。" }
+        }
+    }
+
+    private func browser(_ snap: StorageSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("0x")
+                TextField("地址", text: $address).frame(width: 84).onSubmit(jump)
+                Button("跳转", action: jump)
+                Spacer()
+                Button("上一页") { select(base - 256) }.disabled(base == 0)
+                Button("下一页") { select(base + 256) }.disabled(base + 256 >= chip.imageSize)
+            }
+            HStack {
+                TextField("十六进制字节，如 EF 40 17", text: $pattern).onSubmit(search)
+                Button("查找下一个", action: search)
+            }
+            Text(chip == .nor ? "页 \(selection / 256) · 扇区 \(selection / 4096) · 64 KiB 块 \(selection / 65536)" :
+                    "8 字节页 \(selection / 8) · 页内偏移 \(selection % 8)")
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("地址     00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F   ASCII").foregroundStyle(.secondary)
+                    ForEach(0..<16, id: \.self) { row in
+                        let start = base + row * 16
+                        Text(line(snap.bytes, start))
+                    }
+                }.font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+            }
+            Text("蓝底为当前地址，橙色为相对基准变化的字节。").font(.caption)
+        }
+    }
+
+    private func line(_ data: Data, _ start: Int) -> AttributedString {
+        var row = AttributedString(String(format: "%06X   ", start))
+        var ascii = ""
+        for i in start..<(start + 16) {
+            let byte = data[i]
+            var part = AttributedString(String(format: "%02X", byte))
+            if let baseline, byte != baseline[i] { part.foregroundColor = Color.orange }
+            if i == selection { part.backgroundColor = Color.blue.opacity(0.4) }
+            row += part
+            row += AttributedString(i % 8 == 7 ? "  " : " ")
+            ascii.append((32...126).contains(byte) ? Character(UnicodeScalar(byte)) : ".")
+        }
+        return row + AttributedString(ascii)
+    }
+
+    private func history(_ snap: StorageSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("最近 32 条 · 新记录在前 · 每条最多显示前 12 字节").font(.caption)
+            if snap.events.isEmpty { Text("尚无通信记录，运行固件后刷新。") }
+            ForEach(snap.events.indices, id: \.self) { i in
+                Divider()
+                Text(StorageSnapshot.describe(snap.events[i], chip: chip)).font(.caption.monospaced()).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func select(_ n: Int) {
+        selection = n
+        address = String(format: "%06X", n)
+        message = ""
+    }
+
+    private func jump() {
+        let raw = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let n = Int(raw.hasPrefix("0x") ? String(raw.dropFirst(2)) : raw, radix: 16),
+              (0..<chip.imageSize).contains(n) else { message = "地址无效或超出芯片容量。"; return }
+        previousQuery = ""
+        select(n)
+    }
+
+    private func search() {
+        do {
+            let hit = try snapshot?.find(pattern, after: previousQuery == pattern ? selection : -1)
+            previousQuery = pattern
+            if let hit { select(hit) } else { message = "整片镜像中未找到匹配数据。" }
+        } catch { model.report(error) }
+    }
+
+    private func display(_ snap: StorageSnapshot) {
+        if baseline == nil { baseline = snap.bytes }
+        snapshot = snap
+        previousQuery = ""
+        message = "快照更新于 " + Date().formatted(date: .omitted, time: .standard)
+    }
+
+    private func refresh() {
+        if model.available {
+            model.boardAction({ try $0.storageSnapshot(chip) }, done: display)
+        } else if !model.busy {
+            do {
+                guard FileManager.default.fileExists(atPath: image.path) else { snapshot = nil; return }
+                display(StorageSnapshot(bytes: try chip.readImage(image)))
+            } catch { snapshot = nil; model.report(error) }
+        }
+    }
+
+    private func loadImage() {
+        let panel = NSOpenPanel()
+        guard panel.runModal() == .OK, let url = panel.url, !model.available, !model.busy else { return }
+        do {
+            try chip.importImage(url, into: model.mediaFolder)
+            refresh()
+        } catch { model.report(error) }
+    }
+
+    private func saveImage() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = chip.rawValue + ".bin"
+        guard panel.runModal() == .OK, let url = panel.url, !model.available, !model.busy else { return }
+        do { try chip.readImage(image).write(to: url, options: .atomic) }
+        catch { model.report(error) }
+    }
+}

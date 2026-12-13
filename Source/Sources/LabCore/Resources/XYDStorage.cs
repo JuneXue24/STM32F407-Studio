@@ -11,6 +11,18 @@ namespace Antmicro.Renode.Peripherals.Lab
     {
         protected readonly byte[] cells;
         private string path;
+        public XYDTrace Trace { get; set; }
+        protected long Clock => Trace == null ? 0 : Trace.MediaTime();
+        private readonly Queue<string> journal = new Queue<string>();
+        protected void Record(string detail)
+        {
+            if(journal.Count == 32) journal.Dequeue();
+            journal.Enqueue(Clock + ":" + detail);
+        }
+        protected string History(string state) => "MEDIA_" + state + "|" + string.Join("|", journal);
+        protected static string Hex(byte[] data) => Convert.ToHexString(data,0,Math.Min(12,data.Length)) + (data.Length>12 ? "..." : "");
+        protected void ClearHistory() { journal.Clear(); }
+
         protected XYDMedia(int size) { cells = new byte[size]; Array.Fill(cells,(byte)0xff); }
         public void UseFile(string file)
         {
@@ -39,14 +51,25 @@ namespace Antmicro.Renode.Peripherals.Lab
     public sealed class XYDEeprom : XYDMedia, II2CPeripheral
     {
         public XYDEeprom() : base(256) {}
-        public XYDTrace Trace { get; set; }
+        public int DeviceAddress { get; set; } = 0x50;
+        public bool WriteDelay { get; set; }
+        private long readyAt;
+        public bool AcceptAddress(int address)
+        {
+            bool ok = address == DeviceAddress && Clock >= readyAt;
+            Record("GPIO " + address.ToString("X2") + (ok ? " ACK" : " NACK"));
+            return ok;
+        }
+        public void MasterReply(bool nack) { Record(nack ? "GPIO MASTER NACK" : "GPIO MASTER ACK"); }
+        public string MediaReport() => History(pointer.ToString("X2") + (Clock < readyAt ? " BUSY" : " READY"));
+
         public void Write(byte[] data)
         {
-            Trace?.Bus(260, 0x100 | (0x50 << 1));
+            Trace?.Bus(260, 0x100 | (DeviceAddress << 1));
             foreach(var value in data) Trace?.Bus(260, value);
-            WriteCells(data);
+            WriteCells(data, false);
         }
-        public void WriteCells(byte[] data)
+        public void WriteCells(byte[] data, bool gpio=true)
         {
             if(data.Length==0) return;
             pointer=data[0];
@@ -56,23 +79,30 @@ namespace Antmicro.Renode.Peripherals.Lab
                 cells[pointer]=data[i];
                 pointer=page | ((pointer+1)&7);
             }
-            if(data.Length>1) Commit(page,8);
+            if(data.Length>1)
+            {
+                Commit(page,8);
+                if(gpio && WriteDelay) readyAt=Clock+5000000;
+            }
+            Record((gpio?"GPIO ":"I2C1 ") + (data.Length==1?"PTR ":"WRITE ") + Hex(data)
+                + (data.Length-1 > 8-(data[0]&7) ? " WRAP" : ""));
         }
         public byte[] Read(int count=1)
         {
-            var result = ReadCells(count);
-            Trace?.Bus(260, 0x100 | (0x50 << 1) | 1);
+            var result = ReadCells(count,false);
+            Trace?.Bus(260, 0x100 | (DeviceAddress << 1) | 1);
             foreach(var value in result) Trace?.Bus(260, 0x200 | value);
             return result;
         }
-        public byte[] ReadCells(int count)
+        public byte[] ReadCells(int count, bool gpio=true)
         {
-            var result=new byte[count];
+            var start=pointer; var result=new byte[count];
             for(int i=0;i<count;i++){ result[i]=cells[pointer]; pointer=(pointer+1)&255; }
+            Record((gpio?"GPIO ":"I2C1 ") + "READ " + start.ToString("X2") + " " + Hex(result));
             return result;
         }
         public void FinishTransmission() {}
-        public void Reset() { pointer=0; }
+        public void Reset() { pointer=0; readyAt=0; ClearHistory(); }
         private int pointer;
     }
 
@@ -80,13 +110,16 @@ namespace Antmicro.Renode.Peripherals.Lab
     public sealed class XYDNor : XYDMedia, ISPIPeripheral, IGPIOReceiver
     {
         public XYDNor() : base(8*1024*1024) {}
-        public XYDTrace Trace { get; set; }
         private bool selected, writeEnabled, asleep;
+        private readonly byte[] tx = new byte[12], rx = new byte[12];
+        private byte sr1 => (byte)(writeEnabled ? 2 : 0);
+        public string MediaReport() => History(sr1.ToString("X2") + " 00 " + (asleep?"SLEEP":"READY"));
         private int command, index, address;
         private readonly List<byte> page=new List<byte>();
         public void OnGPIO(int number,bool level)
         {
             if(number!=0 || selected==!level) return;
+            bool canWrite = writeEnabled && !asleep;
             if(selected && !asleep && writeEnabled)
             {
                 if(command==2 && index>=4 && page.Count>0)
@@ -99,6 +132,18 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(size>0 && index>=4) { int start=address&~(size-1); Array.Fill(cells,(byte)255,start,size); Commit(start,size); writeEnabled=false; }
                 if(command==0x60 || command==0xc7) { Array.Fill(cells,(byte)255); Commit(0,cells.Length); writeEnabled=false; }
             }
+            if(selected && index>0)
+            {
+                int count=Math.Min(index,tx.Length);
+                string note=asleep?" SLEEP":"";
+                if(command==2 || command==0x20 || command==0x52 || command==0xd8 || command==0x60 || command==0xc7)
+                {
+                    if(!canWrite) note+=" BLOCKED";
+                    else if(writeEnabled) note+=" INCOMPLETE";
+                    else if(command==2 && (address&255)+index-4>256) note+=" WRAP";
+                }
+                Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note);
+            }
             if(selected && command==0xb9) asleep=true;
             Trace?.Bus(261, level ? 0x201 : 0x200);
             selected=!level; index=0; address=0; command=-1; page.Clear();
@@ -106,6 +151,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public byte Transmit(byte value)
         {
             var result = Exchange(value);
+            if(selected && index>0 && index<=tx.Length) { tx[index-1]=value; rx[index-1]=result; }
             if(selected) Trace?.Bus(261, (value << 12) | 0x400 | result);
             return result;
         }
@@ -125,7 +171,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             switch(command)
             {
                 case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?(byte)0x17:(byte)0xff;
-                case 0x05: return writeEnabled?(byte)2:(byte)0;
+                case 0x05: return sr1;
                 case 0x35: case 0x15: return 0;
                 case 0xab: return n>=4?(byte)0x16:(byte)0xff;
                 case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:(byte)0x16);
@@ -140,7 +186,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             return 0xff;
         }
         public void FinishTransmission() {}
-        public void Reset(){ selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.
@@ -166,7 +212,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             bank[pointer++&127]=value; return 0;
         }
         public void FinishTransmission(){}
-        public void Reset(){ selected=false; first=true; Array.Clear(bank,0,128); }
+        public void Reset(){ ClearHistory(); selected=false; first=true; Array.Clear(bank,0,128); }
         public void SetRegister(byte n,byte b){ bank[n&127]=b; }
         public byte GetRegister(byte n){ return bank[n&127]; }
         private readonly byte[] bank=new byte[128];

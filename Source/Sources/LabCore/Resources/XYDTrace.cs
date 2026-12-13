@@ -320,6 +320,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public long MediaTime() { return Now(false); }
         private long Now(bool synchronize)
         {
             if(synchronize && !syncing && machine.SystemBus.TryGetCurrentCPU(out ICPU cpu))

@@ -16,6 +16,11 @@ func checkPeripherals(install:RenodeInstallation,firmware:Firmware)throws {
         try expect(try lab.busRegister(spi:false,address:0x20,write:nil)==0x3c,"固件经 I²C2 写入自定义模块")
         try expect(try lab.busRegister(spi:true,address:0x21,write:nil)==0x66,"固件经 SPI2 写入自定义模块")
         try expect(try lab.busRegister(spi:false,address:31,write:42)==42 && lab.busRegister(spi:true,address:32,write:99)==99,"两个模块的面板读写")
+        let nor = try lab.storageSnapshot(.nor)
+        let ee = try lab.storageSnapshot(.eeprom)
+        try expect(nor.bytes.count == 8388608 && nor.bytes[48] == 0xa5 && nor.events.contains { $0.contains("EF4017") }, "NOR 快照和 JEDEC 收发记录")
+        try expect(ee.bytes.count == 256 && ee.bytes[16] == 0x5a && ee.events.contains { $0.contains("WRITE 105A") }, "EEPROM 快照和写入记录")
+        try expect(try lab.storageSnapshot(.nor).events == nor.events, "读取快照不会产生 SPI 事务")
         let frame=try lab.panel(previous:-1)
         if let data=frame.1 {print("TFT frame \(data.count) B  first \(Array(data.prefix(2)))  last \(Array(data.suffix(2)))")}
         try expect(frame.1?.count==240*320*2 && frame.1?.prefix(2)==Data([0x6f,0x07]) && frame.1?.suffix(2)==Data([0xdd,0xff]),"FSMC 固件渲染 RGB565 彩条，经背光输出屏幕")
@@ -44,6 +49,8 @@ func checkPeripherals(install:RenodeInstallation,firmware:Firmware)throws {
         try expect(regs["PC"] != nil && regs["SP"]==0x20020000,"内核调试 PC/SP/LR/R0–R3")
     }
     options.cardSPI=true
+    options.eepromAddress=0x53
+    options.eepromDelay=true
     do{
         let lab=try LabSession(install:install,firmware:firmware,options:options)
         try expect(try lab.inspectMedia(.eeprom,offset:16,count:1)==Data([0x5a]) && lab.inspectMedia(.nor,offset:48,count:1)==Data([0xa5]),"重开会话保留 EEPROM 与 NOR 内容")

@@ -1,0 +1,79 @@
+import Foundation
+
+public extension MediaChip {
+    var imageSize: Int { self == .nor ? 8 * 1024 * 1024 : self == .eeprom ? 256 : 0 }
+    func imageURL(in folder: URL) -> URL {
+        folder.appendingPathComponent(self == .nor ? "nor.bin" : self == .eeprom ? "eeprom.bin" : "tf.img")
+    }
+    func readImage(_ url: URL) throws -> Data {
+        guard imageSize > 0, try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == imageSize else {
+            throw LabFailure("需要恰好 \(imageSize) 字节的 \(rawValue) 原始镜像。")
+        }
+        let data = try Data(contentsOf: url)
+        guard data.count == imageSize else { throw LabFailure("镜像读取不完整。") }
+        return data
+    }
+    func importImage(_ source: URL, into folder: URL) throws {
+        let bytes = try readImage(source)
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = imageURL(in: folder)
+        if fm.fileExists(atPath: destination.path) {
+            try fm.copyItem(at: destination, to: destination.appendingPathExtension(UUID().uuidString + ".bak"))
+        }
+        try bytes.write(to: destination, options: .atomic)
+    }
+}
+
+public struct StorageSnapshot {
+    public let bytes: Data
+    public let state: String
+    public let events: [String]
+
+    public init(bytes: Data, report: String = "") {
+        self.bytes = bytes
+        let fields = report.split(separator: "|")
+        state = fields.first.map(String.init) ?? ""
+        events = fields.dropFirst().reversed().map { String($0) }
+    }
+
+    public func find(_ input: String, after: Int) throws -> Int? {
+        let hex = input.filter { !$0.isWhitespace }
+        guard !hex.isEmpty, hex.count <= 512, hex.count.isMultiple(of: 2), hex.allSatisfy({ $0.isHexDigit }) else {
+            throw LabFailure("输入 1–256 个完整十六进制字节，如 EF 40 17。")
+        }
+        let pattern = try LineEnding.none.decodeHex(hex, maximum: 256)
+        let start = after >= bytes.count ? bytes.count : max(0, after + 1)
+        return bytes.range(of: pattern, in: start..<bytes.count)?.lowerBound ?? bytes.range(of: pattern)?.lowerBound
+    }
+
+    public static func describe(_ event: String, chip: MediaChip) -> String {
+        let parts = event.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return event }
+        let time = String(parts[0]) + " ns  "
+        let fields = parts[1].split(separator: " ")
+        if chip == .eeprom {
+            return time + parts[1].replacingOccurrences(of: "WRAP", with: "页内回绕")
+                .replacingOccurrences(of: "WRITE ", with: "写 地址+数据 ")
+                .replacingOccurrences(of: "READ ", with: "读 地址及数据 ")
+                .replacingOccurrences(of: "PTR ", with: "设置指针 ")
+        }
+        guard fields.count >= 3 else { return event }
+        let names = ["9F":"JEDEC ID","06":"写使能","04":"写禁止","05":"读 SR1","35":"读 SR2","15":"读 SR3",
+                     "02":"页编程","03":"读取","0B":"快速读取","20":"扇区擦除","52":"32 KiB 擦除","D8":"64 KiB 擦除",
+                     "C7":"整片擦除","60":"整片擦除","B9":"休眠","AB":"唤醒","90":"厂商 ID"]
+        let op = String(fields[0].prefix(2))
+        let note = fields.dropFirst(3).joined(separator: " ").replacingOccurrences(of: "WRAP", with: "页内回绕")
+            .replacingOccurrences(of: "BLOCKED", with: "写入被拒绝").replacingOccurrences(of: "INCOMPLETE", with: "指令不完整")
+        return time + "0x\(op) \(names[op] ?? "未建模") · \(fields[2]) B \(note)\nTX \(fields[0])  RX \(fields[1])"
+    }
+}
+
+public extension LabSession {
+    func storageSnapshot(_ chip: MediaChip) throws -> StorageSnapshot {
+        guard chip != .card else { throw LabFailure("请选择 EEPROM 或 NOR。") }
+        let bytes = try chip.readImage(chip.imageURL(in: directory).resolvingSymlinksInPath())
+        let report = try tagged("\(chip.peripheral) MediaReport", "MEDIA_")
+        return StorageSnapshot(bytes: bytes, report: report)
+    }
+}

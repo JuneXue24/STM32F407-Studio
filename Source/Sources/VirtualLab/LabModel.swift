@@ -90,6 +90,8 @@ final class LabModel: ObservableObject {
     @Published var battery = true
     @Published var cardInserted = true
     @Published var cardSPI = false
+    @Published var eepromAddress = 0x50
+    @Published var eepromDelay = false
     @Published var moduleFocus=0
     @Published var circuitFocus=0
     @Published var instrumentFocus = 0

@@ -96,3 +96,6 @@ BoardDock 的杜邦线模式复用 ModuleSpec.assignments 和 P1/P2 的投影，
 ## 0.9.6 Build 20
 
 TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点标注。FrameBrowser 在冻结后定位选中条目。验收覆盖 SPI 四种模式、位序与片选、I²C 重复起始和 NACK、Renode 采样时间及签名应用的游标定位。
+
+## v0.10.1 Build 21
+StorageInspector 通过 LabWorker 读取会话落盘镜像与只读 MediaReport。不得以发起实际 SPI 或 I²C 读取的方式刷新面板。TF 卡继续使用原路径。XYDStorage 保留最近 32 条记录，GPIO 应答与硬件事务分开标识。更改地址时只修改当前会话 REPL。

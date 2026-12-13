@@ -103,7 +103,7 @@ struct StoragePanel:View {
     @StudioState var dump=""
     var body:some View{VStack(alignment:.leading,spacing:12){
         Picker("器件",selection:$chip){ForEach(MediaChip.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.segmented).onChange(of:chip){_,_ in dump="";offset="00"}
-        if chip == .eeprom{Text("256 B · I²C1 / 0x50 · SCL PB6 / SDA PB7").monospaced()}
+        if chip == .eeprom{Text("256 B · I²C1 · SCL PB6 / SDA PB7").monospaced()}
         if chip == .nor{Text("8 MiB · SPI1 · /CS PB14 · SCK PA5 / MISO PA6 / MOSI PA7").monospaced()}
         if chip == .card{
             Text("SDIO · CMD PD2 / CLK PC12 / D0–D3 PC8–PC11").monospaced()
@@ -113,11 +113,13 @@ struct StoragePanel:View {
             HStack{Button("导入卡镜像…"){model.cardFile(export:false)};Button("导出卡镜像…"){model.cardFile(export:true)}}.disabled(model.available || model.busy)
             Text("首次运行创建 32 MiB FAT16 卡。更换介质请先停止仿真。").font(.caption).foregroundStyle(.secondary)
         }
+        if chip != .card { StorageInspector(model: model, chip: chip).id(chip).id(model.mediaFolder) } else {
         Divider();HStack{Text("偏移  0x");TextField("00",text:$offset).frame(width:85);Button("读取 16 字节"){
             guard let n=Int(offset,radix:16) else{model.report(LabFailure("请输入十六进制偏移。"));return}
             model.boardAction({try $0.inspectMedia(chip,offset:n,count:16)}){d in dump=d.map{String(format:"%02X",$0)}.joined(separator:" ")}
         }.disabled(!model.available || model.busy)}
         Text(dump.isEmpty ? "载入固件后可读取介质内容。":dump).font(.callout.monospaced()).textSelection(.enabled)
+        }
     }}
 }
 struct LCDPanel:View {

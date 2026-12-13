@@ -12,6 +12,8 @@ extension LabModel {
     }
     var options: BoardOptions {
         var v = BoardOptions()
+        v.eepromAddress = eepromAddress
+        v.eepromDelay = eepromDelay
         v.storage = mediaFolder; v.boot = boot; v.battery = battery; v.inserted = cardInserted; v.rom = romURL; v.cardSPI=cardSPI
         v.i2cAddress = modules.first(where:{$0.kind == .i2c && $0.enabled})?.address
         v.spiModule = modules.contains(where:{$0.kind == .spi && $0.enabled})
