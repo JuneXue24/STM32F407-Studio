@@ -132,6 +132,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(size>0 && index>=4) { int start=address&~(size-1); Array.Fill(cells,(byte)255,start,size); Commit(start,size); writeEnabled=false; }
                 if(command==0x60 || command==0xc7) { Array.Fill(cells,(byte)255); Commit(0,cells.Length); writeEnabled=false; }
             }
+            Trace?.Bus(261, level ? 0x201 : 0x200);
             if(selected && index>0)
             {
                 int count=Math.Min(index,tx.Length);
@@ -145,7 +146,6 @@ namespace Antmicro.Renode.Peripherals.Lab
                 Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note);
             }
             if(selected && command==0xb9) asleep=true;
-            Trace?.Bus(261, level ? 0x201 : 0x200);
             selected=!level; index=0; address=0; command=-1; page.Clear();
         }
         public byte Transmit(byte value)

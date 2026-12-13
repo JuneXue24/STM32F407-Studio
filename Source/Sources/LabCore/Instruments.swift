@@ -37,7 +37,7 @@ public struct TraceSource: Hashable, Identifiable, Sendable {
 
     public static let buses = [
         "USART1 TX", "USART1 RX", "USART2 TX", "USART2 RX",
-        "I²C1 · AT24C02 0x50", "SPI1 · W25Q64"
+        "I²C1 · AT24C02", "SPI1 · W25Q64"
     ].enumerated().map { Self(id: 256 + $0.offset, name: $0.element, origin: .captured) }
 
     public func busLabel(_ value: Int32) -> String {

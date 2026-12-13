@@ -115,8 +115,23 @@ struct StorageInspector: View {
             ForEach(snap.events.indices, id: \.self) { i in
                 Divider()
                 Text(StorageSnapshot.describe(snap.events[i], chip: chip)).font(.caption.monospaced()).textSelection(.enabled)
+                if chip == .nor {
+                    Button("定位 SPI 波形") { locate(snap.events[i]) }.buttonStyle(.link)
+                }
             }
         }
+    }
+
+    private func locate(_ event: String) {
+        let scope = model.instruments
+        guard !scope.collecting, !scope.busy, let shot = scope.frozen, shot.face == .logic,
+              let item = StorageSnapshot.spiInterval(event, in: shot.frame) else {
+            model.report(LabFailure("未匹配到完整事务。请在逻辑分析仪添加 SPI1 · W25Q64 探针，采集并停止后选择对应记录。"))
+            return
+        }
+        scope.recall(shot)
+        scope.inspectFrame(item)
+        model.select(.instruments)
     }
 
     private func select(_ n: Int) {
