@@ -39,7 +39,27 @@ final class LabModel: ObservableObject {
     }
 
     @Published var state = State.empty
-    @Published var firmware: Firmware?
+    @Published var firmware: Firmware? {
+        didSet {
+            if oldValue?.sha256 != firmware?.sha256 {
+                debugBreakpoints.removeAll()
+                debugLines = nil
+                clearCPU()
+            }
+        }
+    }
+    @Published var cpuSnapshot: DebugSnapshot?
+    @Published var previousCPU: DebugSnapshot?
+    @Published var debugNotice = ""
+    @Published var debugBreakpoints: Set<UInt32> = []
+    @Published var debugFocus = 0
+    var debugLines: SourceLines?
+
+    private func clearCPU() {
+        cpuSnapshot = nil
+        previousCPU = nil
+        debugNotice = ""
+    }
     @Published private(set) var snapshot: BoardSnapshot?
     @Published private(set) var history = RegisterHistory()
     var registers: [UInt32: UInt32] { history.values }
@@ -277,6 +297,7 @@ final class LabModel: ObservableObject {
             analogLevels = [:]
             waves = [:]
             snapshot = nil
+            clearCPU()
             history = RegisterHistory()
             syncSound()
             record("已停止。")
@@ -392,7 +413,7 @@ final class LabModel: ObservableObject {
                     let next = try operation(session)
                     return (next, try session.snapshot(), try session.read(capture))
                 }
-                if let next = result.0 { state = next }
+                if let next = result.0 { state = next; cpuSnapshot = nil }
                 accept(result.1)
                 if !result.2.isEmpty { history.record(result.2) }
                 onSuccess?()
@@ -450,7 +471,7 @@ final class LabModel: ObservableObject {
         buzzer.update(playing: !mute && isRunning && snapshot?.buzzer == true)
     }
 
-    private func accept(_ value: BoardSnapshot) {
+    func accept(_ value: BoardSnapshot) {
         snapshot = value
         for (index, data) in value.uart.enumerated() where !data.isEmpty && (index != 0 || bridgeRX) {
             if index == 0 { lastRX=Date() }
@@ -465,6 +486,7 @@ final class LabModel: ObservableObject {
     func clearSnapshots() {
         instruments.clear()
         snapshot = nil
+        clearCPU()
         history = RegisterHistory()
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:];waves=[:]
         frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()

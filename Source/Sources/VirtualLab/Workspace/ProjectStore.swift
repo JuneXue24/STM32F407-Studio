@@ -7,6 +7,7 @@ enum Example: String, CaseIterable {
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
     case dma4 = "ADC1 + DMA2 · Stream4"
     case dma = "ADC1 + DMA2 · 双通道采集"
+    case debugger = "C 固件 · 单步与断点"
     case irq = "NVIC · 嵌套中断"
     case protect = "存储器 · 两种写保护对照"
     case nor = "W25Q64 · 写忙与写保护"
@@ -16,6 +17,7 @@ enum Example: String, CaseIterable {
         switch self {
         case .protect: return ("protect-demo", "digital-probe")
         case .nor: return ("nor-demo", "digital-probe")
+        case .debugger: return ("debug-demo", "digital-probe")
         case .irq: return ("irq-demo", "digital-probe")
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
@@ -217,7 +219,7 @@ extension LabModel {
             var doc = ProjectDocument()
             doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
             doc.firmware = try Firmware(url: image)
-            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
+            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             if item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -227,6 +229,7 @@ extension LabModel {
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
+            if item == .debugger { debugFocus += 1 }
             if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }
             if item == .nor || item == .protect { circuit = .memory; storageChip = .nor }

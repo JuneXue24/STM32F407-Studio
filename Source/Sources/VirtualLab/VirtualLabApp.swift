@@ -82,7 +82,7 @@ private struct Workbench: View {
     @Environment(\.openWindow) private var openWindow
 
     enum Detail: String, CaseIterable, Identifiable {
-        case registers = "寄存器", adc = "ADC/DMA", irq = "中断", clocks = "时钟", firmware = "固件", log = "日志"
+        case debugger = "固件调试", registers = "寄存器", adc = "ADC/DMA", irq = "中断", clocks = "时钟", firmware = "固件", log = "日志"
         var id: String { rawValue }
     }
 
@@ -120,6 +120,7 @@ private struct Workbench: View {
         .navigationSubtitle(model.firmware?.url.lastPathComponent ?? "未导入固件")
         .task { await checkWorkspace(model, open: openWindow) }
         .sheet(isPresented: $model.searching) { ActionSearch(model: model) }
+        .onChange(of: model.debugFocus) { _, _ in detail = .debugger }
         .onChange(of: model.registerFocus) { _, _ in detail = .registers }
         .onChange(of: model.adcFocus) { _, _ in detail = .adc }
         .onChange(of: model.irqFocus) { _, _ in detail = .irq }
@@ -186,16 +187,22 @@ private struct Workbench: View {
         .background(Color.orange.opacity(0.09))
     }
 
+    private var detailPicker: some View {
+        Picker("检查器", selection: $detail) {
+            ForEach(Detail.allCases) { option in Text(option.rawValue).tag(option) }
+        }.labelsHidden()
+    }
+
     private var details: some View {
         VStack(spacing: 0) {
-            Picker("检查器", selection: $detail) {
-                ForEach(Detail.allCases) { option in Text(option.rawValue).tag(option) }
+            ViewThatFits(in: .horizontal) {
+                detailPicker.pickerStyle(.segmented).fixedSize()
+                detailPicker.pickerStyle(.menu)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             .padding(12)
             Divider()
             switch detail {
+            case .debugger: FirmwareDebugPane(model: model)
             case .registers: RegisterPane(model: model)
             case .adc: DiagnosticsPane(model: model, interrupts: false)
             case .irq: DiagnosticsPane(model: model, interrupts: true)

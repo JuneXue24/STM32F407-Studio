@@ -1,0 +1,125 @@
+import Foundation
+
+public struct DebugInstruction: Identifiable, Sendable {
+    public let address: UInt32
+    public let bytes: String
+    public let assembly: String
+    public var id: UInt32 { address }
+
+    public static func decode(_ data: Data, at base: UInt32) -> [DebugInstruction] {
+        let b = Array(data)
+        func half(_ index: Int) -> Int { Int(b[index]) | Int(b[index+1]) << 8 }
+        var result: [DebugInstruction] = []
+        var i = 0
+        while i + 1 < b.count {
+            let op = half(i)
+            let wide = op >= 0xe800
+            if wide && i+3 >= b.count { break }
+            let pc = base &+ UInt32(i)
+            let raw = wide ? String(format: "%04X %04X", op, half(i+2)) : String(format: "%04X", op)
+            let d = (op >> 8) & 7
+            let imm = op & 255
+            let spec: String
+            switch op {
+            case 0xbf00: spec = "nop"
+            case 0x2000...0x3fff:
+                let name = ["movs","cmp","adds","subs"][(op >> 11) & 3]
+                spec = "\(name) r\(d), #\(imm)"
+            case 0x4800...0x4fff:
+                let literal = ((pc &+ 4) & ~3) &+ UInt32(imm * 4)
+                spec = "ldr r\(d), [pc, #\(imm*4)]  → " + hex(literal)
+            case 0x6000...0x8fff:
+                let group = (op - 0x6000) >> 11
+                let name = ["str","ldr","strb","ldrb","strh","ldrh"][group]
+                let offset = ((op >> 6) & 31) * [4,1,2][group / 2]
+                spec = "\(name) r\(op & 7), [r\((op >> 3) & 7), #\(offset)]"
+            case 0x4700...0x47ff where op & 7 == 0:
+                let reg = (op >> 3) & 15
+                spec = (op & 128 == 0 ? "bx " : "blx ") + (reg == 14 ? "lr" : "r\(reg)")
+            case 0xd000...0xddff:
+                let condition = ["eq","ne","cs","cc","mi","pl","vs","vc","hi","ls","ge","lt","gt","le"][(op >> 8) & 15]
+                spec = "b" + condition + " " + hex(pc &+ 4 &+ UInt32(truncatingIfNeeded: (imm < 128 ? imm : imm - 256) * 2))
+            case 0xe000...0xe7ff:
+                let n = op & 2047
+                spec = "b " + hex(pc &+ 4 &+ UInt32(truncatingIfNeeded: (n < 1024 ? n : n-2048)*2))
+            default:
+                if wide && (op & 0xfbf0 == 0xf240 || op & 0xfbf0 == 0xf2c0) && half(i+2) & 0x8000 == 0 {
+                    let tail = half(i+2)
+                    let value = ((op & 15) << 12) | ((op & 1024) << 1) | ((tail & 0x7000) >> 4) | (tail & 255)
+                    spec = (op & 128 == 0 ? "movw" : "movt") + " r\((tail >> 8) & 15), #\(value)"
+                } else { spec = wide ? "未解码 · 32 位" : "未解码 · 16 位" }
+            }
+            result.append(DebugInstruction(address: pc, bytes: raw, assembly: spec))
+            i += wide ? 4 : 2
+        }
+        return result
+    }
+}
+
+public struct DebugSnapshot: Sendable {
+    public let pc: UInt32
+    public let registers: [String:UInt32]
+    public let instructions: [DebugInstruction]
+    public let memory: Data
+    public let base: UInt32
+}
+
+public enum DebugAddress {
+    public static func code(_ address: UInt32) -> Bool {
+        address % 2 == 0 && (Board.flash.contains(address) || Board.sram.contains(address))
+    }
+
+    public static func readable(_ address: UInt32, count: Int) -> Bool {
+        guard count > 0, count <= 256, count % 4 == 0, address % 4 == 0 else { return false }
+        return [Board.sram, Board.ccm, Board.flash].contains {
+            $0.contains(address) && address <= $0.upperBound - UInt32(count)
+        }
+    }
+
+    public static func parse(_ text: String) -> UInt32? {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return UInt32(raw.hasPrefix("0x") ? String(raw.dropFirst(2)) : raw, radix: 16)
+    }
+}
+
+public extension LabSession {
+    func debugMemory(_ address: UInt32, count: Int = 64) throws -> Data {
+        guard !running, DebugAddress.readable(address, count: count) else {
+            throw LabFailure("请暂停并选择 4 字节对齐的 Flash、SRAM 或 CCM 地址，整段须在范围内。")
+        }
+        let words = try readWords((0..<count/4).map { address + UInt32($0*4) })
+        var data = Data()
+        for word in words { withUnsafeBytes(of: word.littleEndian) { data.append(contentsOf: $0) } }
+        return data
+    }
+
+    func debugSnapshot(base: UInt32) throws -> DebugSnapshot {
+        guard !running else { throw LabFailure("请先暂停固件。") }
+        var registers = try debugRegisters()
+        for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
+        guard let current = registers["PC"] else { throw LabFailure("无法读取 PC。") }
+        let pc = current & ~1
+        var lines: [DebugInstruction] = []
+        if DebugAddress.code(pc) {
+            let aligned = pc & ~3
+            let limit = Board.flash.contains(pc) ? Board.flash.upperBound : Board.sram.upperBound
+            let bytes = try debugMemory(aligned, count: min(32, Int(limit - aligned)))
+            lines = DebugInstruction.decode(Data(bytes.dropFirst(Int(pc-aligned))), at: pc)
+        }
+        return DebugSnapshot(pc: pc, registers: registers, instructions: lines,
+                             memory: try debugMemory(base), base: base)
+    }
+
+    // Always leave the CPU paused. A breakpoint on the current PC is stepped over exactly once.
+    func debugSteps(until targets: Set<UInt32>, limit: Int) throws -> (pc: UInt32, steps: Int) {
+        guard !running, (1...128).contains(limit), !targets.isEmpty, targets.allSatisfy(DebugAddress.code) else {
+            throw LabFailure("请先暂停并选择 Flash 或 SRAM 内的偶数指令地址。")
+        }
+        for index in 1...limit {
+            try step()
+            let pc = try valuesFor("sysbus.cpu GetRegister 15", count: 1)[0] & ~1
+            if targets.contains(pc) || index == limit { return (pc, index) }
+        }
+        throw LabFailure("调试步数无效。")
+    }
+}
