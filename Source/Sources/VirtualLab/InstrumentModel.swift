@@ -19,9 +19,21 @@ final class InstrumentModel: ObservableObject {
         let face: Face
     }
 
-    @Published var settings = InstrumentSettings()
+    @Published var inspected: TraceAnnotation?
+    @Published var settings = InstrumentSettings() {
+        didSet {
+            guard inspected != nil else { return }
+            if oldValue.logic != settings.logic || oldValue.decoder != settings.decoder ||
+                oldValue.decoderPins != settings.decoderPins || oldValue.spiMode != settings.spiMode ||
+                oldValue.msb != settings.msb || oldValue.csHigh != settings.csHigh ||
+                oldValue.baud != settings.baud || oldValue.bits != settings.bits ||
+                oldValue.stops != settings.stops || oldValue.parity != settings.parity {
+                inspected = nil
+            }
+        }
+    }
     @Published private(set) var activeConfig: TraceConfig?
-    @Published private(set) var frame: TraceFrame?
+    @Published private(set) var frame: TraceFrame? { didSet { if inspected != nil { inspected = nil } } }
     @Published private(set) var history: [Capture] = []
     @Published private(set) var frozen: Capture?
     @Published var reference: TraceFrame?
@@ -75,6 +87,28 @@ final class InstrumentModel: ObservableObject {
         let width = max(1, full >> scale)
         let left = start + Int64(Double(full - width) * offset)
         return left...(left + width)
+    }
+
+    func inspectFrame(_ item: TraceAnnotation) {
+        guard !collecting, face == .logic, let frame, item.time >= frame.start, item.end <= frame.end else { return }
+        let full = max(1, frame.end - frame.start)
+        let duration = max(0, item.end - item.time)
+        let target = duration > 0 ? duration + max(2, duration / 2) : max(1, full / 16)
+        var zoom = 0
+        while zoom < 12 && full >> (zoom + 1) >= target { zoom += 1 }
+        scale = zoom
+        let width = max(1, full >> zoom)
+        let travel = full - width
+        let left = min(travel, max(0, item.time - frame.start - (width - duration) / 2))
+        offset = Double(left) / Double(max(1, travel))
+        cursorA = cursorPosition(item.time)
+        cursorB = cursorPosition(item.end)
+        inspected = item
+    }
+
+    func cursorPosition(_ time: Int64) -> Double {
+        let window = shownWindow
+        return max(0, min(1, Double(time - window.lowerBound) / Double(window.upperBound - window.lowerBound)))
     }
 
     func snapCursor(_ fraction: Double) -> Double {
@@ -256,5 +290,21 @@ extension InstrumentModel {
             self.retain(final, archive, captured)
             lab.select(.instruments)
         }
+    }
+}
+
+// Isolated display fixture for the signed app's workspace check.
+extension InstrumentModel {
+    static func checkFrameNavigation() -> Bool {
+        let test = InstrumentModel()
+        test.face = .logic
+        test.frame = .displayTestPulse()
+        test.inspectFrame(TraceAnnotation(time: 600, end: 700, text: "byte"))
+        guard test.shownWindow.contains(600), test.shownWindow.contains(700),
+              test.scale == 2, test.cursorA < test.cursorB, test.inspected != nil else { return false }
+        test.settings.spiMode = 2
+        guard test.inspected == nil else { return false }
+        test.inspectFrame(TraceAnnotation(time: 1000, end: 1000, text: "STOP"))
+        return test.shownWindow.upperBound == 1000 && test.cursorA == 1 && test.cursorB == 1
     }
 }

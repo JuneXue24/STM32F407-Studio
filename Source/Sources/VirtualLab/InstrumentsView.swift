@@ -25,6 +25,7 @@ struct InstrumentsView: View {
     private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
     private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
     @State private var showSettings = false
+    @State private var showFrames = false
     @State private var showDecode = false
     @State private var cursor = 0
     @State private var channelSettings = false
@@ -59,6 +60,9 @@ struct InstrumentsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.axis.opacity(0.18)))
 
             navigation.padding(.horizontal, 12).frame(height: 36).studioGlass()
+            if let item = instrument.inspected, instrument.face == .logic {
+                SampleStrip(instrument: instrument, item: item)
+            }
             if expanded && instrument.frame != nil {
                 ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 146)
@@ -295,7 +299,7 @@ struct InstrumentsView: View {
     private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
         TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
                   scope: instrument.face == .scope, styles: instrument.settings.styles, reference: instrument.reference,
-                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme)
+                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme, inspected: instrument.inspected)
     }
 
     private var navigation: some View {
@@ -312,6 +316,16 @@ struct InstrumentsView: View {
                     ForEach([0.2, 0.5, 1, 2, 5], id: \.self) { Text("\($0, specifier: "%g") V/div").tag($0) }
                 }.labelsHidden().fixedSize()
             } else {
+                Button("帧列表") { showFrames = true }
+                    .disabled(instrument.frame == nil || instrument.collecting || instrument.busy)
+                    .help("停止采集后可搜索和定位字节")
+                    .popover(isPresented: $showFrames) {
+                        FrameBrowser(items: annotations, start: instrument.frame?.start ?? 0,
+                                     omitted: instrument.frame?.omitted ?? 0) { item in
+                            instrument.inspectFrame(item)
+                            showFrames = false
+                        }
+                    }
                 Button("协议解码") { showDecode.toggle() }
                     .popover(isPresented: $showDecode) { decodeSettings.padding(14).frame(width: 320) }
             }
@@ -431,6 +445,7 @@ struct InstrumentsView: View {
                 }
                 Stepper("停止位 \(instrument.settings.stops)", value: $instrument.settings.stops, in: 1...2)
             case .i2c:
+                Text("SCL 上升沿读取 SDA，第 9 位低电平为 ACK。").font(.caption)
                 decoderPicker("SCL", 0, fallback: "PB6")
                 decoderPicker("SDA", 1, fallback: "PB7")
             case .spi:
@@ -441,6 +456,9 @@ struct InstrumentsView: View {
                 Picker("SPI 模式", selection: $instrument.settings.spiMode) {
                     ForEach(0..<4, id: \.self) { Text("\($0)").tag($0) }
                 }
+                let mode = instrument.settings.spiMode
+                Text("CPOL \(mode / 2) · CPHA \(mode % 2) · \(mode == 0 || mode == 3 ? "上升沿" : "下降沿")采样")
+                    .font(.caption)
                 Toggle("MSB first", isOn: $instrument.settings.msb)
                 Toggle("CS 高有效", isOn: $instrument.settings.csHigh)
             }
@@ -468,6 +486,7 @@ struct InstrumentsView: View {
             let selection = instrument.settings.decoderPins[index] ?? .gpio(Pin(fallback)!)
             return active.contains(selection) ? selection : nil
         }
+        guard frame.omitted == 0 else { return result }
         switch Decoder(rawValue: instrument.settings.decoder) ?? .uart {
         case .uart:
             if let signal = pin(0, "PA9") {

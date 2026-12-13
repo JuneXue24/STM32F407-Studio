@@ -61,6 +61,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         } catch { check(false, item.rawValue + " " + error.localizedDescription) }
     }
     check(true, "内置实验固件、接线和预设")
+    check(InstrumentModel.checkFrameNavigation(), "帧列表缩放、游标定位和模式切换")
     for palette in WaveTheme.allCases {
         check(checkPlot(palette, scope: true), "示波器像素 " + palette.rawValue)
         check(checkPlot(palette, scope: false), "逻辑分析仪像素 " + palette.rawValue)

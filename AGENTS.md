@@ -92,3 +92,7 @@ BoardDock 的杜邦线模式复用 ModuleSpec.assignments 和 P1/P2 的投影，
 ## 0.9.5 Build 19
 
 杜邦线常驻顶部工具栏，状态栏使用 Info.plist 的版本与构建号。RegisterHistory 按地址保留变化，额外轮询只读当前跟踪的 Register.all 条目。WorkspaceCheck 验证 PD12、PB10 定位和离开页面停止跟踪。
+
+## 0.9.6 Build 20
+
+TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点标注。FrameBrowser 在冻结后定位选中条目。验收覆盖 SPI 四种模式、位序与片选、I²C 重复起始和 NACK、Renode 采样时间及签名应用的游标定位。

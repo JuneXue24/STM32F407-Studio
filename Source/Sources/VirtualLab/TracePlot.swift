@@ -12,6 +12,7 @@ struct TracePlot: View {
     let annotations: [TraceAnnotation]
 
     let theme: WaveTheme
+    var inspected: TraceAnnotation? = nil
 
     var body: some View {
         Canvas { context, size in
@@ -50,6 +51,20 @@ struct TracePlot: View {
                              color: ink.opacity(0.35), analog: source.isAnalog, x: { x($0 + shift) }, shift: shift)
                 }
                 drawWave(signal, in: clipped, baseline: baseline, high: high, color: ink, analog: source.isAnalog, x: x)
+            }
+            if !scope, let item = inspected {
+                var last = plot.minX - 30
+                for sample in item.samples where window.contains(sample.time) {
+                    let px = x(sample.time)
+                    rule(clipped, CGPoint(x: px, y: plot.minY), CGPoint(x: px, y: plot.maxY),
+                         color: theme.annotation.opacity(0.46))
+                    if px - last >= 30 {
+                        let label = Text(sample.label).font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(theme.annotation)
+                        context.draw(label, at: CGPoint(x: px, y: plot.minY + 8))
+                        last = px
+                    }
+                }
             }
             for (index, fraction) in cursors.enumerated() {
                 let px = plot.minX + plot.width * CGFloat(fraction)

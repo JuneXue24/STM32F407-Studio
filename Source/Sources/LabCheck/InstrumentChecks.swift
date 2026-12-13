@@ -202,6 +202,12 @@ private func checkDecoders(_ lab: LabSession) throws {
     try lab.stopTrace()
     let frame = try requireFrame(lab)
     try check(TraceDecoder.uart(frame.series(source(txPin)), baud: 1000).map(\.text) == ["0x55"], "UART 按位采集解码 0x55")
+    let ack = TraceDecoder.i2c(frame, scl: source(scl), sda: source(sda)).first { !$0.samples.isEmpty }
+    try check(ack?.samples.count == 9 && ack?.samples.last?.label == "ACK", "I²C 实采第九个时钟应答")
+    let spiByte = TraceDecoder.spi(frame, sck: source(scl), mosi: source(mosi), miso: source(miso),
+                                   cs: source(cs), mode: 0, msbFirst: true, activeHigh: false).first
+    try check(spiByte?.samples.count == 8 && spiByte?.samples.first?.label == "1/1" &&
+              spiByte?.samples.last?.time == spiByte?.end, "SPI 实采八个双向采样点")
     try check(TraceDecoder.i2c(frame, scl: source(scl), sda: source(sda)).map(\.text).prefix(3) ==
               ["START", "0x50 W ACK", "STOP"], "I²C 软件边沿解码 START、0x50 W ACK、STOP")
     try check(TraceDecoder.spi(frame, sck: source(scl), mosi: source(mosi), miso: source(miso), cs: source(cs),

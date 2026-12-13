@@ -1,15 +1,29 @@
 import Foundation
 
+public struct BitSample: Sendable {
+    public let time: Int64
+    public let first: Int32
+    public let second: Int32?
+    public let bit: Int?
+    public var label: String {
+        if let second { return "\(first)/\(second)" }
+        if bit == nil { return first == 0 ? "ACK" : "NACK" }
+        return String(first)
+    }
+}
+
 public struct TraceAnnotation: Identifiable, Sendable {
     public let time: Int64
     public let end: Int64
     public let text: String
+    public let samples: [BitSample]
     public var id: String { "\(time)-\(end)-\(text)" }
 
-    public init(time: Int64, end: Int64, text: String) {
+    public init(time: Int64, end: Int64, text: String, samples: [BitSample] = []) {
         self.time = time
         self.end = end
         self.text = text
+        self.samples = samples
     }
 }
 
@@ -55,6 +69,7 @@ public enum TraceDecoder {
         var active = false
         var address = false
         var start: Int64 = 0
+        var samples = [BitSample]()
         var bits = 0
         var value = 0
         var annotations: [TraceAnnotation] = []
@@ -75,13 +90,15 @@ public enum TraceDecoder {
                 }
             } else if event.source == scl.id {
                 defer { clock = event.value }
-                guard clock == 0, event.value == 1, active, data != Int32.min else { continue }
-                if bits == 0 { start = event.time }
+                guard clock == 0, event.value == 1, active else { continue }
+                guard data == 0 || data == 1 else { active = false; continue }
+                if bits == 0 { start = event.time; samples.removeAll(keepingCapacity: true) }
+                samples.append(BitSample(time: event.time, first: data, second: nil, bit: bits == 8 ? nil : 7 - bits))
                 if bits == 8 {
                     let byte = address
                         ? String(format: "0x%02X %@", value >> 1, value & 1 == 1 ? "R" : "W")
                         : String(format: "0x%02X", value)
-                    annotations.append(TraceAnnotation(time: start, end: event.time, text: byte + (data == 0 ? " ACK" : " NACK")))
+                    annotations.append(TraceAnnotation(time: start, end: event.time, text: byte + (data == 0 ? " ACK" : " NACK"), samples: samples))
                     address = false
                     bits = 0
                     value = 0
@@ -105,6 +122,7 @@ public enum TraceDecoder {
         var tx = frame.initial[mosi.id]
         var rx = frame.initial[miso.id]
         var selected = frame.initial[cs.id] == select
+        var samples = [BitSample]()
         var bits = 0
         var wordOut = 0
         var wordIn = 0
@@ -119,20 +137,23 @@ public enum TraceDecoder {
             case miso.id: rx = event.value
             case sck.id:
                 defer { clock = event.value }
-                guard selected, clock != sample, event.value == sample,
-                      tx != Int32.min, rx != Int32.min else { continue }
+                guard selected, clock == 1 - sample, event.value == sample else { continue }
+                // Discard the rest of a partial transfer instead of shifting later bits into it.
+                guard (tx == 0 || tx == 1), (rx == 0 || rx == 1) else { selected = false; continue }
                 if bits == 0 {
+                    samples.removeAll(keepingCapacity: true)
                     wordOut = 0
                     wordIn = 0
                     start = event.time
                 }
                 let shift = msbFirst ? 7 - bits : bits
+                samples.append(BitSample(time: event.time, first: tx, second: rx, bit: shift))
                 wordOut |= Int(tx) << shift
                 wordIn |= Int(rx) << shift
                 bits += 1
                 if bits == 8 {
                     let label = String(format: "MOSI %02X  MISO %02X", wordOut, wordIn)
-                    annotations.append(TraceAnnotation(time: start, end: event.time, text: label))
+                    annotations.append(TraceAnnotation(time: start, end: event.time, text: label, samples: samples))
                     bits = 0
                 }
             default: break
