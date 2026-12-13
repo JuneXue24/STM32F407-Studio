@@ -5,19 +5,25 @@ public struct NORProgram {
     public let count: Int
     public let before: Data
     public let after: Data
+    public let payload: Data?
     public var base: Int { address & ~255 }
     public var wraps: Bool { count > 256 - (address & 255) }
     public var changed: [Int] { (0..<256).filter { before[$0] != after[$0] } }
 
     public init?(_ report: String) {
         let fields = report.split(separator: " ")
-        guard fields.count == 4, let start = Int(fields[0], radix: 16),
+        guard (4...5).contains(fields.count), let start = Int(fields[0], radix: 16),
               (0..<MediaChip.nor.imageSize).contains(start), let length = Int(fields[1]), length > 0,
               fields[2].count == 512, fields[3].count == 512,
               let old = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 256),
               let new = try? LineEnding.none.decodeHex(String(fields[3]), maximum: 256) else { return nil }
         address = start
         count = length
+        if fields.count == 5 {
+            guard length <= 256, fields[4].count == length * 2,
+                  let data = try? LineEnding.none.decodeHex(String(fields[4]), maximum: 256) else { return nil }
+            payload = data
+        } else { payload = nil }
         before = old
         after = new
     }
@@ -31,6 +37,7 @@ public struct NORTransaction {
     public let tx: Data
     public let rx: Data
     public let result: String
+    public let gpioMode: Int?
     public var isTransfer: Bool { opcode == 2 || opcode == 3 || opcode == 11 }
     public var header: Int { opcode == 11 ? 5 : 4 }
     public var payloadCount: Int { isTransfer ? max(0,length - header) : 0 }
@@ -63,7 +70,9 @@ public struct NORTransaction {
         rx = received
         length = count
         address = StorageSnapshot.targetAddress(event, chip: .nor)
-        result = fields.dropFirst(4).joined(separator: " ")
+        let mode: Int? = fields.last == "GPIO0" ? 0 : fields.last == "GPIO3" ? 3 : nil
+        gpioMode = mode
+        result = fields.dropFirst(4).dropLast(mode == nil ? 0 : 1).joined(separator: " ")
     }
 
     // Addresses are the requested byte positions. A rejected request never updates the cells.

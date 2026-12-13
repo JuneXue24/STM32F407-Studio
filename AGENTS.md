@@ -124,3 +124,6 @@ ScopeAnalysis 使用同一个 TraceFrame 的窗口，禁用不完整预览的 FF
 
 ## Build 29
 XYDNor 对 02、03、0B 保留头部及最多 256 B 数据，其他命令仍保留前 12 B。LastProgram 只在虚拟计时完成并 Commit 后更新，必须捕获当次地址和长度，不能读取轮询改写后的字段。--pages 使用独立临时介质，首次运行共变化 259 字节。页面窗口只在暂停或停机时读快照。
+
+## Build 30
+XYDNor 由 SPI1 与 GPIO 路径共用。Reply 只准备输出，AcceptByte 只在完整字节后提交一次。EraseReport 对应最后受理的擦除，拒绝请求不能覆盖记录。--erase 在独立介质推进 15 ms 和 20 ms，测试两种 GPIO 空闲电平、BUSY 以及扇区边界。读回与当前镜像比较，编程按提交时的页面校验。

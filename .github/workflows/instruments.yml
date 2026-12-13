@@ -57,6 +57,7 @@ jobs:
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/protect-demo.elf" --protect
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/nor-demo.elf" --nor
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/page-demo.elf" --pages
+          "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/erase-demo.elf" --erase
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/irq-demo.elf" --irq
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/debug-demo.elf" --debugger
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/dma-demo.elf" --dma

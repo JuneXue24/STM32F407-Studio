@@ -11,6 +11,8 @@ struct NORWindow: View {
     @State private var baseline: Data?
     @State private var diff: NORPageDiff?
     @State private var last: NORProgram?
+    @State private var erase: NORErase?
+    @State private var verification: NORVerification?
     @State private var showingWrite = false
     @State private var selection = 0
     @State private var address = "000000"
@@ -35,6 +37,9 @@ struct NORWindow: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             navigation
+                            if let erase {
+                                EraseCard(info: erase, verification: verification, selection: selection, jump: jump)
+                            }
                             comparison
                             if showingWrite, let last {
                                 NORGrid(base: last.base, current: last.after, old: last.before, selection: selection, select: select)
@@ -45,19 +50,19 @@ struct NORWindow: View {
                             }
                         }.padding(.trailing, 12)
                     }.frame(minWidth: 660, idealWidth: 710)
-                    NORLog(transactions: transactions, jump: jump)
+                    NORLog(transactions: transactions, image: snapshot.bytes, jump: jump)
                         .id(refreshed).padding(.leading, 12).frame(minWidth: 330, maxWidth: 590)
                 }
             } else {
                 ContentUnavailableView("等待 W25Q64 快照", systemImage: "memorychip",
-                    description: Text("打开整页实验并载入固件，运行后点击「暂停并刷新」。也可在板载电路中导入 8 MiB 镜像。"))
+                    description: Text("选择「打开实验」并载入固件，运行后点击「暂停并刷新」。也可在板载电路中导入 8 MiB 镜像。"))
             }
         }
         .padding(18).background { StudioBackdrop() }
         .onAppear { request() }
         .onChange(of: model.state) { _, state in
             if state == .loading {
-                transactions = []; last = nil; showingWrite = false
+                transactions = []; last = nil; erase = nil; showingWrite = false
             }
             if state != .running && state != .loading { request() }
         }
@@ -78,10 +83,22 @@ struct NORWindow: View {
                 Button("暂停并刷新") { model.pause() }.buttonStyle(.glassProminent)
             } else {
                 if !model.available {
-                    Button("打开整页实验") { model.example(.pages) }
+                    Menu("打开实验") {
+                        Button("软件 SPI 与扇区擦除") { model.example(.erase) }
+                        Button("整页读写与回绕") { model.example(.pages) }
+                        Button("写忙与写保护") { model.example(.nor) }
+                    }.fixedSize()
                     Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                 } else {
                     Button("运行") { model.run() }.buttonStyle(.glassProminent)
+                    Menu("推进") {
+                        ForEach([1, 5, 15, 20, 50, 250], id: \.self) { ms in
+                            Button("运行 \(ms) ms 后暂停") {
+                                pending = true
+                                model.advanceFirmware(milliseconds: ms)
+                            }
+                        }
+                    }.fixedSize()
                     Button("停止") { model.stop() }
                 }
                 Button("刷新快照", systemImage: "arrow.clockwise", action: request)
@@ -135,6 +152,14 @@ struct NORWindow: View {
             if showingWrite, let last {
                 Text("历史快照 · \(norHex(last.address)) 写入 \(last.count) B · 实际变化 \(last.changed.count) B" + (last.wraps ? " · 页内回绕" : ""))
                     .foregroundStyle(last.wraps ? Color.orange : Studio.accent)
+                if let result = last.verification {
+                    if let first = result.first {
+                        Text("写入请求与提交值有 \(result.failures) B 不同，首处 \(norHex(first))。请检查是否需要先擦除。")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("提交值与发送数据一致 · \(result.checked) B").foregroundStyle(Studio.accent)
+                    }
+                } else { Text("发送数据超过一页，未逐字节校验。") }
             } else {
                 Text("全片相对基准变化 \(diff?.pages.count ?? 0) 页 · \(diff?.byteCount ?? 0) B    首次快照自动设为基准")
                     .foregroundStyle(.secondary)
@@ -174,9 +199,11 @@ struct NORWindow: View {
         if model.available {
             model.boardAction({ session in
                 let snap = try session.storageSnapshot(.nor)
-                return (snap, try session.lastNORProgram(), old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) })
+                let info = try session.norErase()
+                let delta = old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) }
+                return (snap, try session.lastNORProgram(), delta, info, info?.verify(snap.bytes))
             }) { result in
-                update(result.0, result.1, result.2)
+                update(result.0, result.1, result.2, result.3, result.4)
             }
         } else {
             let url = MediaChip.nor.imageURL(in: model.mediaFolder)
@@ -188,7 +215,10 @@ struct NORWindow: View {
         }
     }
 
-    private func update(_ snap: StorageSnapshot, _ program: NORProgram?, _ difference: NORPageDiff?) {
+    private func update(_ snap: StorageSnapshot, _ program: NORProgram?, _ difference: NORPageDiff?,
+                        _ info: NORErase? = nil, _ verified: NORVerification? = nil) {
+        erase = info
+        verification = verified
         if baseline == nil { baseline = snap.bytes }
         snapshot = snap
         last = program
@@ -255,6 +285,7 @@ private struct NORGrid: View {
 
 private struct NORLog: View {
     let transactions: [NORTransaction]
+    let image: Data
     let jump: (Int) -> Void
     @State private var filter = 0
     @State private var expanded: Int?
@@ -265,6 +296,7 @@ private struct NORLog: View {
             switch filter {
             case 1: return t.isTransfer
             case 2: return t.rejected || t.wraps
+            case 3: return t.eraseRange != nil
             default: return true
             }
         }
@@ -272,10 +304,11 @@ private struct NORLog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SPI1 事务 · \(indices.count)").font(.headline)
+            Text("SPI 事务 · \(indices.count)").font(.headline)
             Picker("筛选", selection: $filter) {
                 Text("全部").tag(0)
                 Text("读写").tag(1)
+                Text("擦除").tag(3)
                 Text("拒绝 / 回绕").tag(2)
             }.pickerStyle(.segmented).labelsHidden()
             Text("最近 32 笔，按片选分组。读写最多保留前 256 B 数据。").font(.caption).foregroundStyle(.secondary)
@@ -298,6 +331,7 @@ private struct NORLog: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(t.title).bold()
+                Text(t.gpioMode.map { "GPIO · 模式 \($0)" } ?? "SPI1").font(.caption).foregroundStyle(Studio.accent)
                 Spacer()
                 Text("\(t.timestamp) ns").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -309,6 +343,9 @@ private struct NORLog: View {
                 Spacer()
                 Button(expanded == index ? "收起" : "详情") { expanded = expanded == index ? nil : index }
             }.controlSize(.small)
+            if let span = t.eraseRange {
+                Text("目标 " + norHex(span.lowerBound) + " – " + norHex(span.upperBound-1)).font(.caption.monospaced())
+            }
             if t.rejected {
                 Text(reason(t.result)).foregroundStyle(.red)
             } else if t.wraps, let address = t.address {
@@ -335,6 +372,18 @@ private struct NORLog: View {
             Text("总线 \(t.length) B" + (t.opcode == 11 ? " · 含 1 B 空时钟" : ""))
             Text("TX " + t.tx.prefix(12).map(byteHex).joined(separator: " ") + (t.length > 12 ? " …" : ""))
             Text("RX " + t.rx.prefix(12).map(byteHex).joined(separator: " ") + (t.length > 12 ? " …" : ""))
+            if let report = t.verifyRead(image) {
+                if let first = report.first {
+                    Text("与当前镜像有 \(report.failures) B 不同，首处 \(norHex(first))。读后写入或擦除也会造成差异。")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("读回与当前镜像一致 · \(report.checked) B").foregroundStyle(Studio.accent)
+                }
+            }
+            if t.opcode == 5 && t.rx.count > 1 && !t.rejected {
+                let sr = t.rx[1]
+                Text("首个 SR1 · BUSY \(sr & 1)   WEL \((sr >> 1) & 1)")
+            }
             if !t.payload.isEmpty {
                 Text(t.opcode == 2 ? "发送数据 MOSI" : "返回数据 MISO").foregroundStyle(Studio.accent)
                 Text(dump(t.payload))
@@ -362,8 +411,59 @@ extension NORWindow {
         guard let tx = NORTransaction("500:020001FEAABBCCDD FFFFFFFFFFFFFFFF 8 ACCEPT WRAP") else { return false }
         let view = HStack {
             grid.frame(width: 645)
-            NORLog(transactions: [tx], jump: { _ in }).frame(width: 380)
+            NORLog(transactions: [tx], image: data, jump: { _ in }).frame(width: 380)
         }.frame(height: 640)
         return ImageRenderer(content: view).cgImage != nil
+    }
+}
+
+private struct EraseCard: View {
+    let info: NORErase
+    let verification: NORVerification?
+    let selection: Int
+    let jump: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(info.busy ? "正在擦除 · BUSY" : "最近一次擦除已完成",
+                      systemImage: info.busy ? "clock" : "checkmark.circle")
+                    .foregroundStyle(info.busy ? Color.orange : Studio.accent)
+                Spacer()
+                Text("\(byteHex(info.opcode))h · \(info.range.count / 1024) KiB · 虚拟耗时 \(info.durationUS / 1000) ms")
+            }
+            HStack {
+                if info.range.count != MediaChip.nor.imageSize {
+                    Button("指令地址 " + norHex(info.address)) { jump(info.address) }
+                }
+                Spacer()
+                Button(norHex(info.range.lowerBound)) { jump(info.range.lowerBound) }
+                Text("至")
+                Button(norHex(info.range.upperBound-1)) { jump(info.range.upperBound-1) }
+            }.buttonStyle(.link)
+            HStack(spacing: 3) {
+                ForEach(0..<16, id: \.self) { i in
+                    let n = info.range.count / 16
+                    let first = info.range.lowerBound + n*i
+                    let selected = (first..<(first+n)).contains(selection)
+                    Button { jump(first) } label: {
+                        Text(String(i)).font(.caption.monospaced())
+                            .frame(maxWidth: .infinity, minHeight: 22)
+                            .background(Studio.accent.opacity(selected ? 0.45 : 0.12), in: RoundedRectangle(cornerRadius: 4))
+                    }.buttonStyle(.plain).help(norHex(first) + " – " + norHex(first+n-1))
+                }
+            }
+            Text("每格 \(info.range.count / 16) B · 点击查看对应区域").foregroundStyle(.secondary)
+            if let changed = info.changed, let verification {
+                if let first = verification.first {
+                    Button("已擦除后，当前有 \(verification.failures) B 非 FF · 首处 \(norHex(first))") { jump(first) }
+                        .buttonStyle(.link)
+                } else {
+                    Text("擦除时改变 \(changed) B · 当前 \(verification.checked) B 全部为 FF").foregroundStyle(Studio.accent)
+                }
+            } else {
+                Text("等待写忙结束，镜像仍保留擦除前的数据。").foregroundStyle(.orange)
+            }
+        }.font(.callout).panelCard()
     }
 }

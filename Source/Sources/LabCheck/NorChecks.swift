@@ -74,3 +74,37 @@ func checkPages(install: RenodeInstallation, firmware: Firmware) throws {
     let diff = NORPageDiff(baseline: initial.bytes, current: snap.bytes)
     try check(diff?.pages == [0,1] && diff?.byteCount == 259, "整片对比 2 页 259 B，排除未改变的 FF")
 }
+
+func checkErase(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    try check(try lab.norErase() == nil, "新会话尚未执行擦除")
+    try lab.advance(milliseconds: 15)
+    let early = try lab.storageSnapshot(.nor)
+    let id = try lab.readRAMWord(0x20000000)
+    let events = early.events.compactMap(NORTransaction.init)
+    print("GPIO SPI", hex(id), early.state, early.events, try lab.debugRegisters())
+    try check(id & 0xffffff == 0x1740ef && events.contains { $0.opcode == 0x9f && $0.gpioMode == 0 },
+              "软件 SPI 模式 0 读回 EF 40 17")
+    let first = try lab.readRAMWord(0x20000004)
+    try check(first & 0xffff == 0x3412 && first & 0x10000 != 0, "软件 SPI 模式 3 读回页数据及 BUSY")
+    guard let busy = try lab.norErase() else { throw LabFailure("FAIL 缺少扇区擦除记录") }
+    try check(busy.busy && busy.address == 0x1234 && busy.range == 0x1000..<0x2000 &&
+              busy.durationUS == 20_000 && busy.verify(early.bytes) == nil, "20h 非对齐请求定位 4 KiB 扇区")
+    try check(early.bytes[0x1000] == 0x12 && early.bytes[0x1fff] == 0x34 &&
+              events.contains { $0.gpioMode == 3 && $0.opcode == 6 && $0.result == "BUSY" },
+              "擦除中保留旧镜像并拒绝写使能")
+    try lab.advance(milliseconds: 20)
+    let snap = try lab.storageSnapshot(.nor)
+    guard let done = try lab.norErase(), let result = done.verify(snap.bytes) else {
+        throw LabFailure("FAIL 擦除未完成")
+    }
+    let words = try lab.readRAMWord(0x20000008)
+    try check(try lab.readRAMWord(0x2000000c) == 0x407e && words == 0xa5ffff5a,
+              "软件 SPI 读回相邻扇区边界 5A FF FF A5")
+    try check(done.changed == 2 && result.checked == 4096 && result.failures == 0 &&
+              snap.bytes[0xfff] == 0x5a && snap.bytes[0x2000] == 0xa5, "整扇区校验通过，相邻数据完整")
+    try check(try lab.lastNORProgram()?.verification?.failures == 0, "历史页编程按提交时数据校验")
+    let reads = snap.events.compactMap(NORTransaction.init).compactMap { $0.verifyRead(snap.bytes) }
+    try check(reads.count == 6 && reads.prefix(4).allSatisfy { $0.failures == 0 } &&
+              reads.suffix(2).allSatisfy { $0.failures == 1 }, "区分擦除前后的读回与当前镜像差异")
+}

@@ -41,6 +41,10 @@ eeprom: Lab.XYDEeprom @ i2c1 0x50
     Trace: trace
 nor: Lab.XYDNor @ spi1
     Trace: trace
+    Miso -> gpioPortA@6
+gpioPortA:
+    5 -> nor@1
+    7 -> nor@2
 gpioPortB:
     14 -> nor@0
 

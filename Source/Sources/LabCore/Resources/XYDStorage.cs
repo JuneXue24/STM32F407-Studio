@@ -131,7 +131,12 @@ namespace Antmicro.Renode.Peripherals.Lab
         public bool WPLow { get; set; }
         private byte protection, status2;
         private readonly byte[] tx = new byte[261], rx = new byte[261];
-        private string lastProgram = "NONE";
+        private string lastProgram = "NONE", eraseReport = "NONE";
+        public string EraseReport() => "ERASE_" + eraseReport;
+        public GPIO Miso { get; } = new GPIO();
+        private bool sck, mosi, software, idleHigh;
+        private int bits, incoming;
+        private byte outgoing = 255;
         public string LastProgram() => "PROGRAM_" + lastProgram;
         private byte sr1 => (byte)(protection | (writeEnabled ? 2 : 0) | (pending != null ? 1 : 0));
         private int command, index, address;
@@ -221,49 +226,75 @@ namespace Antmicro.Renode.Peripherals.Lab
                     for(int i=0;i<payload.Length;i++) cells[start | ((offset+i)&255)] &= payload[i];
                     Commit(start,256);
                     lastProgram = (start + offset).ToString("X6") + " " + requested + " " +
-                        before + " " + Convert.ToHexString(cells,start,256);
+                        before + " " + Convert.ToHexString(cells,start,256) +
+                        (requested <= 256 ? " " + Convert.ToHexString(payload) : "");
                 });
                 return offset + index - 4 > 256 ? " ACCEPT WRAP" : " ACCEPT";
             }
-            Begin(size == 4096 ? 20000UL : size == cells.Length ? 200000UL : 60000UL, () => {
+            ulong delay = size == 4096 ? 20000UL : size == cells.Length ? 200000UL : 60000UL;
+            string details = command.ToString("X2") + " " + address.ToString("X6") + " " + delay;
+            eraseReport = "BUSY " + details;
+            Begin(delay, () => {
+                int changed = 0;
+                for(int i=start; i<start+size; i++) if(cells[i]!=255) changed++;
                 Array.Fill(cells,(byte)255,start,size);
                 Commit(start,size);
+                eraseReport = "DONE " + details + " " + changed;
             });
             return " ACCEPT";
         }
 
         public void OnGPIO(int number,bool level)
         {
+            if(number==2) { mosi=level; return; }
+            if(number==1)
+            {
+                if(sck==level) return;
+                sck=level;
+                if(!selected) return;
+                // Modes 0 and 3: sample MSB first on rising edges, drive on falling edges.
+                if(!level)
+                {
+                    if(bits==0) outgoing=Reply(index);
+                    Miso.Set((outgoing & (128 >> bits))!=0);
+                    return;
+                }
+                if(!software && bits==0 && index==0) Miso.Set(true);
+                software=true;
+                incoming=(incoming<<1)|(mosi ? 1 : 0);
+                if(++bits==8)
+                {
+                    AcceptByte((byte)incoming, outgoing);
+                    bits=0; incoming=0;
+                }
+                return;
+            }
             if(number!=0 || selected==!level) return;
             Trace?.Bus(261, level ? 0x201 : 0x200);
             if(selected && index>0)
             {
                 int capacity = command == 0x0b ? 261 : command == 2 || command == 3 ? 260 : 12;
                 int count=Math.Min(index,capacity);
-                var note = FinishCommand();
-                Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note, Trace?.LastSpiTime ?? -1);
+                var note = bits==0 ? FinishCommand() : " INCOMPLETE";
+                var path = software ? (idleHigh ? " GPIO3" : " GPIO0") : "";
+                Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note + path, Trace?.LastSpiTime ?? -1);
             }
             selected=!level; index=0; address=0; command=-1; rejectedBusy=false; page.Clear();
+            bits=incoming=0; outgoing=255; idleHigh=sck; software=false;
         }
+
         public byte Transmit(byte value)
         {
-            var result = Exchange(value);
-            if(selected && index>0 && index<=tx.Length) { tx[index-1]=value; rx[index-1]=result; }
-            if(selected) Trace?.Bus(261, (value << 12) | 0x400 | result);
+            if(!selected) return 0xff;
+            byte result=Reply(index);
+            AcceptByte(value, result);
             return result;
         }
-        private byte Exchange(byte value)
+
+        // Preparing MISO must not advance the address or alter status.
+        private byte Reply(int n)
         {
-            if(!selected) return 0xff;
-            int n=index++;
-            if(n==0)
-            {
-                command=value;
-                rejectedBusy = pending != null && command != 5 && command != 0x35 && command != 0x15;
-                if(!rejectedBusy && command==0xab) asleep=false;
-                return 0xff;
-            }
-            if(asleep || rejectedBusy) return 0xff;
+            if(n==0 || asleep || rejectedBusy) return 0xff;
             switch(command)
             {
                 case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?(byte)0x17:(byte)0xff;
@@ -272,18 +303,32 @@ namespace Antmicro.Renode.Peripherals.Lab
                 case 0x15: return 0;
                 case 0xab: return n>=4?(byte)0x16:(byte)0xff;
                 case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:(byte)0x16);
+                case 3: return n>=4 ? cells[address] : (byte)255;
+                case 0x0b: return n>=5 ? cells[address] : (byte)255;
+                default: return 0xff;
             }
-            if(n<=3){ address=((address<<8)|value)&(cells.Length-1); return 0xff; }
-            if(command==3 || (command==0x0b && n>4))
+        }
+
+        private void AcceptByte(byte value, byte result)
+        {
+            int n=index++;
+            if(n<tx.Length) { tx[n]=value; rx[n]=result; }
+            Trace?.Bus(261, (value << 12) | 0x400 | result);
+            if(n==0)
             {
-                byte v=cells[address]; address=(address+1)&(cells.Length-1); return v;
+                command=value;
+                rejectedBusy = pending != null && command != 5 && command != 0x35 && command != 0x15;
+                if(!rejectedBusy && command==0xab) asleep=false;
+                return;
             }
+            if(asleep || rejectedBusy) return;
+            if(n<=3){ address=((address<<8)|value)&(cells.Length-1); return; }
+            if(command==3 || (command==0x0b && n>4)) address=(address+1)&(cells.Length-1);
             if(command==2 && writeEnabled && page.Count<256) page.Add(value);
             else if(command==2 && writeEnabled) page[(n-4)&255]=value;
-            return 0xff;
         }
         public void FinishTransmission() {}
-        public void Reset(){ lastProgram="NONE"; timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.

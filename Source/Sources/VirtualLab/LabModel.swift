@@ -417,6 +417,14 @@ final class LabModel: ObservableObject {
         perform(onSuccess: nil, capture: group) { _ in nil }
     }
 
+    func advanceFirmware(milliseconds: Int) {
+        guard !isRunning else { return }
+        perform { session in
+            try session.advance(milliseconds: milliseconds)
+            return .paused
+        }
+    }
+
     func dismissError() { errorText = nil }
 
     private func perform(onSuccess: (() -> Void)? = nil, capture: [Register] = [],
