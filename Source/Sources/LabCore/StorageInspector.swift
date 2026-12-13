@@ -6,11 +6,14 @@ public extension MediaChip {
         folder.appendingPathComponent(self == .nor ? "nor.bin" : self == .eeprom ? "eeprom.bin" : "tf.img")
     }
     func readImage(_ url: URL) throws -> Data {
-        guard imageSize > 0, try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == imageSize else {
+        guard imageSize > 0 else { throw LabFailure("请选择 EEPROM 或 NOR。") }
+        // Read from one open descriptor. URL resource values can retain an earlier file size after replacement.
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: imageSize + 1) ?? Data()
+        guard data.count == imageSize else {
             throw LabFailure("需要恰好 \(imageSize) 字节的 \(rawValue) 原始镜像。")
         }
-        let data = try Data(contentsOf: url)
-        guard data.count == imageSize else { throw LabFailure("镜像读取不完整。") }
         return data
     }
     func importImage(_ source: URL, into folder: URL) throws {

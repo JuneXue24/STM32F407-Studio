@@ -25,6 +25,8 @@ final class StorageInspectorTests: XCTestCase {
         let file = chip.imageURL(in: dir)
         try original.write(to: file)
         let input = dir.appendingPathComponent("input.bin")
+        try Data(repeating: 7, count: 257).write(to: input)
+        XCTAssertThrowsError(try chip.importImage(input, into: dir))
         try Data([1]).write(to: input)
         XCTAssertThrowsError(try chip.importImage(input, into: dir))
         XCTAssertEqual(try chip.readImage(file), original)
