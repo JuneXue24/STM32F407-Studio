@@ -71,3 +71,7 @@ BoardDock 的杜邦线模式复用 ModuleSpec.assignments 和 P1/P2 的投影，
 ## 0.9.6 Build 20
 
 TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点标注。FrameBrowser 在冻结后定位选中条目。验收覆盖 SPI 四种模式、位序与片选、I²C 重复起始和 NACK、Renode 采样时间及签名应用的游标定位。
+
+## v0.9.6 正式版 · Build 20
+
+2026-12-13 将开发分支快进合并至 main。应用源码与 [6b52a21 的验证构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49044386989) 相同，21 项 Swift 测试和 181 项检查通过。正式包由 release/v0.9.6 重新构建，经双外观窗口测试、Renode 回归、签名复核及 SHA-256 校验后发布。保留 v0.8.0 供旧系统使用。
