@@ -153,3 +153,9 @@ XYDSerialDMA 的输入 0–7 接原生 DMA IRQ，输入 8 接 USART DMARequest�
 串口帧第八列为末次成功 RX 搬运的仿真时间，空帧填 -1。Swift 仍接受旧七列。IDLE 事件由固件读取 SR 触发，前端保持只读快照。CSV 只导出筛选范围，保持原始采集顺序和全局序号。示例通过固件 SHA-256 识别，允许嵌入工程后重命名。--idle 和 --flow 验证读取时间、NDTR、双缓冲与过滤。
 
 发布时维护根目录 CHANGELOG.md 和对应的 docs/releases/v版本号.md。完整包包含更新日志，发布作业从版本说明文件读取内容。标签或发布分支必须与 Source/VERSION 相符。签名、解压测试和 SHA-256 校验通过后才上传分发包。
+
+## v0.10.4 Build 38
+
+XYDSyscfg.cs 中的 XYDSerialDMA 为每个 USART 保留最近 32 帧。九列帧在末字节时间后附加本次分帧期间的拒绝请求数，记录上限为 256 B。七、八列旧帧按 128 B 上限解码，缺失时间与拒绝计数保持未知。快照只观察固件对 SR 的读取。不得轮询 SR 或 DR 来触发分帧。
+
+IdleCapture.swift 将拒收、截断、过短和 CRC 错误分开处理。SerialDMAWindow 的导出按钮在弹出保存框之前固定快照，串口各自保留序号，CSV 中的流号取自当时的帧。修改字段时同步更新 IdleCaptureTests、LabCheck 的 --idle 和《使用说明》。发布说明见 [v0.10.4](docs/releases/v0.10.4.md)。

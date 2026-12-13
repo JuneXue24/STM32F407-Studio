@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.10.3 Build 37
+# STM32F407 Studio 0.10.4 Build 38
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -62,3 +62,13 @@ contents="Build/STM32F407 Studio.app/Contents"
 "$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/idle-demo.elf" --idle
 "$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/flow-demo.elf" --flow
 ```
+
+## Build 38
+
+复用上方 `--idle` 命令。USART1 先接收 8 B、20 B，再发送 255 B 的读保持寄存器响应。预期共搬运 283 B、回绕 17 次、NDTR 为 5，按接收顺序计算的 CRC-16 为 `0x8AA4`。接着向两路分别发送截断用的 257 B 数据和校验失败的 8 B 数据，检查筛选导出、拒收计数与两个 SRAM 边界哨兵。
+
+```sh
+swift test -c release --filter IdleCaptureTests
+```
+
+[IdleCaptureTests](Tests/LabCoreTests/IdleCaptureTests.swift) 另覆盖旧快照、同时间帧序、数据流切换、满 32 帧的覆盖计数、缺失字段及畸形输入。时间轴事件 CSV 与 IDLE 帧 CSV 分别由 `DMAFlow` 和 `SerialDMAState` 生成。

@@ -136,3 +136,11 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 新增 IDLE 时间对照、按流导出 DMA 事件 CSV 以及嵌入工程后按内容识别双缓冲示例。测试覆盖旧快照、异常时间、过滤和同一时刻的事件顺序。集成检查用两路串口分别验证未满、写满和双缓冲重装时的 IDLE 与 NDTR。
 
 [构建记录](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49112662926) · [逐版更新](CHANGELOG.md) · [正式版说明](docs/releases/v0.10.3.md)
+
+## v0.10.4 Build 38
+
+从 v0.10.3 正式标签继续开发。增加 255 B 的 Modbus RTU 响应、故意改错尾字节的样例、按 CRC 状态筛选、复制 HEX 和帧 CSV 导出。每帧最多保留 256 B，DMA 拒收与数据截断均不参与整帧校验。旧帧格式继续可读。
+
+新增 IdleCaptureTests 和双路固件检查。README 三视图来自随包 BoardViewer.html 的 GLB、贴图与软件渲染器。更新日志覆盖独立仓库可追溯的开发、修复、迁移和分发提交，v0.1 至 v0.4 沿用原维护记录。
+
+[开发构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49115964696) · [发布说明](docs/releases/v0.10.4.md) · [帧 CSV 说明](使用说明.md#idle-export)

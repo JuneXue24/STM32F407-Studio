@@ -1,20 +1,28 @@
 # STM32F407 Studio 更新日志
 
-按构建号倒序排列，同一构建中的修复合并说明。点击构建号可查阅对应源码提交。标有「正式发布」的版本提供 GitHub Release，其他条目记录开发迭代或早期分发包。
+[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.3 与 v0.10.4](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.3...v0.10.4)
 
-**从 v0.9.6 升级**　v0.10.3 收录 Build 21–37。新增存储器检查、频谱与 X-Y、源码调试、双串口 DMA 和 IDLE 时间对照。仍需 Apple Silicon、macOS 27 或更高版本及 Renode 1.17.1。迁移实验时请保留工程旁的同名 `.media` 目录。
+按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-[返回项目首页](README.md) · [查看实验步骤](使用说明.md) · [查看 v0.9.6 至 v0.10.3 的源码差异](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.9.6...v0.10.3)
+## v0.10.4 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4)
+
+- [Build 38](https://github.com/JuneXue24/STM32F407-Studio/commit/517dd366cee077aef7f0078ef027809136022314)　两路串口的 IDLE 帧各保留最近 32 条，每帧上限从 128 B 提升到 256 B。新增 255 B 响应和错误 CRC 示例，支持按校验结果筛选、复制 HEX、按串口导出帧 CSV。数据截断、DMA 拒收和长度不足均列为「未校验」。旧快照维持原有精度。
+  - [发布提交](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.4/) · [实验与 CSV 字段](使用说明.md#idle-export) · [升级说明](docs/releases/v0.10.4.md)。新增板卡三视图和逐次提交索引。工程格式、部署目标和 Renode 版本保持不变。
 
 ## v0.10.3 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.3)
 
+本版汇入 v0.10.1、v0.10.2 及 v0.10.3 的 Build 21–37。[与 v0.9.6 比较](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.9.6...v0.10.3) · [发布说明](docs/releases/v0.10.3.md)
+
 - [Build 37](https://github.com/JuneXue24/STM32F407-Studio/commit/a243b93817aae134a1adcfb18b9e62578c8baf78)　对照最后一次 DMA 接收和固件读到 IDLE 的时刻。新增按数据流导出 CSV，恢复嵌入固件的双缓冲实验时按固件内容识别示例。
+  - [正式打包](https://github.com/JuneXue24/STM32F407-Studio/commit/998cd46a1c13a74680f22d3fb8202ea4de1973fc)　重写项目首页，完整包带上更新日志，并从版本专页读取发布说明。
 - [Build 36](https://github.com/JuneXue24/STM32F407-Studio/commit/7f995440f941ed15c2e22b938c43d2dbe63e5c6b)　增加 USART1/2 DMA 发送、M0/M1 双缓冲接收、DMA2 SRAM 复制。时间轴区分 HT、TC、缓冲区切换和 CPU 中断进出。
 - [Build 35](https://github.com/JuneXue24/STM32F407-Studio/commit/5cc740d3e2282382b7153ea6e84caa01d25ccf44)　支持串口 DMA 普通与循环接收、NDTR 和 SRAM 预览。按固件读取 IDLE 的顺序保留帧，提供 Modbus RTU 功能码和 CRC 检查。
 - [Build 34](https://github.com/JuneXue24/STM32F407-Studio/commit/5baeb303ac5087330aeef0a15c9481fbc75fd66a)　两个串口可分别选择 UTF-8 或 GBK。可校验原始 RX、比对 Flash / RAM / 串口数据，停机后编辑 HEX 或 ASCII 镜像并备份。
 - [Build 33](https://github.com/JuneXue24/STM32F407-Studio/commit/4a91cc401b8a39477e0fe9cfb2473c799033dc78)　新增 30,000 字节、119 次页编程的跨页实验。可与 RAM 对照、查看写入历史、导出差异 CSV，并跳转到总线异常处。
 - [Build 32](https://github.com/JuneXue24/STM32F407-Studio/commit/be7859e75d2a3b31cb2ce71972f12e3dd3660c29)　增加 AT24C02 随机读、逐位 ACK/NACK 和页查看器。修正 PB7 开漏输入读回。W25Q64 可逐字节对比外部文件。
+  - [应答与文件核对](https://github.com/JuneXue24/STM32F407-Studio/commit/e9120ea73cd9517efe325bb30b77a2a65eaf919b)　加入 AT24C02 独立窗口和逐字节 ACK 记录，支持 W25Q64 与外部文件对照。
 - [Build 31](https://github.com/JuneXue24/STM32F407-Studio/commit/f60824d88829db5425bf3ee47296ba5cb6a20184)　支持 SPI 采样边沿和协议诊断，预览跨页分段并验证 300 字节读写。修正多个片选边沿时间相同时的事务匹配。
+  - [逐位时序](https://github.com/JuneXue24/STM32F407-Studio/commit/41efbb0e465e4c7cb0d6fa7f90dc868872e97ffc)　增加采样边沿、跨页编程预览和 300 B 实验，随后修正同一时间的片选匹配。
 - [Build 30](https://github.com/JuneXue24/STM32F407-Studio/commit/e5864cdff0e936139e7c474a4a3ec44f551aa614)　增加 GPIO 软件 SPI、W25Q64 擦除范围和忙状态观察，支持扇区擦除与读回核验。
 - [Build 29](https://github.com/JuneXue24/STM32F407-Studio/commit/f053346e9afd5ab5cfd3af6d26d41bcf7decebe6)　增加 W25Q64 页面与 SPI 事务窗口，对比页编程前后内容，演示 256 字节整页写入和页尾回绕。
 - [Build 28](https://github.com/JuneXue24/STM32F407-Studio/commit/8f114b5d9c95714130aea4fe6b817a08cbb20593)　增加独立源码调试窗口、RAM 条件断点、数组监视、悬停提示和命中断点时冻结波形。
@@ -31,10 +39,18 @@
 - [Build 23](https://github.com/JuneXue24/STM32F407-Studio/commit/c9b3181905054735e28619be877ea5ee54164357)　增加 W25Q64 状态寄存器写保护、虚拟 WP 引脚，以及 NOR 和 EEPROM 两种写保护机制的对照实验。
 - [Build 22](https://github.com/JuneXue24/STM32F407-Studio/commit/7a46e1df9ce73b26b3c6f993a2ce8c5374ba3b25)　模拟 W25Q64 页写入耗时和区域保护，支持观察固件轮询 BUSY 及写入被拒的原因。
 - [Build 21](https://github.com/JuneXue24/STM32F407-Studio/commit/cffb746fca8583155075571ae4a000795c6c974f)　新增 AT24C02、W25Q64 镜像查看、搜索、对比、导入备份和总线记录。修正同路径 BIN 替换校验及同一时刻的 SPI 事务定位。
+  - [镜像与通信记录](https://github.com/JuneXue24/STM32F407-Studio/commit/0259f82a07f730b95d1a8ab669767f5aff63b072)　接入两种存储器的镜像浏览、备份和操作历史。
+  - [关联片选](https://github.com/JuneXue24/STM32F407-Studio/commit/346206da58786c5c45c5a19502d2f1be1d34e973)　把 W25Q64 记录定位至 SPI 片选有效区间。
+  - [导入保护](https://github.com/JuneXue24/STM32F407-Studio/commit/1b0838d679c09e9ae75fddae505d5a7e42d7ed6d)　限制实际读取长度，重新校验同一路径下被替换的 BIN 文件。
+  - [重置范围](https://github.com/JuneXue24/STM32F407-Studio/commit/e3efb74908cf764035ff1d349fe2b500cb558918)　仅在 EEPROM 和 NOR 模型中重置相关历史。
 
 ## v0.9.6 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.9.6)
 
 - [Build 20](https://github.com/JuneXue24/STM32F407-Studio/commit/062e806d6fbbf186954008c5cf9921c7a394bfa0)　逻辑分析仪支持帧搜索、定位字节和逐位检查 SPI、I²C 采样边沿。修复转动视角后杜邦线投影刷新及启动检查等待问题。
+  - [协议帧](https://github.com/JuneXue24/STM32F407-Studio/commit/58ffb4f2ae3c226ac41c337d61a2959585589b27)　实现帧检索、定位和采样边沿浏览。
+  - [窗口检查](https://github.com/JuneXue24/STM32F407-Studio/commit/109564fe37d58d5de029e80d92f810da892904f8)　延长慢启动等待时间，读取最后一条界面检查结果。
+  - [杜邦线](https://github.com/JuneXue24/STM32F407-Studio/commit/6b52a218b1252cb4b268a0706f26889ce44035fb)　视角改变时刷新排针投影，单独验证移除模块后的选择。
+  - [发布复核](https://github.com/JuneXue24/STM32F407-Studio/commit/454419fb0c4d241b14bffd99cbd43fc34bd88656)　记录测试结果、下载包体积和 SHA-256。
 
 ## v0.9.5
 
@@ -59,22 +75,38 @@
 ## v0.9.0
 
 - [Build 14](https://github.com/JuneXue24/STM32F407-Studio/commit/b9b809ee9fc7a74098ffc52dbb63d0b650263525)　ADC 模拟源和波形使用同一虚拟时钟。加入微秒脉冲序列、模拟波形选择和自动冻结采集。
+  - [同步采样](https://github.com/JuneXue24/STM32F407-Studio/commit/33b74830d4a471fa52a6cedcef67182f267d6878)　让 ADC 和波形探针共用仿真时钟，验证微秒级脉冲序列。
 - [Build 13](https://github.com/JuneXue24/STM32F407-Studio/commit/043143340eacac14c3d2705a8b4437c5d05c8e31)　接通 ADC1 到 DMA2 Stream0，增加双通道实验、SRAM 历史、NVIC 诊断与数字脉冲。补充方向检查和固件中断计数。
+  - [ADC 数据路径](https://github.com/JuneXue24/STM32F407-Studio/commit/3132d71bbe58808aa8e13c30a7ed1e1b94c6914d)　接入 DMA2 Stream0，验证 SRAM、NVIC 和数字脉冲。
+  - [诊断界面](https://github.com/JuneXue24/STM32F407-Studio/commit/314852e39eb39e6daf637bd1237c20cb8a0c23ac)　加入 ADC、NVIC 面板和可操作的 DMA 示例。
 - [Build 12](https://github.com/JuneXue24/STM32F407-Studio/commit/2b6c2adccd9d71e885e7d373661e925dc7a3f26e)　最低系统与 SDK 升到 macOS 27，恢复原生 Liquid Glass 控件，校验应用和验收程序的部署目标。
 - [Build 11](https://github.com/JuneXue24/STM32F407-Studio/commit/769d058574692559df91d8302b6f69b0fcdd1cd6)　调整工作台导航。示波器和逻辑分析仪可选择白底黑线等高对比主题，并验证波形的实际绘制颜色。
 - [Build 10](https://github.com/JuneXue24/STM32F407-Studio/commit/de2ff5b1b4181379f78ac3daf1bbeb88299010e9)　双串口常驻底部，支持放大与返回工作区。简化常用操作，恢复仪器专注布局，验证两路终端可同时显示。
+  - [双串口工作台](https://github.com/JuneXue24/STM32F407-Studio/commit/7c26e81ced3865517d8ca2ddafd42b1d3c981029)　加入常驻双路终端与快捷操作，后续调整仪器布局和控件密度。
 
 ## v0.8.0 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0)
 
 - [Build 9](https://github.com/JuneXue24/STM32F407-Studio/commit/0bdde858c2b520d4c08188e0cbf067235f818389)　将课程配件整合到「我的模块」，共 13 类。新增实验工程、联动布局、引脚资源、寄存器检查和离线波形。修复窗口启动、未保存工程与固件引用保护。
+  - [模块和工程](https://github.com/JuneXue24/STM32F407-Studio/commit/7926f394b31e6a2d01cc282c307141fe422a19cc)　迁移旧模块，加入自适应布局、工程保存与离线采集。
+  - [调试联动](https://github.com/JuneXue24/STM32F407-Studio/commit/0bed627241b8d9d65956a96a936531a1d9966d44)　接入板卡控制、定时器只读检查、收发日志及窗口回归。
+  - [启动与保存](https://github.com/JuneXue24/STM32F407-Studio/commit/c01369f9f3485fad583386739efec4977350bff5)　修正窗口激活和启动日志，切换实验时保护尚未保存的内容。
+  - [发布复核](https://github.com/JuneXue24/STM32F407-Studio/commit/43c92400d32fdb240b72a3bffd8666505c696900)　记录 macOS 26 和 15 的窗口验证及分发包校验值。
 
 ## v0.7.0 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
 - [Build 8](https://github.com/JuneXue24/STM32F407-Studio/commit/fbbaf7cb2c7d1b3a797de524ad01b78e947e34c5)　引入四通道示波器和 16 路逻辑分析仪、触发与导出。改进事件传输、环形缓冲覆盖提示及会话隔离，随包分发三维模型。
+  - [仪器初版](https://github.com/JuneXue24/STM32F407-Studio/commit/036797f1d309a1780f9e0d049d5acb60c484f003)　接入虚拟示波器和逻辑分析仪。
+  - [吞吐验证](https://github.com/JuneXue24/STM32F407-Studio/commit/5528e47963f42af36d4f76fa625d9a23514d1209)　增加压力固件及 macOS 打包任务。
+  - [缓冲与隔离](https://github.com/JuneXue24/STM32F407-Studio/commit/80aa3691eae54218f11b941362b27a16301b9f6d)　验证覆盖计数，隔离多个 Renode 进程的会话文件。
+  - [正式分发](https://github.com/JuneXue24/STM32F407-Studio/commit/39b3c06754a017e4513172a68c579b3183dafd01)　由发布分支上传通过验收的 Apple Silicon 包。
 
 ## v0.6.1 · [历史分发包](https://github.com/JuneXue24/STM32F407-Studio/raw/c431375b682cc41dc289d75670cd77e9ede89c84/dist/STM32F407-Studio-0.6.1-Mac.zip)
 
 - [Build 7](https://github.com/JuneXue24/STM32F407-Studio/commit/c431375b682cc41dc289d75670cd77e9ede89c84)　采用深蓝底双层玻璃电路板应用图标。随后从原 Codex 项目迁移至独立仓库，保留已有版本源码与分发包。
+  - [独立仓库](https://github.com/JuneXue24/STM32F407-Studio/commit/6f8e1f5907ce6a2b6acfc91f2d42a0f39cfa262d)　建立独立项目入口。
+  - [迁移工具](https://github.com/JuneXue24/STM32F407-Studio/commit/11d0a249f013a01258925ebca4de9c5e240bc3bc)　添加一次性迁移与文件核验流程。
+  - [导入历史](https://github.com/JuneXue24/STM32F407-Studio/commit/0e0cce37e731b65d05183e56cd0f4e4de7feaabf)　提取原项目提交，让工程直接位于仓库根目录。
+  - [一致性核验](https://github.com/JuneXue24/STM32F407-Studio/commit/e6ad047ab46ee1552b2c4dd6e4296660f853840f)　记录迁移前后 Git 文件树摘要及 69 份文件的核验结果。
 
 ## v0.6.0 · [历史分发包](https://github.com/JuneXue24/STM32F407-Studio/raw/2807c526971ecbdcfb3765e8ea3bfe0ea6676e6b/dist/STM32F407-Studio-0.6.0-Mac.zip)
 
@@ -83,6 +115,7 @@
 ## v0.5.0 · [历史分发包](https://github.com/JuneXue24/STM32F407-Studio/raw/61036c82c7caeaa5b994a83e5b961ba1291e0b3f/dist/STM32F407-Studio-0.5.0-Mac.zip)
 
 - [Build 5](https://github.com/JuneXue24/STM32F407-Studio/commit/61036c82c7caeaa5b994a83e5b961ba1291e0b3f)　新增超声波测距、多实例共阳与共阴 RGB、位置与连续旋转舵机。支持分类搜索、批量添加、参数设置和 JSON 模板。
+  - [首批可追溯源码](https://github.com/JuneXue24/STM32F407-Studio/commit/3f45d1edc41541a62c86498fbc5b5301047f34cd)　加入超声波、多 RGB 和舵机仿真，后续提交分发包与验证记录。
 
 ## 早期原型
 
