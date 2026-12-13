@@ -32,12 +32,10 @@ struct StorageInspector: View {
                     .disabled(snapshot == nil)
             }
             if let snapshot {
-                if !snapshot.state.isEmpty {
-                    Text(chip == .nor ? "SR1 / SR2  " + snapshot.state + " · " + (snapshot.state.hasPrefix("02") ? "WEL 1" : "WEL 0") : "地址指针 0x" + snapshot.state)
-                        .font(.callout.monospaced())
-                }
-                if chip == .nor {
-                    Text("模型即时提交，BUSY、保护位和 SR2 固定为 0。").font(.caption)
+                if chip == .nor, let status = NORStatus(snapshot.state) {
+                    norPanel(status)
+                } else if chip == .eeprom && !snapshot.state.isEmpty {
+                    Text("地址指针 0x" + snapshot.state).font(.callout.monospaced())
                 }
                 Picker("内容", selection: $showHistory) {
                     Text("存储内容").tag(false)
@@ -62,6 +60,30 @@ struct StorageInspector: View {
         .onChange(of: model.busy) { _, busy in
             if !busy && snapshot == nil && model.available && message.isEmpty { message = "点击刷新快照查看本次会话。" }
         }
+    }
+
+    private func norPanel(_ status: NORStatus) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(status.mode == "SLEEP" ? "休眠" : status.busy ? "写入中" : "就绪",
+                      systemImage: status.busy ? "clock" : "memorychip")
+                    .foregroundStyle(status.busy ? Color.orange : Color.primary)
+                Spacer()
+                Text(String(format: "SR1 %02X   SR2 %02X", status.sr1, status.sr2))
+            }
+            Text("BUSY \(status.busy ? 1 : 0)   WEL \(status.enabled ? 1 : 0)   BP \(status.bp)   TB \(status.bottom ? 1 : 0)   SEC \(status.sectors ? 1 : 0)   CMP \(status.inverted ? 1 : 0)")
+                .font(.caption.monospaced())
+            if let region = status.protectedRange {
+                Button(String(format: "写保护  0x%06X – 0x%06X", region.lowerBound, region.upperBound)) {
+                    showHistory = false
+                    select(region.lowerBound)
+                }.buttonStyle(.link)
+                Label(region.contains(selection) ? "当前地址受保护" : "当前地址未受保护",
+                      systemImage: region.contains(selection) ? "lock.fill" : "lock.open")
+            } else {
+                Text("未设置区域写保护")
+            }
+        }.font(.callout.monospaced())
     }
 
     private func browser(_ snap: StorageSnapshot) -> some View {

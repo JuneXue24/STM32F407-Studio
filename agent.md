@@ -80,3 +80,6 @@ TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点
 
 ## v0.10.1 Build 21
 从 v0.9.6 主线增加存储器浏览、对比、导入备份和 SPI / I²C 通信记录。通过 StorageInspectorTests 验证搜索与镜像保护，PeripheralChecks 使用板载外设示例核对实际持久化字节与总线事务。开发分支不触发正式发布。
+
+## v0.10.1 Build 22
+W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。nor-demo.S 用独立示例工程验证 SPI1 写使能、忙时拦截、区域保护与反转。运行 --nor 检查 SRAM、通信记录和镜像。状态寄存器不写入 BIN。

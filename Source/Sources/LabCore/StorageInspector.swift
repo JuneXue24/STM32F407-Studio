@@ -62,12 +62,17 @@ public struct StorageSnapshot {
                 .replacingOccurrences(of: "PTR ", with: "设置指针 ")
         }
         guard fields.count >= 3 else { return event }
-        let names = ["9F":"JEDEC ID","06":"写使能","04":"写禁止","05":"读 SR1","35":"读 SR2","15":"读 SR3",
+        let names = ["01":"写 SR1 / SR2","31":"写 SR2","9F":"JEDEC ID","06":"写使能","04":"写禁止","05":"读 SR1","35":"读 SR2","15":"读 SR3",
                      "02":"页编程","03":"读取","0B":"快速读取","20":"扇区擦除","52":"32 KiB 擦除","D8":"64 KiB 擦除",
                      "C7":"整片擦除","60":"整片擦除","B9":"休眠","AB":"唤醒","90":"厂商 ID"]
         let op = String(fields[0].prefix(2))
         let note = fields.dropFirst(3).joined(separator: " ").replacingOccurrences(of: "WRAP", with: "页内回绕")
             .replacingOccurrences(of: "BLOCKED", with: "写入被拒绝").replacingOccurrences(of: "INCOMPLETE", with: "指令不完整")
+            .replacingOccurrences(of: "NO_WEL", with: "拒绝 · 请先发送 06")
+            .replacingOccurrences(of: "PROTECTED", with: "拒绝 · 地址受保护")
+            .replacingOccurrences(of: "BUSY", with: "拒绝 · 芯片忙")
+            .replacingOccurrences(of: "ACCEPT", with: "已受理")
+            .replacingOccurrences(of: "SLEEP", with: "休眠中")
         return time + "0x\(op) \(names[op] ?? "未建模") · \(fields[2]) B \(note)\nTX \(fields[0])  RX \(fields[1])"
     }
 }
@@ -102,5 +107,32 @@ public extension StorageSnapshot {
             match = TraceAnnotation(time: bus[start].time, end: end, text: "SPI1 · 0x" + tx.prefix(2))
         }
         return match
+    }
+}
+
+public struct NORStatus {
+    public let sr1: UInt8
+    public let sr2: UInt8
+    public let mode: String
+    public let protectedRange: ClosedRange<Int>?
+    public var busy: Bool { sr1 & 1 != 0 }
+    public var enabled: Bool { sr1 & 2 != 0 }
+    public var bp: Int { Int(sr1 >> 2) & 7 }
+    public var bottom: Bool { sr1 & 32 != 0 }
+    public var sectors: Bool { sr1 & 64 != 0 }
+    public var inverted: Bool { sr2 & 64 != 0 }
+
+    public init?(_ raw: String) {
+        let parts = raw.split(separator: " ")
+        guard parts.count == 4, let first = UInt8(parts[0], radix: 16),
+              let second = UInt8(parts[1], radix: 16) else { return nil }
+        sr1 = first
+        sr2 = second
+        mode = String(parts[2])
+        if parts[3] == "NONE" { protectedRange = nil; return }
+        let bounds = parts[3].split(separator: "-")
+        guard bounds.count == 2, let lo = Int(bounds[0], radix: 16),
+              let hi = Int(bounds[1], radix: 16), lo >= 0, lo <= hi, hi < MediaChip.nor.imageSize else { return nil }
+        protectedRange = lo...hi
     }
 }

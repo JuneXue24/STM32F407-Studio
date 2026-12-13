@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 using Antmicro.Renode.Peripherals.I2C;
 using Antmicro.Renode.Peripherals.SPI;
 
@@ -109,44 +111,117 @@ namespace Antmicro.Renode.Peripherals.Lab
     // PB14 rising commits the complete SPI transaction, independently of SPE toggles.
     public sealed class XYDNor : XYDMedia, ISPIPeripheral, IGPIOReceiver
     {
-        public XYDNor() : base(8*1024*1024) {}
-        private bool selected, writeEnabled, asleep;
+        public XYDNor(IMachine machine) : base(8*1024*1024)
+        {
+            timer = new LimitTimer(machine.ClockSource, 1000000, this, "nor-write",
+                                   workMode: WorkMode.Periodic, eventEnabled: true);
+            timer.Enabled = false;
+            timer.LimitReached += Complete;
+        }
+
+        private readonly LimitTimer timer;
+        private Action pending;
+        private bool selected, writeEnabled, asleep, rejectedBusy;
+        private byte protection, complement;
         private readonly byte[] tx = new byte[12], rx = new byte[12];
-        private byte sr1 => (byte)(writeEnabled ? 2 : 0);
-        public string MediaReport() => History(sr1.ToString("X2") + " 00 " + (asleep?"SLEEP":"READY"));
+        private byte sr1 => (byte)(protection | (writeEnabled ? 2 : 0) | (pending != null ? 1 : 0));
         private int command, index, address;
         private readonly List<byte> page=new List<byte>();
+        private int protectedStart, protectedEnd;
+        private void UpdateRange()
+        {
+            int bp = (protection >> 2) & 7;
+            int length = bp == 0 ? 0 : bp == 7 ? cells.Length :
+                (protection & 64) == 0 ? 65536 << bp : 4096 << Math.Min(3, bp - 1);
+            bool bottom = (protection & 32) != 0;
+            if(complement != 0) { bottom = !bottom; length = cells.Length - length; }
+            protectedStart = bottom ? 0 : cells.Length - length;
+            protectedEnd = protectedStart + length;
+        }
+        public string MediaReport()
+        {
+            string range = protectedStart == protectedEnd ? "NONE" :
+                protectedStart.ToString("X6") + "-" + (protectedEnd-1).ToString("X6");
+            return History(sr1.ToString("X2") + " " + complement.ToString("X2") + " " +
+                (asleep ? "SLEEP" : pending != null ? "BUSY" : "READY") + " " + range);
+        }
+
+        // Fixed teaching delays in virtual microseconds. No wall-clock task touches the image.
+        private void Begin(ulong delay, Action operation)
+        {
+            pending = operation;
+            timer.Limit = delay;
+            timer.ResetValue();
+            timer.Enabled = true;
+        }
+        private void Complete()
+        {
+            timer.Enabled = false;
+            var operation = pending;
+            pending = null;
+            writeEnabled = false;
+            operation?.Invoke();
+        }
+        private string FinishCommand()
+        {
+            if(rejectedBusy) return " BUSY";
+            if(asleep) return " SLEEP";
+            if(command == 6 || command == 4 || command == 0xb9)
+            {
+                if(index != 1) return " INCOMPLETE";
+                if(command == 0xb9) asleep = true;
+                else writeEnabled = command == 6;
+                return "";
+            }
+            bool status = command == 1 || command == 0x31;
+            int size = command==0x20 ? 4096 : command==0x52 ? 32768 : command==0xd8 ? 65536 :
+                command==0xc7 || command==0x60 ? cells.Length : 0;
+            if(!status && command != 2 && size == 0) return "";
+            if(!writeEnabled) return " NO_WEL";
+            if(status)
+            {
+                if(index != 2 && !(command == 1 && index == 3)) return " INCOMPLETE";
+                byte next1 = command == 1 ? (byte)(tx[1] & 0x7c) : protection;
+                byte next2 = command == 0x31 ? (byte)(tx[1] & 0x40) :
+                    index == 3 ? (byte)(tx[2] & 0x40) : complement;
+                Begin(2000, () => { protection = next1; complement = next2; UpdateRange(); });
+                return " ACCEPT";
+            }
+            if(command == 2 ? page.Count == 0 : index != (size == cells.Length ? 1 : 4)) return " INCOMPLETE";
+            int start = command == 2 ? address & ~255 : address & ~(size-1);
+            if(start < protectedEnd && start + Math.Max(256,size) > protectedStart)
+            {
+                writeEnabled = false;
+                return " PROTECTED";
+            }
+            if(command == 2)
+            {
+                var payload = page.ToArray();
+                int offset = address & 255;
+                Begin(2000, () => {
+                    for(int i=0;i<payload.Length;i++) cells[start | ((offset+i)&255)] &= payload[i];
+                    Commit(start,256);
+                });
+                return offset + index - 4 > 256 ? " ACCEPT WRAP" : " ACCEPT";
+            }
+            Begin(size == 4096 ? 20000UL : size == cells.Length ? 200000UL : 60000UL, () => {
+                Array.Fill(cells,(byte)255,start,size);
+                Commit(start,size);
+            });
+            return " ACCEPT";
+        }
+
         public void OnGPIO(int number,bool level)
         {
             if(number!=0 || selected==!level) return;
-            bool canWrite = writeEnabled && !asleep;
-            if(selected && !asleep && writeEnabled)
-            {
-                if(command==2 && index>=4 && page.Count>0)
-                {
-                    int start=address&~255;
-                    for(int i=0;i<page.Count;i++) cells[start|((address+i)&255)] &= page[i];
-                    Commit(start,256); writeEnabled=false;
-                }
-                int size=command==0x20?4096:command==0x52?32768:command==0xd8?65536:0;
-                if(size>0 && index>=4) { int start=address&~(size-1); Array.Fill(cells,(byte)255,start,size); Commit(start,size); writeEnabled=false; }
-                if(command==0x60 || command==0xc7) { Array.Fill(cells,(byte)255); Commit(0,cells.Length); writeEnabled=false; }
-            }
             Trace?.Bus(261, level ? 0x201 : 0x200);
             if(selected && index>0)
             {
                 int count=Math.Min(index,tx.Length);
-                string note=asleep?" SLEEP":"";
-                if(command==2 || command==0x20 || command==0x52 || command==0xd8 || command==0x60 || command==0xc7)
-                {
-                    if(!canWrite) note+=" BLOCKED";
-                    else if(writeEnabled) note+=" INCOMPLETE";
-                    else if(command==2 && (address&255)+index-4>256) note+=" WRAP";
-                }
+                var note = FinishCommand();
                 Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note, Trace?.LastSpiTime ?? -1);
             }
-            if(selected && command==0xb9) asleep=true;
-            selected=!level; index=0; address=0; command=-1; page.Clear();
+            selected=!level; index=0; address=0; command=-1; rejectedBusy=false; page.Clear();
         }
         public byte Transmit(byte value)
         {
@@ -162,17 +237,17 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(n==0)
             {
                 command=value;
-                if(command==0xab) asleep=false;
-                if(!asleep && command==6) writeEnabled=true;
-                if(!asleep && command==4) writeEnabled=false;
+                rejectedBusy = pending != null && command != 5 && command != 0x35 && command != 0x15;
+                if(!rejectedBusy && command==0xab) asleep=false;
                 return 0xff;
             }
-            if(asleep) return 0xff;
+            if(asleep || rejectedBusy) return 0xff;
             switch(command)
             {
                 case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?(byte)0x17:(byte)0xff;
                 case 0x05: return sr1;
-                case 0x35: case 0x15: return 0;
+                case 0x35: return complement;
+                case 0x15: return 0;
                 case 0xab: return n>=4?(byte)0x16:(byte)0xff;
                 case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:(byte)0x16);
             }
@@ -186,7 +261,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             return 0xff;
         }
         public void FinishTransmission() {}
-        public void Reset(){ ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.

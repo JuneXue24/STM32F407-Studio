@@ -98,11 +98,11 @@ struct CircuitsPane:View {
 }
 struct StoragePanel:View {
     @ObservedObject var model:LabModel
-    @StudioState var chip:MediaChip = .eeprom
+    var chip: MediaChip { model.storageChip }
     @StudioState var offset="00"
     @StudioState var dump=""
     var body:some View{VStack(alignment:.leading,spacing:12){
-        Picker("器件",selection:$chip){ForEach(MediaChip.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.segmented).onChange(of:chip){_,_ in dump="";offset="00"}
+        Picker("器件",selection:$model.storageChip){ForEach(MediaChip.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.segmented).onChange(of:chip){_,_ in dump="";offset="00"}
         if chip == .eeprom{Text("256 B · I²C1 · SCL PB6 / SDA PB7").monospaced()}
         if chip == .nor{Text("8 MiB · SPI1 · /CS PB14 · SCK PA5 / MISO PA6 / MOSI PA7").monospaced()}
         if chip == .card{

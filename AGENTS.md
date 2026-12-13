@@ -99,3 +99,6 @@ TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点
 
 ## v0.10.1 Build 21
 StorageInspector 通过 LabWorker 读取会话落盘镜像与只读 MediaReport。不得以发起实际 SPI 或 I²C 读取的方式刷新面板。TF 卡继续使用原路径。XYDStorage 保留最近 32 条记录，GPIO 应答与硬件事务分开标识。更改地址时只修改当前会话 REPL。
+
+## Build 22
+NOR 只在虚拟计时结束时提交缓存的写入，片选释放后下一次事务不应改动已缓存的地址和内容。MediaReport 返回 SR1、SR2、状态和包含两端的保护范围。保持 nor-demo 与 --nor 配套。

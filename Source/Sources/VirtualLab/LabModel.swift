@@ -90,6 +90,7 @@ final class LabModel: ObservableObject {
     @Published var battery = true
     @Published var cardInserted = true
     @Published var cardSPI = false
+    @Published var storageChip: MediaChip = .eeprom
     @Published var eepromAddress = 0x50
     @Published var eepromDelay = false
     @Published var moduleFocus=0

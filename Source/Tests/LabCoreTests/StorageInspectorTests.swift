@@ -59,3 +59,21 @@ final class StorageInspectorTests: XCTestCase {
         XCTAssertTrue(StorageSnapshot.describe("4:GPIO WRITE 07AABB WRAP", chip: .eeprom).contains("页内回绕"))
     }
 }
+
+final class NORStatusTests: XCTestCase {
+    func testProtection() throws {
+        let s = try XCTUnwrap(NORStatus("27 40 BUSY 020000-7FFFFF"))
+        XCTAssertTrue(s.enabled && s.bottom && s.busy && s.inverted)
+        XCTAssertEqual(s.bp, 1)
+        XCTAssertFalse(s.sectors)
+        XCTAssertEqual(s.protectedRange, 0x20000...0x7fffff)
+        XCTAssertNil(NORStatus("00 00 READY 000000-800000"))
+        XCTAssertNil(NORStatus("00 00 READY 001000-000000"))
+        XCTAssertNil(try XCTUnwrap(NORStatus("00 00 READY NONE")).protectedRange)
+    }
+
+    func testRefusalReason() {
+        XCTAssertTrue(StorageSnapshot.describe("15:0200003000 FFFFFFFFFF 5 PROTECTED", chip: .nor).contains("地址受保护"))
+        XCTAssertTrue(StorageSnapshot.describe("20:06 FF 1 BUSY", chip: .nor).contains("芯片忙"))
+    }
+}
