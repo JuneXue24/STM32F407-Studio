@@ -1,6 +1,13 @@
 import LabCore
 import SwiftUI
 
+struct ScopeOverlay {
+    let frame: TraceFrame
+    let sources: [TraceSource]
+    let opacity: Double
+    let number: Int?
+}
+
 struct TracePlot: View {
     let frame: TraceFrame?
     let sources: [TraceSource]
@@ -13,6 +20,8 @@ struct TracePlot: View {
 
     let theme: WaveTheme
     var inspected: TraceAnnotation? = nil
+    var overlays: [ScopeOverlay] = []
+    var alignTriggers = true
 
     var body: some View {
         Canvas { context, size in
@@ -45,6 +54,13 @@ struct TracePlot: View {
                     continue
                 }
                 let high = scope ? plot.height / 8 * CGFloat(3.3 / style.volts) : rowHeight * 0.55
+                for layer in overlays where layer.sources.contains(source) {
+                    let shift = frame.alignmentShift(from: layer.frame, preferTrigger: alignTriggers)
+                    let tint = layer.number.map { theme.line(nil, index: $0 + 1) } ?? ink
+                    drawWave(layer.frame.series(source), in: clipped, baseline: baseline, high: high,
+                             color: tint.opacity(layer.opacity), analog: source.isAnalog,
+                             x: { x($0 + shift) }, shift: shift, dash: layer.number.map { [CGFloat(2 + $0 * 2), 3] } ?? [])
+                }
                 if let reference {
                     let shift = frame.start - reference.start
                     drawWave(reference.series(source), in: clipped, baseline: baseline, high: high,
@@ -117,7 +133,7 @@ struct TracePlot: View {
     }
 
     private func drawWave(_ signal: TraceSeries, in context: GraphicsContext, baseline: CGFloat,
-                          high: CGFloat, color: Color, analog: Bool, x: (Int64) -> CGFloat, shift: Int64 = 0) {
+                          high: CGFloat, color: Color, analog: Bool, x: (Int64) -> CGFloat, shift: Int64 = 0, dash: [CGFloat] = []) {
         let start = max(signal.start, window.lowerBound - shift)
         let end = min(signal.end, window.upperBound - shift)
         guard start <= end else { return }
@@ -138,7 +154,7 @@ struct TracePlot: View {
             value = event.value
         }
         if let value { path.addLine(to: CGPoint(x: x(end), y: y(value))) }
-        context.stroke(path, with: .color(color), lineWidth: 1.65)
+        context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.65, dash: dash))
     }
 
     private func drawBus(_ signal: TraceSeries, in context: GraphicsContext, row: CGFloat,

@@ -119,6 +119,26 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
                   "实采方波 1 kHz，占空比 \(duty)%")
         try session.stopTrace()
     }
+    let y = TraceSource.analog(Pin("PC1")!)
+    wave.shape = .sine
+    wave.hz = 100
+    try session.configureWave(light.id, settings: wave, restoreLevel: 80)
+    wave.shape = .triangle
+    wave.hz = 50
+    try session.configureWave(gas.id, settings: wave, restoreLevel: 60)
+    try session.armTrace(TraceConfig(sources: [source, y]))
+    try session.advance(milliseconds: 90)
+    try session.stopTrace()
+    let capture = try requireFrame(session)
+    let region = (capture.end - 80_000_000)...capture.end
+    let spectrum = try capture.spectrum(source, window: region)
+    let paired = try capture.xy(source, y, window: region)
+    print("Spectrum", spectrum.peak as Any, spectrum.meanVolts, spectrum.amplitudes[8], "XY", paired.count)
+    try check(spectrum.peak == 8 && abs(spectrum.amplitudes[8] - 1.32) < 0.02,
+              "FFT 实采 100 Hz 正弦与 1.32 V 峰值")
+    try check(paired.count >= 240 && paired.contains { $0.x > 2.9 } && paired.contains { $0.y < 0.4 },
+              "X-Y 同步配对 PC0 正弦与 PC1 三角波")
+    try session.configureWave(gas.id, settings: nil, restoreLevel: 60)
     try session.configureWave(light.id, settings: nil, restoreLevel: 80)
     try session.advance(milliseconds: 15)
     try check(try session.adcDiagnostics().samples == [819,2457], "停止发生器后恢复传感器输入")

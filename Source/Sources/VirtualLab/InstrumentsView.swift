@@ -22,6 +22,15 @@ struct InstrumentsView: View {
     @AppStorage("scope.waveTheme") private var scopeTheme = WaveTheme.daylight
     @AppStorage("logic.waveTheme") private var logicTheme = WaveTheme.daylight
     @State private var expanded = false
+    @State private var scopeMode = ScopeMode.time
+    @State private var ySource: TraceSource?
+    @State private var fullBand = false
+    private var analysing: Bool { instrument.face == .scope && scopeMode != .time }
+    private var resolvedY: TraceSource? {
+        let choices = instrument.shownSources.filter { $0 != resolvedFocus }
+        if let ySource, choices.contains(ySource) { return ySource }
+        return choices.first
+    }
     private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
     private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
     @State private var showSettings = false
@@ -56,6 +65,7 @@ struct InstrumentsView: View {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             channels
+            if instrument.face == .scope { scopeControls }
             graph
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.axis.opacity(0.18)))
@@ -64,7 +74,7 @@ struct InstrumentsView: View {
             if let item = instrument.inspected, instrument.face == .logic {
                 SampleStrip(instrument: instrument, item: item)
             }
-            if expanded && instrument.frame != nil {
+            if !analysing && expanded && instrument.frame != nil {
                 ScrollView { details.frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 146)
             }
@@ -271,6 +281,66 @@ struct InstrumentsView: View {
         Button(source.name) { instrument.add(source) }.disabled(instrument.config.sources.contains(source))
     }
 
+    private var scopeControls: some View {
+        HStack(spacing: 8) {
+            Picker("显示", selection: $scopeMode) {
+                ForEach(ScopeMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 162)
+            if analysing {
+                Menu("X " + (resolvedFocus?.name ?? "通道")) {
+                    ForEach(instrument.shownSources) { item in
+                        Button(item.name) { instrument.focus = item }
+                    }
+                }.fixedSize()
+                if scopeMode == .xy {
+                    Menu("Y " + (resolvedY?.name ?? "通道")) {
+                        ForEach(instrument.shownSources.filter { $0 != resolvedFocus }) { item in
+                            Button(item.name) { ySource = item }
+                        }
+                    }.fixedSize()
+                } else {
+                    Toggle("全频段", isOn: $fullBand).toggleStyle(.button)
+                        .help("2048 点 Hann 窗，去直流。显示至重采样奈奎斯特频率，高频可能混叠。")
+                }
+            } else {
+                Toggle("余辉", isOn: $instrument.persistence).toggleStyle(.button)
+                    .help("在当前波形下淡化显示最近五次刷新")
+                if instrument.persistence {
+                    Button("清除") { instrument.clearTrails() }.disabled(instrument.trails.isEmpty)
+                }
+                Menu("对比 · " + String(instrument.overlays.filter { $0.number != nil }.count)) {
+                    Toggle("优先按触发点对齐", isOn: $instrument.alignTriggers)
+                    Divider()
+                    if instrument.comparisonShots.isEmpty { Text("请再完成一次同通道采集") }
+                    ForEach(instrument.comparisonShots) { shot in
+                        let number = (instrument.history.firstIndex { $0.id == shot.id } ?? 0) + 1
+                        Toggle("#\(number) · " + timeLabel(shot.frame.end) + " · " + shot.config.sources.map(\.name).joined(separator: " / "),
+                               isOn: Binding(get: { instrument.comparisons.contains(shot.id) }, set: { enabled in
+                            if enabled { instrument.comparisons.insert(shot.id) } else { instrument.comparisons.remove(shot.id) }
+                        }))
+                    }
+                    Button("清空对比") { instrument.comparisons.removeAll() }
+                }.fixedSize()
+                ForEach(instrument.overlays.compactMap(\.number), id: \.self) { n in
+                    Text("#\(n)").font(.caption.bold()).foregroundStyle(theme == .ink ? Color.primary : theme.line(nil, index: n + 1))
+                }
+            }
+            Spacer(minLength: 0)
+        }.controlSize(.small)
+    }
+
+    @ViewBuilder private func displayPlot(window: ClosedRange<Int64>) -> some View {
+        if analysing {
+            let source = resolvedFocus
+            let index = source.flatMap { instrument.shownSources.firstIndex(of: $0) } ?? 0
+            ScopeAnalysisView(frame: instrument.frame, window: window, mode: scopeMode, x: source, y: resolvedY,
+                              theme: theme, ink: theme.line(instrument.settings.styles[source?.id ?? 0]?.color, index: index),
+                              fullBand: fullBand)
+        } else {
+            makePlot(window: window)
+        }
+    }
+
     private var graph: some View {
         GeometryReader { proxy in
             let window = instrument.shownWindow
@@ -279,7 +349,7 @@ struct InstrumentsView: View {
             let fullStart = instrument.frame?.start ?? 0
             let fullEnd = max(fullStart + 1, instrument.frame?.end ?? instrument.config.windowNS)
             let left = max(fullStart, min(fullEnd - span, window.lowerBound + movement))
-            makePlot(window: left...(left + span))
+            displayPlot(window: left...(left + span))
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 4)
                     .updating($drag) { value, state, _ in state = value.translation.width }
@@ -291,6 +361,7 @@ struct InstrumentsView: View {
                         }
                     })
                 .onTapGesture(coordinateSpace: .local) { point in
+                    guard !analysing else { return }
                     let ratio = min(1, max(0, Double((point.x - 72) / max(1, proxy.size.width - 80))))
                     let position = instrument.snapCursor(ratio)
                     if cursor == 0 { instrument.cursorA = position } else { instrument.cursorB = position }
@@ -302,7 +373,8 @@ struct InstrumentsView: View {
     private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
         TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
                   scope: instrument.face == .scope, styles: instrument.settings.styles, reference: instrument.reference,
-                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme, inspected: instrument.inspected)
+                  cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme, inspected: instrument.inspected,
+                  overlays: instrument.overlays, alignTriggers: instrument.alignTriggers)
     }
 
     private var navigation: some View {
@@ -311,6 +383,11 @@ struct InstrumentsView: View {
                 .disabled(instrument.scale == 0).help("缩小")
             Button { instrument.scale = min(12, instrument.scale + 1) } label: { Image(systemName: "plus.magnifyingglass") }
                 .disabled(instrument.scale == 12).help("放大")
+            if analysing {
+                Text("分析时窗 " + timeLabel(instrument.shownWindow.upperBound - instrument.shownWindow.lowerBound))
+                    .font(.caption.monospacedDigit())
+                Slider(value: $instrument.offset, in: 0...1).frame(maxWidth: 150).disabled(instrument.scale == 0)
+            } else {
             Picker("游标", selection: $cursor) {
                 Text("A").tag(0); Text("B").tag(1)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 65)
@@ -343,6 +420,7 @@ struct InstrumentsView: View {
                 Button("协议解码") { showDecode.toggle() }
                     .popover(isPresented: $showDecode) { decodeSettings.padding(14).frame(width: 320) }
             }
+            }
             Button("通道") { channelSettings = true }
                 .disabled(instrument.shownSources.isEmpty)
                 .popover(isPresented: $channelSettings) {
@@ -362,7 +440,7 @@ struct InstrumentsView: View {
                     }.frame(width: 280).padding()
                 }
             Spacer(minLength: 0)
-            if instrument.frame != nil {
+            if !analysing && instrument.frame != nil {
                 Toggle("测量", isOn: $expanded).toggleStyle(.button)
             }
         }.controlSize(.small)
@@ -532,7 +610,7 @@ struct InstrumentsView: View {
         panel.nameFieldStringValue = "STM32F407-waveform.png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let height = max(440, instrument.shownSources.count * 28 + 48)
-        let renderer = ImageRenderer(content: makePlot(window: instrument.shownWindow).frame(width: 1060, height: CGFloat(height)))
+        let renderer = ImageRenderer(content: displayPlot(window: instrument.shownWindow).frame(width: 1060, height: CGFloat(height)))
         renderer.scale = 2
         do {
             guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,

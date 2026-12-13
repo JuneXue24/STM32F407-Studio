@@ -37,6 +37,41 @@ final class InstrumentModel: ObservableObject {
     @Published private(set) var history: [Capture] = []
     @Published private(set) var frozen: Capture?
     @Published var reference: TraceFrame?
+    @Published var persistence = false {
+        didSet { if !persistence { trails.removeAll() } }
+    }
+    @Published private(set) var trails: [TraceFrame] = []
+    @Published var comparisons: Set<UUID> = []
+    @Published var alignTriggers = true
+
+    func clearTrails() { trails.removeAll() }
+
+    private func rememberSweep() {
+        guard persistence, armedFace == .scope, let frame, frame.omitted == 0,
+              frame.end > frame.start, frame.end != trails.first?.end else { return }
+        trails.insert(frame, at: 0)
+        if trails.count > 5 { trails.removeLast() }
+    }
+
+    var comparisonShots: [Capture] {
+        history.filter { shot in
+            shot.face == .scope && shot.id != frozen?.id && shot.frame.omitted == 0 &&
+                shot.config.sources.contains { shownSources.contains($0) }
+        }
+    }
+
+    var overlays: [ScopeOverlay] {
+        guard face == .scope, let frame, frame.omitted == 0 else { return [] }
+        var result: [ScopeOverlay] = []
+        for (i, trail) in trails.enumerated() {
+            result.append(ScopeOverlay(frame: trail, sources: shownSources, opacity: 0.38 - 0.065 * Double(i), number: nil))
+        }
+        for shot in comparisonShots where comparisons.contains(shot.id) {
+            let index = history.firstIndex { $0.id == shot.id } ?? 0
+            result.append(ScopeOverlay(frame: shot.frame, sources: shot.config.sources, opacity: 0.76, number: index + 1))
+        }
+        return result
+    }
     @Published private(set) var collecting = false
     @Published private(set) var busy = false
     @Published private(set) var error: String?
@@ -151,6 +186,8 @@ final class InstrumentModel: ObservableObject {
         frame = nil
         activeConfig = nil
         history = []
+        comparisons.removeAll()
+        clearTrails()
         reference = nil
         frozen = nil
         focus = nil
@@ -170,6 +207,7 @@ final class InstrumentModel: ObservableObject {
                 try session.armTrace(settings)
             }
             guard self.generation == ticket else { return }
+            self.clearTrails()
             self.frame = nil
             self.frozen = nil
             self.focus = settings.sources.first
@@ -184,11 +222,13 @@ final class InstrumentModel: ObservableObject {
         frozen = shot
         history.insert(shot, at: 0)
         if history.count > 4 { history.removeLast() }
+        comparisons.formIntersection(Set(history.map(\.id)))
         frame = final
     }
 
     func recall(_ shot: Capture) {
         guard !collecting, !busy else { return }
+        clearTrails()
         face = shot.face
         activeConfig = shot.config
         frozen = shot
@@ -259,6 +299,7 @@ final class InstrumentModel: ObservableObject {
                     }
                     guard !Task.isCancelled, generation == ticket, !busy else { continue }
                     guard let (next, archive) = result else { continue }
+                    if archive != nil || next.state != .waiting || settings.mode == .auto { rememberSweep() }
                     if let archive { retain(next, archive, settings) }
                     else if next.state != .waiting || settings.mode == .auto { frame = next }
                     if next.state == .complete && !repeating { collecting = false; return }

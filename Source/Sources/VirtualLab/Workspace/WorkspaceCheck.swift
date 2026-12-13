@@ -66,6 +66,13 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         } catch { check(false, item.rawValue + " " + error.localizedDescription) }
     }
     check(true, "内置实验固件、接线和预设")
+    for mode in [ScopeMode.spectrum, .xy] {
+        let plot = ScopeAnalysisView(frame: .analysisFixture(), window: 0...10_000_000, mode: mode,
+                                     x: TraceSource.pins[0], y: TraceSource.pins[1],
+                                     theme: .daylight, ink: .blue, fullBand: false)
+        let renderer = ImageRenderer(content: plot.frame(width: 640, height: 320))
+        check(renderer.cgImage != nil, "渲染 " + mode.rawValue)
+    }
     check(InstrumentModel.checkFrameNavigation(), "帧列表缩放、游标定位和模式切换")
     for palette in WaveTheme.allCases {
         check(checkPlot(palette, scope: true), "示波器像素 " + palette.rawValue)

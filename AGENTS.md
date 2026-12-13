@@ -108,3 +108,6 @@ WPHigh 和 WPLow 为停机设置的虚拟电平。保护检查分别作用于 EE
 
 ## v0.10.2 Build 24
 独立发生器复用 LabModel、InstrumentModel、WaveControls 和 InputControls。Swift 与 XYDWave 的 Configure 参数应保持同步，方波 100 步，其他交流波形 32 步。模拟测频只用采集时间，省略边沿的预览禁止脉宽定位。新增波形需同时覆盖预览和 Renode 实采。
+
+## Build 25
+ScopeAnalysis 使用同一个 TraceFrame 的窗口，禁用不完整预览的 FFT 与 X-Y。时域余辉只缓存五帧，历史叠加按探针 ID 匹配。保留 TraceArchive 原始导出。
