@@ -59,6 +59,7 @@ public struct StorageSnapshot {
             return time + parts[1].replacingOccurrences(of: "WRAP", with: "页内回绕")
                 .replacingOccurrences(of: "WRITE ", with: "写 地址+数据 ")
                 .replacingOccurrences(of: "READ ", with: "读 地址及数据 ")
+                .replacingOccurrences(of: "WP_HIGH", with: "WP 高电平 · 数据未写入")
                 .replacingOccurrences(of: "PTR ", with: "设置指针 ")
         }
         guard fields.count >= 3 else { return event }
@@ -68,6 +69,8 @@ public struct StorageSnapshot {
         let op = String(fields[0].prefix(2))
         let note = fields.dropFirst(3).joined(separator: " ").replacingOccurrences(of: "WRAP", with: "页内回绕")
             .replacingOccurrences(of: "BLOCKED", with: "写入被拒绝").replacingOccurrences(of: "INCOMPLETE", with: "指令不完整")
+            .replacingOccurrences(of: "SRP_LOCK", with: "拒绝 · SRP 与 /WP 锁定状态寄存器")
+            .replacingOccurrences(of: "SRL_LOCK", with: "拒绝 · SRL 已锁定，停止并重新载入后解锁")
             .replacingOccurrences(of: "NO_WEL", with: "拒绝 · 请先发送 06")
             .replacingOccurrences(of: "PROTECTED", with: "拒绝 · 地址受保护")
             .replacingOccurrences(of: "BUSY", with: "拒绝 · 芯片忙")
@@ -120,6 +123,15 @@ public struct NORStatus {
     public var bp: Int { Int(sr1 >> 2) & 7 }
     public var bottom: Bool { sr1 & 32 != 0 }
     public var sectors: Bool { sr1 & 64 != 0 }
+    public var srp: Bool { sr1 & 0x80 != 0 }
+    public var srl: Bool { sr2 & 1 != 0 }
+    public var qe: Bool { sr2 & 2 != 0 }
+    public func registerLock(wpLow: Bool) -> String {
+        if srl { return "SRL 锁定 · 停止并重新载入后解锁" }
+        if qe { return "QE 已开启 · /WP 不参与保护" }
+        if srp && wpLow { return "状态寄存器已锁定 · SRP 与 /WP 生效" }
+        return "状态寄存器未锁定 · 写入前需 06"
+    }
     public var inverted: Bool { sr2 & 64 != 0 }
 
     public init?(_ raw: String) {
@@ -134,5 +146,19 @@ public struct NORStatus {
         guard bounds.count == 2, let lo = Int(bounds[0], radix: 16),
               let hi = Int(bounds[1], radix: 16), lo >= 0, lo <= hi, hi < MediaChip.nor.imageSize else { return nil }
         protectedRange = lo...hi
+    }
+}
+
+public extension StorageSnapshot {
+    /// Address carried on the bus, even if the operation was rejected.
+    static func targetAddress(_ event: String, chip: MediaChip) -> Int? {
+        let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
+        if chip == .eeprom, fields.count >= 4, ["READ","WRITE","PTR"].contains(String(fields[2])) {
+            return Int(fields[3].prefix(2), radix: 16)
+        }
+        guard chip == .nor, fields.count >= 4, fields[1].count >= 8,
+              ["02","03","0B","20","52","D8"].contains(String(fields[1].prefix(2))),
+              let address = Int(fields[1].dropFirst(2).prefix(6), radix: 16) else { return nil }
+        return address & (chip.imageSize - 1)
     }
 }

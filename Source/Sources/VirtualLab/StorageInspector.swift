@@ -12,6 +12,7 @@ struct StorageInspector: View {
     @StudioState private var selection = 0
     @StudioState private var message = ""
     @StudioState private var showHistory = false
+    @StudioState private var refreshPending = false
     @StudioState private var previousQuery = ""
     private var base: Int { selection & ~255 }
     private var image: URL { chip.imageURL(in: model.mediaFolder) }
@@ -22,10 +23,16 @@ struct StorageInspector: View {
                 Picker("7 位地址", selection: $model.eepromAddress) {
                     ForEach(80..<88, id: \.self) { n in Text(String(format: "0x%02X", n)).tag(n) }
                 }.disabled(model.available || model.busy)
+                Toggle("WP 高电平 · 禁止写入全部 256 B", isOn: $model.eepromWPHigh)
+                    .disabled(model.available || model.busy)
                 Toggle("GPIO 模拟 I²C 写忙 5 ms", isOn: $model.eepromDelay)
                     .disabled(model.available || model.busy)
                 Text("本次应用会话有效。硬件 I²C1 记录事务，不模拟写忙。").font(.caption)
+            } else {
+                Toggle("/WP 低电平 · 配合 SRP 保护状态寄存器", isOn: $model.norWPLow)
+                    .disabled(model.available || model.busy)
             }
+            Text("虚拟引脚仅可在停机时调整，重新打开应用后恢复默认。").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("刷新快照", systemImage: "arrow.clockwise", action: refresh).disabled(model.busy)
                 Button("设为对比基准") { baseline = snapshot?.bytes; message = "后续刷新将与当前快照对比。" }
@@ -52,13 +59,13 @@ struct StorageInspector: View {
             }.disabled(model.available || model.busy)
             Text("停机后可导入或导出原始 BIN。导入前自动备份原镜像。").font(.caption).foregroundStyle(.secondary)
         }
-        .onAppear { refresh() }
+        .onAppear { requestRefresh() }
         .onChange(of: model.available) { _, _ in
             snapshot = nil
-            if !model.busy { refresh() }
+            requestRefresh()
         }
         .onChange(of: model.busy) { _, busy in
-            if !busy && snapshot == nil && model.available && message.isEmpty { message = "点击刷新快照查看本次会话。" }
+            if !busy && refreshPending { requestRefresh() }
         }
     }
 
@@ -73,6 +80,9 @@ struct StorageInspector: View {
             }
             Text("BUSY \(status.busy ? 1 : 0)   WEL \(status.enabled ? 1 : 0)   BP \(status.bp)   TB \(status.bottom ? 1 : 0)   SEC \(status.sectors ? 1 : 0)   CMP \(status.inverted ? 1 : 0)")
                 .font(.caption.monospaced())
+            Text("SRP \(status.srp ? 1 : 0)   SRL \(status.srl ? 1 : 0)   QE \(status.qe ? 1 : 0)   /WP \(model.norWPLow ? 0 : 1)")
+                .font(.caption.monospaced())
+            Text(status.registerLock(wpLow: model.norWPLow)).font(.caption)
             if let region = status.protectedRange {
                 Button(String(format: "写保护  0x%06X – 0x%06X", region.lowerBound, region.upperBound)) {
                     showHistory = false
@@ -137,9 +147,17 @@ struct StorageInspector: View {
             ForEach(snap.events.indices, id: \.self) { i in
                 Divider()
                 Text(StorageSnapshot.describe(snap.events[i], chip: chip)).font(.caption.monospaced()).textSelection(.enabled)
-                if chip == .nor {
-                    Button("定位 SPI 波形") { locate(snap.events[i]) }.buttonStyle(.link)
-                }
+                HStack {
+                    if let target = StorageSnapshot.targetAddress(snap.events[i], chip: chip) {
+                        Button(String(format: chip == .nor ? "查看 0x%06X" : "查看 0x%02X", target)) {
+                            select(target)
+                            showHistory = false
+                        }
+                    }
+                    if chip == .nor {
+                        Button("定位 SPI 波形") { locate(snap.events[i]) }
+                    }
+                }.buttonStyle(.link)
             }
         }
     }
@@ -183,6 +201,11 @@ struct StorageInspector: View {
         snapshot = snap
         previousQuery = ""
         message = "快照更新于 " + Date().formatted(date: .omitted, time: .standard)
+    }
+
+    private func requestRefresh() {
+        refreshPending = model.busy
+        if !refreshPending { refresh() }
     }
 
     private func refresh() {

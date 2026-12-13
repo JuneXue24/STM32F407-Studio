@@ -14,6 +14,8 @@ public struct BoardOptions: Sendable {
     public var battery = true
     public var eepromAddress = 0x50
     public var eepromDelay = false
+    public var eepromWPHigh = false
+    public var norWPLow = false
     public var i2cAddress: Int?
     public var lessonClock:LessonClock = .course
     public var lessons: [LessonAttachment] = []
@@ -44,12 +46,16 @@ public struct BoardOptions: Sendable {
     func prepare(in session: URL) throws {
         guard (0x50...0x57).contains(eepromAddress) else { throw LabFailure("AT24C02 地址应为 0x50–0x57。") }
         let platform = session.appendingPathComponent("STM32F407_XYD_V32.repl")
-        if eepromAddress != 0x50 || eepromDelay {
+        if eepromAddress != 0x50 || eepromDelay || eepromWPHigh || norWPLow {
             let source = try String(contentsOf: platform, encoding: .utf8)
             let entry = "eeprom: Lab.XYDEeprom @ i2c1 0x50"
             guard source.contains(entry) else { throw LabFailure("缺少 EEPROM 接口。") }
             let config = "eeprom: Lab.XYDEeprom @ i2c1 \(eepromAddress)\n    DeviceAddress: \(eepromAddress)\n    WriteDelay: \(eepromDelay)"
-            try source.replacingOccurrences(of: entry, with: config).write(to: platform, atomically: true, encoding: .utf8)
+            let nor = "nor: Lab.XYDNor @ spi1"
+            guard source.contains(nor) else { throw LabFailure("缺少 NOR 接口。") }
+            let configured = source.replacingOccurrences(of: entry, with: config + "\n    WPHigh: \(eepromWPHigh)")
+                .replacingOccurrences(of: nor, with: nor + "\n    WPLow: \(norWPLow)")
+            try configured.write(to: platform, atomically: true, encoding: .utf8)
         }
         let fm=FileManager.default, media=storage ?? session
         try fm.createDirectory(at: media, withIntermediateDirectories: true)

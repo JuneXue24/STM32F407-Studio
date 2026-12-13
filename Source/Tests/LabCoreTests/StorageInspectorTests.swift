@@ -77,3 +77,23 @@ final class NORStatusTests: XCTestCase {
         XCTAssertTrue(StorageSnapshot.describe("20:06 FF 1 BUSY", chip: .nor).contains("芯片忙"))
     }
 }
+
+final class WriteProtectionTests: XCTestCase {
+    func testLockPriority() throws {
+        let srp = try XCTUnwrap(NORStatus("80 00 READY NONE"))
+        XCTAssertTrue(srp.registerLock(wpLow: true).contains("已锁定"))
+        XCTAssertTrue(srp.registerLock(wpLow: false).contains("未锁定"))
+        let qe = try XCTUnwrap(NORStatus("80 02 READY NONE"))
+        XCTAssertTrue(qe.registerLock(wpLow: true).contains("不参与"))
+        let srl = try XCTUnwrap(NORStatus("80 03 READY NONE"))
+        XCTAssertTrue(srl.registerLock(wpLow: false).contains("SRL"))
+    }
+
+    func testTargetAddress() {
+        XCTAssertEqual(StorageSnapshot.targetAddress("0:I2C1 WRITE 075AC3 WP_HIGH", chip: .eeprom), 7)
+        XCTAssertEqual(StorageSnapshot.targetAddress("0:GPIO READ FF 01", chip: .eeprom), 255)
+        XCTAssertNil(StorageSnapshot.targetAddress("0:GPIO 50 ACK", chip: .eeprom))
+        XCTAssertEqual(StorageSnapshot.targetAddress("5:02000030A5 FFFFFFFFFF 5 PROTECTED", chip: .nor), 48)
+        XCTAssertNil(StorageSnapshot.targetAddress("5:9F000000 FFEF4017 4", chip: .nor))
+    }
+}

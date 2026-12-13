@@ -102,3 +102,6 @@ StorageInspector 通过 LabWorker 读取会话落盘镜像与只读 MediaReport�
 
 ## Build 22
 NOR 只在虚拟计时结束时提交缓存的写入，片选释放后下一次事务不应改动已缓存的地址和内容。MediaReport 返回 SR1、SR2、状态和包含两端的保护范围。保持 nor-demo 与 --nor 配套。
+
+## Build 23
+WPHigh 和 WPLow 为停机设置的虚拟电平。保护检查分别作用于 EEPROM 数据提交和 NOR 状态寄存器写入。QE 仅影响 /WP 判断。protect-demo 需在两个独立会话运行，避免复用镜像产生假阳性。

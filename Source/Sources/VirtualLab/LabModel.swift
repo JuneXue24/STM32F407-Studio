@@ -93,6 +93,8 @@ final class LabModel: ObservableObject {
     @Published var storageChip: MediaChip = .eeprom
     @Published var eepromAddress = 0x50
     @Published var eepromDelay = false
+    @Published var eepromWPHigh = false
+    @Published var norWPLow = false
     @Published var moduleFocus=0
     @Published var circuitFocus=0
     @Published var instrumentFocus = 0

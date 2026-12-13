@@ -83,3 +83,6 @@ TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点
 
 ## v0.10.1 Build 22
 W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。nor-demo.S 用独立示例工程验证 SPI1 写使能、忙时拦截、区域保护与反转。运行 --nor 检查 SRAM、通信记录和镜像。状态寄存器不写入 BIN。
+
+## v0.10.1 Build 23
+新增两种写保护对照实验、SRP/SRL/QE 状态解释、EEPROM WP 及通信记录地址跳转。--protect 运行同一份 SPI1/I²C1 固件对照两种开关配置。示例使用 0x50，读回状态字从 SRAM 0x20000000 起连续保存。

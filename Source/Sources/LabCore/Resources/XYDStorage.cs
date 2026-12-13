@@ -55,6 +55,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public XYDEeprom() : base(256) {}
         public int DeviceAddress { get; set; } = 0x50;
         public bool WriteDelay { get; set; }
+        public bool WPHigh { get; set; }
         private long readyAt;
         public bool AcceptAddress(int address)
         {
@@ -75,6 +76,11 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             if(data.Length==0) return;
             pointer=data[0];
+            if(WPHigh && data.Length>1)
+            {
+                Record((gpio?"GPIO ":"I2C1 ") + "WRITE " + Hex(data) + " WP_HIGH");
+                return;
+            }
             int page=pointer&0xf8;
             for(int i=1;i<data.Length;i++)
             {
@@ -122,7 +128,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly LimitTimer timer;
         private Action pending;
         private bool selected, writeEnabled, asleep, rejectedBusy;
-        private byte protection, complement;
+        public bool WPLow { get; set; }
+        private byte protection, status2;
         private readonly byte[] tx = new byte[12], rx = new byte[12];
         private byte sr1 => (byte)(protection | (writeEnabled ? 2 : 0) | (pending != null ? 1 : 0));
         private int command, index, address;
@@ -134,7 +141,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             int length = bp == 0 ? 0 : bp == 7 ? cells.Length :
                 (protection & 64) == 0 ? 65536 << bp : 4096 << Math.Min(3, bp - 1);
             bool bottom = (protection & 32) != 0;
-            if(complement != 0) { bottom = !bottom; length = cells.Length - length; }
+            if((status2 & 0x40) != 0) { bottom = !bottom; length = cells.Length - length; }
             protectedStart = bottom ? 0 : cells.Length - length;
             protectedEnd = protectedStart + length;
         }
@@ -142,7 +149,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             string range = protectedStart == protectedEnd ? "NONE" :
                 protectedStart.ToString("X6") + "-" + (protectedEnd-1).ToString("X6");
-            return History(sr1.ToString("X2") + " " + complement.ToString("X2") + " " +
+            return History(sr1.ToString("X2") + " " + status2.ToString("X2") + " " +
                 (asleep ? "SLEEP" : pending != null ? "BUSY" : "READY") + " " + range);
         }
 
@@ -181,10 +188,17 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(status)
             {
                 if(index != 2 && !(command == 1 && index == 3)) return " INCOMPLETE";
-                byte next1 = command == 1 ? (byte)(tx[1] & 0x7c) : protection;
-                byte next2 = command == 0x31 ? (byte)(tx[1] & 0x40) :
-                    index == 3 ? (byte)(tx[2] & 0x40) : complement;
-                Begin(2000, () => { protection = next1; complement = next2; UpdateRange(); });
+                // Evaluate the existing lock before accepting either status byte.
+                if((status2 & 1) != 0) { writeEnabled=false; return " SRL_LOCK"; }
+                if(WPLow && (protection & 0x80) != 0 && (status2 & 2) == 0)
+                {
+                    writeEnabled=false;
+                    return " SRP_LOCK";
+                }
+                byte next1 = command == 1 ? (byte)(tx[1] & 0xfc) : protection;
+                byte next2 = command == 0x31 ? (byte)(tx[1] & 0x43) :
+                    index == 3 ? (byte)(tx[2] & 0x43) : status2;
+                Begin(2000, () => { protection = next1; status2 = next2; UpdateRange(); });
                 return " ACCEPT";
             }
             if(command == 2 ? page.Count == 0 : index != (size == cells.Length ? 1 : 4)) return " INCOMPLETE";
@@ -246,7 +260,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?(byte)0x17:(byte)0xff;
                 case 0x05: return sr1;
-                case 0x35: return complement;
+                case 0x35: return status2;
                 case 0x15: return 0;
                 case 0xab: return n>=4?(byte)0x16:(byte)0xff;
                 case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:(byte)0x16);
