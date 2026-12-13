@@ -90,11 +90,42 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void PushIRQ(long time, int vector, long elapsed)
         {
+            int irq = vector-16;
+            int stream = irq>=11 && irq<=17 ? irq-11 : irq==47 ? 7 :
+                irq>=56 && irq<=60 ? irq-56 : irq>=68 && irq<=70 ? irq-63 : -1;
+            if(stream>=0) AddFlow(time,irq<56 ? 1 : 2,stream,"IRQ",elapsed<0 ? "ENTER" : "EXIT",0,0,0,0);
             lock(irqGate)
             {
                 if(events.Count == 256) { events.Dequeue(); dropped++; }
                 events.Enqueue(FormattableString.Invariant($"{time},{vector},{frames.Count},{elapsed}"));
             }
+        }
+
+        private readonly System.Collections.Generic.Queue<string> flow = new System.Collections.Generic.Queue<string>();
+        private long flowLost;
+        public void DMAEvent(int controller, int stream, string mode, string action, uint left, int bank, uint source, uint target)
+        {
+            AddFlow(Now(false),controller,stream,mode,action,left,bank,source,target);
+        }
+        private void AddFlow(long time, int controller, int stream, string mode, string action, uint left, int bank, uint source, uint target)
+        {
+            lock(flow)
+            {
+                if(flow.Count == 256) { flow.Dequeue(); flowLost++; }
+                flow.Enqueue(FormattableString.Invariant($"{time},{controller},{stream},{mode},{action},{left},{bank},{source},{target}"));
+            }
+        }
+        public string DMASnapshot()
+        {
+            string[] rows;
+            lock(flow)
+            {
+                rows = new string[flow.Count + 1];
+                rows[0] = (recording ? "1," : "0,") + flowLost.ToString(CultureInfo.InvariantCulture);
+                flow.CopyTo(rows,1);
+            }
+            File.WriteAllLines(Path.ChangeExtension(outputPath, "dma"),rows);
+            return "FLOW_OK";
         }
 
         public string IRQSnapshot()
@@ -173,6 +204,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public void Reset()
         {
+            lock(flow) { flow.Clear(); flowLost=0; }
             lock(gate)
             {
                 state = Idle;

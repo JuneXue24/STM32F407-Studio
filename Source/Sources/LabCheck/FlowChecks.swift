@@ -1,0 +1,45 @@
+import Foundation
+import LabCore
+
+func checkFlow(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.recordIRQ(true)
+    try lab.advance(milliseconds: 5)
+    let output = try lab.snapshot()
+    let initial = try lab.dmaFlow()
+    print("DMA setup", output.pc, output.uart, initial.events.map { "\($0.stream.irq)/\($0.action)@\($0.time)" })
+    try check(output.uart == [Data("ABCDEFGHIJKLMNOP".utf8), Data("ABCD".utf8)],
+              "SRAM 复制结果经 USART1 发出，USART2 同时发送独立数据")
+    try check(try lab.readRAMWord(0x20000200) == 0x44434241 && lab.readRAMWord(0x2000020c) == 0x504f4e4d &&
+              lab.readRAMWord(0x20000210) == 0x12345678, "复制首尾与边界哨兵正确")
+    for irq in [57,70] {
+        let events = initial.events.filter { $0.stream.irq == irq }
+        let progress = events.filter { $0.mode != "IRQ" }
+        try check(progress.map(\.action) == ["ARM","REQUEST","HT","TC"] &&
+                  progress.map(\.remaining) == [16,16,8,0] && progress[2].time < progress[3].time,
+                  "IRQ \(irq) 对应数据流按仿真时间依次搬运、半传输、完成")
+        try check(events.filter { $0.mode == "IRQ" }.map(\.action) == ["ENTER","EXIT","ENTER","EXIT"],
+                  "IRQ \(irq) 的 HT 与 TC 各触发一次固件中断")
+    }
+    try check(try lab.readRAMWord(0x20000000) == 1 && lab.readRAMWord(0x20000004) == 1 &&
+              lab.readRAMWord(0x20000010) == 1 && lab.readRAMWord(0x20000014) == 1 &&
+              !initial.events.contains { $0.stream.controller == 1 && $0.mode == "IRQ" },
+              "DMA 复制与发送 ISR 计数正确，未开启中断的 USART2 无 ISR")
+    let input = Data("0123456789ABCDEFGHIJ".utf8)
+    try lab.send(input, uart: 1)
+    try lab.advance(milliseconds: 5)
+    let rx = try lab.serialDMA(1)
+    let flow = try lab.dmaFlow()
+    let events = flow.events.filter { $0.stream.irq == 58 }
+    print("DMA RX", rx, events.map { $0.action })
+    try check(rx.isDouble && rx.warnings.isEmpty && rx.wraps == 2 && rx.bank == 0 && rx.remaining == 4 &&
+              rx.bytes == Data("GHIJ4567".utf8) && rx.secondBytes == Data("89ABCDEF".utf8) &&
+              rx.frames.first?.bytes == input, "双缓冲两次切换，M0、M1 物理布局与 IDLE 原始帧正确")
+    try check(events.filter { $0.action == "SWITCH" }.map(\.bank) == [1,0] &&
+              events.filter { $0.action == "HT" }.count == 3 &&
+              events.filter { $0.action == "TC" }.count == 2 &&
+              events.filter { $0.action == "ENTER" }.count == 5, "接收时间轴记录三次 HT、两次 TC 和五次中断")
+    try check(try lab.readRAMWord(0x20000008) == 3 && lab.readRAMWord(0x2000000c) == 2 &&
+              lab.readRAMWord(0x20000308) == 0x13579bdf && lab.readRAMWord(0x20000408) == 0x2468ace0,
+              "接收 ISR 计数与双缓冲边界正确")
+}

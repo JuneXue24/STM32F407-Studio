@@ -1,10 +1,11 @@
-# STM32F407 Studio 0.10.3 开发版 · Build 35
+# STM32F407 Studio 0.10.3 开发版 · Build 36
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
 **[稳定版 v0.9.6 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.sha256) · [历史版 v0.8.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0) · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
-本分支为 v0.10.3 Build 35 开发版。请在构建与验证中选择 feature/v0.10.3-debug 的成功构建。打开内置实验「C 固件 · 单步与断点」，在「寄存器调试 → 固件调试」中查看源码、指令和内存。
+本分支为 v0.10.3 Build 36 开发版。请在构建与验证中选择 feature/v0.10.3-debug 的成功构建。打开内置实验「C 固件 · 单步与断点」，在「寄存器调试 → 固件调试」中查看源码、指令和内存。
+Build 36 在「视图 → 串口 DMA 与 IDLE」新增「发送与双缓冲实验」。同一时间轴可以对照 SRAM 复制、串口收发、半传输与完成标志、缓冲区切换和固件中断。
 Build 35 在「视图 → 串口 DMA 与 IDLE」查看双串口接收、NDTR、循环缓冲区和空闲分帧，提供 Modbus RTU 地址、功能码和 CRC 检查。
 Build 34 支持两路串口分别选择 UTF-8 和 GBK、原始 RX 文件校验、Flash／RAM／串口三方对比，以及停机镜像的 HEX 与 ASCII 编辑。
 Build 33 在 W25Q64 窗口新增 30,000 B 跨页实验、RAM 对比、差异 CSV 和写入历史。SPI 与 I²C 均可点击「定位异常」。

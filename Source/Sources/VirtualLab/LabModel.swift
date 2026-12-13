@@ -271,6 +271,7 @@ final class LabModel: ObservableObject {
         clearSnapshots()
         errorText = nil
         let boardOptions = options
+        let autoIRQ = notes == Example.flow.rawValue && firmware.url.deletingPathExtension().lastPathComponent == "flow-demo"
         let inputs = modules
         Task {
             defer { busy = false }
@@ -279,6 +280,7 @@ final class LabModel: ObservableObject {
                     session = nil
                     let initialized = try LabSession(install: install, firmware: firmware, options: boardOptions)
                     let runtime = try initialized.initializeInputs(inputs)
+                    if autoIRQ { try initialized.recordIRQ(true) }
                     if start { try initialized.start() }
                     let view = try initialized.snapshot()
                     session = initialized

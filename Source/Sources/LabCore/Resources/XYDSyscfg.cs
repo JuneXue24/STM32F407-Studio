@@ -183,11 +183,13 @@ namespace Antmicro.Renode.Peripherals.Lab
 namespace Antmicro.Renode.Peripherals.Lab
 {
     using Antmicro.Renode.Peripherals.DMA;
+    using Antmicro.Renode.Peripherals.Timers;
+    using Antmicro.Renode.Time;
     using Antmicro.Renode.Peripherals.UART;
 
-    // Preserve the native DMA engine (including its TC flag/IRQ). Only bridge
-    // USART RX requests for the STM32F407 byte-wide direct mode mappings.
-    public sealed class XYDSerialDMA : IPeripheral, IGPIOReceiver
+    // UART RX uses the native DMA copy and TC IRQ. Timed TX, SRAM copy and
+    // supplemental flags share each stream's NVIC input with its native IRQ.
+    public sealed class XYDSerialDMA : IPeripheral, IGPIOReceiver, INumberedGPIOOutput
     {
         public XYDSerialDMA(IMachine machine, STM32DMA dma, STM32_UART uart, XYDTrace trace, int port)
         {
@@ -195,6 +197,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.dma = dma;
             this.uart = uart;
             this.trace = trace;
+            controller = 3-port;
+            tx = port==1 ? 7 : 6;
+            var lines = new Dictionary<int,IGPIO>();
+            for(int i=0;i<8;i++) lines.Add(i,new GPIO());
+            Connections=lines;
             streams = port == 1 ? new[] { 2, 5 } : new[] { 5 };
             dr = port == 1 ? 0x40011004u : 0x40004404u;
         }
@@ -203,31 +210,176 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             machine.SystemBus.SetHookBeforePeripheralWrite<uint>(dma, BeforeWrite);
             machine.SystemBus.SetHookAfterPeripheralRead<uint>(dma, AfterRead);
+            machine.SystemBus.SetHookBeforePeripheralWrite<uint>(uart,(value,offset) => {
+                if(offset==20) dmat=value & 128;
+                return value;
+            });
             // Observe firmware reads only. The monitor never polls USART_SR or USART_DR.
             machine.SystemBus.SetHookAfterPeripheralRead<uint>(uart, ObserveRead);
         }
 
         private static long Base(int id) => 16 + 24 * id;
-        private const uint Extra = (7u<<25) | (1u<<18) | (1u<<8);
+        private const uint DBM = 1u<<18, CT = 1u<<19;
+        private const uint Extra = (7u<<25) | DBM | CT | 0x10c;
+        private readonly uint[] other = new uint[8], flags = new uint[8], managed = new uint[8];
+        private readonly bool[] native = new bool[8];
+        private readonly LimitTimer[] timers = new LimitTimer[8];
+        private readonly int controller, tx;
+        private uint dmat;
+        public IReadOnlyDictionary<int, IGPIO> Connections { get; }
+        private static int Shift(int id) => (id%4)*6 + ((id%4)>=2 ? 4 : 0);
+
+        private void UpdateIRQ(int id)
+        {
+            uint cr = Control(id);
+            Connections[id].Set(native[id] || (flags[id] & ((cr & 28) << 1)) != 0);
+        }
+
         private uint BeforeWrite(uint value, long offset)
         {
-            foreach(int id in streams)
+            if(offset==8 || offset==12)
             {
-                if(offset == Base(id))
-                {
-                    tags[id] = value & Extra;
-                    return value & ~Extra;
+                int start = offset==8 ? 0 : 4;
+                for(int id=start; id<start+4; id++) {
+                    flags[id] &= ~((value>>Shift(id)) & 0x38u);
+                    UpdateIRQ(id);
                 }
-                if(offset == Base(id)+4) capacity[id] = value & 65535;
+                return value;
             }
-            return value;
+            if(offset<16 || offset>=16+8*24) return value;
+            int s = (int)((offset-16)/24);
+            long b = Base(s);
+            if(offset==b+16) other[s]=value;
+            if(offset==b+4) capacity[s]=value & 65535;
+            if(offset!=b) return value;
+            bool copy = (value & 0xc0)==0x80;
+            bool send = (value & 0xc0)==0x40 && dma.ReadDoubleWord(b+8)==dr;
+            bool rx = (value & 0xc0)==0 && Array.IndexOf(streams,s)>=0;
+            if(timers[s]!=null) timers[s].Enabled=false;
+            managed[s]=0;
+            tags[s]=0;
+            if(!send && !copy && !rx) return value;
+            tags[s]=value & Extra;
+            if(rx) {
+                if((value & DBM)!=0) tags[s]|=256;
+                return value & ~Extra;
+            }
+            // The native controller would perform the entire copy in the EN write.
+            // Keep its EN clear for timed transfers and expose the model's EN to firmware.
+            managed[s]=value;
+            if((value & 1)!=0) StartTimed(s,send);
+            UpdateIRQ(s);
+            return value & ~(Extra | 1u);
         }
+
         private uint AfterRead(uint value, long offset)
         {
-            foreach(int id in streams) if(offset == Base(id)) return value | tags[id];
+            if(offset==0 || offset==4)
+            {
+                int start = offset==0 ? 0 : 4;
+                for(int id=start; id<start+4; id++) value |= flags[id]<<Shift(id);
+                return value;
+            }
+            if(offset<16 || offset>=16+8*24) return value;
+            int s=(int)((offset-16)/24);
+            if(offset==Base(s)) return managed[s]!=0 ? managed[s] : value | tags[s];
+            if(offset==Base(s)+16 && Array.IndexOf(streams,s)>=0) return other[s];
             return value;
         }
-        private uint Control(int id) => dma.ReadDoubleWord(Base(id)) | tags[id];
+        private uint Control(int id) => managed[id]!=0 ? managed[id] : (dma.ReadDoubleWord(Base(id)) | tags[id]);
+
+        private void Log(int id, string mode, string action, uint left, uint source, uint target)
+        {
+            trace.DMAEvent(controller,id,mode,action,left,(tags[id] & CT)!=0 ? 1 : 0,source,target);
+        }
+        private void Flag(int id, uint flag)
+        {
+            flags[id]|=flag;
+            UpdateIRQ(id);
+        }
+        private void Fail(int id, string mode, uint source, uint target)
+        {
+            managed[id] &= ~1u;
+            if(timers[id]!=null) timers[id].Enabled=false;
+            Log(id,mode,"ERROR",dma.ReadDoubleWord(Base(id)+4),source,target);
+            Flag(id,8);
+        }
+
+        private void StartTimed(int id, bool send)
+        {
+            long b=Base(id);
+            uint cr=managed[id], count=dma.ReadDoubleWord(b+4), par=dma.ReadDoubleWord(b+8), m0=dma.ReadDoubleWord(b+12);
+            uint width=1u<<(int)((cr>>13)&3);
+            uint src=send ? m0 : par, dst=send ? dr : m0;
+            string mode=send ? "TX" : "COPY";
+            capacity[id]=count;
+            bool ok = count!=0 && (cr & (DBM|256))==0 && width<=4 && ((cr>>11)&3)==((cr>>13)&3)
+                && Valid(m0,(cr&1024)!=0 ? width*count : width) && m0%width==0;
+            if(send) ok &= id==tx && ((cr>>25)&7)==4 && width==1 && (cr&512)==0;
+            else ok &= controller==2 && Valid(par,(cr&512)!=0 ? width*count : width) && par%width==0;
+            if(!ok) { Fail(id,mode,src,dst); return; }
+            if(timers[id]==null)
+            {
+                var timer = new LimitTimer(machine.ClockSource,1000000,this,"stream"+id,
+                    workMode: WorkMode.Periodic,eventEnabled: true);
+                timer.Enabled=false;
+                timer.LimitReached += () => Tick(id);
+                timers[id]=timer;
+            }
+            var clock=timers[id];
+            clock.Limit=send ? CharacterTime() : 2UL;
+            clock.ResetValue();
+            Log(id,mode,"ARM",count,src,dst);
+            clock.Enabled=true;
+        }
+
+        private ulong CharacterTime()
+        {
+            ulong baud=uart.BaudRate;
+            return baud==0 ? 100UL : (10000000UL+baud-1)/baud;
+        }
+
+        private void Tick(int id)
+        {
+            uint cr=managed[id];
+            if((cr&1)==0) return;
+            bool send=(cr&0xc0)==0x40;
+            if(send)
+            {
+                ulong delay=CharacterTime();
+                if(timers[id].Limit!=delay) timers[id].Limit=delay;
+                if(dmat==0 || uart.BaudRate==0 || (uart.ReadDoubleWord(12)&0x2008)!=0x2008) return;
+            }
+            long b=Base(id);
+            uint left=dma.ReadDoubleWord(b+4), width=1u<<(int)((cr>>13)&3);
+            uint source=dma.ReadDoubleWord(b+(send ? 12 : 8)), target=send ? dr : dma.ReadDoubleWord(b+12);
+            uint step=(capacity[id]-left)*width;
+            if((cr & (send ? 1024u : 512u))!=0) source+=step;
+            if(!send && (cr&1024)!=0) target+=step;
+            string mode=send ? "TX" : "COPY";
+            if(left==0 || left>capacity[id] || !Valid(source,width) || (!send && !Valid(target,width)))
+            { Fail(id,mode,source,target); return; }
+            if(left==capacity[id]) Log(id,mode,"REQUEST",left,source,target);
+            var bus=machine.SystemBus;
+            if(send) uart.WriteDoubleWord(4,bus.ReadByte(source));
+            else if(width==1) bus.WriteByte(target,bus.ReadByte(source));
+            else if(width==2) bus.WriteWord(target,bus.ReadWord(source));
+            else bus.WriteDoubleWord(target,bus.ReadDoubleWord(source));
+            dma.WriteDoubleWord(b+4,--left);
+            if(left==0)
+            {
+                timers[id].Enabled=false;
+                managed[id] &= ~1u;
+                Log(id,mode,"TC",0,source,target);
+                Flag(id,32);
+            }
+            else if(left==capacity[id]/2)
+            {
+                Log(id,mode,"HT",left,source,target);
+                Flag(id,16);
+            }
+        }
+
         private int Selected()
         {
             int selected = streams[0];
@@ -244,6 +396,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private uint ObserveRead(uint value, long offset)
         {
+            if(offset==20) return value | dmat;
             if(offset == 4 || (offset == 0 && (value & 16)==0)) idleSeen = false;
             if(offset != 0 || (value & 16)==0 || idleSeen) return value;
             idleSeen = true;
@@ -263,24 +416,34 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public void OnGPIO(int number, bool high)
         {
-            if(!high || number != 0) return;
+            if(number>=0 && number<8)
+            {
+                native[number]=high;
+                UpdateIRQ(number);
+                return;
+            }
+            if(!high || number!=8) return;
             lock(gate)
             {
                 int id = Selected();
                 long b = Base(id);
                 uint cr = Control(id), left = dma.ReadDoubleWord(b+4), mem = dma.ReadDoubleWord(b+12);
                 uint count = capacity[id];
-                if((cr & 1)==0 || ((cr>>25)&7)!=4 || (cr & 0x47ec0)!=0x400
+                bool dbm=(cr&DBM)!=0, second=dbm && (cr&CT)!=0;
+                uint target = second ? other[id] : mem;
+                if((cr & 1)==0 || ((cr>>25)&7)!=4 || (cr & 0x7ec0)!=0x400
                     || (dma.ReadDoubleWord(b+20)&4)!=0 || dma.ReadDoubleWord(b+8)!=dr
-                    || !Valid(mem,count) || left==0 || left>count)
+                    || !Valid(mem,count) || (dbm && !Valid(other[id],count)) || left==0 || left>count)
                 {
                     rejected++;
+                    Log(id,"RX","ERROR",left,dr,target);
                     return;
                 }
                 // Renode retains its internal offset if firmware stops mid-transfer
                 // and reprograms NDTR. Point the next copy at the new buffer cursor.
                 uint index = count-left;
-                uint corrected = mem + index - nativeOffset[id];
+                if(index==0) Log(id,"RX","REQUEST",left,dr,target);
+                uint corrected = target + index - nativeOffset[id];
                 if(corrected!=mem) dma.WriteDoubleWord(b+12,corrected);
                 try { dma.OnGPIO(id,true); }
                 finally { if(corrected!=mem) dma.WriteDoubleWord(b+12,mem); }
@@ -289,8 +452,19 @@ namespace Antmicro.Renode.Peripherals.Lab
                 idleSeen = false;
                 moved[id]++;
                 pending++;
-                if(preview.Count<128) preview.Add(machine.SystemBus.ReadByte(mem+index));
+                if(preview.Count<128) preview.Add(machine.SystemBus.ReadByte(target+index));
+                if(left>1 && left-1==count/2)
+                {
+                    Log(id,"RX","HT",left-1,dr,target+index);
+                    Flag(id,16);
+                }
                 if(left!=1) return;
+                Log(id,"RX","TC",0,dr,target+index);
+                if(dbm)
+                {
+                    tags[id]^=CT;
+                    Log(id,"RX","SWITCH",count,dr,second ? mem : other[id]);
+                }
                 if((cr & 256)!=0)
                 {
                     dma.WriteDoubleWord(b+4,count);
@@ -311,9 +485,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 string data = "-";
                 if(Valid(mem,count) && dma.ReadDoubleWord(b+8)==dr)
                     data = Convert.ToHexString(machine.SystemBus.ReadBytes(mem+first,(int)Math.Min(64u,count-first)));
+                string data1 = "-";
+                if((Control(id)&DBM)!=0 && Valid(other[id],count) && dma.ReadDoubleWord(b+8)==dr)
+                    data1 = Convert.ToHexString(machine.SystemBus.ReadBytes(other[id]+first,(int)Math.Min(64u,count-first)));
                 return "RXDMA_"+id+" "+Control(id)+" "+count+" "+left+" "+dma.ReadDoubleWord(b+8)+" "+mem
                     +" "+dma.ReadDoubleWord(b+20)+" "+uart.ReadDoubleWord(12)+" "+uart.ReadDoubleWord(20)
-                    +" "+moved[id]+" "+wraps[id]+" "+rejected+" "+pending+" "+first+" "+data
+                    +" "+moved[id]+" "+wraps[id]+" "+rejected+" "+pending+" "+first+" "+data+" "+other[id]+" "+data1
                     +(frames.Count==0 ? "" : "|"+string.Join("|",frames));
             }
         }
@@ -321,8 +498,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
-                foreach(int id in streams)
+                dmat=0;
+                for(int id=0;id<8;id++)
                 {
+                    if(timers[id]!=null) timers[id].Enabled=false;
+                    native[id]=false;
+                    Connections[id].Unset();
+                    other[id]=flags[id]=managed[id]=0;
                     tags[id]=capacity[id]=nativeOffset[id]=0;
                     moved[id]=wraps[id]=0;
                 }

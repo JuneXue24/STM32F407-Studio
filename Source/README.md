@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.10.3 Build 35
+# STM32F407 Studio 0.10.3 Build 36
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -48,3 +48,7 @@ swift build --product stm32-lab-check
 同一命令也可在 Linux Swift 6 和 Renode 1.17.1 上运行，将 Renode 路径换为 Linux 的 `renode` 可执行文件。测试自动使用同目录的课程、模拟量和外设示例。macOS 的应用构建执行 `bash Scripts/package-app.sh`。
 
 压力固件在 PD12 产生 50 kHz PWM。检查确认每虚拟秒的事件数，并报告关闭／开启采集的主机耗时与预览延迟。
+
+## Build 36
+
+`Firmware/flow-demo.S` 由打包脚本生成 flow-demo.elf。运行 `stm32-lab-check <Renode.app> <flow-demo.elf> --flow` 检查双路 TX、SRAM 复制、DBM RX、HT/TC 中断和边界哨兵。串口 DMA 与 IDLE 的单缓冲回归仍使用 --idle。

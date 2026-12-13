@@ -3,6 +3,8 @@ import SwiftUI
 
 struct SerialDMAWindow: View {
     @ObservedObject var model: LabModel
+    @State private var timeline = false
+    @State private var flow: DMAFlow?
     @State private var reading: SerialDMAState?
     @State private var failure = ""
     @State private var follow = true
@@ -15,8 +17,15 @@ struct SerialDMAWindow: View {
                     Text("USART1").tag(1)
                     Text("USART2").tag(2)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                if model.available {
+                    Picker("查看", selection: $timeline) {
+                        Text("接收缓冲区").tag(false)
+                        Text("传输时间轴").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 195)
+                }
                 Spacer()
                 if !model.available {
+                    Button("发送与双缓冲实验") { model.example(.flow) }
                     Button("打开循环接收实验") { model.example(.idle) }
                     Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                 } else {
@@ -39,32 +48,44 @@ struct SerialDMAWindow: View {
             }
             if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             if model.available {
-                if let reading, reading.uart == model.dmaPort {
+                if timeline, let flow {
+                    DMAFlowPanel(flow: flow) {
+                        model.boardAction({ session in
+                            try session.recordIRQ(!flow.recording)
+                            return try session.dmaFlow()
+                        }) { self.flow = $0; manual += 1 }
+                    }
+                } else if !timeline, let reading, reading.uart == model.dmaPort {
                     ReceiverPanel(state: reading, fields: model.terminals[model.dmaPort-1])
                         .id(model.dmaPort)
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1])
             } else {
-                ContentUnavailableView("观察固件怎样接收一帧数据", systemImage: "rectangle.connected.to.line.below",
-                    description: Text("打开循环接收实验 → 载入固件 → 发送并推进。\n也可以载入自己的固件，查看 USART1 或 USART2 的 DMA 接收缓冲区。"))
+                ContentUnavailableView("观察 DMA 如何搬运数据", systemImage: "rectangle.connected.to.line.below",
+                    description: Text("选择实验 → 载入固件 → 发送并推进。\n也可以载入自己的固件，查看 USART1 或 USART2 的 DMA 接收缓冲区。"))
             }
         }
         .padding(16).background { StudioBackdrop() }
-        .onChange(of: model.available) { _, _ in reading = nil; failure = "" }
-        .task(id: "\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
+        .onChange(of: model.dmaFocus, initial: true) { _, _ in timeline = model.notes == Example.flow.rawValue }
+        .onChange(of: model.available) { _, _ in reading = nil; flow = nil; failure = "" }
+        .task(id: "\(timeline)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort
+            let showEvents = timeline
             guard model.available else { return }
             repeat {
                 if !model.busy {
                     do {
                         let next = try await model.worker.run(priority: .normal) { session in
-                            try session?.serialDMA(port)
+                            if showEvents { return (nil as SerialDMAState?, try session?.dmaFlow()) }
+                            return (try session?.serialDMA(port), nil as DMAFlow?)
                         }
                         guard !Task.isCancelled, model.available, model.dmaPort == port else { return }
-                        reading = next
+                        (reading, flow) = next
                         failure = ""
                     } catch {
                         guard !Task.isCancelled else { return }
+                        flow = nil
+                        reading = nil
                         failure = error.localizedDescription
                     }
                     if !follow { return }
@@ -78,7 +99,9 @@ struct SerialDMAWindow: View {
         let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
         let view = ReceiverPanel(state: state, fields: SerialFields()).frame(width: 950, height: 490)
-        return ImageRenderer(content: view).cgImage != nil
+        guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0") else { return false }
+        let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)
+        return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: panel).cgImage != nil
     }
 }
 
@@ -103,7 +126,7 @@ private struct DMAInput: View {
                 Button(model.isRunning ? "发送" : "发送并推进 10 ms", action: send)
                     .buttonStyle(.glassProminent).disabled(fields.command.isEmpty || model.busy)
             }
-            Text("这里只显示固件收到的数据。发送区与双串口助手同步。长帧或低波特率可继续推进，直到出现 IDLE。")
+            Text("此处向选中的串口发送数据，与双串口助手同步。时间轴汇总两个 DMA 控制器。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small).padding(10).studioGlass()
     }
@@ -133,7 +156,7 @@ private struct ReceiverPanel: View {
                     HStack {
                         Text(state.stream.name + " · CH\(state.channel)").font(.headline)
                         Spacer()
-                        Text(state.circular ? "循环" : "普通")
+                        Text(state.isDouble ? "双缓冲 · CT = \(state.bank)" : state.circular ? "循环" : "普通")
                         Text(state.enabled ? "已使能" : "未使能").foregroundStyle(Studio.accent)
                     }
                     HStack(alignment: .firstTextBaseline) {
@@ -152,7 +175,13 @@ private struct ReceiverPanel: View {
                         Divider()
                         Text("SRAM · 高亮下一写入位置").font(.headline)
                         ForEach(Array(stride(from: 0, to: state.bytes.count, by: 8)), id: \.self) { row in
-                            memoryRow(row)
+                            memoryRow(row, bytes: state.bytes, base: state.memory, bank: 0)
+                        }
+                        if state.isDouble {
+                            Text(String(format: "M1AR 0x%08X", state.secondMemory)).font(.callout.monospaced())
+                            ForEach(Array(stride(from: 0, to: state.secondBytes.count, by: 8)), id: \.self) { row in
+                                memoryRow(row, bytes: state.secondBytes, base: state.secondMemory, bank: 1)
+                            }
                         }
                         if state.capacity > 64 { Text("仅预览写入位置附近的 64 B。").font(.caption) }
                     }
@@ -188,12 +217,12 @@ private struct ReceiverPanel: View {
         }
     }
 
-    private func memoryRow(_ row: Int) -> some View {
+    private func memoryRow(_ row: Int, bytes: Data, base: UInt32, bank: Int) -> some View {
         HStack(spacing: 5) {
-            Text(String(format: "%08X", state.memory + UInt32(state.first+row))).foregroundStyle(.secondary)
-            ForEach(row..<min(row+8, state.bytes.count), id: \.self) { i in
-                let next = state.cursor == state.first+i
-                Text(String(format: "%02X", Int(state.bytes[i])))
+            Text(String(format: "%08X", base + UInt32(state.first+row))).foregroundStyle(.secondary)
+            ForEach(row..<min(row+8, bytes.count), id: \.self) { i in
+                let next = state.bank == bank && state.cursor == state.first+i
+                Text(String(format: "%02X", Int(bytes[i])))
                     .frame(width: 25,height: 23)
                     .background(next ? Studio.accent.opacity(0.32) : Color.secondary.opacity(0.08),
                                 in: RoundedRectangle(cornerRadius: 5))

@@ -70,6 +70,12 @@ public struct RenodeInstallation: Sendable {
             }.joined(separator:"\n")
             source=source.replacingOccurrences(of:"systickFrequency: 72000000",with:"systickFrequency: "+String(clock.highMHz*1000000))
         }
+        // Route native and supplemental DMA flags through a single IRQ line per stream.
+        for (target, receiver) in [("11-17,47","rx2"), ("56-60,68-70","rx1")] {
+            let link = "[0-7] -> nvic@[\(target)]"
+            guard source.contains(link) else { throw LabFailure("当前 Renode 平台的 DMA 中断接线有变化。") }
+            source = source.replacingOccurrences(of: link, with: "[0-7] -> \(receiver)@[0-7]")
+        }
         var port: Int?
         var adjustedPorts = Set<Int>()
         var lines: [String] = []

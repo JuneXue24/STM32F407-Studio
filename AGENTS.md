@@ -143,3 +143,7 @@ UARTCapture.DrainBuffer 用会话文件传递原始数据，队列和 Swift 侧�
 
 ## Build 35
 XYDSerialDMA 在载入平台后绑定 DMA 配置和 USART 读取观察器。保留 STM32DMA 原生搬运和 TC 标志，仅为指定 USART RX 流补充 CHSEL/CIRC 等配置、地址检查和循环重装。IDLE 分帧取自固件对 SR 的读取，禁止前端轮询 SR、DR。--idle 检查双路固件 ISR 计数、NDTR、物理缓冲区、跨尾帧顺序和边界哨兵。ADC 与 SDIO 路由不变。
+
+## Build 36
+
+XYDSerialDMA 的输入 0–7 接原生 DMA IRQ，输入 8 接 USART DMARequest。每路将原生 IRQ 和扩展标志合并后送 NVIC。RX 走原生 STM32DMA，DBM 在收到 TC 时切换 CT。普通串口 TX 与 DMA2 SRAM 复制由 LimitTimer 驱动，避免原生 EN 写入时一次搬完。DMAFlow 通过会话目录 trace.dma 返回最近 256 个事件。CPU 进出中断沿用 ConfigureIRQ。修改路由后同时回归 --flow、--idle、--dma 及 ADC/SDIO。
