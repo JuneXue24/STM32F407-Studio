@@ -10,7 +10,12 @@ struct DebugEdit {
 struct DebugWatchPane: View {
     @ObservedObject var model: LabModel
     let snap: DebugSnapshot
-    @State private var expanded = false
+    @State private var expanded: Bool
+    init(model: LabModel, snap: DebugSnapshot, expanded: Bool = false) {
+        self.model = model
+        self.snap = snap
+        _expanded = State(initialValue: expanded)
+    }
     @State private var query = ""
     @State private var editing: DebugWatch?
     @State private var replacement = ""

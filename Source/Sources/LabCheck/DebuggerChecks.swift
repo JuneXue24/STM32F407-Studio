@@ -41,6 +41,21 @@ func checkDebugger(install: RenodeInstallation, firmware: Firmware) throws {
     let changed = try lab.debugSnapshot(base: 0x20000000, watches: symbols)
     try check(changed.watched[0x20000008] == 38, "RAM 修改后固件计算 19 × 2 = 38")
 
+    guard let array = DebugArray(address: 0x20000000, count: 3, width: 4),
+          let page = DebugArray(address: 0x20000001, count: 256, width: 1),
+          let sum = symbols.first(where: { $0.name == "sum" }) else { throw LabFailure("FAIL debug array or symbol") }
+    let words = try lab.debugSnapshot(base: 0x20000000, array: array)
+    let data = try lab.debugSnapshot(base: 0x20000000, array: page)
+    try check(words.elements == [7,19,38], "数组监视读取 u32[3]")
+    try check(data.elements.count == 256 && data.elements[3] == 19 && data.elements[7] == 38, "数组监视读取非对齐 u8[256]")
+    let condition = DebugCondition(watch: sum, comparison: .equal, threshold: 12)
+    let loop = changed.pc
+    let skipped = try lab.debugRun(.breakpoint, lines: lines, targets: [loop], conditions: [loop: condition], limit: 12)
+    try check(skipped.stop == .limit, "条件不满足时跳过循环断点")
+    try lab.editDebugWord(sum.address, expected: 19, value: 12)
+    let matched = try lab.debugRun(.breakpoint, lines: lines, targets: [loop], conditions: [loop: condition], limit: 12)
+    try check(matched.stop == .breakpoint && matched.pc == loop, "条件成立后命中同一断点")
+
     let other = try LabSession(install: install, firmware: firmware)
     _ = try other.debugRun(.breakpoint, lines: lines, targets: calls, limit: 24)
     let over = try other.debugRun(.over, lines: lines, targets: [], limit: 16)

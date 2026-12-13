@@ -118,3 +118,6 @@ ScopeAnalysis 使用同一个 TraceFrame 的窗口，禁用不完整预览的 FF
 
 ## Build 27
 调试运行统一走 debugRun，普通运行与外部步进使调用跟踪失效。--debugger 依赖 debug-demo.c 第 7 行调用、第 8 行存储，以及三个由打包脚本定义的 RAM 别名。编辑只接受暂停状态、旧值匹配的对齐 RAM 字。
+
+## Build 28
+调试窗口与主窗口共享 LabModel，禁止新建第二个 Renode 会话。条件断点仅在地址命中时读取 DebugWatch.valid 允许的 RAM 字。DebugArray 允许 256 字节的非对齐 u8 视图，底层按字对齐、分次读取。--debugger 覆盖同一断点条件真假和数组读取，smoke-ui 覆盖窗口和断点条件清理。

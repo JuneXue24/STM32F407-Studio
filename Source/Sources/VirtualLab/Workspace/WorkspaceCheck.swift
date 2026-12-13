@@ -122,6 +122,13 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(windowsReady, "独立板卡及仪器窗口")
     open(id: "generator-window")
     check(await waitUntil { model.instruments.generatorVisible }, "独立信号发生器窗口")
+    open(id: "debug-window")
+    check(await waitUntil { model.debugWindowVisible }, "独立源码调试窗口")
+    model.debugBreakpoints = [0x08000200]
+    let watch = DebugWatch(name: "sum", address: 0x20000004)
+    model.debugConditions[0x08000200] = DebugCondition(watch: watch, comparison: .equal, threshold: 12)
+    model.debugBreakpoints.removeAll()
+    check(model.debugConditions.isEmpty, "移除断点同步清除条件")
     print("UI_CHECK_OK")
     exit(0)
 }

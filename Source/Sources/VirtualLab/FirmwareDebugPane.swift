@@ -10,6 +10,7 @@ extension LabModel {
             return
         }
         let targets = debugBreakpoints, lines = debugLines, watches = debugWatches
+        let conditions = debugConditions, array = debugArray
         let image = lines == nil ? firmware : nil
         busy = true
         Task {
@@ -19,8 +20,8 @@ extension LabModel {
                     guard let session else { throw LabFailure("请先载入固件。") }
                     let mapping = lines ?? image.map { SourceLines(firmware: $0) }
                     if let edit { try session.editDebugWord(edit.address, expected: edit.old, value: edit.new) }
-                    let result = try mode.map { try session.debugRun($0, lines: mapping, targets: targets) }
-                    let cpu = try session.debugSnapshot(base: base, watches: watches)
+                    let result = try mode.map { try session.debugRun($0, lines: mapping, targets: targets, conditions: conditions) }
+                    let cpu = try session.debugSnapshot(base: base, watches: watches, array: array)
                     return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols))
                 }
                 if mode != nil { state = .paused }
@@ -31,7 +32,18 @@ extension LabModel {
                 accept(value.3)
                 if let result = value.1 {
                     switch result.stop {
-                    case .breakpoint: debugNotice = "命中断点 " + hex(result.pc)
+                    case .breakpoint:
+                        debugNotice = "命中断点 " + hex(result.pc)
+                        if let condition = conditions[result.pc] { debugNotice += " · " + condition.description }
+                        if freezeOnHit && instruments.collecting && !instruments.busy {
+                            do {
+                                try await instruments.finish(self)
+                                debugNotice += " · 已冻结波形"
+                            } catch {
+                                debugNotice += " · 波形冻结失败"
+                                instruments.report(error)
+                            }
+                        }
                     case .limit: debugNotice = "已达 128 条上限，尚未到达目标"
                     case .completed: debugNotice = "已执行 \(result.steps) 条指令"
                     }
@@ -53,54 +65,138 @@ struct FirmwareDebugPane: View {
     @State private var target = ""
     @State private var showRegisters = false
     @State private var lineAddresses: [Int: Set<UInt32>] = [:]
-    @State private var sourceName = ""
-    @State private var source: [String] = []
+    var standalone = false
+    @Environment(\.openWindow) private var openWindow
+    private var source: [String] { model.debugSource }
+    private var sourceName: String { model.debugSourceName }
     private var paused: Bool { model.available && !model.isRunning }
     private var base: UInt32 { model.cpuSnapshot?.base ?? 0x20000000 }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            if standalone, let error = model.errorText {
                 HStack {
-                    if model.isRunning {
-                        Button("暂停并查看") { model.pause() }
-                    } else if !model.available {
-                        Button("载入并停在入口") { model.load() }.disabled(model.firmware == nil)
-                        Button("打开 C 调试示例") { model.example(.debugger) }
+                    Text(error).foregroundStyle(.red)
+                    Spacer()
+                    Button("关闭") { model.dismissError() }
+                }
+            }
+            if standalone {
+                HStack {
+                    Text(model.firmware?.url.lastPathComponent ?? "未选择固件").font(.headline)
+                    Text(model.state.rawValue).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("开发板") { openWindow(id: "board-window") }
+                    Button("虚拟仪器") { openWindow(id: "instrument-window") }
+                    if model.available {
+                        Button("复位") { model.load(start: false, fresh: true) }
+                        Button("停止") { model.stop() }
                     } else {
-                        Button("指令单步") { model.inspectCPU(base: base, mode: .instruction) }
-                        Button("运行到断点") { model.inspectCPU(base: base, mode: .breakpoint) }
-                            .buttonStyle(.glassProminent).disabled(model.debugBreakpoints.isEmpty)
-                        Button("刷新") { model.inspectCPU(base: base) }
+                        Button("打开固件…") { model.chooseFirmware() }
                     }
                 }
-                if paused {
-                    Text("每次最多 128 条指令。顶部普通运行不检查断点。").font(.caption).foregroundStyle(.secondary)
-                    if let snap = model.cpuSnapshot {
-                        Text(model.debugNotice).foregroundStyle(Studio.accent)
-                        core(snap)
-                        HStack {
-                            let mapped = model.debugLines?.lookup(snap.pc) != nil
-                            Text("源码").foregroundStyle(.secondary)
-                            Button("进入") { model.inspectCPU(base: base, mode: .into) }.disabled(!mapped)
-                            Button("跳过") { model.inspectCPU(base: base, mode: .over) }.disabled(!mapped)
-                            Button("跳出") { model.inspectCPU(base: base, mode: .out) }.disabled(snap.frames.isEmpty)
+            } else {
+                Button { openWindow(id: "debug-window") } label: {
+                    Label("打开独立源码调试窗口", systemImage: "macwindow.badge.plus")
+                }
+            }
+            controls
+            if paused {
+                Text("每次最多 128 条指令。顶部普通运行不检查断点。").font(.caption).foregroundStyle(.secondary)
+                if let snap = model.cpuSnapshot {
+                    Text(model.debugNotice).foregroundStyle(Studio.accent).textSelection(.enabled)
+                    if standalone {
+                        HSplitView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                sourceView(snap)
+                                ScrollView { code(snap) }
+                            }.padding(.trailing, 10).frame(minWidth: 410, maxWidth: .infinity)
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    boardStatus
+                                    BreakpointList(model: model)
+                                    DebugWatchPane(model: model, snap: snap, expanded: true)
+                                    DebugArrayPane(model: model, snap: snap)
+                                    core(snap)
+                                    stack(snap)
+                                    memory(snap)
+                                }.padding(.leading, 10)
+                            }.frame(minWidth: 415, idealWidth: 455, maxWidth: 670)
                         }
-                        sourceView(snap)
-                        stack(snap)
-                        DebugWatchPane(model: model, snap: snap)
-                        code(snap)
-                        memory(snap)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                core(snap)
+                                sourceView(snap)
+                                BreakpointList(model: model)
+                                stack(snap)
+                                DebugWatchPane(model: model, snap: snap)
+                                DebugArrayPane(model: model, snap: snap)
+                                code(snap)
+                                memory(snap)
+                            }
+                        }
                     }
-                } else {
-                    Text("暂停后可检查指令、设置断点和对比内存变化。").foregroundStyle(.secondary)
                 }
-            }.padding().frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("暂停后可检查指令、设置断点和对比内存变化。").foregroundStyle(.secondary)
+            }
         }
+        .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .controlSize(.small).disabled(model.busy)
         .onAppear { address = hex(base); refreshIfNeeded() }
         .onChange(of: model.busy) { _, busy in if !busy { refreshIfNeeded() } }
-        .onChange(of: model.firmware?.sha256) { _, _ in source = []; sourceName = ""; address = "20000000" }
+        .onChange(of: base) { _, value in address = hex(value) }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if model.isRunning {
+            Button("暂停并查看") { model.pause() }
+        } else if !model.available {
+            HStack {
+                Button("载入并停在入口") { model.load() }.disabled(model.firmware == nil)
+                Button("打开 C 调试示例") { model.example(.debugger) }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack { runButtons; Divider().frame(height: 18); sourceButtons }.fixedSize()
+                VStack(alignment: .leading) { HStack { runButtons }; HStack { sourceButtons } }
+            }
+        }
+    }
+
+    @ViewBuilder private var runButtons: some View {
+        Button("运行到断点") { model.inspectCPU(base: base, mode: .breakpoint) }
+            .keyboardShortcut(KeyEquivalent(Character("\u{F708}")), modifiers: [])
+            .buttonStyle(.glassProminent).disabled(model.debugBreakpoints.isEmpty)
+            .help("F5 · 运行到断点")
+        Button("指令单步") { model.inspectCPU(base: base, mode: .instruction) }
+        Button("刷新") { model.inspectCPU(base: base) }
+    }
+
+    @ViewBuilder private var sourceButtons: some View {
+        let mapped = model.cpuSnapshot.flatMap { model.debugLines?.lookup($0.pc) } != nil
+        Button("跳过 F10") { model.inspectCPU(base: base, mode: .over) }
+            .keyboardShortcut(KeyEquivalent(Character("\u{F70D}")), modifiers: []).disabled(!mapped)
+        Button("进入 F11") { model.inspectCPU(base: base, mode: .into) }
+            .keyboardShortcut(KeyEquivalent(Character("\u{F70E}")), modifiers: []).disabled(!mapped)
+        Button("跳出 ⇧F11") { model.inspectCPU(base: base, mode: .out) }
+            .keyboardShortcut(KeyEquivalent(Character("\u{F70E}")), modifiers: .shift)
+            .disabled(model.cpuSnapshot?.frames.isEmpty != false)
+    }
+
+    @ViewBuilder private var boardStatus: some View {
+        if let board = model.snapshot {
+            HStack(spacing: 12) {
+                ForEach(board.leds.indices, id: \.self) { index in
+                    let on = board.leds[index]
+                    Label("L\(index+1)", systemImage: on == nil ? "circle.dashed" : "circle.fill")
+                        .foregroundStyle(on == true ? Color.green : Color.secondary)
+                }
+                Spacer()
+                Label("蜂鸣器", systemImage: board.buzzer == true ? "speaker.wave.2.fill" : "speaker.slash")
+            }.font(.caption)
+        }
     }
 
     private func refreshIfNeeded() {
@@ -164,7 +260,7 @@ struct FirmwareDebugPane: View {
                                     Text(String(line)).frame(minWidth: 32, alignment: .trailing)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(addresses.isEmpty)
-                            Text(source[line-1]).textSelection(.enabled)
+                            Text(source[line-1]).textSelection(.enabled).help(hoverInfo(source[line-1]))
                         }
                         .foregroundStyle(line == location.line ? Studio.accent : Color.secondary)
                         .padding(.vertical, 2)
@@ -173,10 +269,19 @@ struct FirmwareDebugPane: View {
                     }
                 }.font(.callout.monospaced())
             }
-            .frame(height: 200)
+            .frame(minHeight: standalone ? 245 : 200, maxHeight: standalone ? 430 : 200)
             .onAppear { reader.scrollTo(location.line, anchor: .center) }
             .onChange(of: pc) { _, _ in reader.scrollTo(location.line, anchor: .center) }
         }
+    }
+
+    private func hoverInfo(_ line: String) -> String {
+        guard !model.debugWatches.isEmpty, let snap = model.cpuSnapshot else { return "" }
+        let words = Set(line.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init))
+        return model.debugWatches.compactMap { watch -> String? in
+            guard watch.name != "RAM", words.contains(watch.name), let value = snap.watched[watch.address] else { return nil }
+            return "监视项 \(watch.name) [\(hex(watch.address))] = \(value) · \(hex(value))"
+        }.joined(separator: "\n")
     }
 
     private func stack(_ snap: DebugSnapshot) -> some View {
@@ -216,8 +321,8 @@ struct FirmwareDebugPane: View {
                 throw LabFailure("请选择不超过 4 MB 的源文件。")
             }
             let text = try String(contentsOf: url, encoding: .utf8)
-            source = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-            sourceName = url.lastPathComponent
+            model.debugSource = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+            model.debugSourceName = url.lastPathComponent
         } catch { model.report(error) }
     }
 
@@ -227,16 +332,6 @@ struct FirmwareDebugPane: View {
             HStack {
                 TextField("十六进制断点地址", text: $target).onSubmit(add)
                 Button("添加", action: add)
-                Button("清空") { model.debugBreakpoints.removeAll() }
-            }
-            if !model.debugBreakpoints.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(model.debugBreakpoints.sorted(), id: \.self) { value in
-                            Button(hex(value) + " ×") { model.debugBreakpoints.remove(value) }
-                        }
-                    }
-                }
             }
             if snap.instructions.isEmpty { Text("PC 不在可解码的 Flash 或 SRAM 范围。") }
             ForEach(snap.instructions.prefix(10)) { item in

@@ -43,6 +43,9 @@ final class LabModel: ObservableObject {
         didSet {
             if oldValue?.sha256 != firmware?.sha256 {
                 debugBreakpoints.removeAll()
+                debugArray = nil
+                debugSource = []
+                debugSourceName = ""
                 debugLines = nil
                 debugSymbols = []
                 debugWatches = []
@@ -53,7 +56,17 @@ final class LabModel: ObservableObject {
     @Published var cpuSnapshot: DebugSnapshot?
     @Published var previousCPU: DebugSnapshot?
     @Published var debugNotice = ""
-    @Published var debugBreakpoints: Set<UInt32> = []
+    @Published var debugBreakpoints: Set<UInt32> = [] {
+        didSet {
+            if !debugConditions.isEmpty { debugConditions = debugConditions.filter { debugBreakpoints.contains($0.key) } }
+        }
+    }
+    @Published var debugConditions: [UInt32: DebugCondition] = [:]
+    @Published var debugArray: DebugArray?
+    @Published var debugSource: [String] = []
+    @Published var debugSourceName = ""
+    @Published var freezeOnHit = false
+    var debugWindowVisible = false
     @Published var debugFocus = 0
     @Published var debugWatches: [DebugWatch] = []
     var debugSymbols: [DebugWatch] = []

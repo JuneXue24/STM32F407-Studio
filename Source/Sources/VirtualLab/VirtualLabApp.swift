@@ -45,6 +45,13 @@ struct VirtualLabApp: App {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
+        Window("源码调试 · STM32F407", id: "debug-window") {
+            FirmwareDebugPane(model: model, standalone: true)
+                .frame(minWidth: 900, minHeight: 610)
+                .preferredColorScheme(scheme)
+                .onAppear { model.debugWindowVisible = true }
+                .onDisappear { model.debugWindowVisible = false }
+        }.defaultSize(width: 1170, height: 810)
         Window("信号发生器 · STM32F407", id: "generator-window") {
             GeneratorWindow(model: model, instrument: model.instruments).preferredColorScheme(scheme)
         }.defaultSize(width: 500, height: 720)

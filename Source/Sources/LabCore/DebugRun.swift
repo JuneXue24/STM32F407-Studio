@@ -32,9 +32,12 @@ extension LabSession {
     // Track only calls observed here. Ordinary runs invalidate the trace, so a stale
     // LR after a nested call can never be mistaken for the caller's return address.
     public func debugRun(_ mode: DebugMode, lines: SourceLines?, targets: Set<UInt32>,
-                         limit: Int = 128) throws -> DebugResult {
+                         conditions: [UInt32: DebugCondition] = [:], limit: Int = 128) throws -> DebugResult {
         guard !running, (1...128).contains(limit), targets.allSatisfy(DebugAddress.code),
               mode != .breakpoint || !targets.isEmpty else { throw LabFailure("请暂停并检查断点地址。") }
+        guard conditions.allSatisfy({ targets.contains($0.key) && DebugWatch.valid($0.value.watch.address) }) else {
+            throw LabFailure("请检查断点及条件使用的 RAM 地址。")
+        }
         let startDepth = debugFrames.count
         guard mode != .out || startDepth > 0 else { throw LabFailure("没有跟踪到调用，无法跳出。") }
         var pc = try valuesFor("sysbus.cpu GetRegister 15", count: 1)[0] & ~1
@@ -58,7 +61,7 @@ extension LabSession {
                     debugFrames.removeLast()
                 }
                 let stop: DebugStop
-                if targets.contains(pc) {
+                if targets.contains(pc), try acceptsBreakpoint(at: pc, conditions: conditions) {
                     stop = .breakpoint
                 } else if mode == .instruction || (mode == .out && debugFrames.count < startDepth) {
                     stop = .completed

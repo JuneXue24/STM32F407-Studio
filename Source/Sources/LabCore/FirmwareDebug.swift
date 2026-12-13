@@ -80,6 +80,8 @@ public struct DebugInstruction: Identifiable, Sendable {
 
 public struct DebugSnapshot: Sendable {
     public let pc: UInt32
+    public let array: DebugArray?
+    public let elements: [UInt32]
     public let watched: [UInt32: UInt32]
     public let frames: [DebugFrame]
     public let registers: [String:UInt32]
@@ -117,7 +119,7 @@ public extension LabSession {
         return data
     }
 
-    func debugSnapshot(base: UInt32, watches: [DebugWatch] = []) throws -> DebugSnapshot {
+    func debugSnapshot(base: UInt32, watches: [DebugWatch] = [], array: DebugArray? = nil) throws -> DebugSnapshot {
         guard !running else { throw LabFailure("请先暂停固件。") }
         var registers = try debugRegisters()
         for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
@@ -136,7 +138,8 @@ public extension LabSession {
         }
         let values = try readWords(addresses)
         let watched = Dictionary(uniqueKeysWithValues: zip(addresses, values))
-        return DebugSnapshot(pc: pc, watched: watched, frames: debugFrames, registers: registers, instructions: lines,
+        let elements = try array.map { try debugArrayValues($0) } ?? []
+        return DebugSnapshot(pc: pc, array: array, elements: elements, watched: watched, frames: debugFrames, registers: registers, instructions: lines,
                              memory: try debugMemory(base), base: base)
     }
 
