@@ -45,6 +45,13 @@ struct VirtualLabApp: App {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
+        Window("W25Q64 页面与 SPI 事务", id: "nor-window") {
+            NORWindow(model: model).id(model.mediaFolder)
+                .frame(minWidth: 1050, minHeight: 665)
+                .preferredColorScheme(scheme)
+                .onAppear { model.norWindowVisible = true }
+                .onDisappear { model.norWindowVisible = false }
+        }.defaultSize(width: 1180, height: 785)
         Window("源码调试 · STM32F407", id: "debug-window") {
             FirmwareDebugPane(model: model, standalone: true)
                 .frame(minWidth: 900, minHeight: 610)

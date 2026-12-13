@@ -121,3 +121,6 @@ ScopeAnalysis 使用同一个 TraceFrame 的窗口，禁用不完整预览的 FF
 
 ## Build 28
 调试窗口与主窗口共享 LabModel，禁止新建第二个 Renode 会话。条件断点仅在地址命中时读取 DebugWatch.valid 允许的 RAM 字。DebugArray 允许 256 字节的非对齐 u8 视图，底层按字对齐、分次读取。--debugger 覆盖同一断点条件真假和数组读取，smoke-ui 覆盖窗口和断点条件清理。
+
+## Build 29
+XYDNor 对 02、03、0B 保留头部及最多 256 B 数据，其他命令仍保留前 12 B。LastProgram 只在虚拟计时完成并 Commit 后更新，必须捕获当次地址和长度，不能读取轮询改写后的字段。--pages 使用独立临时介质，首次运行共变化 259 字节。页面窗口只在暂停或停机时读快照。

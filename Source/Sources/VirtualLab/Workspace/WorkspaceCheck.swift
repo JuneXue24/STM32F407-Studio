@@ -129,6 +129,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     model.debugConditions[0x08000200] = DebugCondition(watch: watch, comparison: .equal, threshold: 12)
     model.debugBreakpoints.removeAll()
     check(model.debugConditions.isEmpty, "移除断点同步清除条件")
+    open(id: "nor-window")
+    check(await waitUntil { model.norWindowVisible }, "W25Q64 页面与 SPI 事务窗口")
+    check(NORWindow.checkRendering(), "W25Q64 字节矩阵与页内回绕事务")
     print("UI_CHECK_OK")
     exit(0)
 }

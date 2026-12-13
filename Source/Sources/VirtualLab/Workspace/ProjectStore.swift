@@ -10,12 +10,14 @@ enum Example: String, CaseIterable {
     case debugger = "C 固件 · 单步与断点"
     case irq = "NVIC · 嵌套中断"
     case protect = "存储器 · 两种写保护对照"
+    case pages = "W25Q64 · 整页读写与回绕"
     case nor = "W25Q64 · 写忙与写保护"
     case i2c = "I²C · EEPROM", spi = "SPI · 屏幕、总线与存储"
 
     var files: (String, String) {
         switch self {
         case .protect: return ("protect-demo", "digital-probe")
+        case .pages: return ("page-demo", "digital-probe")
         case .nor: return ("nor-demo", "digital-probe")
         case .debugger: return ("debug-demo", "digital-probe")
         case .irq: return ("irq-demo", "digital-probe")
@@ -221,7 +223,7 @@ extension LabModel {
             doc.firmware = try Firmware(url: image)
             doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
             doc.notes = item.rawValue
-            if item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
+            if item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("lab.xyd.stm32virtuallab/Examples", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -232,7 +234,7 @@ extension LabModel {
             if item == .debugger { debugFocus += 1 }
             if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }
-            if item == .nor || item == .protect { circuit = .memory; storageChip = .nor }
+            if item == .pages || item == .nor || item == .protect { circuit = .memory; storageChip = .nor }
             remember(url)
         } catch { report(error) }
     }

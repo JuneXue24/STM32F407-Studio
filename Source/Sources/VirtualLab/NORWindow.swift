@@ -1,0 +1,369 @@
+import AppKit
+import SwiftUI
+import LabCore
+
+private func norHex(_ n: Int) -> String { String(format: "0x%06X", n) }
+private func byteHex(_ n: UInt8) -> String { String(format: "%02X", n) }
+
+struct NORWindow: View {
+    @ObservedObject var model: LabModel
+    @State private var snapshot: StorageSnapshot?
+    @State private var baseline: Data?
+    @State private var diff: NORPageDiff?
+    @State private var last: NORProgram?
+    @State private var showingWrite = false
+    @State private var selection = 0
+    @State private var address = "000000"
+    @State private var error = ""
+    @State private var pending = false
+    @State private var transactions: [NORTransaction] = []
+    @State private var refreshed: Date?
+    private var base: Int { selection & ~255 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            toolbar
+            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            if let message = model.errorText {
+                HStack {
+                    Text(message).foregroundStyle(.red)
+                    Button("关闭") { model.dismissError() }
+                }
+            }
+            if let snapshot {
+                HSplitView {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            navigation
+                            comparison
+                            if showingWrite, let last {
+                                NORGrid(base: last.base, current: last.after, old: last.before, selection: selection, select: select)
+                            } else {
+                                let range = base..<(base+256)
+                                NORGrid(base: base, current: snapshot.bytes.subdata(in: range),
+                                        old: baseline?.subdata(in: range), selection: selection, select: select)
+                            }
+                        }.padding(.trailing, 12)
+                    }.frame(minWidth: 660, idealWidth: 710)
+                    NORLog(transactions: transactions, jump: jump)
+                        .id(refreshed).padding(.leading, 12).frame(minWidth: 330, maxWidth: 590)
+                }
+            } else {
+                ContentUnavailableView("等待 W25Q64 快照", systemImage: "memorychip",
+                    description: Text("打开整页实验并载入固件，运行后点击「暂停并刷新」。也可在板载电路中导入 8 MiB 镜像。"))
+            }
+        }
+        .padding(18).background { StudioBackdrop() }
+        .onAppear { request() }
+        .onChange(of: model.state) { _, state in
+            if state == .loading {
+                transactions = []; last = nil; showingWrite = false
+            }
+            if state != .running && state != .loading { request() }
+        }
+        .onChange(of: model.busy) { _, busy in if !busy && pending { request() } }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 12) {
+            Label("W25Q64", systemImage: "memorychip").font(.headline)
+            if let raw = snapshot?.state, let status = NORStatus(raw) {
+                Text(String(format: "%@  SR1 %02X  SR2 %02X", status.mode, status.sr1, status.sr2))
+                    .font(.caption.monospaced())
+            }
+            if let refreshed { Text(refreshed, style: .time).foregroundStyle(.secondary) }
+            Spacer()
+            if model.isRunning {
+                Text("运行中 · 保留上次快照").foregroundStyle(.secondary)
+                Button("暂停并刷新") { model.pause() }.buttonStyle(.glassProminent)
+            } else {
+                if !model.available {
+                    Button("打开整页实验") { model.example(.pages) }
+                    Button("载入固件") { model.load() }.disabled(model.firmware == nil)
+                } else {
+                    Button("运行") { model.run() }.buttonStyle(.glassProminent)
+                    Button("停止") { model.stop() }
+                }
+                Button("刷新快照", systemImage: "arrow.clockwise", action: request)
+                Button("设为基准") {
+                    baseline = snapshot?.bytes
+                    diff = nil
+                    showingWrite = false
+                }.disabled(snapshot == nil)
+            }
+        }.controlSize(.small).disabled(model.busy).padding(12).studioGlass()
+    }
+
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("十六进制地址", text: $address).frame(width: 108).onSubmit(go)
+                Button("跳转", action: go)
+                Spacer()
+                Button("上一页") { jump(base-256) }.disabled(base == 0)
+                Button("下一页") { jump(base+256) }.disabled(base+256 >= MediaChip.nor.imageSize)
+            }
+            HStack {
+                Picker("块", selection: Binding(get: { selection >> 16 }, set: { jump(($0 << 16) | (selection & 65535)) })) {
+                    ForEach(0..<128, id: \.self) { Text(String($0)).tag($0) }
+                }
+                Picker("块内扇区", selection: Binding(get: { (selection >> 12) & 15 }, set: { jump(($0 << 12) | (selection & ~0xf000)) })) {
+                    ForEach(0..<16, id: \.self) { Text(String($0)).tag($0) }
+                }
+                Picker("扇区内页", selection: Binding(get: { (selection >> 8) & 15 }, set: { jump(($0 << 8) | (selection & ~0xf00)) })) {
+                    ForEach(0..<16, id: \.self) { Text(String($0)).tag($0) }
+                }
+            }
+            Text("全片页号 \(base / 256)    \(norHex(base)) – \(norHex(base + 255))    从当前地址到页尾还可写 \(256 - (selection & 255)) B")
+                .font(.callout.monospaced())
+        }.controlSize(.small)
+    }
+
+    private var comparison: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("当前快照与基准") { showingWrite = false }.disabled(!showingWrite)
+                Button("最后一次页编程") {
+                    if let last { select(last.address); showingWrite = true }
+                }.disabled(last == nil || showingWrite)
+                Spacer()
+                if !showingWrite {
+                    Button("上一变化页") { navigateDiff(false) }.disabled(diff?.pages.isEmpty != false)
+                    Button("下一变化页") { navigateDiff(true) }.disabled(diff?.pages.isEmpty != false)
+                }
+            }
+            if showingWrite, let last {
+                Text("历史快照 · \(norHex(last.address)) 写入 \(last.count) B · 实际变化 \(last.changed.count) B" + (last.wraps ? " · 页内回绕" : ""))
+                    .foregroundStyle(last.wraps ? Color.orange : Studio.accent)
+            } else {
+                Text("全片相对基准变化 \(diff?.pages.count ?? 0) 页 · \(diff?.byteCount ?? 0) B    首次快照自动设为基准")
+                    .foregroundStyle(.secondary)
+            }
+        }.controlSize(.small)
+    }
+
+    private func navigateDiff(_ forward: Bool) {
+        guard let pages = diff?.pages, !pages.isEmpty else { return }
+        let page = forward ? pages.first { $0 > base / 256 } ?? pages[0] :
+            pages.last { $0 < base / 256 } ?? pages[pages.count-1]
+        jump(page*256)
+    }
+
+    private func select(_ n: Int) {
+        selection = n
+        address = norHex(n)
+        error = ""
+    }
+    private func jump(_ n: Int) {
+        guard (0..<MediaChip.nor.imageSize).contains(n) else { return }
+        showingWrite = false
+        select(n)
+    }
+    private func go() {
+        guard let n = DebugAddress.parse(address), n < UInt32(MediaChip.nor.imageSize) else {
+            error = "请输入 0x000000 至 0x7FFFFF 的十六进制地址。"; return
+        }
+        jump(Int(n))
+    }
+
+    private func request() {
+        pending = model.busy
+        guard !pending, !model.isRunning else { return }
+        error = ""
+        let old = baseline
+        if model.available {
+            model.boardAction({ session in
+                let snap = try session.storageSnapshot(.nor)
+                return (snap, try session.lastNORProgram(), old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) })
+            }) { result in
+                update(result.0, result.1, result.2)
+            }
+        } else {
+            let url = MediaChip.nor.imageURL(in: model.mediaFolder)
+            guard FileManager.default.fileExists(atPath: url.path) else { snapshot = nil; return }
+            do {
+                let data = try MediaChip.nor.readImage(url)
+                update(StorageSnapshot(bytes: data), nil, old.flatMap { NORPageDiff(baseline: $0, current: data) })
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func update(_ snap: StorageSnapshot, _ program: NORProgram?, _ difference: NORPageDiff?) {
+        if baseline == nil { baseline = snap.bytes }
+        snapshot = snap
+        last = program
+        diff = difference
+        transactions = snap.events.compactMap(NORTransaction.init)
+        showingWrite = false
+        refreshed = Date()
+    }
+}
+
+private struct NORGrid: View {
+    let base: Int
+    let current: Data
+    let old: Data?
+    let selection: Int
+    let select: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 3) {
+                Text("地址").frame(width: 62, alignment: .leading)
+                ForEach(0..<16, id: \.self) { n in Text(String(format: "%02X", n)).frame(width: 23) }
+                Text("ASCII")
+            }.foregroundStyle(.secondary)
+            ForEach(0..<16, id: \.self) { row in
+                HStack(spacing: 3) {
+                    Text(String(format: "%06X",base+row*16)).frame(width: 62, alignment: .leading)
+                    ForEach(0..<16, id: \.self) { col in cell(row*16+col) }
+                    Text(ascii(row)).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            Divider()
+            detail
+        }.font(.system(size: 12, design: .monospaced)).panelCard()
+    }
+
+    private func cell(_ i: Int) -> some View {
+        let changed = old != nil && old?[i] != current[i]
+        return Button { select(base+i) } label: {
+            Text(byteHex(current[i])).frame(width: 23, height: 20)
+                .foregroundStyle(changed ? Color.orange : Color.primary)
+                .background(selection == base+i ? Studio.accent.opacity(0.35) :
+                                changed ? Color.orange.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(norHex(base+i))
+    }
+
+    private func ascii(_ row: Int) -> String {
+        String(current[(row*16)..<(row*16+16)].map { (32...126).contains($0) ? Character(UnicodeScalar($0)) : "." })
+    }
+
+    private var detail: some View {
+        let i = selection - base
+        let value = current[i]
+        let first = old?[i] ?? value
+        let bits = String(value, radix: 2)
+        let changes = current.indices.filter { current[$0] != old?[$0] }.count
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("\(norHex(selection))    \(byteHex(first)) → \(byteHex(value))    十进制 \(value)    二进制 " + String(repeating:"0", count: 8-bits.count) + bits)
+            Text("本页变化 \(changes) B · 橙色为差异，点击字节查看详情").foregroundStyle(.secondary)
+        }.textSelection(.enabled)
+    }
+}
+
+private struct NORLog: View {
+    let transactions: [NORTransaction]
+    let jump: (Int) -> Void
+    @State private var filter = 0
+    @State private var expanded: Int?
+
+    private var indices: [Int] {
+        transactions.indices.filter { i in
+            let t = transactions[i]
+            switch filter {
+            case 1: return t.isTransfer
+            case 2: return t.rejected || t.wraps
+            default: return true
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SPI1 事务 · \(indices.count)").font(.headline)
+            Picker("筛选", selection: $filter) {
+                Text("全部").tag(0)
+                Text("读写").tag(1)
+                Text("拒绝 / 回绕").tag(2)
+            }.pickerStyle(.segmented).labelsHidden()
+            Text("最近 32 笔，按片选分组。读写最多保留前 256 B 数据。").font(.caption).foregroundStyle(.secondary)
+            if indices.isEmpty {
+                Text(transactions.isEmpty ? "运行固件后暂停并刷新。停机镜像不含事务。" : "没有符合条件的事务。")
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(indices, id: \.self) { index in
+                        entry(index)
+                    }
+                }
+            }
+        }
+    }
+
+    private func entry(_ index: Int) -> some View {
+        let t = transactions[index]
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(t.title).bold()
+                Spacer()
+                Text("\(t.timestamp) ns").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            HStack {
+                if let address = t.address {
+                    Button(norHex(address)) { jump(address) }.buttonStyle(.link)
+                }
+                if t.isTransfer { Text("数据 \(t.payloadCount) B") }
+                Spacer()
+                Button(expanded == index ? "收起" : "详情") { expanded = expanded == index ? nil : index }
+            }.controlSize(.small)
+            if t.rejected {
+                Text(reason(t.result)).foregroundStyle(.red)
+            } else if t.wraps, let address = t.address {
+                Text("页内回绕 · 第 \(257 - (address & 255)) 字节回到 " + norHex(address & ~255))
+                    .foregroundStyle(.orange)
+            } else if t.result == "ACCEPT" {
+                Text("已受理 · 完成时间取决于 BUSY").font(.caption).foregroundStyle(.secondary)
+            }
+            if expanded == index {
+                transactionDetails(t)
+            }
+        }.panelCard()
+    }
+
+    private func reason(_ code: String) -> String {
+        let messages = ["NO_WEL":"未写使能，先发送 06", "BUSY":"芯片忙，请轮询 SR1",
+                        "SLEEP":"芯片休眠", "PROTECTED":"地址受写保护", "INCOMPLETE":"指令不完整",
+                        "SRL_LOCK":"状态寄存器锁定", "SRP_LOCK":"SRP 与 /WP 锁定"]
+        return (messages[code] ?? "拒绝") + " · " + code
+    }
+
+    private func transactionDetails(_ t: NORTransaction) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("总线 \(t.length) B" + (t.opcode == 11 ? " · 含 1 B 空时钟" : ""))
+            Text("TX " + t.tx.prefix(12).map(byteHex).joined(separator: " ") + (t.length > 12 ? " …" : ""))
+            Text("RX " + t.rx.prefix(12).map(byteHex).joined(separator: " ") + (t.length > 12 ? " …" : ""))
+            if !t.payload.isEmpty {
+                Text(t.opcode == 2 ? "发送数据 MOSI" : "返回数据 MISO").foregroundStyle(Studio.accent)
+                Text(dump(t.payload))
+                if t.payload.count < t.payloadCount { Text("仅展示前 \(t.payload.count) B") }
+                Button("复制数据 HEX") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(t.payload.map(byteHex).joined(separator: " "), forType: .string)
+                }.controlSize(.small)
+            }
+        }.font(.caption.monospaced()).textSelection(.enabled)
+    }
+
+    private func dump(_ data: Data) -> String {
+        stride(from: 0, to: data.count, by: 8).map { i in
+            String(format: "+%02X  ", i) + data[i..<min(i+8, data.count)].map(byteHex).joined(separator: " ")
+        }.joined(separator: "\n")
+    }
+}
+
+extension NORWindow {
+    @MainActor static func checkRendering() -> Bool {
+        let data = Data((0..<256).map { UInt8($0) })
+        let grid = NORGrid(base: 0, current: data, old: Data(repeating: 255, count: 256),
+                           selection: 255, select: { _ in })
+        guard let tx = NORTransaction("500:020001FEAABBCCDD FFFFFFFFFFFFFFFF 8 ACCEPT WRAP") else { return false }
+        let view = HStack {
+            grid.frame(width: 645)
+            NORLog(transactions: [tx], jump: { _ in }).frame(width: 380)
+        }.frame(height: 640)
+        return ImageRenderer(content: view).cgImage != nil
+    }
+}

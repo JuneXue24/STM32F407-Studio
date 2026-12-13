@@ -76,7 +76,7 @@ public struct StorageSnapshot {
             .replacingOccurrences(of: "BUSY", with: "拒绝 · 芯片忙")
             .replacingOccurrences(of: "ACCEPT", with: "已受理")
             .replacingOccurrences(of: "SLEEP", with: "休眠中")
-        return time + "0x\(op) \(names[op] ?? "未建模") · \(fields[2]) B \(note)\nTX \(fields[0])  RX \(fields[1])"
+        return time + "0x\(op) \(names[op] ?? "未建模") · \(fields[2]) B \(note)\nTX \(fields[0].prefix(24))  RX \(fields[1].prefix(24))"
     }
 }
 
@@ -95,6 +95,9 @@ public extension StorageSnapshot {
         let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
         guard frame.omitted == 0, fields.count >= 4, let end = Int64(fields[0]),
               let length = Int(fields[3]), length > 0 else { return nil }
+        guard fields[1].count == fields[2].count, fields[1].count.isMultiple(of: 2),
+              fields[1].count / 2 == min(length, fields[1].hasPrefix("0B") ? 261 :
+                (fields[1].hasPrefix("02") || fields[1].hasPrefix("03") ? 260 : 12)) else { return nil }
         let bus = frame.events.filter { $0.source == 261 }
         let endings = bus.indices.filter { bus[$0].time == end && bus[$0].value == 0x201 }
         var match: TraceAnnotation?
@@ -103,8 +106,8 @@ public extension StorageSnapshot {
             guard bus[start].value == 0x200 else { continue }
             let bytes = bus[(start+1)..<stop]
             guard bytes.allSatisfy({ $0.value & 0x400 != 0 }) else { continue }
-            let tx = bytes.prefix(12).map { String(format: "%02X", ($0.value >> 12) & 255) }.joined()
-            let rx = bytes.prefix(12).map { String(format: "%02X", $0.value & 255) }.joined()
+            let tx = bytes.prefix(fields[1].count / 2).map { String(format: "%02X", ($0.value >> 12) & 255) }.joined()
+            let rx = bytes.prefix(fields[1].count / 2).map { String(format: "%02X", $0.value & 255) }.joined()
             guard tx == fields[1], rx == fields[2] else { continue }
             guard match == nil else { return nil }
             match = TraceAnnotation(time: bus[start].time, end: end, text: "SPI1 · 0x" + tx.prefix(2))

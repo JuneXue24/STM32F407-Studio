@@ -4,6 +4,7 @@ import LabCore
 
 struct StorageInspector: View {
     @ObservedObject var model: LabModel
+    @Environment(\.openWindow) private var openWindow
     let chip: MediaChip
     @StudioState private var snapshot: StorageSnapshot?
     @StudioState private var baseline: Data?
@@ -29,6 +30,9 @@ struct StorageInspector: View {
                     .disabled(model.available || model.busy)
                 Text("本次应用会话有效。硬件 I²C1 记录事务，不模拟写忙。").font(.caption)
             } else {
+                Button("打开 W25Q64 页面与 SPI 事务", systemImage: "square.grid.3x3") {
+                    openWindow(id: "nor-window")
+                }.buttonStyle(.glassProminent)
                 Toggle("/WP 低电平 · 配合 SRP 保护状态寄存器", isOn: $model.norWPLow)
                     .disabled(model.available || model.busy)
             }

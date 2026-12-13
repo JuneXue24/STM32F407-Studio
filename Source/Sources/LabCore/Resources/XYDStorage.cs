@@ -130,7 +130,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool selected, writeEnabled, asleep, rejectedBusy;
         public bool WPLow { get; set; }
         private byte protection, status2;
-        private readonly byte[] tx = new byte[12], rx = new byte[12];
+        private readonly byte[] tx = new byte[261], rx = new byte[261];
+        private string lastProgram = "NONE";
+        public string LastProgram() => "PROGRAM_" + lastProgram;
         private byte sr1 => (byte)(protection | (writeEnabled ? 2 : 0) | (pending != null ? 1 : 0));
         private int command, index, address;
         private readonly List<byte> page=new List<byte>();
@@ -212,9 +214,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 var payload = page.ToArray();
                 int offset = address & 255;
+                // Capture the request now. Status polling can overwrite index and address.
+                int requested = index - 4;
                 Begin(2000, () => {
+                    string before = Convert.ToHexString(cells,start,256);
                     for(int i=0;i<payload.Length;i++) cells[start | ((offset+i)&255)] &= payload[i];
                     Commit(start,256);
+                    lastProgram = (start + offset).ToString("X6") + " " + requested + " " +
+                        before + " " + Convert.ToHexString(cells,start,256);
                 });
                 return offset + index - 4 > 256 ? " ACCEPT WRAP" : " ACCEPT";
             }
@@ -231,7 +238,8 @@ namespace Antmicro.Renode.Peripherals.Lab
             Trace?.Bus(261, level ? 0x201 : 0x200);
             if(selected && index>0)
             {
-                int count=Math.Min(index,tx.Length);
+                int capacity = command == 0x0b ? 261 : command == 2 || command == 3 ? 260 : 12;
+                int count=Math.Min(index,capacity);
                 var note = FinishCommand();
                 Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note, Trace?.LastSpiTime ?? -1);
             }
@@ -275,7 +283,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             return 0xff;
         }
         public void FinishTransmission() {}
-        public void Reset(){ timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ lastProgram="NONE"; timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.

@@ -1,0 +1,108 @@
+import Foundation
+
+public struct NORProgram {
+    public let address: Int
+    public let count: Int
+    public let before: Data
+    public let after: Data
+    public var base: Int { address & ~255 }
+    public var wraps: Bool { count > 256 - (address & 255) }
+    public var changed: [Int] { (0..<256).filter { before[$0] != after[$0] } }
+
+    public init?(_ report: String) {
+        let fields = report.split(separator: " ")
+        guard fields.count == 4, let start = Int(fields[0], radix: 16),
+              (0..<MediaChip.nor.imageSize).contains(start), let length = Int(fields[1]), length > 0,
+              fields[2].count == 512, fields[3].count == 512,
+              let old = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 256),
+              let new = try? LineEnding.none.decodeHex(String(fields[3]), maximum: 256) else { return nil }
+        address = start
+        count = length
+        before = old
+        after = new
+    }
+}
+
+public struct NORTransaction {
+    public let timestamp: Int64
+    public let opcode: UInt8
+    public let address: Int?
+    public let length: Int
+    public let tx: Data
+    public let rx: Data
+    public let result: String
+    public var isTransfer: Bool { opcode == 2 || opcode == 3 || opcode == 11 }
+    public var header: Int { opcode == 11 ? 5 : 4 }
+    public var payloadCount: Int { isTransfer ? max(0,length - header) : 0 }
+    public var payload: Data { isTransfer ? Data((opcode == 2 ? tx : rx).dropFirst(header)) : Data() }
+    public var wraps: Bool {
+        guard opcode == 2, let address else { return false }
+        return payloadCount > 256 - (address & 255)
+    }
+    public var rejected: Bool {
+        ["BUSY", "SLEEP", "NO_WEL", "INCOMPLETE", "PROTECTED", "SRP_LOCK", "SRL_LOCK"].contains(result)
+    }
+    public var title: String {
+        let names: [UInt8:String] = [2:"页编程",3:"读取",11:"快速读取",6:"写使能",4:"写禁止",
+            5:"读 SR1",0x35:"读 SR2",0x15:"读 SR3",1:"写状态",0x31:"写 SR2",0x20:"扇区擦除",
+            0x52:"32 KiB 擦除",0xd8:"64 KiB 擦除",0xc7:"整片擦除",0x60:"整片擦除",
+            0x9f:"JEDEC ID",0x90:"厂商 ID",0xb9:"休眠",0xab:"唤醒"]
+        return String(format:"%02X  ",opcode) + (names[opcode] ?? "其他指令")
+    }
+
+    public init?(_ event: String) {
+        let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
+        guard fields.count >= 4, let time = Int64(fields[0]), let count = Int(fields[3]), count > 0,
+              fields[1].count == fields[2].count, fields[1].count <= 522,
+              let sent = try? LineEnding.none.decodeHex(String(fields[1]), maximum: 261),
+              let received = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 261),
+              let op = sent.first, sent.count <= count else { return nil }
+        opcode = op
+        timestamp = time
+        tx = sent
+        rx = received
+        length = count
+        address = StorageSnapshot.targetAddress(event, chip: .nor)
+        result = fields.dropFirst(4).joined(separator: " ")
+    }
+
+    // Addresses are the requested byte positions. A rejected request never updates the cells.
+    public func destination(_ index: Int) -> Int? {
+        guard let address, (0..<payloadCount).contains(index) else { return nil }
+        if opcode == 2 { return (address & ~255) | ((address + (index & 255)) & 255) }
+        return (address + (index % MediaChip.nor.imageSize)) % MediaChip.nor.imageSize
+    }
+}
+
+public struct NORPageDiff {
+    public let pages: [Int]
+    public let byteCount: Int
+
+    public init?(baseline: Data, current: Data) {
+        guard baseline.count == current.count, current.count.isMultiple(of: 256),
+              current.count <= MediaChip.nor.imageSize else { return nil }
+        var changed = [Int]()
+        var total = 0
+        baseline.withUnsafeBytes { (old: UnsafeRawBufferPointer) in
+            current.withUnsafeBytes { (new: UnsafeRawBufferPointer) in
+                for start in stride(from: 0, to: current.count, by: 256) {
+                    if memcmp(old.baseAddress! + start, new.baseAddress! + start, 256) == 0 { continue }
+                    changed.append(start / 256)
+                    for i in start..<(start+256) where old[i] != new[i] { total += 1 }
+                }
+            }
+        }
+        pages = changed
+        byteCount = total
+    }
+}
+
+public extension LabSession {
+    func lastNORProgram() throws -> NORProgram? {
+        guard !running else { throw LabFailure("暂停后查看最后一次完成的页编程。") }
+        let raw = try tagged("sysbus.spi1.nor LastProgram", "PROGRAM_")
+        if raw == "NONE" { return nil }
+        guard let result = NORProgram(raw) else { throw LabFailure("无法读取页编程快照。") }
+        return result
+    }
+}
