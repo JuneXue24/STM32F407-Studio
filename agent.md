@@ -75,3 +75,5 @@ TraceAnnotation 保留 GPIO 解码的 BitSample，硬件总线事务仅作单点
 ## v0.9.6 正式版 · Build 20
 
 2026-12-13 将开发分支快进合并至 main。应用源码与 [6b52a21 的验证构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49044386989) 相同，21 项 Swift 测试和 181 项检查通过。正式包由 release/v0.9.6 重新构建，经双外观窗口测试、Renode 回归、签名复核及 SHA-256 校验后发布。保留 v0.8.0 供旧系统使用。
+
+[正式发布工作流](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49045706931) 已通过。标签 v0.9.6 指向 062e806d6fbbf186954008c5cf9921c7a394bfa0。[GitHub Release](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.9.6) 的 ZIP 为 9,733,601 字节，GitHub 资产摘要与构建时的 SHA-256 一致，均为 `7e80e437ca85b789aeee6e8a15b0a406f627f9358e3a9716b28a5436bb50f7dd`。
