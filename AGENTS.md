@@ -133,3 +133,4 @@ XYDNor 由 SPI1 与 GPIO 路径共用。Reply 只准备输出，AcceptByte 只�
 
 ## Build 32
 XYDEeprom.ByteReport 保留最近 128 项，GPIO 字节在第九个 SCL 上升沿提交，I²C1 不生成采样点。--ack 以空白介质验证地址错误、写忙、回绕、重复起始和 PB7 读回。--protect 核对硬件 I²C1。FlashComparison 只读当前完整快照，不用截断的 SPI 预览。
+XYDPortB 仅在 PB7 开漏输出时把从机拉低反映到 IDR，保留主机输出锁存器。若更新 Renode，需要验证 STM32_GPIOPort 构造参数和 PB7 的 12 个 ACK/NACK 电平、3 个读回字节。

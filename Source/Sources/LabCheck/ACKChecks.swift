@@ -9,7 +9,8 @@ func checkACK(install: RenodeInstallation, firmware: Firmware) throws {
     let snap = try lab.storageSnapshot(.eeprom)
     let events = try lab.eepromEvents()
     let value = try lab.readRAMWord(0x20000000)
-    print("I2C GPIO", hex(value), snap.state, snap.events, events.map { $0.phase.rawValue + "/" + $0.reply.rawValue })
+    let replies = try [0x20000008, 0x2000000c, 0x20000010].map { try lab.readRAMWord(UInt32($0)) }
+    print("I2C GPIO", hex(value), replies, snap.state, snap.events, events.map { $0.phase.rawValue + "/" + $0.reply.rawValue })
     try check(try lab.readRAMWord(0x20000004) == 0x407e, "AT24C02 应答实验完成")
     try check(events.contains { $0.phase == .address && $0.reply == .miss && $0.value == 0xa2 } &&
               events.contains { $0.phase == .address && $0.reply == .busy && $0.value == 0xa0 },
@@ -24,5 +25,6 @@ func checkACK(install: RenodeInstallation, firmware: Firmware) throws {
               "主机 ACK 续读和 NACK 结束")
     try check(events.allSatisfy { $0.gpio && ($0.value == nil || ($0.samples.count == 9 && $0.samples[8] > $0.time)) },
               "每个字节都有九个上升沿时间")
+    try check(replies == [1,0x100,0], "PB7 地址错误、写忙读到高电平，正常应答读到低电平")
     try check(value & 0x00ffffff == 0x005affc3, "固件从 PB7 实际读回 C3 FF 5A")
 }

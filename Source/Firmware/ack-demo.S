@@ -51,6 +51,7 @@ reset:
     write32 0x40023830,0x1f
     ldr r4,=0x40020400
     ldr r5,=0x20000000
+    add r6,r5,#8  // Capture every ninth bit sampled by the master.
     write32 0x40020404,0xc0
     write32 0x40020400,0x5000
     pin 0xc0
@@ -109,6 +110,7 @@ tx_loop:
     pin 0x40
     ldr r1,[r4,#16]
     ubfx r1,r1,#7,#1
+    strb r1,[r6],#1
     pin 0x400000
     bx lr
 rx_byte:

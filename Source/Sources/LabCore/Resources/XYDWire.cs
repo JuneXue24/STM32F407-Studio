@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.SD;
+using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Peripherals.GPIOPort;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
@@ -33,6 +35,46 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
         public void Dispose(){card?.Dispose();}
     }
+    // Model the PB7 open-drain input buffer without feeding the EEPROM's SDA
+    // back into the master's output path (which would generate false STARTs).
+    [AllowedTranslations(AllowedTranslation.WordToDoubleWord)]
+    public sealed class XYDPortB : STM32_GPIOPort, IDoubleWordPeripheral
+    {
+        public XYDPortB(IMachine machine, uint modeResetValue = 0, uint outputSpeedResetValue = 0,
+            uint pullUpPullDownResetValue = 0, uint numberOfAFs = 16, List<List<int>> invertedAFPins = null)
+            : base(machine, modeResetValue, outputSpeedResetValue, pullUpPullDownResetValue, numberOfAFs, invertedAFPins) {}
+
+        private const uint SdaMask = 1u << 7;
+        private bool slaveLow, openDrain;
+
+        public override void Reset()
+        {
+            base.Reset();
+            slaveLow = openDrain = false;
+        }
+
+        public override void OnGPIO(int number, bool value)
+        {
+            if(number == 7) slaveLow = !value;
+            base.OnGPIO(number, value);
+        }
+
+        public new void WriteDoubleWord(long offset, uint value)
+        {
+            base.WriteDoubleWord(offset, value);
+            if(offset == 4) openDrain = (value & SdaMask) != 0;
+        }
+
+        public new uint ReadDoubleWord(long offset)
+        {
+            uint value = base.ReadDoubleWord(offset);
+            if(offset == 4) return (value & ~SdaMask) | (openDrain ? SdaMask : 0u);
+            if(offset == 0x10 && slaveLow && openDrain && ((base.ReadDoubleWord(0) >> 14) & 3) == 1)
+                return value & ~SdaMask;
+            return value;
+        }
+    }
+
     // GPIO I2C and hardware I2C1 address the same on-board EEPROM and byte pointer.
     public sealed class XYDSoftI2C : IPeripheral, IGPIOReceiver
     {

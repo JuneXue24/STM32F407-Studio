@@ -85,7 +85,8 @@ public struct RenodeInstallation: Sendable {
                 lines.append("    [0-15] -> syscfg@[\(start)-\(start + 15)]")
                 adjustedPorts.insert(port)
             } else {
-                lines.append(line)
+                lines.append(line.replacingOccurrences(of: "gpioPortB: GPIOPort.STM32_GPIOPort",
+                                                      with: "gpioPortB: Lab.XYDPortB"))
             }
         }
         guard [0, 1, 2, 3, 4, 7].allSatisfy(adjustedPorts.contains) else {
