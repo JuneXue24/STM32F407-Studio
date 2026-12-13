@@ -230,7 +230,7 @@ public struct TraceSeries: Sendable {
         integrate(until: end)
         return TraceStatistics(min: elapsed > 0 ? minValue : nil, max: elapsed > 0 ? maxValue : nil,
                                average: elapsed > 0 ? sum / elapsed : nil, rms: elapsed > 0 ? sqrt(squares / elapsed) : nil,
-                               highNS: lastHigh, periodNS: lastPeriod)
+                               highNS: lastHigh, periodNS: digital ? lastPeriod : analogPeriodNS())
     }
 }
 

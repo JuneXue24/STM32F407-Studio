@@ -1,10 +1,10 @@
-# STM32F407 Studio 0.10.1 开发版 · Build 23
+# STM32F407 Studio 0.10.2 开发版 · Build 24
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
 **[稳定版 v0.9.6 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.sha256) · [历史版 v0.8.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0) · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
-本分支提供 v0.10.1 开发版，下载请在构建与验证中选择 feature/v0.10.1-storage 的成功构建。打开「板载电路 → EEPROM / NOR / TF」，选择 AT24C02 或 W25Q64 后刷新快照。
+本分支为 v0.10.2 Build 24 开发版。请在构建与验证中选择 feature/v0.10.2-instruments 的成功构建。打开「虚拟仪器 → 信号源」可使用独立发生器，在「逻辑分析仪 → 脉宽」可定位短脉冲。
 Build 23 在「实验工程 → 存储器 · 两种写保护对照」比较 NOR 状态锁和 EEPROM 整片写保护。
 Build 22 可从「实验工程 → W25Q64 · 写忙与写保护」体验 SPI1 状态轮询和保护区定位。
 ## 第一次运行

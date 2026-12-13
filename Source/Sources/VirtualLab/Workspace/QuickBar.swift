@@ -99,6 +99,7 @@ struct QuickBar: View {
                 Divider()
                 Toggle("板卡探针", isOn: $model.boardProbeMode)
                 Button("独立开发板窗口") { openWindow(id: "board-window") }
+                Button("信号发生器") { openWindow(id: "generator-window") }
                 Button("独立仪器窗口") { openWindow(id: "instrument-window") }
             }.fixedSize()
         }.menuStyle(.borderlessButton)

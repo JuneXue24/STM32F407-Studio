@@ -105,3 +105,6 @@ NOR 只在虚拟计时结束时提交缓存的写入，片选释放后下一次�
 
 ## Build 23
 WPHigh 和 WPLow 为停机设置的虚拟电平。保护检查分别作用于 EEPROM 数据提交和 NOR 状态寄存器写入。QE 仅影响 /WP 判断。protect-demo 需在两个独立会话运行，避免复用镜像产生假阳性。
+
+## v0.10.2 Build 24
+独立发生器复用 LabModel、InstrumentModel、WaveControls 和 InputControls。Swift 与 XYDWave 的 Configure 参数应保持同步，方波 100 步，其他交流波形 32 步。模拟测频只用采集时间，省略边沿的预览禁止脉宽定位。新增波形需同时覆盖预览和 Renode 实采。

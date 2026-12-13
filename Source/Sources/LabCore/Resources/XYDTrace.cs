@@ -388,17 +388,20 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public void Reset() { timer.Enabled = false; phase = 0; }
 
-        // Called with the machine paused. 32 steps per cycle. Frequencies divide 100000 Hz.
-        public void Configure(int shape, int low, int high, int frequency)
+        // Called with the machine paused. 100 phase steps for duty control, 32 for the other shapes.
+        public void Configure(int shape, int low, int high, int frequency, int duty)
         {
-            if(shape < 0 || shape > 3 || low < 0 || high > 3300 || high < low ||
-               frequency < 1 || frequency > 1000 || 100000 % frequency != 0)
+            int steps = shape == 3 ? 100 : 32;
+            if(shape < 0 || shape > 4 || duty < 1 || duty > 99 || low < 0 || high > 3300 || high < low ||
+               frequency < 1 || frequency > 1000 || 3200000 % (steps * frequency) != 0)
                 throw new ArgumentException("Invalid waveform");
             Reset();
             this.shape = shape;
             minimum = low;
             span = high - low;
-            timer.Limit = (ulong)(100000 / frequency);
+            this.duty = duty;
+            this.steps = steps;
+            timer.Limit = (ulong)(3200000 / (steps * frequency));
             timer.ResetValue();
             Tick();
             timer.Enabled = shape != 0;
@@ -409,11 +412,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             double t = phase / 32.0;
             double fraction = shape == 1 ? 0.5 + 0.5 * Math.Sin(2 * Math.PI * t)
                 : shape == 2 ? 1 - Math.Abs(2 * t - 1)
-                : shape == 3 && phase < 16 ? 1 : 0;
+                : shape == 4 ? phase / 31.0 : shape == 3 && phase < duty ? 1 : 0;
             int mv = minimum + (int)Math.Round(span * fraction, MidpointRounding.AwayFromZero);
             adc.FeedSample((uint)((mv * 4095 + 1650) / 3300), channel, -1);
             trace.Record(128 + pin, mv, false);
-            phase = (phase + 1) % 32;
+            phase = (phase + 1) % steps;
         }
 
         private readonly LimitTimer timer;
@@ -421,6 +424,6 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly XYDTrace trace;
         private readonly uint channel;
         private readonly int pin;
-        private int phase, shape, minimum, span;
+        private int phase, shape, minimum, span, steps, duty;
     }
 }

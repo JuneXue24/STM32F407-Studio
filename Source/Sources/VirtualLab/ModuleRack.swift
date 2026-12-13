@@ -233,11 +233,13 @@ private struct EncoderFields: View {
     }
 }
 
-private struct InputControls: View {
+struct InputControls: View {
+    @State private var showBurst = false
     @ObservedObject var model: LabModel
     let module: ModuleSpec
     @State private var count = 1
     @State private var duration = 100
+    var standalone = false
     @State private var microseconds = false
     @State private var width = 3
     @State private var gap = 7
@@ -262,7 +264,7 @@ private struct InputControls: View {
                 Text(model.available ? (high ? "高电平" : "低电平") : "未加载").font(.caption.monospaced())
             }
             if module.kind == .digitalInput, let pin = Pin(module.pin) {
-                DisclosureGroup("脉冲发生器") {
+                DisclosureGroup("脉冲发生器", isExpanded: $showBurst) {
                     VStack(alignment: .leading, spacing: 6) {
                         let unit = microseconds ? "µs" : "ms"
                         let factor = microseconds ? 1 : 1000
@@ -322,5 +324,6 @@ private struct InputControls: View {
                 }
             }
         }.disabled(!model.available || model.busy)
+        .onAppear { if standalone { showBurst = true } }
     }
 }

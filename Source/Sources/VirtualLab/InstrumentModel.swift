@@ -43,6 +43,7 @@ final class InstrumentModel: ObservableObject {
     @Published var focus: TraceSource?
     @Published var offset = 1.0
     @Published var snap = true
+    var generatorVisible = false
     @Published var visible = 0
     private var timer: Task<Void, Never>?
     private var generation = UUID()
@@ -128,7 +129,7 @@ final class InstrumentModel: ObservableObject {
         style.volts = [0.2, 0.5, 1, 2, 5].first { $0 * 6 >= peak } ?? 5
         style.shift = 0
         scale = 0
-        if let period = stats.periodNS, period > 0 {
+        if frame.omitted == 0, let period = stats.periodNS, period > 0 {
             scale = min(12, max(0, Int(log2(max(1, Double(frame.end - frame.start) / (3 * Double(period)))))))
         }
         offset = 1

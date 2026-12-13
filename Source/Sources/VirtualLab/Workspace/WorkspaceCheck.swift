@@ -113,6 +113,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     open(id: "instrument-window")
     let windowsReady = await waitUntil { model.detached && model.instruments.visible >= 2 }
     check(windowsReady, "独立板卡及仪器窗口")
+    open(id: "generator-window")
+    check(await waitUntil { model.instruments.generatorVisible }, "独立信号发生器窗口")
     print("UI_CHECK_OK")
     exit(0)
 }

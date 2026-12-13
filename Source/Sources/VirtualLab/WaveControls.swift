@@ -6,6 +6,7 @@ struct WaveControls: View {
     @ObservedObject var instrument: InstrumentModel
     let module: ModuleSpec
     let level: Int
+    var standalone = false
     @State private var draft = WaveSettings()
     @State private var expanded = false
 
@@ -25,6 +26,7 @@ struct WaveControls: View {
             }
             DisclosureGroup(active == nil ? "模拟信号源" : "调整信号", isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 9) {
+                    if standalone && draft.valid { WavePreview(settings: draft) }
                     Picker("波形", selection: $draft.shape) {
                         ForEach(WaveSettings.Shape.allCases, id: \.self) { shape in
                             Text(shape.title).tag(shape)
@@ -33,6 +35,14 @@ struct WaveControls: View {
                     voltage(draft.shape == .dc ? "电压" : "下限", $draft.low)
                     if draft.shape != .dc {
                         voltage("上限", $draft.high)
+                        if draft.shape == .square {
+                            HStack {
+                                Text("占空比")
+                                Slider(value: Binding(get: { Double(draft.duty) }, set: { draft.duty = Int($0) }),
+                                       in: 1...99, step: 1)
+                                Stepper("\(draft.duty)%", value: $draft.duty, in: 1...99).monospacedDigit()
+                            }
+                        }
                         Picker("频率", selection: $draft.hz) {
                             ForEach(WaveSettings.rates, id: \.self) { rate in
                                 Text("\(rate) Hz").tag(rate)
@@ -52,7 +62,7 @@ struct WaveControls: View {
         }
         .controlSize(.small)
         .disabled(!model.available || model.busy)
-        .onAppear { if let active { draft = active } }
+        .onAppear { if let active { draft = active }; expanded = standalone }
         .onChange(of: active) { _, value in if let value { draft = value } }
     }
 
@@ -70,7 +80,7 @@ struct WaveControls: View {
         let id = module.id, restore = level
         model.boardAction({ try $0.configureWave(id, settings: settings, restoreLevel: restore) }) {
             model.waves[id] = settings
-            expanded = false
+            expanded = standalone
         }
     }
 

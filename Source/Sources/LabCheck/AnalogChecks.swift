@@ -78,6 +78,8 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
     try session.stopTrace()
     try session.drive(Pin("PD3")!, high: true)
     let (_, shot, _) = try session.captureBurst(pin: Pin("PD3")!, idleHigh: true, widthUS: 20, gapUS: 80, count: 3)
+    let widths = shot.series(signal).pulses().filter { !$0.high }.map { $0.width }
+    try check(widths == [20_000,20_000,20_000], "脉宽列表识别三个 20 µs 低脉冲")
     let edges = shot.series(signal).events
     try check(!session.running && shot.state == .complete && edges.count == 6 &&
               edges[1].time - edges[0].time == 20_000 && edges.last?.value == 1, "低有效脉冲自动冻结，恢复高电平并保留暂停状态")
@@ -89,7 +91,7 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
     try session.advance(milliseconds: 4)
     try check(try session.adcDiagnostics().samples == [2048,2457], "直流 1650 mV 经 ADC 与 DMA 写入 2048，另一路不变")
     wave.low = 330
-    for shape in [WaveSettings.Shape.sine, .triangle, .square] {
+    for shape in [WaveSettings.Shape.sine, .triangle, .saw, .square] {
         wave.shape = shape
         try session.configureWave(light.id, settings: wave, restoreLevel: 80)
         try session.armTrace(TraceConfig(sources: [source]))
@@ -102,6 +104,21 @@ func checkDMA(install: RenodeInstallation, firmware: Firmware) throws {
         try session.stopTrace()
     }
     try check(try session.adcDiagnostics().samples == [3686,2457], "方波高电平经 DMA 写入 SRAM")
+    for duty in [1, 25, 99] {
+        wave.duty = duty
+        wave.hz = 1000
+        try session.configureWave(light.id, settings: wave, restoreLevel: 80)
+        try session.armTrace(TraceConfig(sources: [source]))
+        try session.advance(milliseconds: 5)
+        let series = try requireFrame(session).series(source)
+        let rises = series.events.filter { $0.value == 2970 }
+        let width = rises.first.flatMap { rise in
+            series.events.first { $0.value == 330 && $0.time > rise.time }.map { $0.time - rise.time }
+        }
+        try check(width == Int64(duty * 10_000) && series.analogPeriodNS() == 1_000_000,
+                  "实采方波 1 kHz，占空比 \(duty)%")
+        try session.stopTrace()
+    }
     try session.configureWave(light.id, settings: nil, restoreLevel: 80)
     try session.advance(milliseconds: 15)
     try check(try session.adcDiagnostics().samples == [819,2457], "停止发生器后恢复传感器输入")

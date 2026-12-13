@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 private let timebases = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000,
                          20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000]
 
-private func timeLabel(_ ns: Int64) -> String {
+func timeLabel(_ ns: Int64) -> String {
     let value = Double(ns)
     if abs(value) >= 1e9 { return String(format: "%.4g s", value / 1e9) }
     if abs(value) >= 1e6 { return String(format: "%.4g ms", value / 1e6) }
@@ -25,6 +25,7 @@ struct InstrumentsView: View {
     private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
     private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
     @State private var showSettings = false
+    @State private var showPulses = false
     @State private var showFrames = false
     @State private var showDecode = false
     @State private var cursor = 0
@@ -84,6 +85,8 @@ struct InstrumentsView: View {
                 .pickerStyle(.segmented).labelsHidden()
                 .frame(maxWidth: 226)
                 Spacer(minLength: 2)
+                Button("信号源") { openWindow(id: "generator-window") }
+                    .buttonStyle(.glass).help("打开独立信号发生器")
                 Picker("波形外观", selection: appearance) {
                     ForEach(WaveTheme.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
                 }.labelsHidden().fixedSize().help("波形背景和线色，同时用于 PNG")
@@ -316,6 +319,17 @@ struct InstrumentsView: View {
                     ForEach([0.2, 0.5, 1, 2, 5], id: \.self) { Text("\($0, specifier: "%g") V/div").tag($0) }
                 }.labelsHidden().fixedSize()
             } else {
+                Button("脉宽") { showPulses = true }
+                    .disabled(instrument.frame == nil || instrument.collecting || instrument.busy)
+                    .popover(isPresented: $showPulses) {
+                        if let frame = instrument.frame {
+                            PulseBrowser(frame: frame, sources: instrument.shownSources.filter(\.isDigital)) { source, item in
+                                instrument.focus = source
+                                instrument.inspectFrame(item)
+                                showPulses = false
+                            }
+                        }
+                    }
                 Button("帧列表") { showFrames = true }
                     .disabled(instrument.frame == nil || instrument.collecting || instrument.busy)
                     .help("停止采集后可搜索和定位字节")
@@ -411,9 +425,19 @@ struct InstrumentsView: View {
                 Text("最小 \(volts(stats.min))  最大 \(volts(stats.max))  峰峰 \(volts(stats.peakToPeak))")
                 Text("平均 \(volts(stats.average))  RMS \(volts(stats.rms))")
             }
-            if let width = stats.highNS { Text("高脉宽 \(timeLabel(width))") }
-            if let period = stats.periodNS, let frequency = stats.frequency, let duty = stats.duty {
-                Text("周期 \(timeLabel(period))  \(frequency, specifier: "%.4g") Hz  \(duty * 100, specifier: "%.3g")%")
+            if frame.omitted > 0 {
+                Text("预览有省略，暂不计算周期与脉宽。").foregroundStyle(.orange)
+            } else if source.isAnalog {
+                if let period = stats.periodNS, let hz = stats.frequency {
+                    Text("估计周期 \(timeLabel(period)) · \(hz, specifier: "%.5g") Hz · 中点上穿")
+                } else {
+                    Text("测频需要至少两次中点上穿，且峰峰值 ≥ 10 mV。")
+                }
+            } else {
+                if let width = stats.highNS { Text("高脉宽 \(timeLabel(width))") }
+                if let period = stats.periodNS, let frequency = stats.frequency, let duty = stats.duty {
+                    Text("周期 \(timeLabel(period))  \(frequency, specifier: "%.4g") Hz  \(duty * 100, specifier: "%.3g")%")
+                }
             }
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
