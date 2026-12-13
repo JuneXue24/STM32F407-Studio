@@ -150,6 +150,9 @@ func checkInstruments(install: RenodeInstallation, fixture: Firmware) throws {
                   frame.events.contains { $0.source == i2c.id && $0.value == 0x5a }, "AT24C02 硬件事务记录 0x50 地址及 0x5A 写入")
         let records = try lab.storageSnapshot(.nor).events
         let interval = records.first { $0.contains("EF4017") }.flatMap { StorageSnapshot.spiInterval($0, in: frame) }
+        if interval == nil {
+            print("SPI journal", records, "bus", frame.events.filter { $0.source == spi.id }.prefix(24))
+        }
         try check(interval?.text == "SPI1 · 0x9F", "JEDEC 通信记录精确匹配 SPI 片选区间")
         try check(frame.events.contains { $0.source == spi.id && $0.value == 0x9f4ff } &&
                   frame.events.contains { $0.source == spi.id && $0.value == 0x4ef }, "SPI1 NOR 事务记录 MOSI 9F 和 MISO EF")

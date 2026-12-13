@@ -89,14 +89,18 @@ public extension StorageSnapshot {
               let length = Int(fields[3]), length > 0 else { return nil }
         let bus = frame.events.filter { $0.source == 261 }
         let endings = bus.indices.filter { bus[$0].time == end && bus[$0].value == 0x201 }
-        guard endings.count == 1, let stop = endings.first, stop > length else { return nil }
-        let start = stop - length - 1
-        guard bus[start].value == 0x200 else { return nil }
-        let bytes = bus[(start+1)..<stop]
-        guard bytes.allSatisfy({ $0.value & 0x400 != 0 }) else { return nil }
-        let tx = bytes.prefix(12).map { String(format: "%02X", ($0.value >> 12) & 255) }.joined()
-        let rx = bytes.prefix(12).map { String(format: "%02X", $0.value & 255) }.joined()
-        guard tx == fields[1], rx == fields[2] else { return nil }
-        return TraceAnnotation(time: bus[start].time, end: end, text: "SPI1 · 0x" + tx.prefix(2))
+        var match: TraceAnnotation?
+        for stop in endings where stop > length {
+            let start = stop - length - 1
+            guard bus[start].value == 0x200 else { continue }
+            let bytes = bus[(start+1)..<stop]
+            guard bytes.allSatisfy({ $0.value & 0x400 != 0 }) else { continue }
+            let tx = bytes.prefix(12).map { String(format: "%02X", ($0.value >> 12) & 255) }.joined()
+            let rx = bytes.prefix(12).map { String(format: "%02X", $0.value & 255) }.joined()
+            guard tx == fields[1], rx == fields[2] else { continue }
+            guard match == nil else { return nil }
+            match = TraceAnnotation(time: bus[start].time, end: end, text: "SPI1 · 0x" + tx.prefix(2))
+        }
+        return match
     }
 }

@@ -39,6 +39,19 @@ final class StorageInspectorTests: XCTestCase {
         XCTAssertEqual(try chip.readImage(backup), original)
     }
 
+    func testSimultaneousChipSelects() {
+        let values: [Int32] = [0x200, 0x9f4ff, 0x4ef, 0x201, 0x200, 0x64ff, 0x201]
+        func capture(_ values: [Int32]) -> TraceFrame {
+            TraceFrame(state: .complete, start: 0, end: 1000, trigger: nil, overwritten: 0,
+                       availableFrom: 0, omitted: 0, initial: Array(repeating: 0, count: 262),
+                       events: values.map { TraceEvent(time: 10, source: 261, value: $0) })
+        }
+        let event = "10:9F00 FFEF 2"
+        XCTAssertNotNil(StorageSnapshot.spiInterval(event, in: capture(values)))
+        XCTAssertNil(StorageSnapshot.spiInterval(event, in: capture(values + values)))
+        XCTAssertNil(StorageSnapshot.spiInterval("10:9F00 FFAA 2", in: capture(values)))
+    }
+
     func testJournal() {
         let snap = StorageSnapshot(bytes: Data(), report: "00 00 READY|1:06 FF 1|3:9F000000 FFEF4017 4")
         XCTAssertEqual(snap.events.count, 2)

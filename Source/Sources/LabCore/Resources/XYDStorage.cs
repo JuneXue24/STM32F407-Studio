@@ -14,10 +14,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         public XYDTrace Trace { get; set; }
         protected long Clock => Trace == null ? 0 : Trace.MediaTime();
         private readonly Queue<string> journal = new Queue<string>();
-        protected void Record(string detail)
+        protected void Record(string detail, long stamp=-1)
         {
             if(journal.Count == 32) journal.Dequeue();
-            journal.Enqueue(Clock + ":" + detail);
+            journal.Enqueue((stamp<0 ? Clock : stamp) + ":" + detail);
         }
         protected string History(string state) => "MEDIA_" + state + "|" + string.Join("|", journal);
         protected static string Hex(byte[] data) => Convert.ToHexString(data,0,Math.Min(12,data.Length)) + (data.Length>12 ? "..." : "");
@@ -143,7 +143,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     else if(writeEnabled) note+=" INCOMPLETE";
                     else if(command==2 && (address&255)+index-4>256) note+=" WRAP";
                 }
-                Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note);
+                Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note, Trace?.LastSpiTime ?? -1);
             }
             if(selected && command==0xb9) asleep=true;
             selected=!level; index=0; address=0; command=-1; page.Clear();

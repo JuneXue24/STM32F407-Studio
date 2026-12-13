@@ -247,6 +247,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         internal void Record(int source, int value, bool synchronize = true)
         {
             // Sample the CPU clock before taking the lock because synchronization can dispatch another edge.
+            if(source == 261) LastSpiTime = -1;
             var capturing = state == Armed || state == Triggered;
             var now = capturing && enabled[source] ? Now(synchronize) : -1;
             lock(gate)
@@ -273,6 +274,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     first = (first + 1) % ring.Length;
                     count--;
                 }
+                if(source == 261) LastSpiTime = now;
                 ring[(first + count++) % ring.Length] = new TraceEvent(now, source, value);
                 if(state == Armed && Match(source, previous, value, now))
                 {
@@ -320,6 +322,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public long LastSpiTime { get; private set; } = -1;
         public long MediaTime() { return Now(false); }
         private long Now(bool synchronize)
         {
