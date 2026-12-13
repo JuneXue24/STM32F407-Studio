@@ -1,9 +1,11 @@
 import LabCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DMAFlowPanel: View {
     let flow: DMAFlow
     let toggle: () -> Void
+    @State private var exportFailure: String?
     @State private var selected: DMAStream?
 
     private var streams: [DMAStream] {
@@ -25,6 +27,8 @@ struct DMAFlowPanel: View {
                 Text("显示 \(visible.count) 条 · 已覆盖 \(flow.dropped) 条")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
+                Button("导出 CSV…", action: export).disabled(visible.isEmpty)
+                    .help("保存当前筛选的事件，按采集顺序排列，时间单位为 ns。")
                 Button(flow.recording ? "停止记录中断" : "开始记录中断", action: toggle)
                     .help("与寄存器调试共用中断记录。重新开始会清空中断窗口的旧记录，DMA 事件继续保留。")
             }
@@ -46,10 +50,23 @@ struct DMAFlowPanel: View {
             Text("最近 256 条事件。串口发送按 8N1 估算，SRAM 复制按每单元 2 µs 演示。HT 和 TC 是传输标志，进入中断才表示 CPU 已响应。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(12).panelCard()
+        .alert("时间轴导出失败", isPresented: Binding(get: { exportFailure != nil }, set: { if !$0 { exportFailure = nil } })) {
+            Button("好") { exportFailure = nil }
+        } message: { Text(exportFailure ?? "") }
+    }
+
+    private func export() {
+        let snapshot = flow.csv(stream: selected)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = (selected?.name ?? "DMA") + "-timeline.csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try snapshot.write(to: url, atomically: true, encoding: .utf8) }
+        catch { exportFailure = error.localizedDescription }
     }
 
     private func eventRow(_ event: DMAFlowEvent) -> some View {
-        let names = ["ARM":"已使能", "REQUEST":"首次搬运", "HT":"半传输 HT", "TC":"完成 TC",
+        let names = ["IDLE":"读到 IDLE", "ARM":"已使能", "REQUEST":"首次搬运", "HT":"半传输 HT", "TC":"完成 TC",
                      "SWITCH":"切到 M\(event.bank)", "ERROR":"请求异常", "ENTER":"进入中断", "EXIT":"退出中断"]
         let modes = ["RX":"接收", "TX":"发送", "COPY":"复制", "IRQ":"IRQ"]
         return HStack(spacing: 10) {
@@ -62,7 +79,11 @@ struct DMAFlowPanel: View {
                 Text("IRQ \(event.stream.irq)").foregroundStyle(.secondary)
             } else {
                 Text("NDTR \(event.remaining)").frame(width: 87, alignment: .leading)
-                Text(String(format: "%08X → %08X", event.source, event.target))
+                if event.action == "IDLE" {
+                    Text("固件读取 USART_SR").foregroundStyle(.secondary)
+                } else {
+                    Text(String(format: "%08X → %08X", event.source, event.target))
+                }
                 if event.mode == "RX" { Text("M\(event.bank)").foregroundStyle(.secondary) }
             }
         }.font(.callout.monospaced()).padding(.vertical, 7)

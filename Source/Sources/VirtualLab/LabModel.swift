@@ -257,6 +257,12 @@ final class LabModel: ObservableObject {
         }
     }
 
+    var isFlowDemo: Bool {
+        guard let firmware, let url = Bundle.main.url(forResource: Example.flow.files.0, withExtension: "elf"),
+              let demo = try? Firmware(url: url) else { return false }
+        return firmware.loadBytes == demo.loadBytes && firmware.sha256 == demo.sha256
+    }
+
     func load(start: Bool = false, fresh: Bool = false) {
         guard !busy, let firmware else { return }
         if let recoveryError { report(LabFailure(recoveryError)); return }
@@ -271,7 +277,8 @@ final class LabModel: ObservableObject {
         clearSnapshots()
         errorText = nil
         let boardOptions = options
-        let autoIRQ = notes == Example.flow.rawValue && firmware.url.deletingPathExtension().lastPathComponent == "flow-demo"
+        // Embedding an experiment renames the ELF and users can edit the notes.
+        let autoIRQ = isFlowDemo
         let inputs = modules
         Task {
             defer { busy = false }

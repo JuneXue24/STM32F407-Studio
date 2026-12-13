@@ -35,6 +35,9 @@ func checkFlow(install: RenodeInstallation, firmware: Firmware) throws {
     try check(rx.isDouble && rx.warnings.isEmpty && rx.wraps == 2 && rx.bank == 0 && rx.remaining == 4 &&
               rx.bytes == Data("GHIJ4567".utf8) && rx.secondBytes == Data("89ABCDEF".utf8) &&
               rx.frames.first?.bytes == input, "双缓冲两次切换，M0、M1 物理布局与 IDLE 原始帧正确")
+    try check(events.last?.action == "IDLE" && events.last?.bank == 0 &&
+              events.last?.remaining == 4 && events.last?.time == rx.frames.first?.time,
+              "双缓冲切换后 IDLE 对应当前 M0 与剩余长度")
     try check(events.filter { $0.action == "SWITCH" }.map(\.bank) == [1,0] &&
               events.filter { $0.action == "HT" }.count == 3 &&
               events.filter { $0.action == "TC" }.count == 2 &&

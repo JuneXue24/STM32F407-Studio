@@ -25,6 +25,15 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
               "两个固件 ISR 分别确认 IDLE 并解析 Modbus RTU")
     try check(try lab.readRAMWord(0x20000008) == 8 && lab.readRAMWord(0x2000000c) == 5,
               "中断保存的 NDTR 与调试窗口一致")
+    let flow = try lab.dmaFlow()
+    for state in [first, second] {
+        let events = flow.events.filter { $0.stream == state.stream }
+        let idle = events.filter { $0.action == "IDLE" }
+        try check(idle.count == 1 && idle.first?.time == state.frames.first?.time &&
+                  idle.first?.remaining == state.remaining && (state.frames.first?.observationDelay ?? 0) > 0 &&
+                  !events.contains { $0.action == "TC" },
+                  "USART\(state.uart) 未写满缓冲区也能读到 IDLE，帧时间与 DMA 时间轴吻合")
+    }
     let payload = Data("0123456789ABCDEFGHIJ".utf8)
     try lab.send(payload, uart: 1)
     try lab.send(Data("DEFGH".utf8), uart: 2)
@@ -40,4 +49,10 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
               full.frames.first?.count == 5, "恰好写满时重装 NDTR，下一位置回到 0")
     try check(try lab.readRAMWord(0x20000110) == 0x12345678 && lab.readRAMWord(0x20000208) == 0xa5a5a5a5 &&
               lab.readRAMWord(0x20000000) == 2 && lab.readRAMWord(0x20000004) == 2, "双缓冲区边界哨兵及两次空闲中断计数正确")
+    let recorded = try lab.dmaFlow()
+    let uart2 = recorded.events.filter { $0.stream == full.stream }
+    let csv = recorded.csv(stream: full.stream)
+    try check(uart2.suffix(2).map(\.action) == ["TC","IDLE"] &&
+              csv.components(separatedBy: ",IDLE,").count == 3 && !csv.contains(",2,2,RX,") &&
+              csv.contains(",IDLE,8,0,"), "USART2 写满后先 TC 后 IDLE，CSV 只保留选中流并记录重装后的 NDTR")
 }

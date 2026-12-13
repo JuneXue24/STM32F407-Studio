@@ -3,6 +3,8 @@ import Foundation
 public struct IdleFrame: Identifiable, Sendable {
     public let id: Int
     public let time: Int64
+    public let lastByteTime: Int64?
+    public var observationDelay: Int64? { lastByteTime.map { time - $0 } }
     public let stream: Int
     public let remaining: Int
     public let count: Int
@@ -11,9 +13,17 @@ public struct IdleFrame: Identifiable, Sendable {
 
     init(_ text: Substring) throws {
         let f = text.split(separator: " ")
-        guard f.count == 7, let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
+        guard (f.count == 7 || f.count == 8), let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
               let stream = Int(f[2]), [2,5].contains(stream), let left = Int(f[3]), (0...65535).contains(left),
               let count = Int(f[4]), count >= 0, ["0","1"].contains(f[5]) else { throw LabFailure("IDLE 记录无效。") }
+        if f.count == 8 {
+            guard let last = Int64(f[7]), count == 0 ? last == -1 : (0...stamp).contains(last) else {
+                throw LabFailure("IDLE 末字节时间无效。")
+            }
+            lastByteTime = last == -1 ? nil : last
+        } else {
+            lastByteTime = nil
+        }
         self.id = id
         time = stamp
         self.stream = stream

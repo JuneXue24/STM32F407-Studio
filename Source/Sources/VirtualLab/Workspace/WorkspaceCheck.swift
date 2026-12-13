@@ -144,7 +144,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
           "HEX 编辑与串口校验窗口")
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
-    check(SerialDMAWindow.checkRendering(), "循环接收缓冲区与 IDLE 帧")
+    check(SerialDMAWindow.checkRendering(), "接收缓冲区、IDLE 时间与 DMA 事件")
     print("UI_CHECK_OK")
     exit(0)
 }

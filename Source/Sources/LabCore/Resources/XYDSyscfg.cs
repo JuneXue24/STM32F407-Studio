@@ -405,9 +405,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 int id = Selected();
                 long stamp = trace.MediaTime();
                 if(frames.Count == 32) frames.Dequeue();
-                frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+dma.ReadDoubleWord(Base(id)+4)
+                uint left = dma.ReadDoubleWord(Base(id)+4);
+                // Observe the firmware's SR read, never poll SR or DR from the inspector.
+                if(pending>0) Log(id,"RX","IDLE",left,0,0);
+                frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+left
                     +" "+pending+" "+((uart.ReadDoubleWord(12)>>4)&1)+" "+
-                    (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray())));
+                    (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1));
                 pending = 0;
                 preview.Clear();
             }
@@ -451,6 +454,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 nativeOffset[id] = left==1 ? 0u : nativeOffset[id]+1;
                 idleSeen = false;
                 moved[id]++;
+                lastByteTime = trace.MediaTime();
                 pending++;
                 if(preview.Count<128) preview.Add(machine.SystemBus.ReadByte(target+index));
                 if(left>1 && left-1==count/2)
@@ -523,7 +527,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly uint dr;
         private readonly uint[] tags=new uint[8], capacity=new uint[8], nativeOffset=new uint[8];
         private readonly long[] moved=new long[8], wraps=new long[8];
-        private long pending, rejected, sequence;
+        private long pending, rejected, sequence, lastByteTime;
         private bool idleSeen;
         private readonly Queue<string> frames = new Queue<string>();
         private readonly List<byte> preview = new List<byte>();

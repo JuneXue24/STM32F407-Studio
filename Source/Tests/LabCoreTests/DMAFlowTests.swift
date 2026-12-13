@@ -30,4 +30,23 @@ final class DMAFlowTests: XCTestCase {
         XCTAssertFalse(try SerialDMAState(uart: 1, report: header + "536871681 02030405").warnings.isEmpty)
         XCTAssertThrowsError(try SerialDMAState(uart: 1, report: header + "537001983 05060000"))
     }
+
+    func testIDLETimeAndOldSnapshots() throws {
+        let legacy: Substring = "1 200000 2 8 2 1 4142"
+        XCTAssertNil(try IdleFrame(legacy).observationDelay)
+        XCTAssertEqual(try IdleFrame("1 200000 2 8 2 1 4142 110000").observationDelay, 90000)
+        XCTAssertNil(try IdleFrame("2 200000 2 8 0 1 - -1").lastByteTime)
+        XCTAssertThrowsError(try IdleFrame("3 200000 2 8 2 1 4142 200001"))
+        XCTAssertThrowsError(try IdleFrame("4 200000 2 8 2 1 4142 -1"))
+    }
+
+    func testFilteredTimelineCSV() throws {
+        let flow = try DMAFlow("1,2\n10,1,5,RX,HT,4,0,1,2\n20,2,2,RX,TC,0,0,1,2\n20,2,2,IRQ,ENTER,0,0,0,0\n30,2,2,RX,IDLE,8,1,0,0")
+        let lines = flow.csv(stream: DMAStream(2,2)).components(separatedBy: "\r\n")
+        XCTAssertEqual(lines.count, 5)
+        XCTAssertEqual(lines[1], "3,20,2,2,RX,TC,0,0,0x00000001,0x00000002,,2")
+        XCTAssertEqual(lines[2], "4,20,2,2,IRQ,ENTER,,,,,58,2")
+        XCTAssertEqual(lines[3], "5,30,2,2,RX,IDLE,8,1,,,,2")
+        XCTAssertTrue(flow.csv().contains("2,10,1,5,RX,HT,4,0"))
+    }
 }

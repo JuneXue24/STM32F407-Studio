@@ -14,6 +14,24 @@ public struct DMAFlow: Sendable {
     public let dropped: Int
     public let events: [DMAFlowEvent]
 
+    /// Export in capture order, including the global sequence so a truncated buffer is apparent.
+    public func csv(stream: DMAStream? = nil) -> String {
+        var result = "sequence,time_ns,controller,stream,mode,action,ndtr,bank,source,target,irq,overwritten_total\r\n"
+        for e in events where stream == nil || e.stream == stream {
+            let irq = e.mode == "IRQ"
+            let address = !irq && e.action != "IDLE"
+            let fields = [
+                String(e.id), String(e.time), String(e.stream.controller), String(e.stream.index), e.mode, e.action,
+                irq ? "" : String(e.remaining), e.mode == "RX" ? String(e.bank) : "",
+                address ? String(format: "0x%08X", e.source) : "",
+                address ? String(format: "0x%08X", e.target) : "",
+                irq ? String(e.stream.irq) : "", String(dropped)
+            ]
+            result += fields.joined(separator: ",") + "\r\n"
+        }
+        return result
+    }
+
     public init(_ text: String) throws {
         let rows = text.split(whereSeparator: { $0.isNewline })
         let header = rows.first?.split(separator: ",", omittingEmptySubsequences: false) ?? []
@@ -23,7 +41,7 @@ public struct DMAFlow: Sendable {
         }
         recording = header[0] == "1"
         dropped = lost
-        let actions = ["RX": ["REQUEST","HT","TC","SWITCH","ERROR"],
+        let actions = ["RX": ["REQUEST","HT","TC","SWITCH","IDLE","ERROR"],
                        "TX": ["ARM","REQUEST","HT","TC","ERROR"],
                        "COPY": ["ARM","REQUEST","HT","TC","ERROR"], "IRQ": ["ENTER","EXIT"]]
         events = try rows.dropFirst().enumerated().map { index, row in

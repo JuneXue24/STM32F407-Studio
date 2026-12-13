@@ -66,7 +66,7 @@ struct SerialDMAWindow: View {
             }
         }
         .padding(16).background { StudioBackdrop() }
-        .onChange(of: model.dmaFocus, initial: true) { _, _ in timeline = model.notes == Example.flow.rawValue }
+        .onChange(of: model.dmaFocus, initial: true) { _, _ in timeline = model.isFlowDemo }
         .onChange(of: model.available) { _, _ in reading = nil; flow = nil; failure = "" }
         .task(id: "\(timeline)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort
@@ -96,10 +96,10 @@ struct SerialDMAWindow: View {
     }
 
     static func checkRendering() -> Bool {
-        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B"
+        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
         let view = ReceiverPanel(state: state, fields: SerialFields()).frame(width: 950, height: 490)
-        guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0") else { return false }
+        guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n300,2,2,RX,IDLE,8,1,0,0") else { return false }
         let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)
         return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: panel).cgImage != nil
     }
@@ -211,7 +211,7 @@ private struct ReceiverPanel: View {
                         }
                     }
                 }
-                Text("时间为固件读取 SR 发现 IDLE 的仿真时刻。最近 32 帧，每帧保留前 128 B。")
+                Text("IDLE 表示接收线空闲，TC 表示 DMA 本轮搬运完成。二者可以独立发生。保留最近 32 帧，每帧前 128 B。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(.leading, 12).frame(minWidth: 360)
         }
@@ -237,6 +237,11 @@ private struct ReceiverPanel: View {
                 Text("NDTR \(frame.remaining)")
                 Spacer()
                 Text("\(frame.time) ns").font(.caption.monospacedDigit())
+            }
+            if let delay = frame.observationDelay {
+                Text(String(format: "末字节搬运 → 读到 IDLE   %.3f µs", Double(delay) / 1000))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("从最后一次 DMA 接收至固件读到 SR.IDLE，包含空闲检测和固件响应时间。")
             }
             if frame.count == 0 {
                 Text("没有已记录的 DMA 字节。").foregroundStyle(.secondary)
