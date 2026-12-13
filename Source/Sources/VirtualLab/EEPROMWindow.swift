@@ -35,6 +35,7 @@ struct EEPROMWindow: View {
             }
         }.padding(16).background { StudioBackdrop() }
         .onAppear { request() }
+        .onChange(of: model.mediaRevision) { _, _ in request() }
         .onChange(of: model.state) { _, state in
             if state == .loading { events = []; focus = nil }
             if state != .running && state != .loading { request() }
@@ -58,6 +59,7 @@ struct EEPROMWindow: View {
                             .buttonStyle(.glassProminent)
                         Button("停止") { model.stop() }.help("停止后仅保留镜像，清空会话记录")
                     } else {
+                        ImageEditButton(model: model, chip: .eeprom, start: selected, snapshot: snapshot)
                         Button("打开应答实验") { model.example(.ack) }
                         Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                     }

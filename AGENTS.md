@@ -137,3 +137,6 @@ XYDPortB 仅在 PB7 开漏输出时把从机拉低反映到 IDR，保留主机�
 
 ## Build 33
 bulk-demo.S 复用 cross-demo.S，传入 BULK_READBACK 切换长度和图案。--bulk 验证 119 笔提交、完整读回及末段单字节错误。XYDNor.ChangeReport 独立于 SPI 预览，最多保留 128 笔完成的编程与擦除。CaptureRAM 仅允许 SRAM 或 CCM，同一段边界在 Swift 与 Renode 侧各验证一次。对比数据按暂停快照保存，CSV 只写差异。
+
+## Build 34
+UARTCapture.DrainBuffer 用会话文件传递原始数据，队列和 Swift 侧各保留 131072 B。累积 RX 包含溢出计数，缺失后只允许对比连续尾部。--bulk 固件向 USART1 发送 RAM，测试 30,000 B、CRC32 BB944127 及 RAM 单点差异。离线镜像编辑仅在 empty/chosen 时开放，保存前验证完整快照并备份。

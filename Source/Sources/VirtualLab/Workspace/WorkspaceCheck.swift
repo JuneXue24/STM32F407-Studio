@@ -96,6 +96,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     model.serialDock = true
     model.terminals[0].command = "LED1 ON"
     model.terminals[1].showHex = true
+    model.terminals[0].codec = .gbk
     for width in [810, 1320] {
         window?.setContentSize(NSSize(width: width, height: 650))
         for tab in [WorkspaceTab.debug, .serial] {
@@ -105,6 +106,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             check(Set(model.visibleTerminals.values) == [1, 2], "两路终端同时出现")
             check(model.page == tab && model.terminals[0].command == "LED1 ON"
                   && !model.terminals[0].showHex && model.terminals[1].showHex
+                  && model.terminals[0].codec == .gbk && model.terminals[1].codec == .automatic
                   && model.terminals[1].command.isEmpty, "双串口独立输入及显示偏好")
         }
         model.closeSerial()
@@ -135,6 +137,11 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     open(id: "eeprom-window")
     check(await waitUntil { model.eepromWindowVisible }, "AT24C02 独立窗口")
     check(EEPROMWindow.checkRendering(), "AT24C02 第九拍应答时序")
+    let edit = ImageEditSheet(model: model, chip: .eeprom, folder: model.mediaFolder,
+                              original: Data(repeating: 65, count: 256), start: 0)
+    let serialCheck = SerialCheckSheet(uart: 1, data: Data([65,66]), received: 2)
+    check(ImageRenderer(content: edit).cgImage != nil && ImageRenderer(content: serialCheck).cgImage != nil,
+          "HEX 编辑与串口校验窗口")
     print("UI_CHECK_OK")
     exit(0)
 }

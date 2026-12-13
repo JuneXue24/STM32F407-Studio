@@ -1,9 +1,27 @@
 import Foundation
 
+public struct SerialReference: Sendable {
+    public let uart: Int
+    public let offset: Int
+    public let bytes: Data
+
+    public init(uart: Int, data: Data, received: Int, offset: Int, count: Int) throws {
+        guard (1...2).contains(uart) else { throw LabFailure("串口编号无效。") }
+        self.uart = uart
+        self.offset = offset
+        bytes = try SerialBytes.payload(data, received: received, offset: offset, count: count)
+    }
+}
+
 public struct FlashComparison: Sendable {
     private let reference: Data
     private let flash: Data
     public let ramBase: UInt32?
+    public let serial: SerialReference?
+    public let serialByte: UInt8?
+    public let flashReferenceDifferences: Int
+    public let ramSerialDifferences: Int
+    public let flashSerialDifferences: Int
 
     public let range: Range<Int>
     public let mismatches: Int
@@ -11,7 +29,11 @@ public struct FlashComparison: Sendable {
     public let expected: UInt8?
     public let actual: UInt8?
 
-    public init(image: Data, address: Int, file: Data, ramBase: UInt32? = nil) throws {
+    public init(image: Data, address: Int, file: Data, ramBase: UInt32? = nil, serial: SerialReference? = nil) throws {
+        if let serial, ramBase == nil || serial.bytes.count != file.count {
+            throw LabFailure("三方对比需要等长的 RAM 和 RX 数据。")
+        }
+        self.serial = serial
         if let ramBase, !Self.validBuffer(ramBase, count: file.count) {
             throw LabFailure("缓冲区必须完整位于 SRAM 或 CCM 内。")
         }
@@ -24,14 +46,31 @@ public struct FlashComparison: Sendable {
         }
         range = address..<(address + file.count)
         var n = 0, start: Int?
+        var fr = 0, rs = 0, fs = 0
+        let rx = serial?.bytes ?? Data()
         image.withUnsafeBytes { (memory: UnsafeRawBufferPointer) in
             file.withUnsafeBytes { (data: UnsafeRawBufferPointer) in
-                for i in data.indices where data[i] != memory[address+i] {
-                    n += 1
-                    if start == nil { start = i }
+                rx.withUnsafeBytes { (wire: UnsafeRawBufferPointer) in
+                    for i in data.indices {
+                        let stored = memory[address+i]
+                        let fromRAM = data[i]
+                        let fromRX = wire.isEmpty ? fromRAM : wire[i]
+                        guard stored != fromRAM || fromRAM != fromRX else { continue }
+                        if stored != fromRAM { fr += 1 }
+                        if !wire.isEmpty {
+                            if fromRAM != fromRX { rs += 1 }
+                            if stored != fromRX { fs += 1 }
+                        }
+                        n += 1
+                        if start == nil { start = i }
+                    }
                 }
             }
         }
+        flashReferenceDifferences = fr
+        ramSerialDifferences = rs
+        flashSerialDifferences = fs
+        serialByte = start.flatMap { rx.isEmpty ? nil : rx[$0] }
         mismatches = n
         first = start.map { address + $0 }
         expected = start.map { file[file.startIndex + $0] }
@@ -73,7 +112,8 @@ public extension FlashComparison {
     }
 
     private func writeRows(_ flush: (Data) throws -> Void) throws {
-        let header = ramBase == nil ? "offset,flash_address,reference_hex,flash_hex" :
+        let header = serial != nil ? "offset,flash_address,ram_address,rx_offset,rx_hex,ram_hex,flash_hex" :
+            ramBase == nil ? "offset,flash_address,reference_hex,flash_hex" :
             "offset,flash_address,ram_address,ram_hex,flash_hex"
         var buffer = Data((header + "\r\n").utf8)
         let hexDigits = Array("0123456789ABCDEF".utf8)
@@ -88,13 +128,20 @@ public extension FlashComparison {
             try reference.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
                 for i in bytes.indices {
                     let address = range.lowerBound + i
-                    guard bytes[i] != memory[address] else { continue }
+                    let rx = serial.map { $0.bytes[i] }
+                    guard bytes[i] != memory[address] || (rx ?? bytes[i]) != bytes[i] else { continue }
                     buffer.append(contentsOf: String(i).utf8)
                     buffer.append(44)
                     appendHex(address, digits: 6)
                     if let ramBase {
                         buffer.append(44)
                         appendHex(Int(ramBase)+i, digits: 8)
+                    }
+                    if let serial, let rx {
+                        buffer.append(44)
+                        buffer.append(contentsOf: String(serial.offset+i).utf8)
+                        buffer.append(44)
+                        appendHex(Int(rx), digits: 2)
                     }
                     buffer.append(44)
                     appendHex(Int(bytes[i]), digits: 2)
@@ -150,7 +197,7 @@ public extension LabSession {
         }
     }
 
-    func compareRAM(flash: Int, ram: UInt32, count: Int) throws -> (StorageSnapshot, FlashComparison) {
+    func compareRAM(flash: Int, ram: UInt32, count: Int, serial: SerialReference? = nil) throws -> (StorageSnapshot, FlashComparison) {
         guard !running else { throw LabFailure("请暂停后再对比 RAM。") }
         guard NORWritePlan(address: flash, count: count) != nil,
               FlashComparison.validBuffer(ram, count: count) else {
@@ -164,6 +211,6 @@ public extension LabSession {
         let buffer = try Data(contentsOf: file)
         guard buffer.count == count else { throw LabFailure("RAM 快照不完整。") }
         let snapshot = try storageSnapshot(.nor)
-        return (snapshot, try FlashComparison(image: snapshot.bytes, address: flash, file: buffer, ramBase: ram))
+        return (snapshot, try FlashComparison(image: snapshot.bytes, address: flash, file: buffer, ramBase: ram, serial: serial))
     }
 }

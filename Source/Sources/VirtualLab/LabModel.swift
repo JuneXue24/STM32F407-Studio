@@ -129,6 +129,7 @@ final class LabModel: ObservableObject {
     @Published var battery = true
     @Published var cardInserted = true
     @Published var cardSPI = false
+    @Published var mediaRevision = 0
     @Published var storageChip: MediaChip = .eeprom
     @Published var eepromAddress = 0x50
     @Published var eepromDelay = false
@@ -371,7 +372,7 @@ final class LabModel: ObservableObject {
     func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding) {
         do {
             guard uart != 1 || bridgeTX else { throw LabFailure("J8 的 CH340 TX 跳帽已断开。") }
-            let bytes = try ending.encode(text, hexMode: hexMode)
+            let bytes = try ending.encode(text, hexMode: hexMode, codec: terminals[uart-1].codec)
             guard !bytes.isEmpty else { return }
             perform(onSuccess: {
                 self.sent[uart - 1] += bytes.count
@@ -391,7 +392,7 @@ final class LabModel: ObservableObject {
         var total = 0
         for (offset, item) in serialLog[index].reversed().enumerated() {
             total += item.data.count
-            if offset >= 500 || (offset > 0 && total > 96_000) {
+            if offset >= 500 || (offset > 0 && total > SerialBytes.capacity) {
                 serialLog[index].removeFirst(serialLog[index].count - offset)
                 break
             }
@@ -502,10 +503,13 @@ final class LabModel: ObservableObject {
         snapshot = value
         for (index, data) in value.uart.enumerated() where !data.isEmpty && (index != 0 || bridgeRX) {
             if index == 0 { lastRX=Date() }
-            received[index] += data.count
+            let lost = value.uartLost[index]
+            // Keep only the contiguous tail after a dropped chunk.
+            if lost > 0 { serial[index] = Data(); serialLog[index] = [] }
+            received[index] += data.count + lost
             logSerial(data, index: index, outgoing: false)
             serial[index].append(data)
-            if serial[index].count > 96_000 { serial[index] = Data(serial[index].suffix(96_000)) }
+            if serial[index].count > SerialBytes.capacity { serial[index] = Data(serial[index].suffix(SerialBytes.capacity)) }
         }
         syncSound()
     }

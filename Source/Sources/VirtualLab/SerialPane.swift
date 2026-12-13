@@ -12,13 +12,25 @@ struct SerialEntry: Identifiable {
         formatter.dateFormat = "HH:mm:ss.SSS"
         return formatter
     }()
-    func text(hex: Bool) -> String {
-        let bytes = hex ? data.map { String(format: "%02X", $0) }.joined(separator: " ") : decodeSerialText(data)
-        return Self.formatter.string(from: timestamp) + (outgoing ? " TX  " : " RX  ") + bytes
+    var prefix: String {
+        Self.formatter.string(from: timestamp) + (outgoing ? " TX  " : " RX  ")
     }
 }
 
+private struct SerialRow: Identifiable {
+    let id: UUID
+    let outgoing: Bool
+    let text: String
+}
+
+private struct SerialCapture: Identifiable {
+    let id = UUID()
+    let data: Data
+    let total: Int
+}
+
 final class SerialFields: ObservableObject {
+    @Published var codec = SerialCodec.automatic
     @Published var command = ""
     @Published var hexMode = false
     @Published var showHex = false
@@ -38,10 +50,49 @@ struct SerialPane: View {
     @State private var options = false
     @State private var repeating = false
 
-    private var filtered: [SerialEntry] {
+    @State private var capture: SerialCapture?
+    @State private var rows: [SerialRow] = []
+    @State private var compactText = ""
+
+    private var filtered: [SerialRow] {
+        if fields.search.isEmpty { return rows }
+        return rows.filter { $0.text.localizedCaseInsensitiveContains(fields.search) }
+    }
+
+    private func render() {
+        if !expanded {
+            let bytes = model.serial[uart-1]
+            compactText = bytes.isEmpty ? "等待固件输出" :
+                (fields.showHex ? SerialBytes.hex(bytes) : fields.codec.decode(bytes))
+            return
+        }
         let entries = model.serialLog[uart-1]
-        if fields.search.isEmpty { return entries }
-        return entries.filter { $0.text(hex: fields.showHex).localizedCaseInsensitiveContains(fields.search) }
+        let rx = entries.filter { !$0.outgoing }.map(\.data)
+        var decoded = (fields.showHex ? [] : fields.codec.decodeParts(rx)).makeIterator()
+        rows = entries.compactMap { entry in
+            let text: String
+            if fields.showHex { text = SerialBytes.hex(entry.data) }
+            else if entry.outgoing { text = fields.codec.decode(entry.data) }
+            else { text = decoded.next() ?? "" }
+            guard !text.isEmpty else { return nil }
+            return SerialRow(id: entry.id, outgoing: entry.outgoing, text: entry.prefix + text)
+        }
+    }
+
+    private var formatMenu: some View {
+        Menu {
+            Picker("文本编码", selection: $fields.codec) {
+                ForEach(SerialCodec.allCases, id: \.self) { codec in
+                    Text(codec == .automatic ? "自动识别 · UTF-8 发送" : codec.rawValue).tag(codec)
+                }
+            }
+            Divider()
+            Button("接收校验与文件对比…") {
+                capture = SerialCapture(data: model.serial[uart-1], total: model.received[uart-1])
+            }
+        } label: {
+            Text(fields.codec.rawValue)
+        }.fixedSize().controlSize(.small).help("选择收发编码，核对原始接收数据")
     }
 
     var body: some View {
@@ -63,12 +114,17 @@ struct SerialPane: View {
                     }.help("搜索、日志、历史指令与定时发送")
                         .popover(isPresented: $options) { controls.padding().frame(width: 430) }
                 }
+                formatMenu
                 Toggle("HEX", isOn: $fields.showHex).toggleStyle(.button).controlSize(.small).help("以 HEX 查看接收字节")
                 Button { model.exportSerial(uart) } label: { Image(systemName: "square.and.arrow.up") }
                     .help("导出已缓冲的原始接收字节")
                 Button { model.clearSerial(uart) } label: { Image(systemName: "trash") }.help("清空串口显示")
             }
             .buttonStyle(.borderless)
+            if model.received[uart-1] > model.serial[uart-1].count {
+                Text("缓存已覆盖前 \(model.received[uart-1]-model.serial[uart-1].count) B，导出仅包含保留部分")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             if expanded && (repeating || !fields.search.isEmpty || !fields.scroll || (uart == 1 && (!model.bridgeRX || !model.bridgeTX))) {
                 HStack {
                     if repeating { Button("停止定时", role: .destructive) { repeating = false } }
@@ -84,13 +140,13 @@ struct SerialPane: View {
                         if expanded {
                             let entries = filtered
                             ForEach(entries) { item in
-                                Text(item.text(hex: fields.showHex))
+                                Text(item.text)
                                     .foregroundStyle(item.outgoing ? Color.blue : Color.primary)
                                     .font(.caption.monospaced()).textSelection(.enabled)
                             }
                             if entries.isEmpty { Text(fields.search.isEmpty ? (model.isRunning ? "等待固件输出" : "运行固件后在这里查看收发记录") : "没有匹配记录").foregroundStyle(.secondary) }
                         } else {
-                        Text(display).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(compactText).font(.caption.monospaced()).textSelection(.enabled)
                             .foregroundStyle(model.serial[uart - 1].isEmpty ? .secondary : .primary)
                         }
                         Color.clear.frame(height: 1).id("serial-end")
@@ -101,7 +157,8 @@ struct SerialPane: View {
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .onAppear { if fields.scroll { reader.scrollTo("serial-end", anchor: .bottom) } }
                 .onChange(of: fields.scroll) { _, follow in if follow { reader.scrollTo("serial-end", anchor: .bottom) } }
-                .onChange(of: model.serialLog[uart - 1].last?.id) { _, _ in if fields.scroll { reader.scrollTo("serial-end", anchor: .bottom) } }
+                .onChange(of: compactText) { _, _ in if fields.scroll { reader.scrollTo("serial-end", anchor: .bottom) } }
+                .onChange(of: rows.last?.id) { _, _ in if fields.scroll { reader.scrollTo("serial-end", anchor: .bottom) } }
             }
             HStack {
                 TextField(fields.hexMode ? "HEX 字节，例如 4C 45 44 31" : "发送到 USART\(uart)", text: $fields.command).onSubmit(send)
@@ -114,6 +171,13 @@ struct SerialPane: View {
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("serial-\(uart)")
+        .sheet(item: $capture) { value in
+            SerialCheckSheet(uart: uart, data: value.data, received: value.total)
+        }
+        .onChange(of: model.serialLog[uart-1].last?.id, initial: true) { _, _ in render() }
+        .onChange(of: fields.codec) { _, _ in render() }
+        .onChange(of: fields.showHex) { _, _ in render() }
+        .onChange(of: expanded) { _, _ in render() }
         .task(id: repeating) {
             while repeating && !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(fields.interval)) } catch { return }
@@ -170,16 +234,9 @@ struct SerialPane: View {
         panel.nameFieldStringValue = "USART\(uart).log"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try filtered.map { $0.text(hex: fields.showHex) }.joined(separator: "\n")
+            try filtered.map(\.text).joined(separator: "\n")
                 .write(to: url, atomically: true, encoding: .utf8)
         } catch { model.report(error) }
-    }
-
-    private var display: String {
-        let bytes = model.serial[uart - 1]
-        if bytes.isEmpty { return "等待固件输出" }
-        if fields.showHex { return bytes.map { String(format: "%02X", $0) }.joined(separator: " ") }
-        return decodeSerialText(bytes)
     }
 
     private func send() {

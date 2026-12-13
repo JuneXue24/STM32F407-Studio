@@ -61,12 +61,14 @@ struct StorageInspector: View {
             }
             if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
             HStack {
+                ImageEditButton(model: model, chip: chip, start: selection, snapshot: snapshot)
                 Button("导入镜像…", action: loadImage)
                 Button("导出镜像…", action: saveImage).disabled(snapshot == nil)
             }.disabled(model.available || model.busy)
             Text("停机后可导入或导出原始 BIN。导入前自动备份原镜像。").font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { requestRefresh() }
+        .onChange(of: model.mediaRevision) { _, _ in requestRefresh() }
         .onChange(of: model.available) { _, _ in
             snapshot = nil
             requestRefresh()
@@ -231,7 +233,7 @@ struct StorageInspector: View {
         guard panel.runModal() == .OK, let url = panel.url, !model.available, !model.busy else { return }
         do {
             try chip.importImage(url, into: model.mediaFolder)
-            refresh()
+            model.mediaRevision += 1
         } catch { model.report(error) }
     }
 

@@ -4,12 +4,12 @@ public enum LineEnding: String, CaseIterable, Identifiable {
     case none = "无换行", cr = "CR", lf = "LF", crlf = "CRLF"
     public var id: String { rawValue }
 
-    public func encode(_ string: String, hexMode: Bool) throws -> Data {
+    public func encode(_ string: String, hexMode: Bool, codec: SerialCodec = .automatic) throws -> Data {
         var result: Data
         if hexMode {
             result = try decodeHex(string, maximum: 4096)
         } else {
-            result = Data(string.utf8)
+            result = try codec.encode(string)
         }
         switch self {
         case .none: break
@@ -44,6 +44,7 @@ public struct BoardSnapshot: Sendable {
     public let keys: [Bool]
     public let pc: UInt32
     public let uart: [Data]
+    public let uartLost: [Int]
 }
 
 public final class LabSession {
@@ -233,18 +234,23 @@ public final class LabSession {
             return ((odr >> device.pin.number) & 1 == 1) == device.activeHigh
         }
         let pc = try valuesFor("sysbus.cpu PC", count: 1)[0]
+        let ports = try (1...2).map(drainUART)
         return BoardSnapshot(leds: Board.leds.map { output($0, modes: values[0], odr: values[1]) },
                              buzzer: output(Board.buzzer, modes: values[2], odr: values[3]),
                              keys: Board.keys.map { (($0.pin.port == "A" ? values[4] : values[5]) >> $0.pin.number) & 1 == 1 },
-                             pc: pc, uart: try (1...2).map(drainUART))
+                             pc: pc, uart: ports.map { $0.0 }, uartLost: ports.map { $0.1 })
     }
 
-    private func drainUART(_ uart: Int) throws -> Data {
-        let response = try command("sysbus.uart\(uart)Capture Drain")
-        guard let line = response.components(separatedBy: .newlines).first(where: { $0.hasPrefix("BYTES_") }) else {
-            throw LabFailure("USART\(uart) 未返回串口数据。\n\(response.suffix(800))")
-        }
-        return try LineEnding.none.decodeHex(String(line.dropFirst(6)), maximum: 16_384)
+    private func drainUART(_ uart: Int) throws -> (Data, Int) {
+        let report = try tagged("sysbus.uart\(uart)Capture DrainBuffer", "BUFFER_").split(separator: " ")
+        guard report.count == 2, let size = Int(report[0]), (0...SerialBytes.capacity).contains(size),
+              let lost = Int(report[1]), lost >= 0 else { throw LabFailure("串口接收计数无效。") }
+        if size == 0 { return (Data(), lost) }
+        let file = directory.appendingPathComponent("rx\(uart).bin")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = try Data(contentsOf: file)
+        guard data.count == size else { throw LabFailure("USART\(uart) 接收快照不完整。") }
+        return (data, lost)
     }
 
     public func read(_ registers: [Register]) throws -> [UInt32: UInt32] {

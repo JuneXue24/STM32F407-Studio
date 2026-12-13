@@ -140,6 +140,25 @@ read_loop:
     cmp r2,r7
     bne read_loop
     release_nor
+#ifdef BULK_READBACK
+    // Forward the actual RAM bytes, including 00 and FF, through USART1.
+    write32 0x40023844,0x1810
+    ldr r4,=0x40011000
+    movw r0,#729
+    str r0,[r4,#8]
+    movw r0,#0x200c
+    str r0,[r4,#12]
+    movs r2,#0
+uart_loop:
+    ldr r0,[r4]
+    tst r0,#128
+    beq uart_loop
+    ldrb r0,[r5,r2]
+    str r0,[r4,#4]
+    adds r2,#1
+    cmp r2,r7
+    bne uart_loop
+#endif
     add r5,r5,r7
     str r6,[r5]
     movw r1,#0x407e

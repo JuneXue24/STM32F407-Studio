@@ -70,12 +70,13 @@ struct NORWindow: View {
         }
         .padding(18).background { StudioBackdrop() }
         .sheet(isPresented: $comparingRAM) {
-            RAMCompareSheet(flashText: address, bulk: model.notes == Example.bulk.rawValue, submit: compareRAM)
+            RAMCompareSheet(flashText: address, bulk: model.notes == Example.bulk.rawValue, received: model.received, cached: model.serial.map(\.count), submit: compareRAM)
         }
         .sheet(isPresented: $history) { FlashHistory(changes: changes, jump: jump) }
         .sheet(isPresented: $planning) { NORPlanSheet(start: selection, jump: jump) }
         .sheet(item: $timing) { SPITimingSheet(item: $0) }
         .onAppear { request() }
+        .onChange(of: model.mediaRevision) { _, _ in request() }
         .onChange(of: model.state) { _, state in
             if state == .running || state == .loading { fileResult = nil; comparingRAM = false }
             if state == .loading {
@@ -101,6 +102,7 @@ struct NORWindow: View {
                 Button("暂停并刷新") { model.pause() }.buttonStyle(.glassProminent)
             } else {
                 if !model.available {
+                    ImageEditButton(model: model, chip: .nor, start: selection, snapshot: snapshot)
                     Menu("打开实验") {
                         Button("30,000 B 写入与 RAM 读回") { model.example(.bulk) }
                         Button("跨页连续读写") { model.example(.cross) }
@@ -144,7 +146,7 @@ struct NORWindow: View {
             HStack {
                 TextField("十六进制地址", text: $address).frame(width: 108).onSubmit(go)
                 Button("跳转", action: go)
-                Button("对比 RAM…") { comparingRAM = true }
+                Button("RAM / 串口对比…") { comparingRAM = true }
                     .disabled(!model.available || model.isRunning || model.busy)
                     .help("暂停后读取 SRAM 或 CCM 缓冲区，与同一时刻的 Flash 镜像比较")
                 Button("对比文件…", action: compareFile)
@@ -169,7 +171,7 @@ struct NORWindow: View {
             }
             if model.notes == Example.bulk.rawValue && model.available && !model.isRunning {
                 HStack {
-                    Text("30,000 B 实验 · 从 0x0000FE 跨 119 页写入，再读回 RAM")
+                    Text("30,000 B 实验 · 从 0x0000FE 跨 119 页写入，读回 RAM 并发送至 USART1")
                     Spacer()
                     Button("推进 500 ms") {
                         pending = true
@@ -247,12 +249,17 @@ struct NORWindow: View {
                     .disabled(exporting || result.mismatches == 0)
                 Button("关闭") { fileResult = nil }
             }
+            if let rx = result.serial {
+                Text("USART\(rx.uart) · RX 偏移 \(rx.offset) · 差异字节数")
+                Text("Flash / RAM  \(result.flashReferenceDifferences)    RAM / RX  \(result.ramSerialDifferences)    Flash / RX  \(result.flashSerialDifferences)").monospaced()
+            }
             if let first = result.first, let want = result.expected, let got = result.actual {
                 HStack {
                     Text("\(result.mismatches) B 不一致 · 首处 \(norHex(first)) · Flash \(byteHex(got))")
                     if let ram = result.firstRAM {
                         Text(String(format: "RAM 0x%08X · %02X", ram, want))
                     } else { Text("文件 \(byteHex(want))") }
+                    if let value = result.serialByte { Text("RX " + byteHex(value)) }
                     Button("定位") { jump(first) }
                 }.foregroundStyle(.orange)
             } else {
@@ -274,16 +281,21 @@ struct NORWindow: View {
         }
     }
 
-    private func compareRAM(_ flash: Int, _ ram: UInt32, _ count: Int) {
+    private func compareRAM(_ flash: Int, _ ram: UInt32, _ count: Int, _ port: Int, _ offset: Int) {
         comparingRAM = false
         guard model.available, !model.busy, !model.isRunning else {
             error = "请等待当前操作完成，并在暂停时对比 RAM。"
             return
         }
         fileResult = nil
+        let serial: SerialReference?
+        do {
+            serial = port == 0 ? nil : try SerialReference(uart: port, data: model.serial[port-1],
+                received: model.received[port-1], offset: offset, count: count)
+        } catch { self.error = error.localizedDescription; return }
         let old = baseline
         model.boardAction({ session in
-            let (snap, comparison) = try session.compareRAM(flash: flash, ram: ram, count: count)
+            let (snap, comparison) = try session.compareRAM(flash: flash, ram: ram, count: count, serial: serial)
             let delta = old.flatMap { NORPageDiff(baseline: $0, current: snap.bytes) }
             let info = try session.norErase()
             return (snap, try session.lastNORProgram(), delta, info, info?.verify(snap.bytes), try session.norChanges(), comparison)
@@ -558,7 +570,7 @@ extension NORWindow {
         let sheet = SPITimingSheet(item: TimingSelection(record: tx, capture: nil))
         guard let change = NORChange("2200000 PROGRAM 254 2 2") else { return false }
         let history = FlashHistory(changes: [change], jump: { _ in })
-        let ram = RAMCompareSheet(flashText: "0xFE", bulk: true, submit: { _,_,_ in })
+        let ram = RAMCompareSheet(flashText: "0xFE", bulk: true, received: [30000,0], cached: [30000,0], submit: { _,_,_,_,_ in })
         return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: sheet).cgImage != nil
             && ImageRenderer(content: history).cgImage != nil && ImageRenderer(content: ram).cgImage != nil
     }

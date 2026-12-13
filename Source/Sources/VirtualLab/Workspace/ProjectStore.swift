@@ -250,6 +250,10 @@ extension LabModel {
             if item == .debugger { debugFocus += 1 }
             if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }
+            if item == .bulk {
+                bridgeRX = true
+                terminals[0].showHex = true
+            }
             if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { circuit = .memory; storageChip = .nor }
             remember(url)
         } catch { report(error) }

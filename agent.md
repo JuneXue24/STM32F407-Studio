@@ -116,3 +116,6 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 
 ## v0.10.3 Build 33
 新增 W25Q64 30,000 B 实验、Flash 与 RAM 对比、文件和 RAM 差异 CSV、写入与擦除记录。SPI、I²C 增加循环定位异常。
+
+## v0.10.3 Build 34
+双串口独立切换 GBK 和 UTF-8，增加跨批次中文显示、128 KiB 原始缓存、CRC-32 和文件校验。大容量实验覆盖 Flash／RAM／USART1 三方对比。AT24C02 与 W25Q64 支持离线 HEX 和 ASCII 编辑。

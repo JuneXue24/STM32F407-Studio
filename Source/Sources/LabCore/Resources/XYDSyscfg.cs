@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
@@ -131,13 +132,20 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        public string Drain()
+        // The monitor returns only metadata. Large binary bursts never pass through
+        // the interactive console's line editor or the text decoder.
+        public string DrainBuffer()
         {
             lock(received)
             {
-                var encoded = "BYTES_" + Convert.ToHexString(received.ToArray());
+                if(received.Count == 0) return "BUFFER_0 0";
+                var root = Environment.GetEnvironmentVariable("XYD_SESSION_ROOT");
+                var path = Path.Combine(root, txSource == 256 ? "rx1.bin" : "rx2.bin");
+                File.WriteAllBytes(path, received.ToArray());
+                var report = "BUFFER_" + received.Count + " " + lost;
                 received.Clear();
-                return encoded;
+                lost = 0;
+                return report;
             }
         }
 
@@ -146,17 +154,20 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(received)
             {
                 received.Clear();
+                lost = 0;
             }
         }
 
+        private long lost;
         private void Record(byte value)
         {
             trace.Bus(txSource, value);
             lock(received)
             {
-                if(received.Count == 16384)
+                if(received.Count == 131072)
                 {
                     received.Dequeue();
+                    lost++;
                 }
                 received.Enqueue(value);
             }
