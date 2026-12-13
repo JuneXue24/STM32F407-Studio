@@ -92,15 +92,25 @@ public extension LabSession {
 public extension StorageSnapshot {
     /// Require an exact CS interval, byte count and both directions. Never guess the nearest transfer.
     static func spiInterval(_ event: String, in frame: TraceFrame) -> TraceAnnotation? {
+        guard let range = spiBounds(event, in: frame) else { return nil }
+        guard let first = frame.events[(range.lowerBound+1)...range.upperBound].first(where: { $0.source == 261 }) else { return nil }
+        let opcode = (first.value >> 12) & 255
+        return TraceAnnotation(time: frame.events[range.lowerBound].time, end: frame.events[range.upperBound].time,
+                               text: String(format: "SPI1 · 0x%02X", opcode))
+    }
+
+    // Preserve event order when CS release and the next clock transition have the same time.
+    internal static func spiBounds(_ event: String, in frame: TraceFrame) -> ClosedRange<Int>? {
         let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
         guard frame.omitted == 0, fields.count >= 4, let end = Int64(fields[0]),
               let length = Int(fields[3]), length > 0 else { return nil }
         guard fields[1].count == fields[2].count, fields[1].count.isMultiple(of: 2),
               fields[1].count / 2 == min(length, fields[1].hasPrefix("0B") ? 517 :
                 fields[1].hasPrefix("03") ? 516 : fields[1].hasPrefix("02") ? 260 : 12) else { return nil }
-        let bus = frame.events.filter { $0.source == 261 }
+        let indices = frame.events.indices.filter { frame.events[$0].source == 261 }
+        let bus = indices.map { frame.events[$0] }
         let endings = bus.indices.filter { bus[$0].time == end && bus[$0].value == 0x201 }
-        var match: TraceAnnotation?
+        var match: ClosedRange<Int>?
         for stop in endings where stop > length {
             let start = stop - length - 1
             guard bus[start].value == 0x200 else { continue }
@@ -110,7 +120,7 @@ public extension StorageSnapshot {
             let rx = bytes.prefix(fields[1].count / 2).map { String(format: "%02X", $0.value & 255) }.joined()
             guard tx == fields[1], rx == fields[2] else { continue }
             guard match == nil else { return nil }
-            match = TraceAnnotation(time: bus[start].time, end: end, text: "SPI1 · 0x" + tx.prefix(2))
+            match = indices[start]...indices[stop]
         }
         return match
     }

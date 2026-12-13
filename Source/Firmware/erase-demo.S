@@ -134,6 +134,11 @@ set_data:
     movne r3,#128
     moveq r3,#0x800000
     str r3,[r4,#24]
+    // Keep data setup and SCK in separate translated blocks for virtual-time capture.
+    movs r3,#3
+setup_delay:
+    subs r3,#1
+    bne setup_delay
     str r6,[r4,#24]
     ldr r3,[r4,#16]
     ubfx r3,r3,#6,#1

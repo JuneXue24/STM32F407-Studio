@@ -76,25 +76,35 @@ public struct SPICapture {
         guard tx.gpioMode != nil, tx.trailingBits == 0,
               Set(config.sources.map(\.id)).isSuperset(of: [5,7,6,30,261]),
               frame.initial.count > 261, frame.omitted == 0,
-              let match = StorageSnapshot.spiInterval(tx.rawEvent, in: frame),
-              match.time >= max(frame.start,frame.availableFrom), match.end <= frame.end, match.time < match.end
-        else { return nil }
-        let signals = Self.config.sources.prefix(4).map { frame.series($0) }
-        let times = signals[0].events.filter {
-            $0.value == 1 && $0.time >= match.time && $0.time <= match.end
-        }.map(\.time)
-        guard tx.length <= times.count / 8, times.count == tx.length * 8 else { return nil }
-        for (n, time) in times.enumerated() {
-            guard (n == 0 || time > times[n-1]), signals[3].value(at: time) == 0 else { return nil }
+              let bounds = StorageSnapshot.spiBounds(tx.rawEvent, in: frame) else { return nil }
+        let start = frame.events[bounds.lowerBound].time
+        let end = frame.events[bounds.upperBound].time
+        guard start >= max(frame.start, frame.availableFrom), end <= frame.end, start < end,
+              tx.length <= bounds.count / 8 else { return nil }
+        var levels = frame.initial
+        for event in frame.events[..<bounds.lowerBound] where (0..<31).contains(event.source) {
+            levels[event.source] = event.value
+        }
+        let initial = levels
+        var times: [Int64] = []
+        for event in frame.events[bounds] where (0..<31).contains(event.source) {
+            levels[event.source] = event.value
+            guard event.source == 5 && event.value == 1 else { continue }
+            let n = times.count
+            guard levels[30] == 0, times.last.map({ $0 < event.time }) ?? true else { return nil }
             if n/8 < tx.tx.count {
                 let shift = 7 - n % 8
-                guard signals[1].value(at: time) == Int32((tx.tx[n/8] >> shift) & 1),
-                      signals[2].value(at: time) == Int32((tx.rx[n/8] >> shift) & 1) else { return nil }
+                guard levels[7] == Int32((tx.tx[n/8] >> shift) & 1),
+                      levels[6] == Int32((tx.rx[n/8] >> shift) & 1) else { return nil }
             }
+            times.append(event.time)
         }
-        self.signals = signals
+        guard times.count == tx.length * 8 else { return nil }
+        signals = [5,7,6,30].map { id in
+            TraceSeries(start: start, end: end, initial: initial[id], events: frame.events[bounds].filter { $0.source == id })
+        }
         samples = times
-        interval = match.time...match.end
+        interval = start...end
     }
 
     public func window(byte: Int) -> ClosedRange<Int64>? {

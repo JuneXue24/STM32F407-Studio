@@ -44,6 +44,9 @@ final class SPIInspectionTests: XCTestCase {
             }
             events.append(TraceEvent(time: 83, source: 261, value: 0x64ff))
             events.append(TraceEvent(time: 100, source: 261, value: 0x201))
+            // A new clock transition after CS release must not count as a ninth bit.
+            events.append(TraceEvent(time: 100, source: 30, value: 1))
+            events.append(TraceEvent(time: 100, source: 5, value: 1))
             return TraceFrame(state: .complete, start: 0, end: 100, trigger: nil, overwritten: 0,
                               availableFrom: 0, omitted: omitted, initial: Array(repeating: 0, count: 262), events: events)
         }
