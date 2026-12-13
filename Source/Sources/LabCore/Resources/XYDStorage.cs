@@ -212,7 +212,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             bank[pointer++&127]=value; return 0;
         }
         public void FinishTransmission(){}
-        public void Reset(){ ClearHistory(); selected=false; first=true; Array.Clear(bank,0,128); }
+        public void Reset(){ selected=false; first=true; Array.Clear(bank,0,128); }
         public void SetRegister(byte n,byte b){ bank[n&127]=b; }
         public byte GetRegister(byte n){ return bank[n&127]; }
         private readonly byte[] bank=new byte[128];
