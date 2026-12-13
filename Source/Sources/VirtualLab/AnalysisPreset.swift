@@ -13,7 +13,7 @@ enum AnalysisPreset: String, CaseIterable {
         case .ranging: return .ranging
         case .analog, .dma, .dma4: return .analog
         case .serial: return .uart
-        case .i2c: return .eeprom
+        case .i2c, .ack: return .eeprom
         case .spi, .cross, .erase, .pages, .nor, .protect: return .spi
         }
     }

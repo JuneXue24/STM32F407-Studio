@@ -132,6 +132,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     open(id: "nor-window")
     check(await waitUntil { model.norWindowVisible }, "W25Q64 页面与 SPI 事务窗口")
     check(NORWindow.checkRendering(), "W25Q64 字节矩阵、回绕事务与逐位时序")
+    open(id: "eeprom-window")
+    check(await waitUntil { model.eepromWindowVisible }, "AT24C02 独立窗口")
+    check(EEPROMWindow.checkRendering(), "AT24C02 第九拍应答时序")
     print("UI_CHECK_OK")
     exit(0)
 }

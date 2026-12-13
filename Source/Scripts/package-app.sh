@@ -40,6 +40,7 @@ python3 Scripts/build-fixture.py "$bundle/Contents/Resources/nor-demo.elf" Firmw
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/page-demo.elf" Firmware/page-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/erase-demo.elf" Firmware/erase-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/cross-demo.elf" Firmware/cross-demo.S
+python3 Scripts/build-fixture.py "$bundle/Contents/Resources/ack-demo.elf" Firmware/ack-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/irq-demo.elf" Firmware/irq-demo.S
 python3 Scripts/build-debug-demo.py "$bundle/Contents/Resources/debug-demo.elf"
 install -m 644 Firmware/debug-demo.c "$bundle/Contents/Resources/debug-demo.c"
@@ -84,7 +85,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>31</string>
+<key>CFBundleVersion</key><string>32</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>

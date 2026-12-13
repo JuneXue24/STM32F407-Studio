@@ -57,9 +57,23 @@ namespace Antmicro.Renode.Peripherals.Lab
         public bool WriteDelay { get; set; }
         public bool WPHigh { get; set; }
         private long readyAt;
+        private readonly Queue<string> wire = new Queue<string>();
+        public long WireTime() => Trace == null ? 0 : Trace.WireTime();
+        public int Pointer => pointer;
+        public string ByteReport() => "WIRE_" + (wire.Count==0 ? "EMPTY" : string.Join("|", wire));
+        public void Wire(string record)
+        {
+            if(wire.Count>=128) wire.Dequeue();
+            wire.Enqueue(record);
+        }
+        public string AddressState(int target) => target!=DeviceAddress ? "MISS" : Clock < readyAt ? "BUSY" : "ACK";
+        private void HardwareByte(string phase, int data, int offset, string status="UNKNOWN")
+        {
+            Wire(Clock + " I2C1 " + phase + " " + data + " " + offset + " " + status);
+        }
         public bool AcceptAddress(int address)
         {
-            bool ok = address == DeviceAddress && Clock >= readyAt;
+            bool ok = AddressState(address)=="ACK";
             Record("GPIO " + address.ToString("X2") + (ok ? " ACK" : " NACK"));
             return ok;
         }
@@ -70,6 +84,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             Trace?.Bus(260, 0x100 | (DeviceAddress << 1));
             foreach(var value in data) Trace?.Bus(260, value);
+            HardwareByte("ADDR",DeviceAddress << 1,-1);
+            if(data.Length>0) HardwareByte("PTR",data[0],data[0]);
+            for(int i=Math.Max(1,data.Length-128);i<data.Length;i++)
+            {
+                int offset=(data[0]&248)|((data[0]+i-1)&7);
+                HardwareByte("WRITE",data[i],offset,WPHigh ? "WP" : i+ (data[0]&7)>8 ? "WRAP" : "UNKNOWN");
+            }
             WriteCells(data, false);
         }
         public void WriteCells(byte[] data, bool gpio=true)
@@ -97,7 +118,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
         public byte[] Read(int count=1)
         {
+            int start=pointer;
             var result = ReadCells(count,false);
+            HardwareByte("ADDR",(DeviceAddress << 1)|1,-1);
+            for(int i=Math.Max(0,count-128);i<count;i++) HardwareByte("READ",result[i],(start+i)&255);
             Trace?.Bus(260, 0x100 | (DeviceAddress << 1) | 1);
             foreach(var value in result) Trace?.Bus(260, 0x200 | value);
             return result;
@@ -110,7 +134,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             return result;
         }
         public void FinishTransmission() {}
-        public void Reset() { pointer=0; readyAt=0; ClearHistory(); }
+        public void Reset() { pointer=0; readyAt=0; wire.Clear(); ClearHistory(); }
         private int pointer;
     }
 

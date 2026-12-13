@@ -67,6 +67,7 @@ final class LabModel: ObservableObject {
     @Published var debugSourceName = ""
     @Published var freezeOnHit = false
     var debugWindowVisible = false
+    var eepromWindowVisible = false
     var norWindowVisible = false
     @Published var debugFocus = 0
     @Published var debugWatches: [DebugWatch] = []

@@ -17,6 +17,8 @@ struct NORWindow: View {
     @State private var selection = 0
     @State private var address = "000000"
     @State private var error = ""
+    @State private var fileResult: FlashComparison?
+    @State private var fileName = ""
     @State private var planning = false
     @State private var timing: TimingSelection?
     @State private var pending = false
@@ -39,6 +41,21 @@ struct NORWindow: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             navigation
+                            if let result = fileResult {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("\(fileName) · \(norHex(result.range.lowerBound)) · \(result.range.count) B")
+                                        .lineLimit(1).truncationMode(.middle)
+                                    if let first = result.first, let want = result.expected, let got = result.actual {
+                                        HStack {
+                                            Text("\(result.mismatches) B 不一致 · 首处 \(norHex(first)) · 文件 \(byteHex(want)) / 快照 \(byteHex(got))")
+                                                .foregroundStyle(.orange)
+                                            Button("定位") { jump(first) }
+                                        }
+                                    } else {
+                                        Label("文件与当前快照完全一致", systemImage: "checkmark.circle").foregroundStyle(.green)
+                                    }
+                                }.panelCard()
+                            }
                             if let erase {
                                 EraseCard(info: erase, verification: verification, selection: selection, jump: jump)
                             }
@@ -130,6 +147,9 @@ struct NORWindow: View {
             HStack {
                 TextField("十六进制地址", text: $address).frame(width: 108).onSubmit(go)
                 Button("跳转", action: go)
+                Button("对比文件…", action: compareFile)
+                    .help("从输入的十六进制地址开始，逐字节对照当前快照与原始文件")
+                    .disabled(model.busy || model.isRunning)
                 Button("跨页预览") { planning = true }
                 Spacer()
                 Button("上一页") { jump(base-256) }.disabled(base == 0)
@@ -206,10 +226,36 @@ struct NORWindow: View {
         jump(Int(n))
     }
 
+    private func compareFile() {
+        fileResult = nil
+        guard let snapshot, let n = DebugAddress.parse(address), n < UInt32(MediaChip.nor.imageSize) else {
+            error = "请输入 0x000000 至 0x7FFFFF 的十六进制起始地址。"
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.message = "选择原始 TXT 或 BIN，逐字节核对当前快照。换行符也参与对比。"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw LabFailure("请选择普通文件。")
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: MediaChip.nor.imageSize + 1) ?? Data()
+            let result = try FlashComparison(image: snapshot.bytes, address: Int(n), file: data)
+            jump(Int(n))
+            fileName = url.lastPathComponent
+            fileResult = result
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func request() {
         pending = model.busy
         guard !pending, !model.isRunning else { return }
         error = ""
+        fileResult = nil
         let old = baseline
         if model.available {
             model.boardAction({ session in

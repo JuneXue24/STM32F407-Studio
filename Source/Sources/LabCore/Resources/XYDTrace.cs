@@ -323,6 +323,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
 
         public long LastSpiTime { get; private set; } = -1;
+        public long WireTime() { return Now(true); }
         public long MediaTime() { return Now(false); }
         private long Now(bool synchronize)
         {

@@ -130,3 +130,6 @@ XYDNor 由 SPI1 与 GPIO 路径共用。Reply 只准备输出，AcceptByte 只�
 
 ## Build 31
 03/0B 数据记录上限提升至 512 B，02 上限仍为 256 B。调整上限须同步更新 XYDStorage、NORTransaction、spiInterval 和界面。SPICapture 逐位核对带时间戳的 GPIO 上升沿，拒绝预览缺失或不匹配的帧。--cross 验证 300 B 跨页分段和两条故意注入的错误，--erase 验证 GPIO 模式 0/3 的采集。
+
+## Build 32
+XYDEeprom.ByteReport 保留最近 128 项，GPIO 字节在第九个 SCL 上升沿提交，I²C1 不生成采样点。--ack 以空白介质验证地址错误、写忙、回绕、重复起始和 PB7 读回。--protect 核对硬件 I²C1。FlashComparison 只读当前完整快照，不用截断的 SPI 预览。

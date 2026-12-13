@@ -41,15 +41,35 @@ namespace Antmicro.Renode.Peripherals.Lab
         public GPIO SDA {get;}=new GPIO();
         private bool clock, data, active, addressed, reading, ack, ackSeen, expectAddress, sendDone;
         private int bits, value, outbound;
+        private bool frameOpen;
+        private int offset, pendingByte;
+        private string phase, status;
+        private readonly List<long> edges=new List<long>(9);
+        private void Marker(string name)
+        {
+            chip.Wire(chip.WireTime()+" GPIO "+name+" -1 -1 NONE");
+            edges.Clear();
+        }
+        private void Emit(int b, string kind, int cell, string reply)
+        {
+            if(edges.Count==9)
+                chip.Wire(edges[0]+" GPIO "+kind+" "+b+" "+cell+" "+reply+" "+string.Join(",", edges));
+            edges.Clear();
+        }
+        private void ReadNext()
+        {
+            offset=chip.Pointer;
+            outbound=chip.ReadCells(1)[0];
+        }
         private readonly List<byte> packet=new List<byte>();
         private void Commit(){if(addressed && !reading && packet.Count>0)chip.WriteCells(packet.ToArray());packet.Clear();}
-        private void Start(){Commit();active=true;expectAddress=true;addressed=reading=ack=ackSeen=sendDone=false;bits=value=0;SDA.Set(true);}
-        public void Reset(){clock=data=true;active=addressed=reading=ack=false;packet.Clear();SDA.Set(true);}
+        private void Start(){Commit();Marker(frameOpen?"RESTART":"START");frameOpen=true;active=true;expectAddress=true;addressed=reading=ack=ackSeen=sendDone=false;bits=value=0;SDA.Set(true);}
+        public void Reset(){clock=data=true;frameOpen=active=addressed=reading=ack=false;edges.Clear();packet.Clear();SDA.Set(true);}
         public void OnGPIO(int pin,bool high){
             if(pin==1){
                 if(clock && high!=data){
                     if(!high)Start();
-                    else if(active){Commit();active=false;SDA.Set(true);}
+                    else if(frameOpen){Commit();Marker("STOP");frameOpen=active=false;SDA.Set(true);}
                 }
                 data=high;return;
             }
@@ -57,21 +77,37 @@ namespace Antmicro.Renode.Peripherals.Lab
             clock=high;
             if(!active)return;
             if(high){
-                if(ack){ackSeen=true;return;}
+                edges.Add(chip.WireTime());
+                if(ack){ackSeen=true;Emit(pendingByte,phase,offset,status);return;}
                 if(reading && addressed){
-                    if(sendDone){chip.MasterReply(data);if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;outbound=chip.ReadCells(1)[0];}}
+                    if(sendDone){
+                        Emit(outbound,"READ",offset,data?"END":"ACK");
+                        chip.MasterReply(data);
+                        if(data){active=false;SDA.Set(true);}else{sendDone=false;bits=0;ReadNext();}
+                    }
                     else bits++;
                     return;
                 }
                 value=(value<<1)|(data?1:0);
                 if(++bits==8){
-                    if(expectAddress){addressed=chip.AcceptAddress(value>>1);reading=addressed && (value&1)!=0;expectAddress=false;}
-                    else if(addressed)packet.Add((byte)value);
+                    pendingByte=value;
+                    if(expectAddress){
+                        phase="ADDR";offset=-1;status=chip.AddressState(value>>1);
+                        addressed=chip.AcceptAddress(value>>1);reading=addressed && (value&1)!=0;expectAddress=false;
+                    }else if(addressed){
+                        int n=packet.Count;
+                        phase=n==0?"PTR":"WRITE";
+                        offset=n==0 ? value : (packet[0]&248)|((packet[0]+n-1)&7);
+                        status=n>0 && chip.WPHigh?"WP":n>0 && (packet[0]&7)+n>8?"WRAP":"ACK";
+                        packet.Add((byte)value);
+                    }else{
+                        phase="IGNORED";offset=-1;status="NACK";
+                    }
                     bits=value=0;ack=true;ackSeen=false;
                 }
             }else if(ack){
                 if(!ackSeen){SDA.Set(!addressed);return;}
-                ack=false;SDA.Set(true);if(reading && addressed){outbound=chip.ReadCells(1)[0];SDA.Set((outbound&128)!=0);}
+                ack=false;SDA.Set(true);if(reading && addressed){ReadNext();SDA.Set((outbound&128)!=0);}
             }else if(reading && addressed){
                 if(bits==8){sendDone=true;SDA.Set(true);}
                 else SDA.Set((outbound&(128>>bits))!=0);

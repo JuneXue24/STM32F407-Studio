@@ -98,6 +98,7 @@ struct QuickBar: View {
                 Button("恢复等宽分栏") { model.workspace.ratio = 0.5 }
                 Divider()
                 Toggle("板卡探针", isOn: $model.boardProbeMode)
+                Button("AT24C02 页面与 I²C 应答") { openWindow(id: "eeprom-window") }
                 Button("W25Q64 页面与 SPI 事务") { openWindow(id: "nor-window") }
                 Button("独立源码调试窗口") { openWindow(id: "debug-window") }
                 Button("独立开发板窗口") { openWindow(id: "board-window") }

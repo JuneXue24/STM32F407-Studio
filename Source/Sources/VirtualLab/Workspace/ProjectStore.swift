@@ -10,6 +10,7 @@ enum Example: String, CaseIterable {
     case debugger = "C 固件 · 单步与断点"
     case irq = "NVIC · 嵌套中断"
     case protect = "存储器 · 两种写保护对照"
+    case ack = "AT24C02 · 应答与随机读"
     case cross = "W25Q64 · 跨页连续读写"
     case erase = "W25Q64 · 软件 SPI 与扇区擦除"
     case pages = "W25Q64 · 整页读写与回绕"
@@ -19,6 +20,7 @@ enum Example: String, CaseIterable {
     var files: (String, String) {
         switch self {
         case .protect: return ("protect-demo", "digital-probe")
+        case .ack: return ("ack-demo", "digital-probe")
         case .cross: return ("cross-demo", "digital-probe")
         case .erase: return ("erase-demo", "digital-probe")
         case .pages: return ("page-demo", "digital-probe")
@@ -228,6 +230,7 @@ extension LabModel {
             doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : item == .serial ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             if item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
+            if item == .ack { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("lab.xyd.stm32virtuallab/Examples", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -235,6 +238,13 @@ extension LabModel {
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
+            if item == .ack {
+                circuit = .memory
+                storageChip = .eeprom
+                eepromAddress = 0x50
+                eepromDelay = true
+                eepromWPHigh = false
+            }
             if item == .debugger { debugFocus += 1 }
             if item == .dma || item == .dma4 { adcFocus += 1 }
             if item == .irq { irqFocus += 1 }

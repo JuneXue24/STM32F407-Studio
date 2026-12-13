@@ -26,6 +26,9 @@ func checkProtection(install: RenodeInstallation, firmware: Firmware) throws {
         try lab.advance(milliseconds: 100)
         let nor = try lab.storageSnapshot(.nor)
         let ee = try lab.storageSnapshot(.eeprom)
+        let wire = try lab.eepromEvents()
+        try check(wire.contains { !$0.gpio && $0.phase == .write && $0.reply == (locked ? .protected : .wrap) && $0.ninth == nil },
+                  "硬件 I²C1 记录写保护或回绕，不推断第九拍")
         print("WP", locked, nor.state, nor.events, ee.events)
         try check(try lab.readRAMWord(0x20000014) == 0x407e, "写保护对照实验完成")
         try check(try lab.readRAMWord(0x20000000) == 2 && lab.readRAMWord(0x20000004) == 0, "QE 置位时 /WP 不锁定 SR")

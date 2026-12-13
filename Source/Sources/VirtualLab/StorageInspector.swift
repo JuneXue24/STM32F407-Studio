@@ -21,6 +21,9 @@ struct StorageInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if chip == .eeprom {
+                Button("打开 AT24C02 页面与 I²C 应答", systemImage: "square.grid.3x3") {
+                    openWindow(id: "eeprom-window")
+                }.buttonStyle(.glassProminent)
                 Picker("7 位地址", selection: $model.eepromAddress) {
                     ForEach(80..<88, id: \.self) { n in Text(String(format: "0x%02X", n)).tag(n) }
                 }.disabled(model.available || model.busy)
