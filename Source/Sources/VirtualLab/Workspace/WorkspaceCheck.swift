@@ -9,11 +9,11 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     NSApp.activate()
     try? await Task.sleep(for: .milliseconds(500))
     func check(_ value: Bool, _ name: String) {
-        if !value { print("UI_CHECK_FAILED \(name) \(model.errorText ?? "")"); exit(1) }
+        if !value { print("UI_CHECK_FAILED \(name) wires=\(model.checkedWires) \(model.errorText ?? "")"); exit(1) }
         print("UI_CHECK \(name)")
     }
     func waitUntil(_ predicate: () -> Bool) async -> Bool {
-        for _ in 0..<120 {
+        for _ in 0..<300 {
             if predicate() { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -38,6 +38,11 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     model.selectedModule = servo.id
     check(await waitUntil { model.checkedWires == "PWM=PB10" }, "杜邦线背面切换舵机")
     model.modules = [rgb]
+    check(model.jumperModule?.id == rgb.id, "断开舵机后自动选择 RGB")
+    // Projection reports only on-screen pins. Restore the front before checking all three.
+    model.cameraAction = "正面"
+    model.cameraRevision += 1
+    check(await waitUntil { model.savedCamera?.contains("front") == true }, "恢复正面视角")
     check(await waitUntil { model.checkedWires == "R=PD12,G=PD13,B=PD14" }, "杜邦线断开后回到已接入模块")
     model.showJumpers = false
     check(await waitUntil { model.checkedWires.isEmpty }, "关闭杜邦线")

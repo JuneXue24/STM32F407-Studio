@@ -120,6 +120,7 @@ struct BoardSceneView: NSViewRepresentable {
             if revision != model.cameraRevision {
                 let action = revision < 0 ? "restore" : model.cameraAction
                 revision = model.cameraRevision
+                lastPins = ""
                 if action != "restore" || model.savedCamera != nil || model.cameraRevision > 0 {
                     web.callAsyncJavaScript("window.studioCamera(action, saved)", arguments: [
                         "action": action, "saved": model.savedCamera ?? ""
@@ -137,7 +138,7 @@ struct BoardSceneView: NSViewRepresentable {
                     "dark": dark, "names": headers, "used": used, "visible": model.showPins, "wired": model.highlightPins,
                     "wires": wires
                 ], in: nil, in: .page) { [weak self] result in
-                    guard let self else { return }
+                    guard let self, lastPins == key, lastWires == wires else { return }
                     switch result {
                     case .success(let value): self.model.checkedWires = value as? String ?? ""
                     case .failure(let error): self.model.report(error)
