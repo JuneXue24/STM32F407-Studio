@@ -78,13 +78,28 @@ func checkPages(install: RenodeInstallation, firmware: Firmware) throws {
 func checkErase(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     try check(try lab.norErase() == nil, "新会话尚未执行擦除")
+    try lab.armTrace(SPICapture.config)
     try lab.advance(milliseconds: 15)
+    try lab.stopTrace()
     let early = try lab.storageSnapshot(.nor)
     let id = try lab.readRAMWord(0x20000000)
     let events = early.events.compactMap(NORTransaction.init)
     print("GPIO SPI", hex(id), early.state, early.events, try lab.debugRegisters())
     try check(id & 0xffffff == 0x1740ef && events.contains { $0.opcode == 0x9f && $0.gpioMode == 0 },
               "软件 SPI 模式 0 读回 EF 40 17")
+    guard let frame = try lab.traceFrame(), let jedec = events.first(where: { $0.opcode == 0x9f }) else {
+        throw LabFailure("FAIL SPI frame or ID missing")
+    }
+    let bits = SPICapture(jedec, frame: frame, config: SPICapture.config)
+    if bits == nil {
+        print("SPI frame:", frame.start, frame.availableFrom, frame.omitted, frame.events.count,
+              frame.events.prefix(115).map { "\($0.time)/\($0.source)=\($0.value)" })
+    }
+    try check(bits?.samples.count == 32 && bits?.window(byte: 3) != nil, "模式 0 逐位匹配 32 个实采上升沿")
+    let mode3 = events.filter { $0.opcode == 3 && $0.gpioMode == 3 }
+    try check(mode3.count == 2 && mode3.allSatisfy {
+        SPICapture($0, frame: frame, config: SPICapture.config)?.samples.count == 40
+    }, "模式 3 逐位核对地址及读回")
     let first = try lab.readRAMWord(0x20000004)
     try check(first & 0xffff == 0x3412 && first & 0x10000 != 0, "软件 SPI 模式 3 读回页数据及 BUSY")
     guard let busy = try lab.norErase() else { throw LabFailure("FAIL 缺少扇区擦除记录") }
@@ -107,4 +122,28 @@ func checkErase(install: RenodeInstallation, firmware: Firmware) throws {
     let reads = snap.events.compactMap(NORTransaction.init).compactMap { $0.verifyRead(snap.bytes) }
     try check(reads.count == 6 && reads.prefix(4).allSatisfy { $0.failures == 0 } &&
               reads.suffix(2).allSatisfy { $0.failures == 1 }, "区分擦除前后的读回与当前镜像差异")
+}
+
+func checkCrossPage(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 15)
+    let snap = try lab.storageSnapshot(.nor)
+    let log = snap.events.reversed().compactMap(NORTransaction.init)
+    let writes = log.filter { $0.opcode == 2 && !$0.rejected }
+    let expected = Data((0..<300).map { UInt8(truncatingIfNeeded: $0) })
+    print("Cross-page", log.map { "\($0.title) \($0.payloadCount) B \($0.result)" })
+    try check(writes.map(\.payloadCount) == [2,256,42] && writes.compactMap(\.address) == [254,256,512] &&
+              writes.allSatisfy { !$0.wraps && $0.result == "ACCEPT" }, "300 B 跨页写分为 2、256、42 B")
+    try check(log.filter { $0.opcode == 6 }.count == 3 && log.filter { $0.opcode == 5 }.count == 3,
+              "跨页每段独立写使能和轮询")
+    try check(log.filter { $0.diagnosis != nil }.count == 2 && log.first?.result == "NO_WEL",
+              "诊断缺少写使能与 24 位地址不完整")
+    try check(snap.bytes.subdata(in: 254..<554) == expected && snap.bytes[253] == 255 && snap.bytes[554] == 255 &&
+              snap.bytes[0] == 255, "三页镜像逐字节一致，相邻地址保持 FF")
+    guard let read = log.last else { throw LabFailure("FAIL 连续读取未发生") }
+    try check(read.opcode == 3 && read.length == 304 && read.payload == expected &&
+              read.verifyRead(snap.bytes)?.failures == 0 && read.destination(299) == 553,
+              "单次片选连续读回 300 B 并核对末地址 0x000229")
+    try check(try lab.readRAMWord(0x2000012c) == 0 && lab.readRAMWord(0x20000130) == 0x407e,
+              "固件端 300 B 连续读回校验零差异")
 }

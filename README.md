@@ -1,10 +1,11 @@
-# STM32F407 Studio 0.10.3 开发版 · Build 30
+# STM32F407 Studio 0.10.3 开发版 · Build 31
 
 在 Apple Silicon Mac 上运行 Keil AXF 或 ARM ELF，用同一套 Renode 会话操作三维开发板、外接模块、双串口和虚拟仪器。目标板为 XYD-DEVB-STM32F407-V3.2.1。
 
 **[稳定版 v0.9.6 Mac 完整包](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.9.6/STM32F407-Studio-0.9.6-Mac.sha256) · [历史版 v0.8.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.8.0) · [中文使用说明](使用说明.md) · [构建与验证](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml) · [源码](Source/README.md) · [升级记录](agent.md) · [维护交接](AGENTS.md) · [历史版 v0.7.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.7.0)
 
-本分支为 v0.10.3 Build 30 开发版。请在构建与验证中选择 feature/v0.10.3-debug 的成功构建。打开内置实验「C 固件 · 单步与断点」，在「寄存器调试 → 固件调试」中查看源码、指令和内存。
+本分支为 v0.10.3 Build 31 开发版。请在构建与验证中选择 feature/v0.10.3-debug 的成功构建。打开内置实验「C 固件 · 单步与断点」，在「寄存器调试 → 固件调试」中查看源码、指令和内存。
+Build 31 在「视图 → W25Q64 页面与 SPI 事务」增加逐位时序、协议诊断、跨页写入预览和 300 B 连续读写示例。
 Build 30 增加 GPIO 软件 SPI、扇区擦除范围与读回校验。打开「视图 → W25Q64 页面与 SPI 事务 → 打开实验 → 软件 SPI 与扇区擦除」。
 Build 29 在「视图 → W25Q64 页面与 SPI 事务」打开独立窗口。内置「W25Q64 · 整页读写与回绕」实验可验证 256 B 发送、读回及页尾回绕。
 Build 28 新增「视图 → 独立源码调试窗口」，可设置条件断点、监视 RAM 数组，并在断点命中时冻结正在采集的波形。

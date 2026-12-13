@@ -130,7 +130,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool selected, writeEnabled, asleep, rejectedBusy;
         public bool WPLow { get; set; }
         private byte protection, status2;
-        private readonly byte[] tx = new byte[261], rx = new byte[261];
+        private readonly byte[] tx = new byte[517], rx = new byte[517];
         private string lastProgram = "NONE", eraseReport = "NONE";
         public string EraseReport() => "ERASE_" + eraseReport;
         public GPIO Miso { get; } = new GPIO();
@@ -244,6 +244,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             return " ACCEPT";
         }
 
+        // GPIO input changes are not necessarily echoed by the port output lines.
+        private void DriveMiso(bool high)
+        {
+            Miso.Set(high);
+            Trace?.OnGPIO(6, high);
+        }
+
         public void OnGPIO(int number,bool level)
         {
             if(number==2) { mosi=level; return; }
@@ -256,10 +263,10 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(!level)
                 {
                     if(bits==0) outgoing=Reply(index);
-                    Miso.Set((outgoing & (128 >> bits))!=0);
+                    DriveMiso((outgoing & (128 >> bits))!=0);
                     return;
                 }
-                if(!software && bits==0 && index==0) Miso.Set(true);
+                if(!software && bits==0 && index==0) DriveMiso(true);
                 software=true;
                 incoming=(incoming<<1)|(mosi ? 1 : 0);
                 if(++bits==8)
@@ -273,9 +280,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             Trace?.Bus(261, level ? 0x201 : 0x200);
             if(selected && index>0)
             {
-                int capacity = command == 0x0b ? 261 : command == 2 || command == 3 ? 260 : 12;
+                int capacity = command == 0x0b ? 517 : command == 3 ? 516 : command == 2 ? 260 : 12;
                 int count=Math.Min(index,capacity);
-                var note = bits==0 ? FinishCommand() : " INCOMPLETE";
+                var note = bits==0 ? FinishCommand() : " INCOMPLETE BITS" + bits;
                 var path = software ? (idleHigh ? " GPIO3" : " GPIO0") : "";
                 Record(Convert.ToHexString(tx,0,count) + " " + Convert.ToHexString(rx,0,count) + " " + index + note + path, Trace?.LastSpiTime ?? -1);
             }

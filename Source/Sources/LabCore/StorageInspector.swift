@@ -96,8 +96,8 @@ public extension StorageSnapshot {
         guard frame.omitted == 0, fields.count >= 4, let end = Int64(fields[0]),
               let length = Int(fields[3]), length > 0 else { return nil }
         guard fields[1].count == fields[2].count, fields[1].count.isMultiple(of: 2),
-              fields[1].count / 2 == min(length, fields[1].hasPrefix("0B") ? 261 :
-                (fields[1].hasPrefix("02") || fields[1].hasPrefix("03") ? 260 : 12)) else { return nil }
+              fields[1].count / 2 == min(length, fields[1].hasPrefix("0B") ? 517 :
+                fields[1].hasPrefix("03") ? 516 : fields[1].hasPrefix("02") ? 260 : 12) else { return nil }
         let bus = frame.events.filter { $0.source == 261 }
         let endings = bus.indices.filter { bus[$0].time == end && bus[$0].value == 0x201 }
         var match: TraceAnnotation?

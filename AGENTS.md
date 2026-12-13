@@ -127,3 +127,6 @@ XYDNor 对 02、03、0B 保留头部及最多 256 B 数据，其他命令仍保�
 
 ## Build 30
 XYDNor 由 SPI1 与 GPIO 路径共用。Reply 只准备输出，AcceptByte 只在完整字节后提交一次。EraseReport 对应最后受理的擦除，拒绝请求不能覆盖记录。--erase 在独立介质推进 15 ms 和 20 ms，测试两种 GPIO 空闲电平、BUSY 以及扇区边界。读回与当前镜像比较，编程按提交时的页面校验。
+
+## Build 31
+03/0B 数据记录上限提升至 512 B，02 上限仍为 256 B。调整上限须同步更新 XYDStorage、NORTransaction、spiInterval 和界面。SPICapture 逐位核对带时间戳的 GPIO 上升沿，拒绝预览缺失或不匹配的帧。--cross 验证 300 B 跨页分段和两条故意注入的错误，--erase 验证 GPIO 模式 0/3 的采集。

@@ -17,6 +17,8 @@ struct NORWindow: View {
     @State private var selection = 0
     @State private var address = "000000"
     @State private var error = ""
+    @State private var planning = false
+    @State private var timing: TimingSelection?
     @State private var pending = false
     @State private var transactions: [NORTransaction] = []
     @State private var refreshed: Date?
@@ -50,7 +52,8 @@ struct NORWindow: View {
                             }
                         }.padding(.trailing, 12)
                     }.frame(minWidth: 660, idealWidth: 710)
-                    NORLog(transactions: transactions, image: snapshot.bytes, jump: jump)
+                    NORLog(transactions: transactions, image: snapshot.bytes, jump: jump,
+                           inspect: { timing = model.instruments.spiTiming($0) })
                         .id(refreshed).padding(.leading, 12).frame(minWidth: 330, maxWidth: 590)
                 }
             } else {
@@ -59,6 +62,8 @@ struct NORWindow: View {
             }
         }
         .padding(18).background { StudioBackdrop() }
+        .sheet(isPresented: $planning) { NORPlanSheet(start: selection, jump: jump) }
+        .sheet(item: $timing) { SPITimingSheet(item: $0) }
         .onAppear { request() }
         .onChange(of: model.state) { _, state in
             if state == .loading {
@@ -84,6 +89,7 @@ struct NORWindow: View {
             } else {
                 if !model.available {
                     Menu("打开实验") {
+                        Button("跨页连续读写") { model.example(.cross) }
                         Button("软件 SPI 与扇区擦除") { model.example(.erase) }
                         Button("整页读写与回绕") { model.example(.pages) }
                         Button("写忙与写保护") { model.example(.nor) }
@@ -91,6 +97,14 @@ struct NORWindow: View {
                     Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                 } else {
                     Button("运行") { model.run() }.buttonStyle(.glassProminent)
+                    Button("采集 SPI 15 ms") {
+                        guard !model.instruments.busy, !model.instruments.collecting else {
+                            error = "请先结束虚拟仪器正在进行的采集。"
+                            return
+                        }
+                        pending = true
+                        model.instruments.captureSPI(model)
+                    }.help("推进 15 ms 后暂停，采集 PA5、PA7、PA6、PB14 和 SPI1")
                     Menu("推进") {
                         ForEach([1, 5, 15, 20, 50, 250], id: \.self) { ms in
                             Button("运行 \(ms) ms 后暂停") {
@@ -116,6 +130,7 @@ struct NORWindow: View {
             HStack {
                 TextField("十六进制地址", text: $address).frame(width: 108).onSubmit(go)
                 Button("跳转", action: go)
+                Button("跨页预览") { planning = true }
                 Spacer()
                 Button("上一页") { jump(base-256) }.disabled(base == 0)
                 Button("下一页") { jump(base+256) }.disabled(base+256 >= MediaChip.nor.imageSize)
@@ -287,6 +302,7 @@ private struct NORLog: View {
     let transactions: [NORTransaction]
     let image: Data
     let jump: (Int) -> Void
+    let inspect: (NORTransaction) -> Void
     @State private var filter = 0
     @State private var expanded: Int?
 
@@ -295,7 +311,7 @@ private struct NORLog: View {
             let t = transactions[i]
             switch filter {
             case 1: return t.isTransfer
-            case 2: return t.rejected || t.wraps
+            case 2: return t.diagnosis != nil
             case 3: return t.eraseRange != nil
             default: return true
             }
@@ -309,9 +325,9 @@ private struct NORLog: View {
                 Text("全部").tag(0)
                 Text("读写").tag(1)
                 Text("擦除").tag(3)
-                Text("拒绝 / 回绕").tag(2)
+                Text("诊断").tag(2)
             }.pickerStyle(.segmented).labelsHidden()
-            Text("最近 32 笔，按片选分组。读写最多保留前 256 B 数据。").font(.caption).foregroundStyle(.secondary)
+            Text("最近 32 笔 · 读数据最多 512 B，写数据最多 256 B").font(.caption).foregroundStyle(.secondary)
             if indices.isEmpty {
                 Text(transactions.isEmpty ? "运行固件后暂停并刷新。停机镜像不含事务。" : "没有符合条件的事务。")
                     .foregroundStyle(.secondary)
@@ -341,16 +357,14 @@ private struct NORLog: View {
                 }
                 if t.isTransfer { Text("数据 \(t.payloadCount) B") }
                 Spacer()
+                Button("逐位时序") { inspect(t) }
                 Button(expanded == index ? "收起" : "详情") { expanded = expanded == index ? nil : index }
             }.controlSize(.small)
             if let span = t.eraseRange {
                 Text("目标 " + norHex(span.lowerBound) + " – " + norHex(span.upperBound-1)).font(.caption.monospaced())
             }
-            if t.rejected {
-                Text(reason(t.result)).foregroundStyle(.red)
-            } else if t.wraps, let address = t.address {
-                Text("页内回绕 · 第 \(257 - (address & 255)) 字节回到 " + norHex(address & ~255))
-                    .foregroundStyle(.orange)
+            if let diagnosis = t.diagnosis {
+                Text(diagnosis).font(.callout).foregroundStyle(t.rejected ? Color.red : Color.orange)
             } else if t.result == "ACCEPT" {
                 Text("已受理 · 完成时间取决于 BUSY").font(.caption).foregroundStyle(.secondary)
             }
@@ -358,13 +372,6 @@ private struct NORLog: View {
                 transactionDetails(t)
             }
         }.panelCard()
-    }
-
-    private func reason(_ code: String) -> String {
-        let messages = ["NO_WEL":"未写使能，先发送 06", "BUSY":"芯片忙，请轮询 SR1",
-                        "SLEEP":"芯片休眠", "PROTECTED":"地址受写保护", "INCOMPLETE":"指令不完整",
-                        "SRL_LOCK":"状态寄存器锁定", "SRP_LOCK":"SRP 与 /WP 锁定"]
-        return (messages[code] ?? "拒绝") + " · " + code
     }
 
     private func transactionDetails(_ t: NORTransaction) -> some View {
@@ -411,9 +418,10 @@ extension NORWindow {
         guard let tx = NORTransaction("500:020001FEAABBCCDD FFFFFFFFFFFFFFFF 8 ACCEPT WRAP") else { return false }
         let view = HStack {
             grid.frame(width: 645)
-            NORLog(transactions: [tx], image: data, jump: { _ in }).frame(width: 380)
+            NORLog(transactions: [tx], image: data, jump: { _ in }, inspect: { _ in }).frame(width: 380)
         }.frame(height: 640)
-        return ImageRenderer(content: view).cgImage != nil
+        let sheet = SPITimingSheet(item: TimingSelection(record: tx, capture: nil))
+        return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: sheet).cgImage != nil
     }
 }
 

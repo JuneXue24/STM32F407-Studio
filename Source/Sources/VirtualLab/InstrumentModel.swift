@@ -350,3 +350,43 @@ extension InstrumentModel {
         return test.shownWindow.upperBound == 1000 && test.cursorA == 1 && test.cursorB == 1
     }
 }
+
+extension InstrumentModel {
+    func captureSPI(_ lab: LabModel) {
+        guard lab.available, !lab.isRunning, !lab.busy, !collecting, !busy else { return }
+        let config = SPICapture.config
+        lab.boardAction({ session -> (TraceFrame,TraceArchive,BoardSnapshot) in
+            try session.armTrace(config)
+            do {
+                try session.advance(milliseconds: 15)
+                try session.stopTrace()
+                guard let frame = try session.traceFrame() else { throw LabFailure("没有可用的 SPI 采集记录。") }
+                return (frame, try session.archiveTrace(), try session.snapshot())
+            } catch {
+                try? session.stopTrace()
+                throw error
+            }
+        }) { result in
+            let (frame, archive, board) = result
+            lab.cpuSnapshot = nil
+            lab.state = .paused
+            lab.accept(board)
+            self.error = nil
+            self.face = .logic
+            self.armedFace = .logic
+            self.hash = lab.firmware?.sha256 ?? ""
+            self.activeConfig = config
+            self.focus = config.sources.first
+            self.scale = 0
+            self.offset = 1
+            self.retain(frame, archive, config)
+            lab.dismissError()
+        }
+    }
+
+    func spiTiming(_ record: NORTransaction) -> TimingSelection {
+        let capture = history.lazy.filter { $0.face == .logic && $0.sessionID == self.sessionID }
+            .compactMap { SPICapture(record, frame: $0.frame, config: $0.config) }.first
+        return TimingSelection(record: record, capture: capture)
+    }
+}

@@ -30,6 +30,8 @@ public struct NORProgram {
 }
 
 public struct NORTransaction {
+    public let rawEvent: String
+    public let trailingBits: Int
     public let timestamp: Int64
     public let opcode: UInt8
     public let address: Int?
@@ -60,10 +62,11 @@ public struct NORTransaction {
     public init?(_ event: String) {
         let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
         guard fields.count >= 4, let time = Int64(fields[0]), let count = Int(fields[3]), count > 0,
-              fields[1].count == fields[2].count, fields[1].count <= 522,
-              let sent = try? LineEnding.none.decodeHex(String(fields[1]), maximum: 261),
-              let received = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 261),
+              fields[1].count == fields[2].count, fields[1].count <= 1034,
+              let sent = try? LineEnding.none.decodeHex(String(fields[1]), maximum: 517),
+              let received = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 517),
               let op = sent.first, sent.count <= count else { return nil }
+        rawEvent = event
         opcode = op
         timestamp = time
         tx = sent
@@ -72,7 +75,14 @@ public struct NORTransaction {
         address = StorageSnapshot.targetAddress(event, chip: .nor)
         let mode: Int? = fields.last == "GPIO0" ? 0 : fields.last == "GPIO3" ? 3 : nil
         gpioMode = mode
-        result = fields.dropFirst(4).dropLast(mode == nil ? 0 : 1).joined(separator: " ")
+        let tokens = fields.dropFirst(4).dropLast(mode == nil ? 0 : 1)
+        if let token = tokens.last, token.hasPrefix("BITS"), let bits = Int(token.dropFirst(4)), (1...7).contains(bits) {
+            trailingBits = bits
+            result = tokens.dropLast().joined(separator: " ")
+        } else {
+            trailingBits = 0
+            result = tokens.joined(separator: " ")
+        }
     }
 
     // Addresses are the requested byte positions. A rejected request never updates the cells.

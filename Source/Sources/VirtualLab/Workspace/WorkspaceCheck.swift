@@ -131,7 +131,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(model.debugConditions.isEmpty, "移除断点同步清除条件")
     open(id: "nor-window")
     check(await waitUntil { model.norWindowVisible }, "W25Q64 页面与 SPI 事务窗口")
-    check(NORWindow.checkRendering(), "W25Q64 字节矩阵与页内回绕事务")
+    check(NORWindow.checkRendering(), "W25Q64 字节矩阵、回绕事务与逐位时序")
     print("UI_CHECK_OK")
     exit(0)
 }
