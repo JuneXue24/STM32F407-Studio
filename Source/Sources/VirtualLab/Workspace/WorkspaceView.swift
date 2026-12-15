@@ -100,6 +100,12 @@ struct StudioInspector: View {
 struct StudioStatus: View {
     @ObservedObject var model: LabModel
     @ObservedObject var instrument: InstrumentModel
+    private var versionLabel: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发版"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"
+        return "v\(version) (\(build))"
+    }
+
     var body: some View {
         HStack {
             Circle().fill(model.isRunning ? Color.green : model.state == .failed ? .red : model.state == .paused ? .orange : .secondary)
@@ -108,8 +114,7 @@ struct StudioStatus: View {
             Text(model.state.rawValue)
             if model.busy { ProgressView().controlSize(.mini) }
             Spacer()
-            Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发版")
-                 + " (" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–") + ")")
+            Text(versionLabel)
                 .foregroundStyle(.secondary)
             Text(model.lessonClock.rawValue)
             Divider().frame(height: 12)
