@@ -8,17 +8,19 @@ public enum RTOSCaptureError: LocalizedError {
     }
 }
 
-/// Single-core FreeRTOS. No TCB field offsets are assumed and no target pointers are followed.
+/// Single-core FreeRTOS. Only FTM1 enables bounded reads of registered task fields.
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
     static let sizes = ["pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
-                        "xSchedulerRunning": 4, "studioRTOS": (4 + capacity * recordWords) * 4]
+                        "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
+                        "studioRTOS": (4 + capacity * recordWords) * 4]
     let current: UInt32
     let tick: UInt32?
     let count: UInt32?
     let running: UInt32?
     let trace: UInt32?
+    let directory: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
         func unique(_ name: String) throws -> UInt32? {
@@ -34,6 +36,7 @@ struct RTOSSymbols {
         count = try unique("uxCurrentNumberOfTasks")
         running = try unique("xSchedulerRunning")
         trace = try unique("studioRTOS")
+        directory = try unique("studioTasks")
     }
 }
 
@@ -54,6 +57,8 @@ public struct RTOSSnapshot: Sendable {
     public let hz: UInt32?
     public let total: UInt32?
     public let events: [RTOSSwitch]
+    public private(set) var table: RTOSTaskTable?
+    public private(set) var tableError: String?
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
 
@@ -90,15 +95,14 @@ public struct RTOSSnapshot: Sendable {
             let bytes = words[(base+3)..<(base+6)].flatMap { word in
                 (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) }
             }
-            let name = String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
-                .components(separatedBy: .controlCharacters).joined(separator: " ")
+            let name = Self.taskName(bytes, fallback: tcb)
             let next = i + 1 < Int(n) ? words[start(i+1)] : tick
             let delta = next.map { $0 &- words[base] }
             guard (delta ?? 0) <= UInt32.max / 2 else {
                 throw LabFailure("Tick 次序异常或相邻记录相隔过长，无法可靠计算区间。")
             }
             rows.append(RTOSSwitch(id: UInt32(i+1), tick: words[base], tcb: tcb,
-                                   priority: words[base+2], name: name.isEmpty ? hex(tcb) : name,
+                                   priority: words[base+2], name: name,
                                    elapsed: delta))
         }
         if let last = rows.last, last.tcb != self.current {
@@ -107,13 +111,36 @@ public struct RTOSSnapshot: Sendable {
         events = rows
     }
 
+    static func taskName(_ bytes: [UInt8], fallback: UInt32) -> String {
+        let name = String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+            .components(separatedBy: .controlCharacters).joined(separator: " ")
+        return name.isEmpty ? hex(fallback) : name
+    }
+
+    static func quoted(_ value: String) -> String {
+        var name = value.replacingOccurrences(of: "\"", with: "\"\"")
+        if let first = name.trimmingCharacters(in: .whitespacesAndNewlines).first,
+           "=+-@".contains(first) { name = "'" + name }
+        return "\"\(name)\""
+    }
+
+    mutating func attachDirectory(_ words: [UInt32], read: ([UInt32]) throws -> [UInt32]) throws {
+        guard running != false, current != nil, !words.allSatisfy({ $0 == 0 }) else { return }
+        do {
+            let directory = try RTOSDirectory(words)
+            table = try directory.capture(tick: tick, current: current, count: taskCount, read: read)
+        } catch let error as RTOSCaptureError {
+            throw error
+        } catch {
+            // Optional directory errors should not hide a valid independent trace.
+            tableError = error.localizedDescription
+        }
+    }
+
     public func csv() -> String {
         var lines = ["sequence,tick,tcb,name,priority,elapsed_ticks,tick_hz"]
         for event in events {
-            var name = event.name.replacingOccurrences(of: "\"", with: "\"\"")
-            if let first = name.trimmingCharacters(in: .whitespacesAndNewlines).first,
-               "=+-@".contains(first) { name = "'" + name }
-            let fields = [String(event.id), String(event.tick), hex(event.tcb), "\"\(name)\"",
+            let fields = [String(event.id), String(event.tick), hex(event.tcb), Self.quoted(event.name),
                           String(event.priority), event.elapsed.map { String($0) } ?? "",
                           hz.map { String($0) } ?? ""]
             lines.append(fields.joined(separator: ","))
@@ -143,6 +170,11 @@ public extension LabSession {
             let length = min(Int(header[2]), RTOSSymbols.capacity)
             trace = header + (try read(4, length * RTOSSymbols.recordWords))
         }
-        return try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
+        var result = try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
+        if let address = map.directory, result.current != nil {
+            let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
+            try result.attachDirectory(words, read: readWords)
+        }
+        return result
     }
 }

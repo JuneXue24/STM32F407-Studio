@@ -148,6 +148,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     open(id: "rtos-window")
     check(await waitUntil { model.rtosWindowVisible }, "FreeRTOS 任务调度窗口")
     check(Bundle.main.url(forResource: "freertos-demo", withExtension: "elf") != nil, "FreeRTOS 内核示例")
+    let taskList = RTOSTaskList(table: .renderingFixture, events: [], state: .constant(nil),
+                                search: .constant(""), locate: { _ in })
+    check(ImageRenderer(content: taskList.frame(width: 810, height: 368)).cgImage != nil,
+          "FreeRTOS 四种状态任务表")
     print("UI_CHECK_OK")
     exit(0)
 }

@@ -204,3 +204,9 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 独立验证的窗口编译改由 SwiftPM 处理，确保 UI 检查使用与 LabCore 一致的包身份。采集与波形测试夹具保持 package 级访问，不增加公开 API。
 
 [独立检查](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49497855135) 通过。Xcode 27 工作流中 105 项单元测试、双外观与 Renode 回归通过，解压复查发现缺少本版说明。补齐 [预览说明](docs/releases/v0.11.0.md)，打包前先检查说明文件，保留解压后的逐字节比对。
+
+## v0.11.0 Build 47 · 开发中
+
+[固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49506560327) 生成带 FTM1 任务目录的 ELF，SHA-256 为 `46fdd6cad3a2f141b6ad961fb8f16c60c26ec9e3a26e9f5476445c9d69ee38d8`。K1 唤醒 Beacon，PC6 指示 50 Tick 的等待。示例在两个原有任务及空闲任务外增加 Beacon，旧实验工程继续使用内嵌的旧固件。
+
+Swift 端按编译器提供的布局读取对齐的任务字段，支持运行、就绪、阻塞、挂起、未确定。按地址关联最近 32 次切入，任务快照和时间轴分开导出。回归覆盖通知无限等待、延迟列表回绕、待就绪、异常偏移、损坏目录、K1 恢复与再挂起。

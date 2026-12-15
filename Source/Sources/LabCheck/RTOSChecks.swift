@@ -17,13 +17,30 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     }
     let cold = try lab.rtosSnapshot()
     try check(cold.events.isEmpty && cold.current == nil, "FreeRTOS 启动前没有虚构的任务")
-    try lab.advance(milliseconds: 25)
+    func table(_ sample: RTOSSnapshot) throws -> RTOSTaskTable {
+        guard let table = sample.table else {
+            throw LabFailure(sample.tableError ?? "任务目录未载入")
+        }
+        print(table.csv())
+        return table
+    }
+    try lab.advance(milliseconds: 3)
+    let early = try table(capture())
+    try check(early.tasks.count == 4 && early.tasks.map(\.priority) == [3,2,1,0],
+              "任务管理器列出四个任务，按优先级排列")
+    try check(early.tasks.first(where: { $0.name == "Beacon" })?.state == .suspended,
+              "Beacon 在 K1 按下前保持挂起")
+    try check(early.tasks.contains { $0.state == .running } &&
+              early.tasks.contains { $0.state == .ready } &&
+              early.tasks.contains { $0.state == .blocked && $0.remaining != nil },
+              "同一快照区分运行、就绪和限时阻塞")
+    try lab.advance(milliseconds: 22)
     let first = try capture()
     print("FreeRTOS", first.csv())
     let tasks = Set(first.events.map(\.name))
-    try check(first.taskCount == 3 && first.running == true && first.hz == 1000,
-              "FreeRTOS 内核已启动，三个任务，配置为 1000 Hz")
-    try check(tasks == Set(["Sensor", "Logger", "IDLE"]), "高低优先级任务和 IDLE 均已运行")
+    try check(first.taskCount == 4 && first.running == true && first.hz == 1000,
+              "FreeRTOS 内核已启动，四个任务，配置为 1000 Hz")
+    try check(tasks == Set(["Sensor", "Logger", "IDLE", "Beacon"]), "高低优先级任务和 IDLE 均已运行")
     try check(first.events.contains { $0.name == "Sensor" && $0.priority == 3 }
               && first.events.contains { $0.name == "Logger" && $0.priority == 1 },
               "切入钩子记录了优先级 3 和 1")
@@ -36,8 +53,28 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               "最后一次切入与 pxCurrentTCB 一致")
     try check(try lab.inspectPin(Pin("PC4")!).mode == 1 && lab.inspectPin(Pin("PC5")!).mode == 1,
               "LED1 与 LED2 已配置为输出")
+    let before = try table(first)
+    try check(before.tasks.first(where: { $0.state == .running })?.tcb == first.current,
+              "当前任务、TCB 与时间轴对应")
+    try lab.pulse(Board.keys[0], milliseconds: 8)
+    let awake = try table(capture())
+    let beacon = awake.tasks.first { $0.name == "Beacon" }
+    try check(beacon?.state == .blocked && (beacon?.remaining ?? 0) > 0 &&
+              (beacon?.remaining ?? 51) <= 50, "K1 恢复 Beacon 后进入限时阻塞")
+    try check(try lab.snapshot().leds[2] == true, "Beacon 等待时 LED3 点亮")
+    try lab.advance(milliseconds: 50)
+    let parked = try table(capture())
+    try check(parked.tasks.first(where: { $0.name == "Beacon" })?.state == .suspended,
+              "Beacon 延时结束后重新挂起")
+    try check(try lab.snapshot().leds[2] == false, "Beacon 重新挂起时 LED3 熄灭")
     try lab.advance(milliseconds: 130)
     let next = try capture()
+    let latest = try table(next)
+    try check(!next.events.contains { $0.name == "Beacon" } &&
+              latest.tasks.contains { $0.name == "Beacon" && $0.state == .suspended },
+              "记录回绕后仍可识别未再切入的挂起任务")
+    try check(latest.csv().components(separatedBy: "\r\n").count == 6,
+              "任务 CSV 含四个任务，与切入 CSV 独立")
     try check(next.events.count == 32 && next.dropped > 0 &&
               next.events.first?.id == next.dropped + 1 && next.events.last?.id == next.total,
               "调度环回绕后保留最近 32 次切入")

@@ -9,6 +9,10 @@ struct RTOSWindow: View {
     @State private var notice = ""
     @State private var refresh = 0
     @State private var selection: UInt32?
+    @State private var page: RTOSPage = .tasks
+    @State private var filter: RTOSTaskState?
+    @State private var query = ""
+    @State private var demo = false
     @State private var exportError: String?
 
     private var request: String {
@@ -25,7 +29,7 @@ struct RTOSWindow: View {
                           systemImage: "clock.badge.exclamationmark")
                         .foregroundStyle(.orange).font(.callout)
                 }
-                RTOSOverview(sample: sample, selection: $selection)
+                RTOSOverview(sample: sample, selection: $selection, page: $page, filter: $filter, query: $query)
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
                     description: Text(model.errorText ?? "打开抢占实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
@@ -40,6 +44,12 @@ struct RTOSWindow: View {
             }
         }
         .padding(18).background { StudioBackdrop() }
+        .task(id: model.firmware?.sha256) {
+            demo = model.matchesExample(.rtos)
+            page = demo ? .tasks : .timeline
+            query = ""
+            filter = nil
+        }
         .task(id: request) {
             sample = nil
             notice = ""
@@ -85,10 +95,16 @@ struct RTOSWindow: View {
                     Button("推进 1 ms") { model.advanceFirmware(milliseconds: 1) }
                     Button("推进 25 ms") { model.advanceFirmware(milliseconds: 25) }
                         .buttonStyle(.borderedProminent)
+                    if demo {
+                        Button("按 K1") { model.pulse(Board.keys[0], milliseconds: 8) }
+                            .help("按下 8 ms 并松开 10 ms，唤醒 Beacon，观察 LED3")
+                    }
                     Button("运行") { model.run() }
                     Button("刷新") { refresh += 1 }
-                    Button("导出 CSV…") { if let sample { save(sample) } }
-                        .disabled(!notice.isEmpty || sample?.events.isEmpty != false)
+                    Button(page == .tasks ? "导出任务…" : "导出切换…") { if let sample { save(sample) } }
+                        .disabled(!notice.isEmpty || (page == .tasks
+                            ? sample?.table?.tasks.isEmpty != false : sample?.events.isEmpty != false))
+                        .help(page == .tasks ? "导出本次快照全部任务，包含被筛选隐藏的行" : "导出保留的切入记录")
                 }
                 Button("停止") { model.stop() }
             }
@@ -98,9 +114,12 @@ struct RTOSWindow: View {
     private func save(_ snapshot: RTOSSnapshot) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "FreeRTOS-\(snapshot.tick ?? 0).csv"
+        let csv = page == .tasks ? snapshot.table?.csv() : snapshot.csv()
+        guard let csv else { return }
+        let kind = page == .tasks ? "tasks" : "switches"
+        panel.nameFieldStringValue = "FreeRTOS-\(kind)-\(snapshot.tick ?? 0).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try snapshot.csv().write(to: url, atomically: true, encoding: .utf8) }
+        do { try csv.write(to: url, atomically: true, encoding: .utf8) }
         catch { exportError = error.localizedDescription }
     }
 }
@@ -108,6 +127,9 @@ struct RTOSWindow: View {
 private struct RTOSOverview: View {
     let sample: RTOSSnapshot
     @Binding var selection: UInt32?
+    @Binding var page: RTOSPage
+    @Binding var filter: RTOSTaskState?
+    @Binding var query: String
 
     private var tasks: [RTOSSwitch] {
         var seen = Set<UInt32>()
@@ -135,7 +157,30 @@ private struct RTOSOverview: View {
                 metric("配置频率", sample.hz.map { "\($0) Hz" } ?? "—")
                 metric("累计切入", sample.total.map { String($0) } ?? "—")
             }.padding(14).studioGlass()
-            if sample.events.isEmpty {
+            HStack {
+                Picker("视图", selection: $page) {
+                    ForEach(RTOSPage.allCases, id: \.self) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 254)
+                Spacer()
+                Text(page == .tasks ? "暂停快照 · 按优先级降序" : "切入记录 · 最新在上")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if page == .tasks {
+                if let table = sample.table {
+                    RTOSTaskList(table: table, events: sample.events, state: $filter, search: $query) { id in
+                        selection = id
+                        page = .timeline
+                    }
+                } else {
+                    let waiting = sample.running == false || sample.total == 0
+                    ContentUnavailableView(waiting ? "等待调度器启动" : "任务目录不可用",
+                        systemImage: "list.bullet.rectangle",
+                        description: Text(sample.tableError ?? (waiting ? "载入后点击「推进 25 ms」。"
+                            : "请在内核中接入 StudioTasks。旧固件仍可切换到时间轴查看已有记录。")))
+                }
+            } else if sample.events.isEmpty {
                 ContentUnavailableView(sample.total == nil ? "仅有内核符号快照" : "等待首次调度",
                     systemImage: "list.bullet.rectangle",
                     description: Text(sample.total == nil
@@ -172,17 +217,22 @@ private struct RTOSOverview: View {
                         Text("优先级 \(selected.priority)   ·   Tick \(selected.tick)   ·   \(duration(selected))")
                     }
                 }
-                List(sample.events.reversed(), selection: $selection) { event in
-                    HStack(spacing: 16) {
-                        Text("#\(event.id)").frame(width: 96, alignment: .leading)
-                        Text("Tick \(event.tick)").frame(width: 140, alignment: .leading)
-                        Text(event.name).bold().lineLimit(1)
-                        Text("P\(event.priority)").foregroundStyle(.secondary)
-                        Spacer()
-                        if event.id == sample.events.last?.id { Text("当前").foregroundStyle(.green) }
-                        Text(duration(event))
-                    }.monospacedDigit().tag(event.id)
-                }.listStyle(.inset).scrollContentBackground(.hidden)
+                ScrollViewReader { proxy in
+                    List(sample.events.reversed(), selection: $selection) { event in
+                        HStack(spacing: 16) {
+                            Text("#\(event.id)").frame(width: 96, alignment: .leading)
+                            Text("Tick \(event.tick)").frame(width: 140, alignment: .leading)
+                            Text(event.name).bold().lineLimit(1)
+                            Text("P\(event.priority)").foregroundStyle(.secondary)
+                            Spacer()
+                            if event.id == sample.events.last?.id { Text("当前").foregroundStyle(.green) }
+                            Text(duration(event))
+                        }.monospacedDigit().tag(event.id)
+                    }.listStyle(.inset).scrollContentBackground(.hidden)
+                    .onChange(of: selection, initial: true) { _, id in
+                        if let id { proxy.scrollTo(id, anchor: .center) }
+                    }
+                }
             }
         }
     }

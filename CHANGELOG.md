@@ -6,6 +6,7 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 47](https://github.com/JuneXue24/STM32F407-Studio/commit/cd0ae3c7a57dd9f4cf42762e1fba1339e7c35ed5)　新增 [FreeRTOS 任务管理器](使用说明.md#rtos-tasks)。按状态筛选、按名称或 TCB 搜索，查看到期 Tick，跳转至最近一次切入，导出任务快照。按 K1 可恢复 Beacon 并观察 LED3。
 - [Build 46](https://github.com/JuneXue24/STM32F407-Studio/commit/b666ddd7eb554277b20cd24fa2663dd8f8fbdc6a)　增加 [FreeRTOS 调度窗口](使用说明.md#freertos)、暂停快照、按任务分行的 Tick 时间轴与 CSV。普通单核固件按符号提供基本字段。
   - [实验固件](https://github.com/JuneXue24/STM32F407-Studio/commit/c787c1b21121c84a3468d2f323495fe2b7640a96)　固定 FreeRTOS-Kernel V11.1.0，新增两个 LED 任务和 32 条切入记录。
   - [编译修复](https://github.com/JuneXue24/STM32F407-Studio/commit/02679255a95e4a2c6bb380785e5177329255a0bf)　补上内核静态内存提供函数需要的栈深度定义。
@@ -13,6 +14,7 @@
   - [兼容性修复](https://github.com/JuneXue24/STM32F407-Studio/commit/c140131c652d29be1ec265d84f18ace828af03b2)　拆分 IDLE 帧导出表达式，保留原有列顺序和空值。
   - [切换中的快照](https://github.com/JuneXue24/STM32F407-Studio/commit/7d53260d0ef24742b98cbae7869be5529545ccf7)　暂停落在切换中间时标出上次完整快照并禁用导出。验收程序复核低优先级任务恢复执行。
   - [状态栏编译检查](https://github.com/JuneXue24/STM32F407-Studio/commit/40d8117f814328acefb84153140b8376328cae48) · [独立 SwiftPM 验证](https://github.com/JuneXue24/STM32F407-Studio/commit/e861275bab268117cd1580594652b1d6355964ae)　拆分版本文字，保留包内测试资源的访问权限。
+  - [预览打包](https://github.com/JuneXue24/STM32F407-Studio/commit/ecb3608ddb823a0b39b8b3519ad8bdcaf040798d)　提前检查预览说明文件。
 
 ## v0.10.5 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [发布说明](docs/releases/v0.10.5.md)
 

@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 46 · 开发预览
+# STM32F407 Studio 0.11.0 Build 47 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -106,7 +106,7 @@ swift test -c release --filter IdleCaptureTests
 
 ## FreeRTOS 实验固件
 
-仓库随附 [freertos-demo.elf](Firmware/freertos-demo.elf)，构建 Mac 应用无需额外下载内核。示例采用 ARMv7-M 整数上下文端口，两个应用任务通过 PC4 和 PC5 驱动板载灯。软件浮点编译，未启用浮点上下文切换。源文件、链接脚本和 [MIT 声明](Firmware/FreeRTOS/LICENSE-FreeRTOS.txt) 位于 [Firmware/FreeRTOS](Firmware/FreeRTOS/)。
+仓库随附 [freertos-demo.elf](Firmware/freertos-demo.elf)，构建 Mac 应用无需额外下载内核。示例采用 ARMv7-M 整数上下文端口，三个应用任务通过 PC4、PC5、PC6 驱动板载灯。软件浮点编译，未启用浮点上下文切换。源文件、链接脚本和 [MIT 声明](Firmware/FreeRTOS/LICENSE-FreeRTOS.txt) 位于 [Firmware/FreeRTOS](Firmware/FreeRTOS/)。
 
 重建固件时在 Source 目录执行以下命令。需要 ARM GNU 工具链和 newlib。构建脚本会覆盖示例 ELF，保留符号表以供调试。
 
@@ -118,3 +118,13 @@ swift test -c release --filter RTOSTests
 ```
 
 [StudioTrace.c](Firmware/FreeRTOS/StudioTrace.c) 使用 784 B 静态 RAM。记录区前四个小端字依次为 FRT1、Tick 频率、累计切入次数、写入标志。每条记录含六个字，依次为 Tick、TCB、切入时优先级和 12 字节任务名。序号从 1 开始，物理槽位为 `(序号 - 1) % 32`。写入标志为 1 时拒绝采集。累计次数达到 UINT32_MAX 时停止记录，需重启会话。解码与边界测试见 [RTOS.swift](Sources/LabCore/RTOS.swift) 和 [RTOSTests.swift](Tests/LabCoreTests/RTOSTests.swift)。
+
+<a id="studio-tasks"></a>
+
+## Build 47 · 内核任务目录
+
+若要在自有固件中显示任务表，将 [StudioTasks.h](Firmware/FreeRTOS/StudioTasks.h) 与 [freertos_tasks_c_additions.h](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 放在 tasks.c 可搜索到的头文件目录，在 FreeRTOSConfig.h 末尾包含 StudioTasks.h。参照[示例配置](Firmware/FreeRTOS/FreeRTOSConfig.h)，启用 INCLUDE_vTaskSuspend 以使用挂起和恢复。保留 pxCurrentTCB、studioTasks 等符号，完整重编内核。已有任务创建、删除钩子或内核扩展头时，请先合并，避免覆盖原逻辑。任务目录与切入历史可以单独接入，时间轴仍需 StudioTrace。
+
+FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任务控制块大小、名称和状态字段偏移、通知范围及内核列表地址。后 16 个字登记当前任务指针。布局由编译器生成，创建与删除时更新。窗口只在暂停后读取已验证的 RAM 范围。状态判断参考 FreeRTOS-Kernel V11.1.0 的 eTaskGetState，区分挂起与无限期等待。
+
+支持单核、32 位目标，TCB 最多 4096 B、任务名称最多 256 B、通知槽最多 64 个、优先级最多 256 级。任务目录不改变旧的 FRT1 记录布局。详见 [RTOSTasks.swift](Sources/LabCore/RTOSTasks.swift) 与[操作步骤](../使用说明.md#rtos-tasks)。

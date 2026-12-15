@@ -252,7 +252,7 @@ extension LabModel {
             if item == .rates { doc.instruments.baud = 9600 }
             if item == .rtos {
                 doc.workspace.page = WorkspaceTab.debug.rawValue
-                doc.notes += "\n载入后推进 25 ms，观察 Sensor、Logger 与 IDLE 的调度。LED1、LED2 分别由两个应用任务翻转。"
+                doc.notes += "\n载入后推进 25 ms，查看四个任务的状态。按 K1 唤醒 Beacon，观察 LED3 和剩余 Tick，再推进 50 ms。"
             }
             if item == .transmit {
                 doc.notes += "\n载入并推进 2 ms 后打开发送检查。依次按 K1，观察 DMAT 放行、CH3 模型报错、恢复 CH4 和重新等待。"
