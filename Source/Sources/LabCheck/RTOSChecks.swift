@@ -223,9 +223,9 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try lab.advance(milliseconds: 350)
     let expired = try queue(nil, expected: [])
     try check(expired.events.last?.action == "接收失败", "接收超时后清除等待")
-    let resumed = try queue(3, expected: [106])
-    try check(resumed.events.count == 16 && resumed.events.first?.id == 2 &&
-              resumed.events.last?.id == 17, "收发恢复并保留最新 16 条队列事件")
+    let recoveredQueue = try queue(3, expected: [106])
+    try check(recoveredQueue.events.count == 16 && recoveredQueue.events.first?.id == 2 &&
+              recoveredQueue.events.last?.id == 17, "收发恢复并保留最新 16 条队列事件")
     let final = try capture(queues: true)
     try check(final.taskCount == 6 && final.queues?.overwritten == 1 &&
               final.queues?.csv().contains("message,0,2,6A 00 00 00") == true,
