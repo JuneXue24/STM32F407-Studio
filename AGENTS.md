@@ -187,3 +187,7 @@ TransmitHistory 只在打开或刷新历史时请求。txHistory 保存此前最
 ## v0.10.5 Build 45
 
 IdleFrame.stressBurst 含八个不同的 256 B 区段。--idle 需从当前写指针开始拼接物理 SRAM，不可假定长帧从下标 0 开始。帧字节、事件和发送历史的保留上限各自独立。--tx-gate 检查 34 次启动后序号 3 至 34 和累计覆盖次数。
+
+## v0.10.5 正式版维护
+
+正式版使用 Build 45。发布分支为 release/v0.10.5，标签为 v0.10.5。工作流核对 Info.plist 与 Source/VERSION，解压后比对版本文件、首页、更新日志、中文手册和当版发布说明。保留发布后下载校验，并在更新首页直链时一并更新校验命令。详见 [发布记录](agent.md) 和 [发布说明](docs/releases/v0.10.5.md)。

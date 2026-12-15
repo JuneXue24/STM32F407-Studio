@@ -147,30 +147,38 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 
 [版本构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Arelease%2Fv0.10.4) · [发布说明](docs/releases/v0.10.4.md) · [帧 CSV 说明](使用说明.md#idle-export)
 
-## v0.10.5 Build 39 · 开发中
+## v0.10.5 Build 39
 
 串口 DMA 接收面板增加单帧事件快照和独立 CSV。区间覆盖首个请求至 IDLE，按流排除无关记录。支持事件部分覆盖和全部覆盖提示。新增 IdleTimelineTests，扩展 --idle、--flow 和双外观渲染检查。
 
-## v0.10.5 Build 40 · 开发中
+## v0.10.5 Build 40
 
 在单帧明细中加入字节去向与按地址排序，独立导出字节 CSV。对比当前 SRAM 时先选择与本帧结束时刻一致的快照。补充非零起点、双缓冲、边界与截断数据测试。
 
-## v0.10.5 Build 41 · 开发中
+## v0.10.5 Build 41
 
 新增双串口 9600 与 115200 对照实验。暂停发送使用固件配置和实际编码字节数。增加 SerialTimingTests、--rates 以及在接收途中读取时序的检查。
 
-## v0.10.5 Build 42 · 开发中
+## v0.10.5 Build 42
 
 发送检查页支持 USART1 与 USART2，记录本次写入 DR 的实际字节，状态分为无记录、工作中、停止、完成与错误。验证中途读取、记录上限、配置告警和双口输出。修正 PinBrowser 提示中的字符串插值警告。
 
-## v0.10.5 Build 43 · 开发中
+## v0.10.5 Build 43
 
 新增 K1 排查串口发送实验。读取同一固件的哈希时复用解析结果，避免每次刷新对整个 ELF 重算。补充四个按键周期与固定地址对照。Build 39 和 40 的 Mac 工作流分别通过 83 和 87 项单元测试，Renode 核对帧事件和写入位置。
 
-## v0.10.5 Build 44 · 开发中
+## v0.10.5 Build 44
 
 新增双串口独立发送历史，按启动时间导出最近 32 次快照。启动时锁存通道、长度与地址，记录首字节等待、结束时刻和前 256 B。补齐使用说明、源码入口和开发版说明。
 
-## v0.10.5 Build 45 · 开发中
+## v0.10.5 Build 45
 
 新增 2048 B 记录覆盖示例，扩展 --idle 和 --tx-gate。Build 41 已通过 90 项单元测试和双速率实验，Build 42 已通过 93 项单元测试和双路发送检查。两次构建均通过签名及解压验证。
+
+## v0.10.5 正式版
+
+[Build 45 开发构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49467124945) 已通过 97 项 Swift 单元测试、浅色与深色界面检查、Renode 1.17.1 回归和解压后签名检查。正式版保留该构建的应用源码、固件和 23 个内置实验，更新首页、构建记录和发布流程。
+
+发布分支重新打包，核对应用版本与 Source/VERSION，解压后逐份比对说明文件。上传后从 GitHub Release 重新下载 ZIP 和校验文件，以正式资产的 SHA-256 为准。
+
+[正式版工作流](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Arelease%2Fv0.10.5) · [发布说明](docs/releases/v0.10.5.md) · [逐版更新](CHANGELOG.md)

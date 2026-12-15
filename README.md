@@ -6,9 +6,9 @@
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。当前开发分支提供 23 个内置实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。工作台内置 23 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
 
-**[下载 Mac 完整包 · v0.10.4 Build 38](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.4/STM32F407-Studio-0.10.4-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.4/STM32F407-Studio-0.10.4-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
+**[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
 ![随软件提供的 XYD 开发板模型，依次为正面、立体和背面](docs/board-views.png)
 
@@ -20,7 +20,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 
 ## 安装与入门
 
-> 当前开发分支为 v0.10.5。上方下载链接对应 v0.10.4。要使用[单帧事件](使用说明.md#idle-timeline)、[字节去向](使用说明.md#idle-writes)、[波特率对照实验](使用说明.md#idle-rates)、[发送检查](使用说明.md#tx-check)和[发送历史](使用说明.md#tx-history)，请构建本分支。
+> **v0.10.5 串口 DMA 排错**　发送卡住时，先看[发送检查](使用说明.md#tx-check)和[发送历史](使用说明.md#tx-history)。接收结果与内存不一致时，从 IDLE 帧打开[单帧事件](使用说明.md#idle-timeline)和[字节去向](使用说明.md#idle-writes)。也可以用[双串口实验](使用说明.md#idle-rates)对比不同波特率下的接收时间。
 
 | 使用方式 | 所需环境 |
 | --- | --- |
@@ -34,7 +34,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 3. 若顶部显示「选择 Renode…」，点它并选择已安装的 `Renode.app`。也可以在「设置」中更换路径。
 
 ```sh
-shasum -a 256 -c STM32F407-Studio-0.10.4-Mac.sha256
+shasum -a 256 -c STM32F407-Studio-0.10.5-Mac.sha256
 ```
 
 ### 第一次运行，先验证按键和串口
@@ -45,7 +45,7 @@ shasum -a 256 -c STM32F407-Studio-0.10.4-Mac.sha256
 
 ### 新实验，排查 DMA 为什么没有发出数据
 
-在 v0.10.5 开发版里，选择「文件 → 示例实验 → DMA · K1 排查串口发送」。载入固件后推进 2 ms。USART1 的 NDTR 保持 4，USART2 已经发出 BBBB。切到 USART1 的「发送检查」，依次按三次 K1。第一轮输出 DMAT，第二轮故意配置错误，第三轮输出 OK。打开「发送历史」，比较三次启动时的通道、首字节等待和写入内容。[查看实验步骤](使用说明.md#tx-gate)
+选择「文件 → 示例实验 → DMA · K1 排查串口发送」。载入固件后推进 2 ms。USART1 的 NDTR 保持 4，USART2 已经发出 BBBB。切到 USART1 的「发送检查」，依次按三次 K1。第一轮输出 DMAT，第二轮故意配置错误，第三轮输出 OK。打开「发送历史」，比较三次启动时的通道、首字节等待和写入内容。[查看实验步骤](使用说明.md#tx-gate)
 
 ### 为什么帧预览和 SRAM 不一样
 

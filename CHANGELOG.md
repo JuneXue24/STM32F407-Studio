@@ -1,12 +1,13 @@
 # STM32F407 Studio 更新日志
 
-[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.3 与 v0.10.4](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.3...v0.10.4)
+[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.4 与 v0.10.5](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.4...v0.10.5)
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-## v0.10.5 · [开发版说明](docs/releases/v0.10.5.md)
+## v0.10.5 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [发布说明](docs/releases/v0.10.5.md)
 
-- Build 45　增加[2048 B 连续回绕实验](使用说明.md#dma-overflow)、按帧覆盖统计与手动模式下的发送后刷新。
+- [Build 45](https://github.com/JuneXue24/STM32F407-Studio/commit/6969d653f74d8bc9f1dddb1fc7788a31823cb612)　增加[2048 B 连续回绕实验](使用说明.md#dma-overflow)、按帧覆盖统计与手动模式下的发送后刷新。
+  - [正式版打包](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.5/)　更新下载入口，核对应用版本号和解压后的手册、发布说明与源码版本。
 - [Build 44](https://github.com/JuneXue24/STM32F407-Studio/commit/7d0ad0581539b3d296b7d288e2c14bca1d8e1f80)　[发送历史与 CSV](使用说明.md#tx-history)保留每路最近 32 次启动，记录首字节等待、通道、传输结果和原始字节。
 - [Build 43](https://github.com/JuneXue24/STM32F407-Studio/commit/cf57fdf4a6fad733d10cd48c95b96046bb07e0e6)　新增[K1 排查串口发送实验](使用说明.md#tx-gate)，复现 DMAT 关闭、通道配置错误、恢复和重新装载。固件哈希只在解析时计算一次。
 - [Build 42](https://github.com/JuneXue24/STM32F407-Studio/commit/02161228a8de2a71f93c0eb5fe471853ca30d9c2)　[发送检查](使用说明.md#tx-check)显示双串口发送配置、阻塞原因和实际写入 DR 的前 256 B。修正引脚页的本地化提示。
