@@ -211,3 +211,7 @@ StudioTasks.h 与 freertos_tasks_c_additions.h 必须配套。FTM1 目录在任�
 ## v0.11.0 Build 49 · CPU 运行统计
 
 RUS1 与 FTM1 同槽。仅在内核完成切换记账后读取 64 位 ulRunTimeCounter，以同次 ulTotalRunTime 为分母，空闲任务由 xIdleTaskHandles 标识。保持同一会话、同一频率及任务代次，缺失份额单独展示。示例 SysTick 计时依赖固定时钟和周期中断，K2 低电平切换 Logger 的忙等长度。验收时先跑原有任务与栈回归，再比较 K2 前后相同长度的区间，检查 32 条切入历史回绕后统计仍有效。
+
+## v0.11.0 Build 50 · FreeRTOS 消息队列
+
+StudioQueues.h 在 FreeRTOS-Kernel V11.1.0 的 queue.c 中展开，FQU1 发布真实字段偏移、四个登记槽和最近 16 条任务上下文事件。仅对已验证的 RAM 读取，按 pcReadFrom 的下一槽重排 FIFO，通过 TCB 事件列表地址关联等待方。不要读空槽充当消息。K3、K4 第一次触发时才创建 Producer 和 Consumer。先验证四任务、栈和 CPU 实验，再检查空等、满等、回绕、超时和恢复，并与内核消息数和剩余槽数核对。

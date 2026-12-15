@@ -37,3 +37,6 @@ uint64_t studioDemoClock(void);
 #define configRECORD_STACK_HIGH_ADDRESS 1
 #define STUDIO_TASK_STACKS 1
 #include "StudioTasks.h"
+
+#define INCLUDE_xTaskGetCurrentTaskHandle 1
+#include "StudioQueues.h"
