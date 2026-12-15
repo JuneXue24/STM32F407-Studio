@@ -10,6 +10,17 @@ extern "C" {
 #endif
 void studioRegisterTask(void *task);
 void studioUnregisterTask(void *task);
+
+#if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
+#if defined(traceRETURN_xTaskCreateStatic) || defined(traceRETURN_xTaskCreate)
+#error "Merge existing task return hooks before enabling Studio stack tracking."
+#endif
+#include <stdint.h>
+void studioFinishStack(void *task, uint32_t depth);
+/* FreeRTOS V11.1.0: uxStackDepth and pxNewTCB belong to these creation APIs. */
+#define traceRETURN_xTaskCreateStatic(result) studioFinishStack((result), uxStackDepth)
+#define traceRETURN_xTaskCreate(result) studioFinishStack(pxNewTCB, uxStackDepth)
+#endif
 #ifdef __cplusplus
 }
 #endif

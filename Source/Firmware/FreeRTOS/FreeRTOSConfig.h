@@ -23,4 +23,7 @@
 
 /* Optional live task directory, independent of the FRT1 switch recorder. */
 #define INCLUDE_vTaskSuspend 1
+#define INCLUDE_uxTaskGetStackHighWaterMark 1
+#define configRECORD_STACK_HIGH_ADDRESS 1
+#define STUDIO_TASK_STACKS 1
 #include "StudioTasks.h"

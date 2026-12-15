@@ -9,6 +9,6 @@ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -ffreestanding \
     -I. -I"$kernel/include" -I"$port" main.c StudioTrace.c \
     "$kernel/tasks.c" "$kernel/list.c" "$port/port.c" -o ../freertos-demo.elf
 symbols=$(arm-none-eabi-nm -S ../freertos-demo.elf)
-for symbol in studioTasks studioRTOS pxCurrentTCB xTickCount uxCurrentNumberOfTasks; do
+for symbol in studioStacks studioBeaconDepth studioBeaconWatermark studioTasks studioRTOS pxCurrentTCB xTickCount uxCurrentNumberOfTasks; do
     grep " $symbol$" <<<"$symbols"
 done

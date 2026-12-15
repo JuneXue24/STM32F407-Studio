@@ -203,3 +203,7 @@ FreeRTOS 视图复用 LabModel 的会话和暂停控制，LabSession 在串行�
 ## v0.11.0 Build 47 · 内核任务目录
 
 StudioTasks.h 与 freertos_tasks_c_additions.h 必须配套。FTM1 目录在任务创建、删除钩子更新，布局来源为 tasks.c 内实际编译的 TCB_t 和 List_t。仅在暂停时读取已校验的 SRAM、CCM 字段，不向列表指针指向的位置发起读取。保留 FRT1 旧固件读取路径。示例 K1 唤醒 Beacon 后由 PC6 驱动 LED3。
+
+## v0.11.0 Build 48 · 任务栈
+
+启用 STUDIO_TASK_STACKS、configRECORD_STACK_HIGH_ADDRESS 和 INCLUDE_uxTaskGetStackHighWaterMark 后，FST1 与 FTM1 共用槽号。容量来自创建参数，不能从对齐后的栈顶推算。栈填充值和栈指针偏移由内核提供。示例用 K1 触发有界递归，验收时和 Sensor 采集的内核高水位交叉核对。保留未接入 FST1 的旧固件路径。

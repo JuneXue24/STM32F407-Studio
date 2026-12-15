@@ -17,6 +17,23 @@ static StaticTask_t tasks[3];
 static StackType_t stacks[3][256];
 static TaskHandle_t beaconTask;
 
+/* The independent kernel result is sampled by Sensor while Beacon sleeps. */
+volatile uint32_t studioBeaconWatermark;
+volatile uint32_t studioBeaconDepth;
+static volatile uint8_t checksum;
+
+/* Write every byte, and use it after returning to keep each frame alive.
+ * This is deliberately bounded; no intentional stack overflow. */
+__attribute__((noinline)) static uint8_t stackLesson(unsigned depth)
+{
+    volatile uint8_t local[80];
+    for (unsigned i = 0; i < sizeof(local); ++i) local[i] = (uint8_t)(depth + i);
+    uint8_t result = 0;
+    if (depth > 1) result = stackLesson(depth - 1);
+    else vTaskDelay(50);
+    return result ^ local[depth];
+}
+
 /* K1 wakes the suspended task. LED3 remains on during its timed wait. */
 static void beacon(void *arg)
 {
@@ -24,7 +41,8 @@ static void beacon(void *arg)
     for (;;) {
         vTaskSuspend(NULL);
         REG(0x40020818) = (1U << (6 + 16));
-        vTaskDelay(50);
+        studioBeaconDepth = (studioBeaconDepth == 0 || studioBeaconDepth >= 7) ? 1 : studioBeaconDepth + 2;
+        checksum = stackLesson(studioBeaconDepth);
         REG(0x40020818) = (1U << 6);
     }
 }
@@ -38,6 +56,7 @@ static void blink(void *arg)
     for (;;) {
         REG(0x40020818) = (on ^= 1) ? pin << 16 : pin;
         if (id == 0) {
+            studioBeaconWatermark = uxTaskGetStackHighWaterMark(beaconTask);
             unsigned pressed = REG(0x40020010) & 1U;
             if (pressed && !wasPressed) vTaskResume(beaconTask);
             wasPressed = pressed;

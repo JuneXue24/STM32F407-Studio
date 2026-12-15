@@ -10,10 +10,48 @@ _Static_assert(sizeof(void *) == 4 && sizeof(TickType_t) == 4 &&
 enum { studioHeader = 20, studioSlots = 16 };
 volatile uint32_t studioTasks[studioHeader + studioSlots];
 
+#if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
+#if portSTACK_GROWTH != -1 || configRECORD_STACK_HIGH_ADDRESS != 1 || tskSET_NEW_STACKS_TO_KNOWN_VALUE != 1
+#error "Studio stacks require descending filled stacks and configRECORD_STACK_HIGH_ADDRESS."
+#endif
+_Static_assert(sizeof(StackType_t) == 4, "Studio stacks require 32-bit words.");
+enum { stackHeader = 5, stackFields = 3 };
+volatile uint32_t studioStacks[stackHeader + studioSlots * stackFields];
+
+static unsigned studioStackSlot(unsigned index)
+{
+    return stackHeader + (index - studioHeader) * stackFields;
+}
+
+/* A higher-priority task may already have run by the return hook. Never
+ * dereference its handle here. Check the registered range under the same lock. */
+void studioFinishStack(void *task, uint32_t depth)
+{
+    if (!task || !depth) return;
+    taskENTER_CRITICAL();
+    for (unsigned i = studioHeader; i < studioHeader + studioSlots; ++i) {
+        if (studioTasks[i] != (uintptr_t)task) continue;
+        unsigned slot = studioStackSlot(i);
+        uintptr_t last = studioStacks[slot] + (depth - 1u) * sizeof(StackType_t);
+        if (!studioStacks[slot + 2] && (last & ~(uintptr_t)portBYTE_ALIGNMENT_MASK) == studioStacks[slot + 1])
+            studioStacks[slot + 2] = depth;
+        break;
+    }
+    taskEXIT_CRITICAL();
+}
+#endif
+
 /* FTM1. Publish layout once, using the actual types and lists in this build.
  * Only creation and deletion touch the directory, never the scheduler hot path. */
 static void studioDescribeTasks(void)
 {
+#if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
+    studioStacks[0] = 0x31545346u; /* FST1 */
+    studioStacks[1] = tskSTACK_FILL_BYTE;
+    studioStacks[2] = sizeof(StackType_t);
+    studioStacks[3] = offsetof(TCB_t, pxTopOfStack);
+    studioStacks[4] = portBYTE_ALIGNMENT;
+#endif
     studioTasks[1] = studioSlots;
     studioTasks[3] = sizeof(TCB_t);
     studioTasks[4] = offsetof(TCB_t, pcTaskName);
@@ -45,6 +83,13 @@ void studioRegisterTask(void *task)
     if (!studioTasks[0]) studioDescribeTasks();
     for (unsigned i = studioHeader; i < studioHeader + studioSlots; ++i) {
         if (!studioTasks[i]) {
+#if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
+            TCB_t *tcb = (TCB_t *)task;
+            unsigned slot = studioStackSlot(i);
+            studioStacks[slot] = (uintptr_t)tcb->pxStack;
+            studioStacks[slot + 1] = (uintptr_t)tcb->pxEndOfStack;
+            studioStacks[slot + 2] = 0;
+#endif
             studioTasks[i] = (uintptr_t)task;
             break;
         }
@@ -56,6 +101,12 @@ void studioUnregisterTask(void *task)
 {
     studioTasks[2] = 1;
     for (unsigned i = studioHeader; i < studioHeader + studioSlots; ++i)
-        if (studioTasks[i] == (uintptr_t)task) studioTasks[i] = 0;
+        if (studioTasks[i] == (uintptr_t)task) {
+            studioTasks[i] = 0;
+#if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
+            unsigned slot = studioStackSlot(i);
+            for (unsigned j = 0; j < stackFields; ++j) studioStacks[slot + j] = 0;
+#endif
+        }
     studioTasks[2] = 0;
 }
