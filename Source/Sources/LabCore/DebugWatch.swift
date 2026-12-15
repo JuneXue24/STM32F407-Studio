@@ -14,6 +14,11 @@ public struct DebugWatch: Hashable, Sendable {
 
     // Only defined, aligned 32-bit RAM objects. No guessing types from DWARF.
     public static func symbols(_ firmware: Firmware) -> [DebugWatch] {
+        ramObjects(firmware, sizes: nil)
+    }
+
+    // A named opt-in allows kernel-private objects without exposing them as editable watches.
+    static func ramObjects(_ firmware: Firmware, sizes: [String:Int]?) -> [DebugWatch] {
         let data = Array(firmware.data)
         func half(_ i: Int) -> Int { Int(data[i]) | Int(data[i+1]) << 8 }
         func word(_ i: Int) -> Int { half(i) | half(i+2) << 16 }
@@ -31,12 +36,18 @@ public struct DebugWatch: Hashable, Sendable {
             guard word(names+4) == 3, end <= data.count else { continue }
             for sym in stride(from: offset, to: offset + length - 15, by: entry) {
                 let info = data[sym+12]
-                guard info == 0x11 || info == 0x21, half(sym+14) != 0,
-                      word(sym+8) == 4 else { continue }
+                let width = word(sym+8)
+                guard info == 0x11 || info == 0x21 || (sizes != nil && info == 0x01),
+                      half(sym+14) != 0, half(sym+14) < count,
+                      width == 4 || (sizes?.values.contains(width) == true) else { continue }
                 let address = UInt32(word(sym+4)), begin = strings + word(sym)
                 guard valid(address), begin < end,
                       let nul = data[begin..<min(end,begin+256)].firstIndex(of: 0), nul > begin,
                       let name = String(bytes: data[begin..<nul], encoding: .utf8) else { continue }
+                if let sizes, sizes[name] != width { continue }
+                guard [Board.sram, Board.ccm].contains(where: {
+                    $0.contains(address) && UInt64(address) + UInt64(width) <= UInt64($0.upperBound)
+                }) else { continue }
                 watches.insert(DebugWatch(name: name, address: address))
                 if watches.count >= 4096 { break }
             }

@@ -1,0 +1,140 @@
+import Foundation
+
+/// Single-core FreeRTOS. No TCB field offsets are assumed and no target pointers are followed.
+struct RTOSSymbols {
+    static let recordWords = 6
+    static let capacity = 32
+    static let sizes = ["pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
+                        "xSchedulerRunning": 4, "studioRTOS": (4 + capacity * recordWords) * 4]
+    let current: UInt32
+    let tick: UInt32?
+    let count: UInt32?
+    let running: UInt32?
+    let trace: UInt32?
+
+    init(_ objects: [DebugWatch]) throws {
+        func unique(_ name: String) throws -> UInt32? {
+            let matches = objects.filter { $0.name == name }
+            guard matches.count < 2 else { throw LabFailure("固件含多个 \(name) 符号，无法确定所属内核。") }
+            return matches.first?.address
+        }
+        guard let pointer = try unique("pxCurrentTCB") else {
+            throw LabFailure("没有找到 pxCurrentTCB。请使用保留符号表的单核 FreeRTOS ELF 或 AXF。")
+        }
+        current = pointer
+        tick = try unique("xTickCount")
+        count = try unique("uxCurrentNumberOfTasks")
+        running = try unique("xSchedulerRunning")
+        trace = try unique("studioRTOS")
+    }
+}
+
+public struct RTOSSwitch: Identifiable, Sendable {
+    public let id: UInt32
+    public let tick: UInt32
+    public let tcb: UInt32
+    public let priority: UInt32
+    public let name: String
+    public let elapsed: UInt32?
+}
+
+public struct RTOSSnapshot: Sendable {
+    public let tick: UInt32?
+    public let current: UInt32?
+    public let taskCount: UInt32?
+    public let running: Bool?
+    public let hz: UInt32?
+    public let total: UInt32?
+    public let events: [RTOSSwitch]
+    public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
+    public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
+
+    // The recorded order is authoritative. Multiple switch-ins can share a tick.
+    init(tick: UInt32?, current: UInt32, count: UInt32?, running: Bool?, words: [UInt32]?) throws {
+        guard current == 0 || DebugWatch.valid(current) else {
+            throw LabFailure("pxCurrentTCB 不在支持的 RAM 范围内。")
+        }
+        self.tick = tick
+        self.current = current == 0 || running == false ? nil : current
+        self.taskCount = count
+        self.running = running
+        guard let words else { hz = nil; total = nil; events = []; return }
+        guard words.count >= 4, words[3] == 0 else {
+            throw LabFailure("调度记录不完整或正在写入，请推进 1 ms 后再读。")
+        }
+        if words.prefix(4).allSatisfy({ $0 == 0 }) {
+            hz = nil; total = 0; events = []; return
+        }
+        let n = words[2], length = min(Int(n), RTOSSymbols.capacity)
+        guard words[0] == 0x31545246, words[1] > 0, n != .max,
+              words.count == 4 + length * RTOSSymbols.recordWords else {
+            throw LabFailure("StudioTrace 格式不匹配、记录截断或计数已饱和。")
+        }
+        hz = words[1]
+        total = n
+        var rows: [RTOSSwitch] = []
+        func start(_ sequence: Int) -> Int {
+            4 + (sequence % RTOSSymbols.capacity) * RTOSSymbols.recordWords
+        }
+        for i in (Int(n) - length)..<Int(n) {
+            let base = start(i)
+            let tcb = words[base+1]
+            guard DebugWatch.valid(tcb) else { throw LabFailure("切入记录中的 TCB 地址无效。") }
+            let bytes = words[(base+3)..<(base+6)].flatMap { word in
+                (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) }
+            }
+            let name = String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+                .components(separatedBy: .controlCharacters).joined(separator: " ")
+            let next = i + 1 < Int(n) ? words[start(i+1)] : tick
+            let delta = next.map { $0 &- words[base] }
+            guard (delta ?? 0) <= UInt32.max / 2 else {
+                throw LabFailure("Tick 次序异常或相邻记录相隔过长，无法可靠计算区间。")
+            }
+            rows.append(RTOSSwitch(id: UInt32(i+1), tick: words[base], tcb: tcb,
+                                   priority: words[base+2], name: name.isEmpty ? hex(tcb) : name,
+                                   elapsed: delta))
+        }
+        if let last = rows.last, last.tcb != self.current {
+            throw LabFailure("任务切换尚未完成，请推进 1 ms 后重新采集。")
+        }
+        events = rows
+    }
+
+    public func csv() -> String {
+        var lines = ["sequence,tick,tcb,name,priority,elapsed_ticks,tick_hz"]
+        for event in events {
+            var name = event.name.replacingOccurrences(of: "\"", with: "\"\"")
+            if let first = name.trimmingCharacters(in: .whitespacesAndNewlines).first,
+               "=+-@".contains(first) { name = "'" + name }
+            let fields = [String(event.id), String(event.tick), hex(event.tcb), "\"\(name)\"",
+                          String(event.priority), event.elapsed.map { String($0) } ?? "",
+                          hz.map { String($0) } ?? ""]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\r\n") + "\r\n"
+    }
+}
+
+public extension LabSession {
+    func rtosSnapshot() throws -> RTOSSnapshot {
+        guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
+        let map = try rtosSymbols.get()
+        func value(_ address: UInt32?) throws -> UInt32? {
+            try address.map { try readRAMWord($0) }
+        }
+        let pointer = try readRAMWord(map.current)
+        let tick = try value(map.tick)
+        let count = try value(map.count)
+        let active = try value(map.running).map { $0 != 0 }
+        var trace: [UInt32]?
+        if let address = map.trace {
+            func read(_ offset: Int, _ length: Int) throws -> [UInt32] {
+                try readWords((0..<length).map { address + UInt32((offset + $0) * 4) })
+            }
+            let header = try read(0, 4)
+            let length = min(Int(header[2]), RTOSSymbols.capacity)
+            trace = header + (try read(4, length * RTOSSymbols.recordWords))
+        }
+        return try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
+    }
+}

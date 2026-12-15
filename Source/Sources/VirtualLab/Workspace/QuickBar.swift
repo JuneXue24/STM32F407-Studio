@@ -15,6 +15,7 @@ struct QuickBar: View {
                 display
             }
         }.padding(.horizontal, 12).frame(height: 58)
+        .onChange(of: model.rtosFocus) { _, _ in openWindow(id: "rtos-window") }
         .onChange(of: model.dmaFocus) { _, _ in openWindow(id: "rx-dma-window") }
     }
 
@@ -99,6 +100,7 @@ struct QuickBar: View {
                 Button("恢复等宽分栏") { model.workspace.ratio = 0.5 }
                 Divider()
                 Toggle("板卡探针", isOn: $model.boardProbeMode)
+                Button("FreeRTOS 任务调度") { openWindow(id: "rtos-window") }
                 Button("串口 DMA 与 IDLE") { openWindow(id: "rx-dma-window") }
                 Button("AT24C02 页面与 I²C 应答") { openWindow(id: "eeprom-window") }
                 Button("W25Q64 页面与 SPI 事务") { openWindow(id: "nor-window") }

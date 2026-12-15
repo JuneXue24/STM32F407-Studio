@@ -69,6 +69,8 @@ final class LabModel: ObservableObject {
     var debugWindowVisible = false
     var eepromWindowVisible = false
     var norWindowVisible = false
+    var rtosWindowVisible = false
+    @Published var rtosFocus = 0
     var dmaWindowVisible = false
     @Published var dmaPort = 1
     @Published var dmaFocus = 0

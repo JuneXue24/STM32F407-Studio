@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case rtos = "FreeRTOS · 任务抢占与延时"
     case transmit = "DMA · K1 排查串口发送"
     case flow = "DMA · 发送、双缓冲与内存复制"
     case rates = "双串口 · 9600 与 115200 对照"
@@ -36,6 +37,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .rtos: return ("freertos-demo", "digital-probe")
         case .transmit: return ("tx-gate-demo", "digital-probe")
         case .flow: return ("flow-demo", "digital-probe")
         case .rates: return ("rates-demo", "digital-probe")
@@ -248,11 +250,16 @@ extension LabModel {
             let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             if item == .rates { doc.instruments.baud = 9600 }
+            if item == .rtos {
+                doc.workspace.page = WorkspaceTab.debug.rawValue
+                doc.notes += "\n载入后推进 25 ms，观察 Sensor、Logger 与 IDLE 的调度。LED1、LED2 分别由两个应用任务翻转。"
+            }
             if item == .transmit {
                 doc.notes += "\n载入并推进 2 ms 后打开发送检查。依次按 K1，观察 DMAT 放行、CH3 模型报错、恢复 CH4 和重新等待。"
             }
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
+            if item == .rtos { rtosFocus += 1 }
             if serialDMA {
                 bridgeTX = true
                 dmaPort = 1

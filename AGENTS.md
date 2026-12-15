@@ -195,3 +195,7 @@ IdleFrame.stressBurst 含八个不同的 256 B 区段。--idle 需从当前写�
 ## v0.11.0 · FreeRTOS 实验固件
 
 FreeRTOS-Kernel V11.1.0 固定到 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0。使用 Source/Firmware/FreeRTOS/build.sh 和 ARM GNU 工具链构建，保留本地 ELF 符号与 MIT 声明。任务切入记录格式见 StudioTrace.c。修改记录布局必须同步解码、异常输入测试与 Renode 回归。不要通过猜测 TCB 偏移来推断任务状态。
+
+## v0.11.0 Build 46
+
+FreeRTOS 视图复用 LabModel 的会话和暂停控制，LabSession 在串行队列上按需读取。仅识别地址和大小合规的 RAM 对象。私有内核符号不进入可编辑观察列表。更改切入钩子后重建并校验 freertos-demo.elf，执行 RTOSTests、--freertos 和双外观窗口检查。

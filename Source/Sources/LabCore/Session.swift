@@ -51,6 +51,8 @@ public final class LabSession {
     let monitor: RenodeMonitor
     let directory: URL
     let settings: BoardOptions
+    private let rtosImage: Firmware
+    lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }
     private var backupReady = false
     var debugFrames: [DebugFrame] = []
     private var stepped = false
@@ -61,6 +63,7 @@ public final class LabSession {
     /// A session is confined to the caller's serial executor.
     public init(install: RenodeInstallation, firmware: Firmware, options: BoardOptions = .init(), log progress: (String) -> Void = { _ in }) throws {
         self.settings = options
+        self.rtosImage = firmware
         let fm = FileManager.default
         directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("xyd-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

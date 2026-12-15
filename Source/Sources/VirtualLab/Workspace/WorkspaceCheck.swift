@@ -145,6 +145,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
     check(SerialDMAWindow.checkRendering(), "接收缓冲区、IDLE 时间与 DMA 事件")
+    open(id: "rtos-window")
+    check(await waitUntil { model.rtosWindowVisible }, "FreeRTOS 任务调度窗口")
+    check(Bundle.main.url(forResource: "freertos-demo", withExtension: "elf") != nil, "FreeRTOS 内核示例")
     print("UI_CHECK_OK")
     exit(0)
 }

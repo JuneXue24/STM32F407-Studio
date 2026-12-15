@@ -29,6 +29,8 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents
 install -m 755 "$bin/STM32VirtualLab" "$bundle/Contents/MacOS/STM32VirtualLab"
 install -m 755 "$bin/stm32-lab-check" "$bundle/Contents/Helpers/stm32-lab-check"
 ditto "$bin/STM32VirtualLab_LabCore.bundle" "$bundle/Contents/Resources/STM32VirtualLab_LabCore.bundle"
+install -m 644 Firmware/freertos-demo.elf "$bundle/Contents/Resources/freertos-demo.elf"
+install -m 644 Firmware/FreeRTOS/LICENSE-FreeRTOS.txt "$bundle/Contents/Resources/LICENSE-FreeRTOS.txt"
 install -m 644 Firmware/board-fixture.elf "$bundle/Contents/Resources/board-fixture.elf"
 install -m 644 Firmware/peripheral-demo.elf "$bundle/Contents/Resources/peripheral-demo.elf"
 install -m 644 Firmware/lesson-demo.elf "$bundle/Contents/Resources/lesson-demo.elf"
@@ -90,7 +92,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>45</string>
+<key>CFBundleVersion</key><string>46</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>

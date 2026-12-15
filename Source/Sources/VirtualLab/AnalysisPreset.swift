@@ -7,7 +7,7 @@ enum AnalysisPreset: String, CaseIterable {
 
     static func example(_ item: Example) -> Self {
         switch item {
-        case .gpio, .irq, .debugger: return .gpio
+        case .gpio, .irq, .debugger, .rtos: return .gpio
         case .exti: return .encoder
         case .pwm: return .servo
         case .ranging: return .ranging

@@ -186,3 +186,7 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 ## v0.11.0 · 实验固件
 
 从 v0.10.5 正式版切出 feature/v0.11.0-freertos。为 Cortex-M4 整数应用新增 Sensor、Logger 和空闲任务，使用真实内核切入钩子记录最近 32 次调度。固件独立构建，默认 Renode STM32F4 SysTick 时钟为 72 MHz。
+
+## v0.11.0 Build 46 · 开发中
+
+[内核固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49494217726) 已通过。V11.1.0 静态分配需要声明定时器任务栈深度，即使关闭定时器服务。ELF 摘要为 `6e10906563635d7321b6a13d809a7fe18ac9f52f711d53ddbf1dd535c6ceaf2f`。新增任务切入时间轴、选中事件、Tick 与任务数、暂停采集和 CSV。普通固件可按保留的符号显示内核字段。

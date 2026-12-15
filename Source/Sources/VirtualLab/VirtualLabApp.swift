@@ -45,6 +45,13 @@ struct VirtualLabApp: App {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
+        Window("FreeRTOS 任务调度", id: "rtos-window") {
+            RTOSWindow(model: model)
+                .frame(minWidth: 845, minHeight: 560)
+                .preferredColorScheme(scheme)
+                .onAppear { model.rtosWindowVisible = true }
+                .onDisappear { model.rtosWindowVisible = false }
+        }.defaultSize(width: 1060, height: 735)
         Window("串口 DMA 与 IDLE", id: "rx-dma-window") {
             SerialDMAWindow(model: model)
                 .frame(minWidth: 865, minHeight: 595)
