@@ -257,8 +257,10 @@ final class LabModel: ObservableObject {
         }
     }
 
-    var isFlowDemo: Bool {
-        guard let firmware, let url = Bundle.main.url(forResource: Example.flow.files.0, withExtension: "elf"),
+    var isFlowDemo: Bool { matchesExample(.flow) }
+
+    func matchesExample(_ example: Example) -> Bool {
+        guard let firmware, let url = Bundle.main.url(forResource: example.files.0, withExtension: "elf"),
               let demo = try? Firmware(url: url) else { return false }
         return firmware.loadBytes == demo.loadBytes && firmware.sha256 == demo.sha256
     }

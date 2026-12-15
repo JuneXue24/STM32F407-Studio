@@ -6,6 +6,7 @@ struct SerialDMAWindow: View {
     @ObservedObject var model: LabModel
     private enum Page: String { case receive, transmit, timeline }
     @State private var page = Page.receive
+    @State private var gateDemo = false
     @State private var transmission: SerialTransmit?
     @State private var flow: DMAFlow?
     @State private var reading: SerialDMAState?
@@ -31,8 +32,11 @@ struct SerialDMAWindow: View {
                 }
                 Spacer()
                 if !model.available {
-                    Button("波特率对照") { model.example(.rates) }
-                    Button("发送与双缓冲实验") { model.example(.flow) }
+                    Menu("更多 DMA 实验") {
+                        Button(Example.transmit.rawValue) { model.example(.transmit) }
+                        Button(Example.rates.rawValue) { model.example(.rates) }
+                        Button(Example.flow.rawValue) { model.example(.flow) }
+                    }.fixedSize()
                     Button("打开循环接收实验") { model.example(.idle) }
                     Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                 } else {
@@ -41,7 +45,7 @@ struct SerialDMAWindow: View {
                     if model.isRunning {
                         Button("暂停") { model.pause() }
                     } else {
-                        Button("推进 2 ms") { model.advanceFirmware(milliseconds: 2) }
+                        Button("推进 2 ms") { model.advanceFirmware(milliseconds: 2); manual += 1 }
                         Button("运行") { model.run() }
                     }
                     Button("停止") { model.stop() }
@@ -56,6 +60,17 @@ struct SerialDMAWindow: View {
             if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             if model.available {
                 if page == .transmit, let transmission, transmission.uart == model.dmaPort {
+                    if gateDemo {
+                        HStack {
+                            Button("按下并松开 K1") {
+                                model.pulse(Board.keys[0], milliseconds: 5)
+                                manual += 1
+                            }
+                                .buttonStyle(.glassProminent).disabled(model.busy)
+                            Text("先推进 2 ms。依次按 K1，观察放行、通道错误、恢复发送和重新等待。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     TransmitPanel(state: transmission, timing: timing)
                 } else if page == .timeline, let flow {
                     DMAFlowPanel(flow: flow) {
@@ -78,7 +93,14 @@ struct SerialDMAWindow: View {
             }
         }
         .padding(16).background { StudioBackdrop() }
-        .onChange(of: model.dmaFocus, initial: true) { _, _ in page = model.isFlowDemo ? .timeline : .receive }
+        .onChange(of: model.firmware?.sha256, initial: true) { _, _ in
+            gateDemo = model.matchesExample(.transmit)
+            page = gateDemo ? .transmit : model.isFlowDemo ? .timeline : .receive
+        }
+        .onChange(of: model.dmaFocus) { _, _ in
+            gateDemo = model.matchesExample(.transmit)
+            page = gateDemo ? .transmit : model.isFlowDemo ? .timeline : .receive
+        }
         .onChange(of: model.available) { _, _ in reading = nil; transmission = nil; flow = nil; timing = nil; failure = "" }
         .task(id: "\(page.rawValue)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort

@@ -57,6 +57,7 @@ jobs:
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/flow-demo.elf" --flow
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/idle-demo.elf" --idle
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/rates-demo.elf" --rates
+          "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/tx-gate-demo.elf" --tx-gate
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/protect-demo.elf" --protect
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/nor-demo.elf" --nor
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/page-demo.elf" --pages

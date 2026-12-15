@@ -1,12 +1,4 @@
 import Foundation
-#if canImport(CryptoKit)
-import CryptoKit
-
-extension Firmware {
-    public var sha256: String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-}
-
-#endif
 
 public struct ProjectManifest: Codable {
     public var version = 1

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case transmit = "DMA · K1 排查串口发送"
     case flow = "DMA · 发送、双缓冲与内存复制"
     case rates = "双串口 · 9600 与 115200 对照"
     case idle = "双串口 · DMA 循环接收与 IDLE"
@@ -35,6 +36,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .transmit: return ("tx-gate-demo", "digital-probe")
         case .flow: return ("flow-demo", "digital-probe")
         case .rates: return ("rates-demo", "digital-probe")
         case .idle: return ("idle-demo", "digital-probe")
@@ -235,7 +237,7 @@ extension LabModel {
             var doc = ProjectDocument()
             doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
             doc.firmware = try Firmware(url: image)
-            let serialDMA = [Example.idle, .rates, .flow].contains(item)
+            let serialDMA = [Example.idle, .rates, .flow, .transmit].contains(item)
             doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : (item == .serial || serialDMA) ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
@@ -246,13 +248,16 @@ extension LabModel {
             let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             if item == .rates { doc.instruments.baud = 9600 }
+            if item == .transmit {
+                doc.notes += "\n载入并推进 2 ms 后打开发送检查。依次按 K1，观察 DMAT 放行、CH3 模型报错、恢复 CH4 和重新等待。"
+            }
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
             if serialDMA {
                 bridgeTX = true
                 dmaPort = 1
                 bridgeRX = true
-                for port in terminals.prefix(item == .rates ? 2 : 1) {
+                for port in terminals.prefix(item == .rates ? 2 : 1) where item != .transmit {
                     port.ending = .none
                     port.command = item == .idle ? "01 03 00 00 00 02 C4 0B" : "0123456789ABCDEFGHIJ"
                     port.hexMode = item == .idle

@@ -59,6 +59,9 @@ struct TransmitPanel: View {
                             ProgressView(value: Double(state.moved), total: Double(max(1, state.total))).tint(Studio.accent)
                             Text(String(format: "起始地址 0x%08X   MINC %u", state.origin, state.initialControl >> 10 & 1))
                                 .font(.callout.monospaced())
+                            if state.initialControl & 1024 == 0 && state.total > 1 {
+                                Text("启动时 MINC 为 0，每次从同一地址取数。").foregroundStyle(.orange)
+                            }
                             if !state.bytes.isEmpty {
                                 HStack {
                                     Text("前 \(state.bytes.count) B").font(.caption)

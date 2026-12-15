@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 public struct LabFailure: LocalizedError, Equatable {
     public let errorDescription: String?
@@ -14,6 +17,9 @@ public struct Firmware: Sendable {
     public let loadBytes: Int
     public let hasSymbols: Bool
     let data: Data
+    #if canImport(CryptoKit)
+    public let sha256: String
+    #endif
 
     public init(url: URL) throws {
         let fileInfo = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -82,6 +88,10 @@ public struct Firmware: Sendable {
             && (0..<sectionCount).contains { word(sectionOffset + $0 * sectionSize + 4) == 2 }
         (vectorAddress, stackPointer, resetVector) = vector
         self.loadBytes = loadBytes
+        #if canImport(CryptoKit)
+        // Firmware bytes are immutable. Avoid rehashing the ELF on each UI refresh.
+        sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #endif
     }
 }
 

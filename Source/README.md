@@ -86,3 +86,11 @@ swift test -c release --filter IdleCaptureTests
 ~~~
 
 两路同时注入 20 B，10 ms 检查快端 IDLE 与慢端部分进度，30 ms 检查慢端 IDLE、两个 NDTR 与独立 ISR 计数。
+
+## Build 42–43
+
+--flow 在 1 ms 比较两路发送进度，在 5 ms 对照写入 DR 的字节与独立 UART 输出。第二项检查使用 K1 让固件依次改变 DMAT 和 CHSEL，检查重装、清标志与恢复。
+
+~~~sh
+"$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/tx-gate-demo.elf" --tx-gate
+~~~

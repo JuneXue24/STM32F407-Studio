@@ -175,3 +175,7 @@ LineSettings 仅查看 BRR、CR1、CR2 及模型波特率。暂停发送前须�
 ## v0.10.5 Build 42
 
 TransmitSnapshot 只查看对应 TX 流和 CR1、DMAT 的现值，最近一次发送的起始地址和字节由 StartTimed 与 Tick 记录。保持源地址只读一次，禁止通过 DR、SR 或 DrainBuffer 反向读取发送结果。传输寄存器与预览各自保留，避免 ISR 清标志或改地址后丢失已发送内容。--flow 在 1 ms 和 5 ms 采样。
+
+## v0.10.5 Build 43
+
+tx-gate-demo.S 使用 PA0 的完整按下松开周期，阶段值写到 0x20000000，前端仅调用现有 pulse。--tx-gate 检查 DMAT 等待、CH3 的模型错误、CH4 恢复、重复装载及 USART2 固定地址发送。固件身份取不可变 ELF 的 SHA-256，在解析成功后计算。新增示例须同步菜单、模板、打包和回归入口。
