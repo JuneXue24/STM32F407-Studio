@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 49 · 开发预览
+# STM32F407 Studio 0.11.0 Build 50 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -154,3 +154,13 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 [示例时钟](Firmware/FreeRTOS/main.c) 在固定 72 MHz SysTick、1000 Hz Tick、不启用 tickless 的条件下，用 Tick 钩子累计整周期，读取 VAL 与挂起状态补齐周期内计数。示例假定不会长时间屏蔽 SysTick。实际工程请提供与时钟、端口和低功耗策略匹配的独立单调计数器。计数频率与系统 Tick 频率分开展示。
 
 [扩展头](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 发布 96 B 的 RUS1。头部 8 个小端字依次为标识、写入标志、频率、ulRunTimeCounter 偏移、内核空闲任务地址、ulTotalRunTime 低字与高字、结算 Tick。随后 16 个任务代次按 FTM1 同槽排列。读数截至最近一次完整切换，暂停时不调用目标函数。[解码器](Sources/LabCore/RTOSRuntime.swift) 校验目录和计数范围，保留未归属时间。复测见 [K2 对照实验](../使用说明.md#rtos-cpu)。
+
+<a id="studio-queues"></a>
+
+## Build 50 · 消息队列
+
+在任务目录基础上，启用 INCLUDE_xTaskGetCurrentTaskHandle，在 FreeRTOSConfig.h 末尾包含 [StudioQueues.h](Firmware/FreeRTOS/StudioQueues.h)，编译 [StudioQueues.c](Firmware/FreeRTOS/StudioQueues.c) 和内核 queue.c，保留 studioQueues、studioTasks 等符号，完整重编。已有队列钩子时先合并。可在创建成功后调用 `studioQueueName(handle, "Samples")` 设置名称，最多记录 12 字节。未接入时仍可使用原有功能。
+
+支持 FreeRTOS-Kernel V11.1.0 单核、32 位指针和 Tick、普通非零宽度消息队列。FQU1 占 576 B，包含 16 字布局头、4 个 8 字登记槽和 16 个 6 字事件。布局偏移由 queue.c 编译器计算，代次用于隔离句柄复用。事件覆盖任务上下文的收发、等待、失败、队首插入与覆盖，未记录 ISR、窥视或复位操作。中断收发可改变暂停时的真实内容。信号量与互斥锁不在此页显示。
+
+[Swift 解码器](Sources/LabCore/RTOSQueues.swift) 只在暂停且选中队列页时读取。队列最多 256 条、每条最多 64 B、总存储最多 4096 B。超限或布局损坏时本页拒绝读取。校验 SRAM 或 CCM 地址、对象大小与区域重叠后，按 pcReadFrom 的下一槽起读，最多分两段读取有效消息。等待方通过 TCB 的事件容器与内核列表地址关联，不沿链表指针追踪。参见[K3、K4 对照实验](../使用说明.md#rtos-queues)。

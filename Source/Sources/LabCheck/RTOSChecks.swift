@@ -5,15 +5,15 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     // A RunFor boundary may halt inside the switch-in hook. Only this test
     // opts into advancing time, and only for that specific transient condition.
-    func capture(stacks: Bool = false, runtime: Bool = false) throws -> RTOSSnapshot {
+    func capture(stacks: Bool = false, runtime: Bool = false, queues: Bool = false) throws -> RTOSSnapshot {
         for _ in 0..<3 {
-            do { return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime) }
+            do { return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime, includeQueues: queues) }
             catch RTOSCaptureError.switching {
                 print("FreeRTOS 切换中，验收程序显式推进 1 ms 后重试")
                 try lab.advance(milliseconds: 1)
             }
         }
-        return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime)
+        return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime, includeQueues: queues)
     }
     let cold = try lab.rtosSnapshot()
     try check(cold.events.isEmpty && cold.current == nil, "FreeRTOS 启动前没有虚构的任务")
@@ -174,4 +174,60 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try lab.pulse(Board.keys[1], milliseconds: 8)
     let restored = try experiment(4)
     try check(abs(restored.busy - normal.busy) < 0.07, "再次按 K2 恢复原负载")
+
+    let countAddress = try lab.symbol("studioQueueCount")
+    func queue(_ key: Int?, expected: [UInt32], send: Int = 0, receive: Int = 0) throws -> RTOSQueue {
+        if let key { try lab.pulse(Board.keys[key-1], milliseconds: 8) }
+        let sample = try capture(queues: true)
+        guard let report = sample.queues, let q = report.queues.first else {
+            throw LabFailure(sample.queueError ?? sample.tableError ?? "没有 FQU1 记录")
+        }
+        let used = try lab.readRAMWord(countAddress), free = try lab.readRAMWord(countAddress + 4)
+        let values = q.messages.compactMap(\.value)
+        print("QUEUE K\(key ?? 0) fifo=\(values) slots=\(q.messages.map(\.id)) send=\(q.sendCount) receive=\(q.receiveCount) events=\(report.total) last=\(q.events.last?.action ?? "-")")
+        try check(q.name == "Samples" && q.capacity == 3 && q.width == 4 &&
+                  q.messages.count == used && q.available == free && values == expected,
+                  "FIFO 与内核消息数和剩余空间一致")
+        try check(q.sendCount == send && q.receiveCount == receive &&
+                  q.sending.count == send && q.receiving.count == receive,
+                  "真实等待列表与任务事件容器对应")
+        return q
+    }
+    try check(next.queues == nil, "普通快照不采集队列内存")
+    let idleQueue = try queue(nil, expected: [])
+    try check(idleQueue.events.isEmpty, "空队列没有虚构事件")
+    let empty = try queue(4, expected: [], receive: 1)
+    try check(empty.receiving.first?.name == "Consumer" && (empty.receiving.first?.remaining ?? 0) > 0,
+              "空队列阻塞接收方")
+    let direct = try queue(3, expected: [])
+    try check(direct.events.map(\.action) == ["等待接收","发送","接收"] && direct.events.last?.preview == 101,
+              "第一条消息唤醒接收方并被取走")
+    _ = try queue(3, expected: [102])
+    _ = try queue(3, expected: [102,103])
+    let full = try queue(3, expected: [102,103,104])
+    try check(full.messages.map(\.id) == [1,2,0], "循环存储回绕后保留 FIFO 顺序")
+    let waiting = try queue(3, expected: [102,103,104], send: 1)
+    try check(waiting.sending.first?.name == "Producer" && waiting.events.last?.preview == 105,
+              "满队列阻塞发送方，待发值尚未入队")
+    let replaced = try queue(4, expected: [103,104,105])
+    try check(replaced.events.suffix(2).compactMap(\.preview) == [102,105],
+              "释放一个槽位后接收最早消息并唤醒发送方")
+    _ = try queue(3, expected: [103,104,105], send: 1)
+    try lab.advance(milliseconds: 350)
+    let timedOut = try queue(nil, expected: [103,104,105])
+    try check(timedOut.events.last?.action == "发送失败", "发送超时不覆盖已有消息")
+    _ = try queue(4, expected: [104,105])
+    _ = try queue(4, expected: [105])
+    _ = try queue(4, expected: [])
+    _ = try queue(4, expected: [], receive: 1)
+    try lab.advance(milliseconds: 350)
+    let expired = try queue(nil, expected: [])
+    try check(expired.events.last?.action == "接收失败", "接收超时后清除等待")
+    let resumed = try queue(3, expected: [106])
+    try check(resumed.events.count == 16 && resumed.events.first?.id == 2 &&
+              resumed.events.last?.id == 17, "收发恢复并保留最新 16 条队列事件")
+    let final = try capture(queues: true)
+    try check(final.taskCount == 6 && final.queues?.overwritten == 1 &&
+              final.queues?.csv().contains("message,0,2,6A 00 00 00") == true,
+              "队列工作任务已登记，独立 CSV 包含消息和物理槽位")
 }

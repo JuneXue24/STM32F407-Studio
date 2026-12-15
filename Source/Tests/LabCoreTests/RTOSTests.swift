@@ -22,9 +22,10 @@ final class RTOSTests: XCTestCase {
         XCTAssertNotNil(kernel.directory)
         XCTAssertNotNil(kernel.stacks)
         XCTAssertNotNil(kernel.runtime)
+        XCTAssertNotNil(kernel.queues)
         XCTAssertNotNil(kernel.work)
         XCTAssertNotNil(kernel.running)
-        XCTAssertFalse(DebugWatch.symbols(elf).contains { ["xTickCount", "studioRTOS", "studioRuntime", "studioLoggerWork"].contains($0.name) })
+        XCTAssertFalse(DebugWatch.symbols(elf).contains { ["xTickCount", "studioRTOS", "studioRuntime", "studioLoggerWork", "studioQueues"].contains($0.name) })
     }
 
     func testAmbiguousAndStrippedSymbols() {
@@ -353,5 +354,124 @@ extension RTOSTests {
         XCTAssertThrowsError(try decode([]))
         XCTAssertThrowsError(try decode(runtimeHeader, [1]))
         XCTAssertThrowsError(try decode(runtimeHeader, [121,1]))
+    }
+}
+
+extension RTOSTests {
+    private var queueBase: UInt32 { 0x20004000 }
+    private var storage: UInt32 { 0x20004ffd }
+    private var queueHeader: [UInt32] {
+        var h: [UInt32] = [0x31555146,0,0,1,72,0,4,12,56,60,64,16,36,0,0,8]
+        h += [queueBase,storage,3,3,1,0x41222c3d,0,0]
+        return h + Array(repeating: 0, count: 120)
+    }
+    private var queueFields: [UInt32] {
+        var raw = [UInt32](repeating: 0, count: 18)
+        raw[0] = storage
+        raw[1] = storage + 6
+        raw[2] = storage + 9
+        raw[3] = storage + 3
+        raw[14] = 3
+        raw[15] = 3
+        raw[16] = 3
+        return raw
+    }
+
+    private func queueReport(_ input: [UInt32]? = nil, fields: [UInt32]? = nil,
+                             event: UInt32 = 0, short: Bool = false) throws -> RTOSQueueReport {
+        let layout = try RTOSQueueLayout(input ?? queueHeader, directory: directory)
+        let t = try task(0x20000220, event: event)
+        let table = RTOSTaskTable(tasks: [t], tick: 1, kernelCount: 1)
+        return try layout.capture(table, read: { addresses in
+            XCTAssertEqual(addresses, [self.pointer + 8])
+            return [event]
+        }, bytes: { address, count in
+            if address == self.queueBase {
+                XCTAssertEqual(count,72)
+                return (fields ?? self.queueFields).withUnsafeBytes { Data($0) }
+            }
+            if short { return Data() }
+            let offset = Int(address-self.storage)
+            return Data((offset..<(offset+count)).map { UInt8($0) })
+        })
+    }
+
+    func testQueueWrapAndCSV() throws {
+        let report = try queueReport()
+        let q = try XCTUnwrap(report.queues.first)
+        XCTAssertEqual(q.messages.map(\.id), [2,0,1])
+        XCTAssertEqual(q.messages.map(\.bytes), [[6,7,8],[0,1,2],[3,4,5]])
+        XCTAssertEqual(q.messages.first?.value, 0x080706)
+        XCTAssertEqual(q.available, 0)
+        XCTAssertTrue(report.csv().contains("message,0,2,06 07 08"))
+        XCTAssertTrue(report.csv().contains("\"'=,\"\"A\""))
+        XCTAssertThrowsError(try queueReport(short: true))
+    }
+
+    func testQueueEmptyAndWaitAssociations() throws {
+        var fields = queueFields
+        fields[14] = 0
+        fields[9] = 1
+        let q = try XCTUnwrap(queueReport(fields: fields, event: queueBase + 36, short: true).queues.first)
+        XCTAssertTrue(q.messages.isEmpty)
+        XCTAssertEqual(q.receiving.first?.id, pointer)
+        XCTAssertEqual(q.available, 3)
+        XCTAssertThrowsError(try queueReport(fields: fields))
+        fields = queueFields
+        fields[4] = 1
+        let full = try queueReport(fields: fields, event: queueBase + 16)
+        XCTAssertEqual(full.queues.first?.sending.first?.state, .blocked)
+        XCTAssertTrue(full.csv().contains("send_wait"))
+    }
+
+    func testQueueLayoutRejectsUntrustedAddresses() throws {
+        let bad: [(Int,UInt32)] = [(0,0),(1,1),(1,2),(2,.max),(4,0),(5,1),(6,0),(11,12),
+            (13,.max),(15,72),(16,0x40000000),(16,pointer),(17,queueBase),(17,0x2001fffe),
+            (18,.max),(19,0),(19,65),(20,0),(20,2),(25,1)]
+        for (index,value) in bad {
+            var h = queueHeader
+            h[index] = value
+            XCTAssertThrowsError(try RTOSQueueLayout(h, directory: directory)) { error in
+                XCTAssertEqual(error is RTOSCaptureError, index == 1 && value == 1)
+            }
+        }
+        XCTAssertThrowsError(try RTOSQueueLayout([], directory: directory))
+        XCTAssertThrowsError(try RTOSQueueLayout.unpack(Data([0,1])))
+        XCTAssertNil(try RTOSSymbols([DebugWatch(name: "pxCurrentTCB", address: pointer)]).queues)
+    }
+
+    func testQueueFieldsAndTornSnapshot() throws {
+        let bad: [(Int,UInt32)] = [(0,0),(1,storage),(2,storage),(3,storage+1),(14,4),(15,1),(16,0)]
+        for (index,value) in bad {
+            var fields = queueFields
+            fields[index] = value
+            XCTAssertThrowsError(try queueReport(fields: fields))
+        }
+    }
+
+    func testQueueEventRetentionAndReusedHandle() throws {
+        var h = queueHeader
+        h[2] = 17
+        h[3] = 2
+        h[20] = 2
+        for n in 1...16 {
+            let i = 48 + (n % 16) * 6
+            h[i] = UInt32(n)
+            h[i+1] = 2
+            h[i+2] = pointer
+            h[i+3] = n == 1 ? 1 : 2
+            h[i+4] = UInt32(n + 50)
+            h[i+5] = 3
+        }
+        let report = try queueReport(h)
+        XCTAssertEqual(report.overwritten, 1)
+        let q = try XCTUnwrap(report.queues.first)
+        XCTAssertEqual(q.events.count, 15)
+        XCTAssertEqual(q.events.first?.id, 3)
+        XCTAssertEqual(q.events.last?.id, 17)
+        XCTAssertEqual(q.events.last?.preview, 66)
+        XCTAssertEqual(q.events.last?.action, "接收")
+        h[49] = .max
+        XCTAssertThrowsError(try queueReport(h))
     }
 }

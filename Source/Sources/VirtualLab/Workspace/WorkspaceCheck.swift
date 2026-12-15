@@ -160,6 +160,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                                 demo: true, stale: false, advance: {}, toggle: {})
     check(ImageRenderer(content: stats.frame(width: 815, height: 470)).cgImage != nil,
           "FreeRTOS CPU 占用率、空闲任务和区间统计")
+    let queueView = RTOSQueueView(report: .renderingFixture, selection: .constant(nil),
+                                  demo: true, key: { _ in }, timeout: {})
+    check(ImageRenderer(content: queueView.frame(width: 815, height: 470)).cgImage != nil,
+          "FreeRTOS 消息队列、回绕和发送等待")
     print("UI_CHECK_OK")
     exit(0)
 }

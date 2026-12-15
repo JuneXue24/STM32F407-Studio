@@ -6,8 +6,10 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 50](https://github.com/JuneXue24/STM32F407-Studio/commit/eaf2a719898eb26aef0363674a3aaea642d014c5)　新增 [FreeRTOS 消息队列](使用说明.md#rtos-queues)。按 K3、K4 观察生产者和消费者、FIFO 内容、环形槽位、阻塞与超时，导出独立 CSV。
 - [Build 49](https://github.com/JuneXue24/STM32F407-Studio/commit/ffc726827db363ffcbbb00fd7ac1f9656688d39d)　新增 [FreeRTOS CPU 统计](使用说明.md#rtos-cpu)，按启动累计或自选区间查看 CPU 占用率、空闲占比和各任务用时。按 K2 切换 Logger 负载，导出统计 CSV。
   - [CPU 统计窗口和回归](https://github.com/JuneXue24/STM32F407-Studio/commit/e8aa5e1e93942b667c7d338e9b45abbb16e8b31e)　以空闲任务句柄识别空闲时间，在 K2 实验中验证负载下降与恢复，以及区间计数和内核总计数一致。
+  - [实测记录](https://github.com/JuneXue24/STM32F407-Studio/commit/ca8e7400616df7b87bd2b3b1d72d6168413e8d2a)　补充三轮各 200 ms 的 CPU 占用率与栈余量对照数据。
 - [Build 48](https://github.com/JuneXue24/STM32F407-Studio/commit/5ee69a4f1ae268a1ecdbe2f500ca1852c10689f9)　新增 [FreeRTOS 任务栈](使用说明.md#rtos-stacks)。对照分配量、SP 与历史最小余量，按阈值提醒并导出 CSV。按 K1 逐轮观察 1、3、5、7 层递归。
   - [栈窗口与实测](https://github.com/JuneXue24/STM32F407-Studio/commit/ee771e723de048f3fbe55c4593ee7a1fb54ef405)　对照内核高水位，7 层递归后余量为 31.6%。随后增加 35% 提醒选项，复测第五轮回到 1 层时的历史峰值。
   - [余量提醒与第五轮验证](https://github.com/JuneXue24/STM32F407-Studio/commit/4029aa77d559f60a29f7479396ea9d8a3918b8e0)　确认 30% 和 35% 两档行为，验证递归返回后的历史峰值。

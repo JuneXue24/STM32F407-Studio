@@ -4,7 +4,7 @@ public enum RTOSCaptureError: LocalizedError {
     case switching
 
     public var errorDescription: String? {
-        "暂停时内核正在切换任务。请推进 1 ms 后重新采集。"
+        "暂停时内核正在切换任务或更新记录。请推进 1 ms 后重新采集。"
     }
 }
 
@@ -16,7 +16,8 @@ struct RTOSSymbols {
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
-                        "studioRuntime": RTOSRuntime.wordCount * 4, "studioLoggerWork": 4]
+                        "studioRuntime": RTOSRuntime.wordCount * 4, "studioLoggerWork": 4,
+                        "studioQueues": RTOSQueueLayout.wordCount * 4]
     let current: UInt32
     let tick: UInt32?
     let count: UInt32?
@@ -27,6 +28,7 @@ struct RTOSSymbols {
     let depth: UInt32?
     let runtime: UInt32?
     let work: UInt32?
+    let queues: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
         func unique(_ name: String) throws -> UInt32? {
@@ -47,6 +49,7 @@ struct RTOSSymbols {
         depth = try? unique("studioBeaconDepth")
         runtime = try? unique("studioRuntime")
         work = try? unique("studioLoggerWork")
+        queues = try? unique("studioQueues")
     }
 }
 
@@ -73,6 +76,8 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var stackError: String?
     public fileprivate(set) var runtime: RTOSRuntime?
     public fileprivate(set) var runtimeError: String?
+    public fileprivate(set) var queues: RTOSQueueReport?
+    public fileprivate(set) var queueError: String?
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
 
@@ -164,7 +169,8 @@ public struct RTOSSnapshot: Sendable {
 }
 
 public extension LabSession {
-    func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false) throws -> RTOSSnapshot {
+    func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false,
+                      includeQueues: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -188,6 +194,17 @@ public extension LabSession {
         if let address = map.directory, result.current != nil {
             let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
             try result.attachDirectory(words, read: readWords)
+            if includeQueues, let base = map.queues, let table = result.table {
+                do {
+                    let data = try pausedRAM(base, count: RTOSQueueLayout.wordCount * 4)
+                    let layout = try RTOSQueueLayout(RTOSQueueLayout.unpack(data), directory: words)
+                    result.queues = try layout.capture(table, read: readWords, bytes: pausedRAM)
+                } catch let error as RTOSCaptureError {
+                    throw error
+                } catch {
+                    result.queueError = error.localizedDescription
+                }
+            }
             if includeRuntime, let base = map.runtime, let table = result.table {
                 do {
                     let addresses = (0..<RTOSRuntime.wordCount).map { base + UInt32($0 * 4) }

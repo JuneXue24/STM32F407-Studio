@@ -252,7 +252,7 @@ extension LabModel {
             if item == .rates { doc.instruments.baud = 9600 }
             if item == .rtos {
                 doc.workspace.page = WorkspaceTab.debug.rawValue
-                doc.notes += "\n载入后推进 25 ms，查看四个任务的状态。按 K1 唤醒 Beacon，观察 LED3 和剩余 Tick，再推进 50 ms。切到「任务栈」后逐轮按 K1，对比 1、3、5、7 层递归。在「CPU 统计」设为起点、推进 200 ms，按 K2 切换 Logger 负载后重复测量。"
+                doc.notes += "\n载入后推进 25 ms，查看四个任务的状态。按 K1 唤醒 Beacon，观察 LED3 和剩余 Tick，再推进 50 ms。切到「任务栈」后逐轮按 K1，对比 1、3、5、7 层递归。在「CPU 统计」设为起点、推进 200 ms，按 K2 切换 Logger 负载后重复测量。进入「消息队列」，按 K3 发送、K4 接收，观察队列满与队列空时任务如何等待。"
             }
             if item == .transmit {
                 doc.notes += "\n载入并推进 2 ms 后打开发送检查。依次按 K1，观察 DMAT 放行、CH3 模型报错、恢复 CH4 和重新等待。"
