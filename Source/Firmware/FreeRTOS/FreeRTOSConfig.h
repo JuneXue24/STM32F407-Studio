@@ -13,6 +13,8 @@
 #define configUSE_IDLE_HOOK 0
 #define configUSE_TICK_HOOK 0
 #define configUSE_TIMERS 0
+/* V11.1.0 builds the static timer memory provider even with timers disabled. */
+#define configTIMER_TASK_STACK_DEPTH configMINIMAL_STACK_SIZE
 #define configUSE_MUTEXES 0
 #define configKERNEL_INTERRUPT_PRIORITY 0xf0
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 0x50
