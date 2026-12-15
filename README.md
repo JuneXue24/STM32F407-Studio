@@ -6,9 +6,11 @@
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。工作台内置 23 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。本开发分支内置 24 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
 
 **[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
+
+> **v0.11.0 开发预览 · Build 46**　[FreeRTOS 任务抢占与延时](使用说明.md#freertos)已加入本分支。上方正式下载仍为 v0.10.5。体验预览版请使用本分支的 [Actions 构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Afeature%2Fv0.11.0-freertos) 或[从源码构建](#build)。
 
 ![随软件提供的 XYD 开发板模型，依次为正面、立体和背面](docs/board-views.png)
 
@@ -71,6 +73,7 @@ shasum -a 256 -c STM32F407-Studio-0.10.5-Mac.sha256
 
 | 想验证什么 | 选择哪个实验 | 从哪里看结果 |
 | --- | --- | --- |
+| 哪个任务抢占了 CPU | [FreeRTOS · 任务抢占与延时](使用说明.md#freertos) | 推进 25 ms，查看 Sensor、Logger 与 IDLE 的切入顺序、TCB 和 Tick |
 | 按键或传感器是否触发了中断 | GPIO · LED 与按键、EXTI · 传感器与编码器、NVIC · 嵌套中断 | 板卡状态、EXTI 挂起位和中断进入、抢占、返回记录 |
 | 占空比和脉宽如何影响输出 | PWM · 双 RGB 与舵机、超声波测距 | 两盏 RGB 的极性、PB10 脉宽、TRIG/ECHO 时间差 |
 | 两次采样分别写到哪里 | 光敏与 MQ-2（ADC1 扫描）、ADC1 + DMA2 · 双通道采集、ADC1 + DMA2 · Stream4 | 改变 PC0、PC1 输入，对照 USART1、SRAM 和 DMA 完成次数 |
@@ -176,7 +179,7 @@ USART1 和 USART2 可独立选择 UTF-8、GBK 或 HEX，支持日志搜索、定
 ## 从源码构建
 
 ```sh
-git clone https://github.com/JuneXue24/STM32F407-Studio.git
+git clone --branch feature/v0.11.0-freertos https://github.com/JuneXue24/STM32F407-Studio.git
 cd STM32F407-Studio/Source
 swift test -c release
 bash Scripts/package-app.sh

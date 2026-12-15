@@ -4,6 +4,12 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.11.0 · 开发中
+
+- [Build 46](https://github.com/JuneXue24/STM32F407-Studio/commit/b666ddd7eb554277b20cd24fa2663dd8f8fbdc6a)　增加 [FreeRTOS 调度窗口](使用说明.md#freertos)、暂停快照、按任务分行的 Tick 时间轴与 CSV。普通单核固件按符号提供基本字段。
+  - [实验固件](https://github.com/JuneXue24/STM32F407-Studio/commit/c787c1b21121c84a3468d2f323495fe2b7640a96)　固定 FreeRTOS-Kernel V11.1.0，新增两个 LED 任务和 32 条切入记录。
+  - [编译修复](https://github.com/JuneXue24/STM32F407-Studio/commit/02679255a95e4a2c6bb380785e5177329255a0bf)　补上内核静态内存提供函数需要的栈深度定义。
+
 ## v0.10.5 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [发布说明](docs/releases/v0.10.5.md)
 
 - [Build 45](https://github.com/JuneXue24/STM32F407-Studio/commit/6969d653f74d8bc9f1dddb1fc7788a31823cb612)　增加[2048 B 连续回绕实验](使用说明.md#dma-overflow)、按帧覆盖统计与手动模式下的发送后刷新。

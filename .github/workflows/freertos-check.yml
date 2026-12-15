@@ -1,0 +1,51 @@
+name: Check FreeRTOS trace and firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/v0.11.0-freertos']
+    paths: ['Source/**', '.github/workflows/freertos-check.yml']
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: macos-26
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the headless lab in isolation
+        run: |
+          set -euo pipefail
+          # Only exercise LabCore and LabCheck. Never sign, package or publish an app here.
+          root="$RUNNER_TEMP/lab"
+          mkdir -p "$root"
+          cp -R Source/Sources Source/Tests Source/Firmware "$root/"
+          cp -R Modules "$RUNNER_TEMP/"
+          cd "$root"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version: 5.10
+          import PackageDescription
+          let package = Package(name: "LabSmoke", platforms: [.macOS("26.0")], targets: [
+              .target(name: "LabCore", resources: [.process("Resources")]),
+              .testTarget(name: "LabCoreTests", dependencies: ["LabCore"]),
+              .executableTarget(name: "LabCheck", dependencies: ["LabCore"])
+          ])
+          SWIFT
+          swift test --filter RTOSTests
+      - name: Run the bundled ELF with Renode 1.17.1
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/renode.dmg" \
+            https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.osx-arm64-portable.dmg
+          mount="$RUNNER_TEMP/renode"
+          mkdir -p "$mount"
+          hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
+      - name: Type-check the workspace without producing a Mac app
+        if: success() || failure()
+        run: |
+          cd "$RUNNER_TEMP/lab"
+          swiftc -typecheck -parse-as-library -I .build/debug/Modules -module-name VirtualLab \
+            -target arm64-apple-macosx26.0 $(find Sources/VirtualLab -name '*.swift')

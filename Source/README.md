@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.10.5 Build 45
+# STM32F407 Studio 0.11.0 Build 46 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -30,6 +30,7 @@ swift run stm32-lab-check /Applications/Renode.app Firmware/board-fixture.elf --
 swift run stm32-lab-check /Applications/Renode.app Firmware/peripheral-demo.elf --peripherals
 swift run stm32-lab-check /Applications/Renode.app Firmware/lesson-demo.elf --lessons
 swift run stm32-lab-check /Applications/Renode.app Firmware/analog-demo.elf --analog
+swift run stm32-lab-check /Applications/Renode.app Firmware/freertos-demo.elf --freertos
 bash Scripts/package-app.sh
 bash Scripts/smoke-ui.sh "Build/STM32F407 Studio.app"
 ```
@@ -102,3 +103,18 @@ swift test -c release --filter IdleCaptureTests
 ## Build 45
 
 --idle 继续发送 2048 B，核对 128 次回绕、首段预览、尾部 SRAM、时间轴部分覆盖及旧帧事件全部丢弃。--tx-gate 追加十轮按键操作，验证 34 次启动仅保留最近 32 次，另一串口历史保持不变。
+
+## FreeRTOS 实验固件
+
+仓库随附 [freertos-demo.elf](Firmware/freertos-demo.elf)，构建 Mac 应用无需额外下载内核。示例采用 ARMv7-M 整数上下文端口，两个应用任务通过 PC4 和 PC5 驱动板载灯。软件浮点编译，未启用浮点上下文切换。源文件、链接脚本和 [MIT 声明](Firmware/FreeRTOS/LICENSE-FreeRTOS.txt) 位于 [Firmware/FreeRTOS](Firmware/FreeRTOS/)。
+
+重建固件时在 Source 目录执行以下命令。需要 ARM GNU 工具链和 newlib。构建脚本会覆盖示例 ELF，保留符号表以供调试。
+
+```sh
+git clone https://github.com/FreeRTOS/FreeRTOS-Kernel.git ../FreeRTOS-Kernel
+git -C ../FreeRTOS-Kernel checkout --detach dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
+bash Firmware/FreeRTOS/build.sh ../FreeRTOS-Kernel
+swift test -c release --filter RTOSTests
+```
+
+[StudioTrace.c](Firmware/FreeRTOS/StudioTrace.c) 使用 784 B 静态 RAM。记录区前四个小端字依次为 FRT1、Tick 频率、累计切入次数、写入标志。每条记录含六个字，依次为 Tick、TCB、切入时优先级和 12 字节任务名。序号从 1 开始，物理槽位为 `(序号 - 1) % 32`。写入标志为 1 时拒绝采集。累计次数达到 UINT32_MAX 时停止记录，需重启会话。解码与边界测试见 [RTOS.swift](Sources/LabCore/RTOS.swift) 和 [RTOSTests.swift](Tests/LabCoreTests/RTOSTests.swift)。
