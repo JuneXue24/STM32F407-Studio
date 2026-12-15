@@ -65,7 +65,7 @@ contents="Build/STM32F407 Studio.app/Contents"
 
 ## Build 38
 
-复用上方 `--idle` 命令。USART1 先接收 8 B、20 B，再发送 255 B 的读保持寄存器响应。预期共搬运 283 B、回绕 17 次、NDTR 为 5，按接收顺序计算的 CRC-16 为 `0x8AA4`。接着向两路分别发送截断用的 257 B 数据和校验失败的 8 B 数据，检查筛选导出、拒收计数与两个 SRAM 边界哨兵。
+复用上方 `--idle` 命令。USART1 先接收 8 B、20 B，再发送 255 B 的读保持寄存器响应。长帧推进 10 ms 时应仍在接收，继续推进至 30 ms 后预期共搬运 283 B、回绕 17 次、NDTR 为 5，按接收顺序计算的 CRC-16 为 `0x8AA4`。接着向两路分别发送截断用的 257 B 数据和校验失败的 8 B 数据，检查筛选导出、拒收计数与两个 SRAM 边界哨兵。
 
 ```sh
 swift test -c release --filter IdleCaptureTests

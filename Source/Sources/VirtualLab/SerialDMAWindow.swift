@@ -111,6 +111,11 @@ private struct DMAInput: View {
     let uart: Int
     @ObservedObject var fields: SerialFields
 
+    private var advanceMS: Int {
+        let bytes = try? fields.ending.encode(fields.command, hexMode: fields.hexMode, codec: fields.codec)
+        return IdleFrame.suggestedAdvanceMS(byteCount: bytes?.count ?? 0)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -126,10 +131,10 @@ private struct DMAInput: View {
                 Picker("换行", selection: $fields.ending) {
                     ForEach(LineEnding.allCases) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().frame(width: 85)
-                Button(model.isRunning ? "发送" : "发送并推进 10 ms", action: send)
+                Button(model.isRunning ? "发送" : "发送并推进 \(advanceMS) ms", action: send)
                     .buttonStyle(.glassProminent).disabled(fields.command.isEmpty || model.busy)
             }
-            Text("此处向选中的串口发送数据，与双串口助手同步。时间轴汇总两个 DMA 控制器。")
+            Text("与双串口助手同步。暂停时按示例的 115200 波特率估算推进时间，低速固件可继续推进。")
                 .font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small).padding(10).studioGlass()
     }
@@ -143,7 +148,7 @@ private struct DMAInput: View {
     private func send() {
         guard !fields.command.isEmpty, !model.busy else { return }
         model.send(fields.command, uart: uart, hexMode: fields.hexMode, ending: fields.ending,
-                   advanceMS: model.isRunning ? nil : 10)
+                   advanceMS: model.isRunning ? nil : advanceMS)
     }
 }
 

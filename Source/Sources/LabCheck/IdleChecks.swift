@@ -59,13 +59,18 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
     let response = IdleFrame.longResponse
     try lab.send(response, uart: 1)
     try lab.advance(milliseconds: 10)
+    let partial = try lab.serialDMA(1)
+    try check(partial.pending > 0 && partial.pending < response.count && partial.frames.count == 2,
+              "推进 10 ms 时长帧仍在搬运，尚未新增 IDLE 帧")
+    try lab.advance(milliseconds: IdleFrame.suggestedAdvanceMS(byteCount: response.count) - 10)
     let longRX = try lab.serialDMA(1)
+    print("IDLE long response", longRX)
     try check(longRX.frames.first?.bytes == response && longRX.frames.first?.crc == .valid(0x8aa4)
               && longRX.received == 283 && longRX.remaining == 5 && longRX.wraps == 17,
               "255 B 响应跨越 16 次循环重装，校验原始帧和 NDTR")
     try lab.send(response + Data([0, 1]), uart: 1)
     try lab.send(Data([1,3,0,0,0,2,0xc4,0x0a]), uart: 2)
-    try lab.advance(milliseconds: 10)
+    try lab.advance(milliseconds: IdleFrame.suggestedAdvanceMS(byteCount: response.count + 2))
     let overflow = try lab.serialDMA(1)
     let damaged = try lab.serialDMA(2)
     let errors = damaged.idleCSV(matching: .mismatch)

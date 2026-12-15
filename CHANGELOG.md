@@ -7,7 +7,8 @@
 ## v0.10.4 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4)
 
 - [Build 38](https://github.com/JuneXue24/STM32F407-Studio/commit/517dd366cee077aef7f0078ef027809136022314)　两路串口的 IDLE 帧各保留最近 32 条，每帧上限从 128 B 提升到 256 B。新增 255 B 响应和错误 CRC 示例，支持按校验结果筛选、复制 HEX、按串口导出帧 CSV。数据截断、DMA 拒收和长度不足均列为「未校验」。旧快照维持原有精度。
-  - [发布提交](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.4/) · [实验与 CSV 字段](使用说明.md#idle-export) · [升级说明](docs/releases/v0.10.4.md)。新增板卡三视图和逐次提交索引。工程格式、部署目标和 Renode 版本保持不变。
+  - [文档与预览](https://github.com/JuneXue24/STM32F407-Studio/commit/acf81a9034ef8aa3e81a5f247e0dd1806d18496b)　重写首页，增加三维板卡正反面及立体预览，补齐构建内各次提交。
+  - [发布提交](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.4/) · [实验与 CSV 字段](使用说明.md#idle-export) · [升级说明](docs/releases/v0.10.4.md)。修正 10 ms 固定推进量不足以收完长帧的问题。保留短帧步长，255 B 示例改为 30 ms，补测接收中途和完成时的状态。
 
 ## v0.10.3 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.3)
 

@@ -5,6 +5,17 @@ final class IdleCaptureTests: XCTestCase {
     private let header = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 -"
     private let request = "010300000002C40B"
 
+    func testDemoAdvanceIncludesIdleTime() {
+        XCTAssertEqual(IdleFrame.suggestedAdvanceMS(byteCount: 8), 10)
+        XCTAssertEqual(IdleFrame.suggestedAdvanceMS(byteCount: 255), 30)
+        XCTAssertEqual(IdleFrame.suggestedAdvanceMS(byteCount: 257), 30)
+        XCTAssertEqual(IdleFrame.suggestedAdvanceMS(byteCount: 4096), 360)
+        for count in 1...4096 {
+            let ms = IdleFrame.suggestedAdvanceMS(byteCount: count)
+            XCTAssertGreaterThanOrEqual((ms - 1) * 115_200, (count + 1) * 10_000)
+        }
+    }
+
     func testLongRTUResponseAndLengthLimits() throws {
         let bytes = IdleFrame.longResponse
         XCTAssertEqual(bytes.count, 255)

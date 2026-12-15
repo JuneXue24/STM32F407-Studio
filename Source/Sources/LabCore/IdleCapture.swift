@@ -65,6 +65,14 @@ public extension SerialDMAState {
 }
 
 public extension IdleFrame {
+    /// At the demo's 115200 baud, allow one extra 8N1 character for IDLE and a
+    /// millisecond for the handler. Round to 10 ms steps, without changing the UART.
+    static func suggestedAdvanceMS(byteCount: Int) -> Int {
+        let count = min(4096, max(0, byteCount))
+        let milliseconds = ((count + 1) * 10_000 + 115_199) / 115_200 + 1
+        return ((milliseconds + 9) / 10) * 10
+    }
+
     /// Read holding registers response with 125 registers containing 0...124.
     static let longResponse: Data = {
         var bytes = Data([1, 3, 250])
