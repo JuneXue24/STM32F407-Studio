@@ -16,6 +16,19 @@ final class IdleLayoutTests: XCTestCase {
         XCTAssertEqual(csv[6], "1,4,6,6,5,0x35,0,0,0x20000300,")
     }
 
+    func testStressBurstIsSendableAndDistinguishesFirstAndLastBlocks() throws {
+        let bytes = IdleFrame.stressBurst
+        XCTAssertEqual(bytes.count, 2048)
+        XCTAssertEqual(Set((0..<8).map { bytes[$0 * 256] }).count, 8)
+        XCTAssertEqual(try LineEnding.none.encode(SerialBytes.hex(bytes), hexMode: true), bytes)
+        XCTAssertEqual(IdleFrame.suggestedAdvanceMS(byteCount: bytes.count), 180)
+        let hex = SerialBytes.hex(Data(bytes.prefix(256))).replacingOccurrences(of: " ", with: "")
+        let frame = try IdleFrame("1 100 2 16 2048 1 \(hex) 99 0 0 384 536871168,0,16,0"[...])
+        XCTAssertTrue(frame.writes.allSatisfy { $0.replacedBy == $0.id + 16 })
+        XCTAssertEqual(frame.writes.last?.replacedBy, 271)
+        XCTAssertEqual(frame.crc, .truncated)
+    }
+
     func testTruncatedTailCanOverwriteRetainedByte() throws {
         let hex = String(repeating: "77", count: 256)
         let frame = try IdleFrame("1 200 5 1 257 1 \(hex) 100 0 0 1 536870912,0,256,0"[...])

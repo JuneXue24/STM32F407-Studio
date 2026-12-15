@@ -25,8 +25,13 @@ struct IdleWriteList: View {
                     Text("按地址").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
             }
+            let finalStart = max(0, count - layout.period)
+            Text("本帧共写入 \(count) B，\(finalStart) 次写入随后被覆盖。各地址最后一次写入位于偏移 \(finalStart) 至 \(count - 1)。")
+                .font(.callout).monospacedDigit()
             if count > writes.count {
-                Label("仅保存前 \(writes.count) B，覆盖判断计入后续成功搬运的字节。", systemImage: "exclamationmark.triangle")
+                Label(finalStart >= writes.count
+                      ? "仅保存前 \(writes.count) B，最后写入的字节均在预览之外。"
+                      : "仅保存前 \(writes.count) B，覆盖判断计入后续成功搬运的字节。", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
             HStack {

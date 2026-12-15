@@ -85,7 +85,8 @@ struct SerialDMAWindow: View {
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 if page != .transmit {
                     DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1],
-                             timing: timingPort == model.dmaPort ? timing : nil)
+                             timing: timingPort == model.dmaPort ? timing : nil,
+                             didSend: { manual += 1 })
                 }
             } else {
                 ContentUnavailableView("观察 DMA 如何搬运数据", systemImage: "rectangle.connected.to.line.below",
@@ -164,6 +165,7 @@ private struct DMAInput: View {
     @ObservedObject var fields: SerialFields
 
     let timing: SerialTiming?
+    let didSend: () -> Void
 
     private var plan: SerialAdvance {
         let bytes = try? fields.ending.encode(fields.command, hexMode: fields.hexMode, codec: fields.codec)
@@ -183,6 +185,7 @@ private struct DMAInput: View {
                     Button("8 字节 · Modbus RTU") { fill("01 03 00 00 00 02 C4 0B", hex: true) }
                     Button("8 字节 · CRC 错误") { fill("01 03 00 00 00 02 C4 0A", hex: true) }
                     Button("255 字节 · 读寄存器响应") { fill(SerialBytes.hex(IdleFrame.longResponse), hex: true) }
+                    Button("2048 字节 · 观察记录覆盖") { fill(SerialBytes.hex(IdleFrame.stressBurst), hex: true) }
                     Button("8 字节 · 文本") { fill("12345678", hex: false) }
                     Button("20 字节 · 观察回绕") { fill("0123456789ABCDEFGHIJ", hex: false) }
                 }.fixedSize()
@@ -217,6 +220,7 @@ private struct DMAInput: View {
         guard !fields.command.isEmpty, !model.busy else { return }
         model.send(fields.command, uart: uart, hexMode: fields.hexMode, ending: fields.ending,
                    advanceForIdle: !model.isRunning)
+        if !model.isRunning { didSend() }
     }
 }
 

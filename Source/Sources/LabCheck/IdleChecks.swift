@@ -98,6 +98,30 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
               writes.filter { $0.replacedBy == nil }.allSatisfy { write in
                   longRX.bytes.indices.contains(write.index) && longRX.bytes[write.index] == write.value
               }, "非零起点跨尾写入，最后 16 个字节逐一对应接收完成时的 SRAM")
+    try checkIdleRollover(lab, before: overflow, previous: longFrame)
+}
+
+private func checkIdleRollover(_ lab: LabSession, before: SerialDMAState, previous: IdleFrame) throws {
+    let bytes = IdleFrame.stressBurst
+    let plan = SerialAdvance(byteCount: bytes.count, settings: try lab.serialTiming(1))
+    try lab.send(bytes, uart: 1)
+    try lab.advance(milliseconds: plan.milliseconds)
+    let after = try lab.serialDMA(1)
+    let flow = try lab.dmaFlow()
+    guard let frame = after.frames.first, let cursor = after.cursor else { throw LabFailure("缺少覆盖实验的 IDLE 帧或写指针。") }
+    let tail = try IdleTimeline(uart: 1, frame: frame, flow: flow)
+    let expired = try? IdleTimeline(uart: 1, frame: previous, flow: flow)
+    try check(after.wraps == before.wraps + 128 && after.remaining == before.remaining &&
+              frame.count == 2048 && frame.crc == .truncated && frame.bytes == bytes.prefix(256) &&
+              frame.writes.count == 256 && frame.writes.allSatisfy { $0.replacedBy == $0.id + 16 },
+              "2048 B 回绕 128 次，帧预览保留首段，所有预览字节在本帧内已被覆盖")
+    let ring = Data(after.bytes.dropFirst(cursor)) + Data(after.bytes.prefix(cursor))
+    try check(ring == bytes.suffix(16) && tail.partial && tail.events.count == 256 &&
+              tail.events.last?.action == "IDLE" && expired == nil &&
+              tail.csv().contains(",2048,") && after.frames.contains { $0.id == previous.id },
+              "SRAM 保留末段，时间轴只剩 256 条，旧帧字节仍在但其事件已全部被覆盖")
+    try check(try lab.readRAMWord(0x20000110) == 0x12345678 && lab.readRAMWord(0x20000208) == 0xa5a5a5a5,
+              "连续回绕没有越过双串口缓冲边界")
 }
 
 func checkRates(install: RenodeInstallation, firmware: Firmware) throws {

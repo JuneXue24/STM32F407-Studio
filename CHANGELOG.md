@@ -6,7 +6,8 @@
 
 ## v0.10.5 · [开发版说明](docs/releases/v0.10.5.md)
 
-- Build 44　[发送历史与 CSV](使用说明.md#tx-history)保留每路最近 32 次启动，记录首字节等待、通道、传输结果和原始字节。
+- Build 45　增加[2048 B 连续回绕实验](使用说明.md#dma-overflow)、按帧覆盖统计与手动模式下的发送后刷新。
+- [Build 44](https://github.com/JuneXue24/STM32F407-Studio/commit/7d0ad0581539b3d296b7d288e2c14bca1d8e1f80)　[发送历史与 CSV](使用说明.md#tx-history)保留每路最近 32 次启动，记录首字节等待、通道、传输结果和原始字节。
 - [Build 43](https://github.com/JuneXue24/STM32F407-Studio/commit/cf57fdf4a6fad733d10cd48c95b96046bb07e0e6)　新增[K1 排查串口发送实验](使用说明.md#tx-gate)，复现 DMAT 关闭、通道配置错误、恢复和重新装载。固件哈希只在解析时计算一次。
 - [Build 42](https://github.com/JuneXue24/STM32F407-Studio/commit/02161228a8de2a71f93c0eb5fe471853ca30d9c2)　[发送检查](使用说明.md#tx-check)显示双串口发送配置、阻塞原因和实际写入 DR 的前 256 B。修正引脚页的本地化提示。
 - [Build 41](https://github.com/JuneXue24/STM32F407-Studio/commit/1f1be32446494f340f8a7e58458dc5ae8f55734a)　[双串口波特率对照](使用说明.md#idle-rates)，暂停发送时按固件实际配置和编码长度计算推进时间。

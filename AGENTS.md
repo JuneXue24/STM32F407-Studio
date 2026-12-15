@@ -183,3 +183,7 @@ tx-gate-demo.S 使用 PA0 的完整按下松开周期，阶段值写到 0x200000
 ## v0.10.5 Build 44
 
 TransmitHistory 只在打开或刷新历史时请求。txHistory 保存此前最多 31 次启动，当前一次独立保留，访问共用 txPreview 锁。时间为仿真纳秒，未发生写入或结束使用 -1，对外 CSV 留空。K1 实验需检查重试不会抹掉上一轮 CH3 的错误。分发说明见 [v0.10.5](docs/releases/v0.10.5.md)。
+
+## v0.10.5 Build 45
+
+IdleFrame.stressBurst 含八个不同的 256 B 区段。--idle 需从当前写指针开始拼接物理 SRAM，不可假定长帧从下标 0 开始。帧字节、事件和发送历史的保留上限各自独立。--tx-gate 检查 34 次启动后序号 3 至 34 和累计覆盖次数。

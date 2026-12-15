@@ -51,4 +51,14 @@ func checkTransmitGate(install: RenodeInstallation, firmware: Firmware) throws {
               "清除标志并重装后仍能查看等待时间、错误通道和两次完整输出")
     try check(control.attempts.count == 1 && control.attempts.first?.bytes == fixed.bytes &&
               control.attempts.first?.increment == false, "固定地址的 USART2 历史与 USART1 独立")
+    // Three new arms per four key cycles. 4 initial + 30 new = 34.
+    for _ in 0..<40 { try lab.pulse(Board.keys[0], milliseconds: 1) }
+    let wrapped = try lab.transmitHistory(1)
+    let isolated = try lab.transmitHistory(2)
+    try check(wrapped.attempts.count == 32 && wrapped.dropped == 2 &&
+              wrapped.attempts.first?.id == 3 && wrapped.attempts.first?.bytes == recovered.bytes &&
+              wrapped.attempts.last?.id == 34 && wrapped.attempts.last?.phase == .active &&
+              wrapped.attempts.filter { $0.phase == .error }.count == 10 &&
+              isolated.csv() == control.csv(),
+              "连续重试 34 次启动，按串口只保留最近 32 次，另一端历史保持原样")
 }

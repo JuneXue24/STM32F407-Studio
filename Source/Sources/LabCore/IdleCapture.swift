@@ -71,6 +71,10 @@ public extension IdleFrame {
         SerialAdvance(byteCount: byteCount, settings: nil).milliseconds
     }
 
+    /// Eight distinct 256-byte blocks. Deliberately exceed the preview and, on
+    /// the 16-byte demo ring, the entire DMA event history.
+    static let stressBurst = Data((0..<2048).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 8)) })
+
     /// Read holding registers response with 125 registers containing 0...124.
     static let longResponse: Data = {
         var bytes = Data([1, 3, 250])
