@@ -50,4 +50,11 @@ func checkFlow(install: RenodeInstallation, firmware: Firmware) throws {
     try check(!interval.partial && interval.events.map(\.id) == events.map(\.id)
               && interval.count("SWITCH") == 2 && interval.count("ENTER") == 5,
               "按帧定位双缓冲事件，保留同流中断且排除其他控制器")
+    let writes = completed.writes
+    try check(writes.count == 20 && writes[0].address == 0x20000300 && writes[0].replacedBy == 16 &&
+              writes[8].address == 0x20000400 && writes[19].address == 0x20000303 &&
+              writes.filter { $0.replacedBy == nil }.allSatisfy { write in
+                  let bank = write.bank == 0 ? rx.bytes : rx.secondBytes
+                  return bank.indices.contains(write.index) && bank[write.index] == write.value
+              }, "双缓冲帧内覆盖与 M0、M1 的全部 16 个物理字节一致")
 }

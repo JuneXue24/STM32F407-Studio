@@ -394,6 +394,28 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool Valid(uint memory, uint length) =>
             length > 0 && memory >= 0x20000000u && (ulong)memory + length <= 0x20020000u;
 
+        // Validate each successful move, including the tail beyond the preview.
+        // Store one compact descriptor only if it explains the entire burst.
+        private void ObserveDestination(uint m0, uint m1, uint length, bool second, uint index)
+        {
+            if(pending==0)
+            {
+                origin0=m0;
+                origin1=m1;
+                span=length;
+                initial=index + (second ? length : 0);
+                contiguous=m1==0 || Math.Abs((long)m1-m0)>=length;
+                return;
+            }
+            if(!contiguous) return;
+            long position=(pending+initial) % (span*(origin1==0 ? 1u : 2u));
+            contiguous=m0==origin0 && m1==origin1 && length==span
+                && second==(position>=span) && index==position%span;
+        }
+
+        private uint origin0, origin1, span, initial;
+        private bool contiguous;
+
         private uint ObserveRead(uint value, long offset)
         {
             if(offset==20) return value | dmat;
@@ -410,10 +432,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 long end = pending>0 ? trace.RecordIdle(stamp,controller,id,left,(tags[id] & CT)!=0 ? 1 : 0) : -1;
                 // Do not assign a mixed-stream burst to the stream selected at SR read.
                 bool linked = end>=0 && burstStream==id && firstEvent>=0;
+                string layout = linked && contiguous && rejected==rejectedAtIdle
+                    ? FormattableString.Invariant($"{origin0},{origin1},{span},{initial}") : "-";
                 frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+left
                     +" "+pending+" "+((uart.ReadDoubleWord(12)>>4)&1)+" "+
                     (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1)
-                    +" "+(rejected-rejectedAtIdle)+" "+(linked ? firstEvent : -1)+" "+(linked ? end : -1));
+                    +" "+(rejected-rejectedAtIdle)+" "+(linked ? firstEvent : -1)+" "+(linked ? end : -1)+" "+layout);
                 firstEvent = -1;
                 rejectedAtIdle = rejected;
                 pending = 0;
@@ -469,6 +493,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
                 nativeOffset[id] = left==1 ? 0u : nativeOffset[id]+1;
                 idleSeen = false;
+                ObserveDestination(mem,dbm ? other[id] : 0u,count,second,index);
                 moved[id]++;
                 lastByteTime = trace.MediaTime();
                 pending++;

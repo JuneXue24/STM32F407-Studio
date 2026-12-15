@@ -92,4 +92,10 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
               span.count("IDLE") == 1 && span.events.allSatisfy { $0.stream == longRX.stream } &&
               other.count("TC") == 1 && other.events.allSatisfy { $0.stream == damaged.stream },
               "按帧隔离双串口事件，长帧跨 16 次重装，错误帧保留独立的时间轴")
+    let writes = longFrame.writes
+    try check(writes.count == 255 && writes[0].index == 12 && writes[0].replacedBy == 16 &&
+              writes[4].index == 0 && writes[254].index == 10 &&
+              writes.filter { $0.replacedBy == nil }.allSatisfy { write in
+                  longRX.bytes.indices.contains(write.index) && longRX.bytes[write.index] == write.value
+              }, "非零起点跨尾写入，最后 16 个字节逐一对应接收完成时的 SRAM")
 }

@@ -97,16 +97,17 @@ struct SerialDMAWindow: View {
     }
 
     static func checkRendering() -> Bool {
-        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000 0 0 2"
+        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000 0 0 2 536871168,0,16,0"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
         let view = ReceiverPanel(state: state, worker: SessionScheduler(), fields: SerialFields()).frame(width: 950, height: 490)
         guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n1010000,2,2,RX,IDLE,8,1,0,0") else { return false }
         let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)
-        guard let frame = state.frames.first,
+        guard let frame = state.frames.first, let layout = frame.layout,
               let span = try? IdleTimeline(uart: 1, frame: frame, flow: feed) else { return false }
+        let bytes = IdleWriteList(layout: layout, writes: frame.writes, count: frame.count).frame(width: 810, height: 400)
         let detail = IdleEventList(snapshot: span).frame(width: 810, height: 400)
         return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: panel).cgImage != nil
-            && ImageRenderer(content: detail).cgImage != nil
+            && ImageRenderer(content: detail).cgImage != nil && ImageRenderer(content: bytes).cgImage != nil
     }
 }
 

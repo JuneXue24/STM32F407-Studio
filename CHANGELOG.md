@@ -6,7 +6,8 @@
 
 ## v0.10.5 · 开发中
 
-- Build 39　[按 IDLE 帧查看 DMA 事件](使用说明.md#idle-timeline)，统计 HT、TC、缓冲切换、DMA 中断和异常。单帧导出保留原事件序号，明确提示覆盖。
+- Build 40　新增[逐字节地址与覆盖检查](使用说明.md#idle-writes)，按接收顺序或 SRAM 地址查看，支持单独导出。
+- [Build 39](https://github.com/JuneXue24/STM32F407-Studio/commit/037af8679e64b08ca5be6679d963e561cf771e50)　[按 IDLE 帧查看 DMA 事件](使用说明.md#idle-timeline)，统计 HT、TC、缓冲切换、DMA 中断和异常。单帧导出保留原事件序号，明确提示覆盖。
 
 ## v0.10.4 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4)
 

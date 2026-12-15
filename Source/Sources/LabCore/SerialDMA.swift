@@ -13,10 +13,11 @@ public struct IdleFrame: Identifiable, Sendable {
     public let rejectedRequests: Int?
     public let crc: IdleCRC
     public let eventRange: ClosedRange<Int>?
+    public let layout: IdleLayout?
 
     init(_ text: Substring) throws {
         let f = text.split(separator: " ")
-        guard [7,8,9,11].contains(f.count), let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
+        guard [7,8,9,11,12].contains(f.count), let id = Int(f[0]), id > 0, let stamp = Int64(f[1]), stamp >= 0,
               let stream = Int(f[2]), [2,5].contains(stream), let left = Int(f[3]), (0...65535).contains(left),
               let count = Int(f[4]), count >= 0, ["0","1"].contains(f[5]) else { throw LabFailure("IDLE 记录无效。") }
         if f.count >= 8 {
@@ -33,13 +34,19 @@ public struct IdleFrame: Identifiable, Sendable {
         } else {
             rejectedRequests = nil
         }
-        if f.count == 11 {
+        if f.count >= 11 {
             guard let start = Int(f[9]), let end = Int(f[10]),
                   (start == -1 && end == -1) || (count > 0 && start >= 0 && start <= end && end < Int.max)
             else { throw LabFailure("IDLE 事件序号范围无效。") }
             eventRange = start == -1 ? nil : start...end
         } else {
             eventRange = nil
+        }
+        if f.count == 12 && f[11] != "-" {
+            guard eventRange != nil, rejectedRequests == 0 else { throw LabFailure("IDLE 布局缺少有效帧。") }
+            layout = try IdleLayout(f[11])
+        } else {
+            layout = nil
         }
         self.id = id
         time = stamp

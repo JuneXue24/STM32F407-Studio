@@ -7,6 +7,7 @@ struct IdleTimelineSheet: View {
     let uart: Int
     let frame: IdleFrame
     @Environment(\.dismiss) private var dismiss
+    @State private var showWrites = false
     @State private var snapshot: IdleTimeline?
     @State private var failure: String?
     @State private var exportFailure: String?
@@ -15,13 +16,24 @@ struct IdleTimelineSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("USART\(uart) · IDLE #\(frame.id) · \(frame.count) B").font(.title3.bold())
+                if frame.layout != nil {
+                    Picker("帧明细", selection: $showWrites) {
+                        Text("接收事件").tag(false)
+                        Text("字节去向").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 185)
+                }
                 Spacer()
-                if let snapshot {
-                    Button("导出本帧事件 CSV…") { export(snapshot) }
+                if showWrites {
+                    Button("导出字节 CSV…") { export(frame.writesCSV(uart: uart), name: "bytes") }
+                        .help("导出本帧已记录的全部字节，按接收顺序排列。")
+                } else if let snapshot {
+                    Button("导出本帧事件 CSV…") { export(snapshot.csv(), name: "events") }
                 }
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            if let snapshot {
+            if showWrites, let layout = frame.layout {
+                IdleWriteList(layout: layout, writes: frame.writes, count: frame.count)
+            } else if let snapshot {
                 IdleEventList(snapshot: snapshot)
             } else if let failure {
                 ContentUnavailableView("无法定位事件", systemImage: "clock.badge.exclamationmark",
@@ -47,12 +59,12 @@ struct IdleTimelineSheet: View {
         } message: { Text(exportFailure ?? "") }
     }
 
-    private func export(_ snapshot: IdleTimeline) {
+    private func export(_ csv: String, name: String) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "USART\(uart)-idle-\(frame.id)-events.csv"
+        panel.nameFieldStringValue = "USART\(uart)-idle-\(frame.id)-\(name).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try snapshot.csv().write(to: url, atomically: true, encoding: .utf8) }
+        do { try csv.write(to: url, atomically: true, encoding: .utf8) }
         catch { exportFailure = error.localizedDescription }
     }
 }
