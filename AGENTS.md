@@ -199,3 +199,7 @@ FreeRTOS-Kernel V11.1.0 固定到 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0。使
 ## v0.11.0 Build 46
 
 FreeRTOS 视图复用 LabModel 的会话和暂停控制，LabSession 在串行队列上按需读取。仅识别地址和大小合规的 RAM 对象。私有内核符号不进入可编辑观察列表。更改切入钩子后重建并校验 freertos-demo.elf，执行 RTOSTests、--freertos 和双外观窗口检查。
+
+## v0.11.0 Build 47 · 内核任务目录
+
+StudioTasks.h 与 freertos_tasks_c_additions.h 必须配套。FTM1 目录在任务创建、删除钩子更新，布局来源为 tasks.c 内实际编译的 TCB_t 和 List_t。仅在暂停时读取已校验的 SRAM、CCM 字段，不向列表指针指向的位置发起读取。保留 FRT1 旧固件读取路径。示例 K1 唤醒 Beacon 后由 PC6 驱动 LED3。

@@ -13,17 +13,35 @@ const uintptr_t vectors[16] = {
     (uintptr_t)xPortPendSVHandler, (uintptr_t)xPortSysTickHandler
 };
 #define REG(addr) (*(volatile uint32_t *)(addr))
-static StaticTask_t tasks[2];
-static StackType_t stacks[2][256];
+static StaticTask_t tasks[3];
+static StackType_t stacks[3][256];
+static TaskHandle_t beaconTask;
+
+/* K1 wakes the suspended task. LED3 remains on during its timed wait. */
+static void beacon(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskSuspend(NULL);
+        REG(0x40020818) = (1U << (6 + 16));
+        vTaskDelay(50);
+        REG(0x40020818) = (1U << 6);
+    }
+}
 
 /* Busy work for teaching only. Sensor can preempt Logger during its four ticks. */
 static void blink(void *arg)
 {
     const unsigned id = (unsigned)(uintptr_t)arg;
     const uint32_t pin = 1U << (4 + id);
-    unsigned on = 0;
+    unsigned on = 0, wasPressed = 0;
     for (;;) {
         REG(0x40020818) = (on ^= 1) ? pin << 16 : pin;
+        if (id == 0) {
+            unsigned pressed = REG(0x40020010) & 1U;
+            if (pressed && !wasPressed) vTaskResume(beaconTask);
+            wasPressed = pressed;
+        }
         TickType_t start = xTaskGetTickCount();
         while (xTaskGetTickCount() - start < (id ? 4U : 1U)) {}
         vTaskDelay(id ? 8 : 4);
@@ -35,11 +53,13 @@ void Reset_Handler(void)
     uint32_t *src = &_data;
     for (uint32_t *dst = &_sdata; dst < &_edata;) *dst++ = *src++;
     for (uint32_t *dst = &_sbss; dst < &_ebss;) *dst++ = 0;
-    REG(0x40023830) |= 4;
-    REG(0x40020800) = (REG(0x40020800) & ~0xf00U) | 0x500;
-    REG(0x40020818) = 0x30;
+    REG(0x40023830) |= 5;
+    REG(0x40020000) &= ~3U;
+    REG(0x40020800) = (REG(0x40020800) & ~0x3f00U) | 0x1500;
+    REG(0x40020818) = 0x70;
     xTaskCreateStatic(blink, "Sensor", 256, (void *)0, 3, stacks[0], &tasks[0]);
     xTaskCreateStatic(blink, "Logger", 256, (void *)1, 1, stacks[1], &tasks[1]);
+    beaconTask = xTaskCreateStatic(beacon, "Beacon", 256, NULL, 2, stacks[2], &tasks[2]);
     vTaskStartScheduler();
     fault();
 }

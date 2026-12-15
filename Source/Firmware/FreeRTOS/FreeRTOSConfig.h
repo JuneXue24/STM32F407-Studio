@@ -20,3 +20,7 @@
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 0x50
 #define INCLUDE_vTaskDelay 1
 #include "StudioTrace.h"
+
+/* Optional live task directory, independent of the FRT1 switch recorder. */
+#define INCLUDE_vTaskSuspend 1
+#include "StudioTasks.h"
