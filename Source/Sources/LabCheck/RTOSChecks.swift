@@ -5,15 +5,15 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     // A RunFor boundary may halt inside the switch-in hook. Only this test
     // opts into advancing time, and only for that specific transient condition.
-    func capture(stacks: Bool = false) throws -> RTOSSnapshot {
+    func capture(stacks: Bool = false, runtime: Bool = false) throws -> RTOSSnapshot {
         for _ in 0..<3 {
-            do { return try lab.rtosSnapshot(includeStacks: stacks) }
+            do { return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime) }
             catch RTOSCaptureError.switching {
                 print("FreeRTOS 切换中，验收程序显式推进 1 ms 后重试")
                 try lab.advance(milliseconds: 1)
             }
         }
-        return try lab.rtosSnapshot(includeStacks: stacks)
+        return try lab.rtosSnapshot(includeStacks: stacks, includeRuntime: runtime)
     }
     let cold = try lab.rtosSnapshot()
     try check(cold.events.isEmpty && cold.current == nil, "FreeRTOS 启动前没有虚构的任务")
@@ -125,4 +125,53 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               "调度环回绕后保留最近 32 次切入")
     try check((next.tick ?? 0) > (first.tick ?? 0) && next.csv().components(separatedBy: "\r\n").count == 34,
               "系统 Tick 继续前进，CSV 包含 32 条调度记录")
+
+    func stats() throws -> RTOSRuntime {
+        let sample = try capture(runtime: true)
+        guard let runtime = sample.runtime else {
+            throw LabFailure(sample.runtimeError ?? sample.tableError ?? "缺少 RUS1 运行统计。")
+        }
+        try check(sample.events.last?.tick == runtime.tick && sample.dropped > 0,
+                  "统计截止于最近一次切换，独立于 32 条切入记录的覆盖")
+        return runtime
+    }
+
+    func experiment(_ work: UInt32) throws -> (busy: Double, logger: Double) {
+        let start = try stats()
+        try check(start.loggerWork == work && start.hz == 72_000_000, "Logger 工作量和计时频率正确")
+        let same = try start.report(since: start)
+        try check(same.duration == 0 && same.fraction(0) == nil, "同一快照没有可计算的区间")
+        try lab.advance(milliseconds: 200)
+        let end = try stats()
+        let interval = try end.report(since: start)
+        let cumulative = try end.report()
+        guard let idle = interval.idle, let busy = interval.busy, let load = interval.fraction(busy),
+              let logger = interval.rows.first(where: { $0.task.name == "Logger" }),
+              let share = interval.fraction(logger.count) else { throw LabFailure("CPU 统计缺少 Logger 或空闲任务。") }
+        let elapsed = interval.milliseconds(interval.duration)
+        let ticks = Double(end.tick &- start.tick)
+        print("CPU work=\(work) busy=\(load * 100) logger=\(share * 100) duration_ms=\(elapsed) ticks=\(ticks)")
+        print(interval.csv())
+        try check(interval.rows.count == 4 && interval.unassigned == 0 && cumulative.unassigned == 0 &&
+                  interval.rows.map(\.count).reduce(0,+) == interval.duration &&
+                  idle > 0 && busy > 0 && idle + busy == interval.duration,
+                  "内核总计数等于各任务计数之和，空闲与非空闲时间互补")
+        try check(abs(elapsed - ticks) < 1.1 && (190...210).contains(elapsed),
+                  "200 ms 区间与时基、最近一次切换 Tick 一致")
+        try check(interval.rows.first { $0.task.name == "Beacon" }?.count == 0 &&
+                  (cumulative.rows.first { $0.task.name == "Beacon" }?.count ?? 0) > 0,
+                  "已挂起 Beacon 区间为零，保留启动以来的运行时间")
+        try check(interval.csv().components(separatedBy: "\r\n").count == 6, "CPU 统计独立 CSV")
+        return (load, share)
+    }
+
+    try check(next.runtime == nil, "普通快照不扫描运行时间计数器")
+    let normal = try experiment(4)
+    try lab.pulse(Board.keys[1], milliseconds: 8)
+    let light = try experiment(1)
+    try check(normal.logger > light.logger + 0.08 && normal.busy > light.busy + 0.08,
+              "K2 将忙等从 4 Tick 降至 1 Tick，Logger 和 CPU 占用率下降")
+    try lab.pulse(Board.keys[1], milliseconds: 8)
+    let restored = try experiment(4)
+    try check(abs(restored.busy - normal.busy) < 0.07, "再次按 K2 恢复原负载")
 }

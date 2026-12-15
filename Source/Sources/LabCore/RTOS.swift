@@ -15,7 +15,8 @@ struct RTOSSymbols {
     static let sizes = ["pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
-                        "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4]
+                        "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
+                        "studioRuntime": RTOSRuntime.wordCount * 4, "studioLoggerWork": 4]
     let current: UInt32
     let tick: UInt32?
     let count: UInt32?
@@ -24,6 +25,8 @@ struct RTOSSymbols {
     let directory: UInt32?
     let stacks: UInt32?
     let depth: UInt32?
+    let runtime: UInt32?
+    let work: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
         func unique(_ name: String) throws -> UInt32? {
@@ -42,6 +45,8 @@ struct RTOSSymbols {
         directory = try unique("studioTasks")
         stacks = try? unique("studioStacks")
         depth = try? unique("studioBeaconDepth")
+        runtime = try? unique("studioRuntime")
+        work = try? unique("studioLoggerWork")
     }
 }
 
@@ -66,6 +71,8 @@ public struct RTOSSnapshot: Sendable {
     public private(set) var tableError: String?
     public fileprivate(set) var stacks: RTOSStackReport?
     public fileprivate(set) var stackError: String?
+    public fileprivate(set) var runtime: RTOSRuntime?
+    public fileprivate(set) var runtimeError: String?
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
 
@@ -157,7 +164,7 @@ public struct RTOSSnapshot: Sendable {
 }
 
 public extension LabSession {
-    func rtosSnapshot(includeStacks: Bool = false) throws -> RTOSSnapshot {
+    func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -181,6 +188,17 @@ public extension LabSession {
         if let address = map.directory, result.current != nil {
             let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
             try result.attachDirectory(words, read: readWords)
+            if includeRuntime, let base = map.runtime, let table = result.table {
+                do {
+                    let addresses = (0..<RTOSRuntime.wordCount).map { base + UInt32($0 * 4) }
+                    result.runtime = try RTOSRuntime.decode(readWords(addresses), directory: words,
+                        table: table, session: rtosSessionID, work: try value(map.work), read: readWords)
+                } catch let error as RTOSCaptureError {
+                    throw error
+                } catch {
+                    result.runtimeError = error.localizedDescription
+                }
+            }
             if includeStacks, let stackBase = map.stacks, let table = result.table {
                 do {
                     let metadata = try readWords((0..<RTOSStackLayout.wordCount).map { stackBase + UInt32($0 * 4) })

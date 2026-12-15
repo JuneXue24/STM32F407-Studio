@@ -156,6 +156,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                                   threshold: .constant(25), selected: .constant(nil))
     check(ImageRenderer(content: stackView.frame(width: 960, height: 530)).cgImage != nil,
           "FreeRTOS 任务栈、低余量提醒和地址区间")
+    let stats = RTOSRuntimeView(runtime: .renderingFixture, start: .constant(nil),
+                                demo: true, stale: false, advance: {}, toggle: {})
+    check(ImageRenderer(content: stats.frame(width: 815, height: 470)).cgImage != nil,
+          "FreeRTOS CPU 占用率、空闲任务和区间统计")
     print("UI_CHECK_OK")
     exit(0)
 }

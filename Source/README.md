@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 48 · 开发预览
+# STM32F407 Studio 0.11.0 Build 49 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -144,3 +144,13 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 本次验证针对单核 FreeRTOS-Kernel V11.1.0 和向低地址增长的 32 位 Cortex-M 栈。创建返回钩子依赖该版本 xTaskCreateStatic 和 xTaskCreate 的局部变量。移植时先检查已有钩子和内核源码。FST1 另占 212 B RAM，5 个头字段记录标识、填充值、字宽、pxTopOfStack 偏移和对齐字节数，随后 16 组按 FTM1 槽号记录低地址、对齐后的初始栈顶和创建时的字数。若创建函数尚未返回或创建路径没有登记长度，窗口将该项列为缺失。
 
 [读取逻辑](Sources/LabCore/RTOSStacks.swift) 在暂停并打开任务栈页时校验地址、长度、对齐和区域重叠，再读取栈内容。示例由 Sensor 周期采集 Beacon 的 uxTaskGetStackHighWaterMark，验收程序在稳定时段独立核对。填充值扫描可能低估未写入的空间。详见[任务栈实验](../使用说明.md#rtos-stacks)。
+
+<a id="studio-runtime"></a>
+
+## Build 49 · 运行时间统计
+
+示例使用固定的 FreeRTOS-Kernel V11.1.0 单核端口。先接入 StudioTasks 和 StudioTrace，再参照 [FreeRTOSConfig.h](Firmware/FreeRTOS/FreeRTOSConfig.h) 启用 configGENERATE_RUN_TIME_STATS，设置 configRUN_TIME_COUNTER_TYPE 为 uint64_t，并在包含 StudioTrace.h 前定义 STUDIO_RUNTIME_HZ 为计数器每秒的计数。提供从零递增的 portGET_RUN_TIME_COUNTER_VALUE 和初始化宏 portCONFIGURE_TIMER_FOR_RUN_TIME_STATS。合并已有的切入、切出钩子，完整重编并保留 studioRuntime 和 studioTasks 符号。未接入统计的 ELF 仍可按原能力使用。
+
+[示例时钟](Firmware/FreeRTOS/main.c) 在固定 72 MHz SysTick、1000 Hz Tick、不启用 tickless 的条件下，用 Tick 钩子累计整周期，读取 VAL 与挂起状态补齐周期内计数。示例假定不会长时间屏蔽 SysTick。实际工程请提供与时钟、端口和低功耗策略匹配的独立单调计数器。计数频率与系统 Tick 频率分开展示。
+
+[扩展头](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 发布 96 B 的 RUS1。头部 8 个小端字依次为标识、写入标志、频率、ulRunTimeCounter 偏移、内核空闲任务地址、ulTotalRunTime 低字与高字、结算 Tick。随后 16 个任务代次按 FTM1 同槽排列。读数截至最近一次完整切换，暂停时不调用目标函数。[解码器](Sources/LabCore/RTOSRuntime.swift) 校验目录和计数范围，保留未归属时间。复测见 [K2 对照实验](../使用说明.md#rtos-cpu)。

@@ -51,6 +51,7 @@ public final class LabSession {
     let monitor: RenodeMonitor
     let directory: URL
     let settings: BoardOptions
+    let rtosSessionID = UUID()
     private let rtosImage: Firmware
     lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }
     private var backupReady = false

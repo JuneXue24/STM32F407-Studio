@@ -6,8 +6,10 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 49](https://github.com/JuneXue24/STM32F407-Studio/commit/ffc726827db363ffcbbb00fd7ac1f9656688d39d)　新增 [FreeRTOS CPU 统计](使用说明.md#rtos-cpu)，按启动累计或自选区间查看 CPU 占用率、空闲占比和各任务用时。按 K2 切换 Logger 负载，导出统计 CSV。
 - [Build 48](https://github.com/JuneXue24/STM32F407-Studio/commit/5ee69a4f1ae268a1ecdbe2f500ca1852c10689f9)　新增 [FreeRTOS 任务栈](使用说明.md#rtos-stacks)。对照分配量、SP 与历史最小余量，按阈值提醒并导出 CSV。按 K1 逐轮观察 1、3、5、7 层递归。
   - [栈窗口与实测](https://github.com/JuneXue24/STM32F407-Studio/commit/ee771e723de048f3fbe55c4593ee7a1fb54ef405)　对照内核高水位，7 层递归后余量为 31.6%。随后增加 35% 提醒选项，复测第五轮回到 1 层时的历史峰值。
+  - [余量提醒与第五轮验证](https://github.com/JuneXue24/STM32F407-Studio/commit/4029aa77d559f60a29f7479396ea9d8a3918b8e0)　确认 30% 和 35% 两档行为，验证递归返回后的历史峰值。
 - [Build 47](https://github.com/JuneXue24/STM32F407-Studio/commit/cd0ae3c7a57dd9f4cf42762e1fba1339e7c35ed5)　新增 [FreeRTOS 任务管理器](使用说明.md#rtos-tasks)。按状态筛选、按名称或 TCB 搜索，查看到期 Tick，跳转至最近一次切入，导出任务快照。按 K1 可恢复 Beacon 并观察 LED3。
   - [任务窗口与回归](https://github.com/JuneXue24/STM32F407-Studio/commit/152a5ed02238816f29a22670c83f2bbd369b50d2)　连接暂停快照、任务管理器与时间轴，验证按键、状态与历史记录回绕。
 - [Build 46](https://github.com/JuneXue24/STM32F407-Studio/commit/b666ddd7eb554277b20cd24fa2663dd8f8fbdc6a)　增加 [FreeRTOS 调度窗口](使用说明.md#freertos)、暂停快照、按任务分行的 Tick 时间轴与 CSV。普通单核固件按符号提供基本字段。

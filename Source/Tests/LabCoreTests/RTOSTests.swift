@@ -21,8 +21,10 @@ final class RTOSTests: XCTestCase {
         XCTAssertNotNil(kernel.trace)
         XCTAssertNotNil(kernel.directory)
         XCTAssertNotNil(kernel.stacks)
+        XCTAssertNotNil(kernel.runtime)
+        XCTAssertNotNil(kernel.work)
         XCTAssertNotNil(kernel.running)
-        XCTAssertFalse(DebugWatch.symbols(elf).contains { ["xTickCount", "studioRTOS"].contains($0.name) })
+        XCTAssertFalse(DebugWatch.symbols(elf).contains { ["xTickCount", "studioRTOS", "studioRuntime", "studioLoggerWork"].contains($0.name) })
     }
 
     func testAmbiguousAndStrippedSymbols() {
@@ -247,5 +249,109 @@ extension RTOSTests {
         XCTAssertEqual(report.missing, 1)
         let old = try RTOSSymbols([DebugWatch(name: "pxCurrentTCB", address: pointer)])
         XCTAssertNil(old.stacks)
+    }
+}
+
+extension RTOSTests {
+    private func cpu(_ total: UInt64, _ active: UInt64, _ idle: UInt64,
+                     session: UUID, generation: UInt32 = 1, hz: UInt32 = 1000,
+                     tick: UInt32 = 99) throws -> RTOSRuntime {
+        let main = try task(0x20000114)
+        let other = RTOSTask(tcb: pointer + 128, name: "Background", priority: 0, state: .ready,
+                             detail: "", wake: nil, remaining: nil)
+        return RTOSRuntime(session: session, hz: hz, tick: tick, total: total, loggerWork: nil,
+            idle: other.id, counters: [.init(task: main, generation: generation, value: active),
+                                        .init(task: other, generation: 2, value: idle)])
+    }
+
+    func testRuntimeTotalsIdleByAddressAndCSV() throws {
+        let sample = try cpu(1000, 375, 625, session: UUID())
+        let report = try sample.report()
+        XCTAssertEqual(report.busy, 375)
+        XCTAssertEqual(report.milliseconds(375), 375)
+        XCTAssertEqual(report.fraction(375), 0.375)
+        XCTAssertEqual(report.rows.first?.task.name, "Background")
+        XCTAssertTrue(report.csv().contains(",idle,0x20001080,2,\"Background\",625,625.000000,62.500000"))
+        XCTAssertTrue(report.csv().contains("\"'=,\"\"A\""))
+        let empty = try sample.report(since: sample)
+        XCTAssertEqual(empty.duration, 0)
+        XCTAssertNil(empty.fraction(0))
+        XCTAssertFalse(empty.csv().lowercased().contains("nan"))
+    }
+
+    func testRuntimeIntervalBeyondUInt32AndTickWrap() throws {
+        let id = UUID(), limit = UInt64(UInt32.max)
+        let a = try cpu(limit, limit - 20, 20, session: id, tick: .max)
+        let b = try cpu(limit + 100, limit + 50, 50, session: id, tick: 2)
+        let report = try b.report(since: a)
+        XCTAssertEqual(report.busy, 70)
+        XCTAssertEqual(report.idle, 30)
+        XCTAssertEqual(report.unassigned, 0)
+        XCTAssertEqual(report.duration, 100)
+        XCTAssertTrue(report.csv().contains("interval,4294967295,2,4294967295,4294967395,1000,"))
+    }
+
+    func testRuntimeTCBReuseAndUnassignedTime() throws {
+        let id = UUID()
+        let a = try cpu(100, 80, 20, session: id)
+        let b = try cpu(200, 25, 70, session: id, generation: 3)
+        let report = try b.report(since: a)
+        XCTAssertEqual(report.rows.first(where: { !$0.isIdle })?.count, 25)
+        XCTAssertEqual(report.unassigned, 25)
+        XCTAssertEqual(report.busy, 50)
+        XCTAssertTrue(report.csv().contains(",unassigned,,,,25,"))
+    }
+
+    func testRuntimeRejectsStaleOrImpossibleInterval() throws {
+        let id = UUID()
+        let start = try cpu(100, 70, 30, session: id)
+        for sample in [try cpu(200, 150, 50, session: UUID()), try cpu(200, 150, 50, session: id, hz: 99),
+                       try cpu(99, 69, 30, session: id), try cpu(110, 68, 42, session: id),
+                       try cpu(102, 72, 31, session: id)] {
+            XCTAssertThrowsError(try sample.report(since: start))
+        }
+    }
+
+    private var runtimeHeader: [UInt32] {
+        [0x31535552, 0, 1_000_000, 48, pointer + 128, 120, 1, 100, 1] +
+            Array(repeating: UInt32(0), count: 15)
+    }
+
+    func testRuntimeDecoderAndMissingIdle() throws {
+        let table = RTOSTaskTable(tasks: [try task(0x20000114)], tick: 102, kernelCount: 2)
+        let data = try RTOSRuntime.decode(runtimeHeader, directory: directory, table: table,
+                                          session: UUID(), work: nil) { addresses in
+            XCTAssertEqual(addresses, [self.pointer+48, self.pointer+52])
+            return [100, 1]
+        }
+        let report = try data.report()
+        XCTAssertEqual(report.duration, 4_294_967_416)
+        XCTAssertEqual(report.unassigned, 20)
+        XCTAssertNil(report.busy)
+        XCTAssertNil(report.idle)
+        XCTAssertEqual(report.tick, 100)
+        XCTAssertNil(try RTOSSymbols([DebugWatch(name: "pxCurrentTCB", address: pointer)]).runtime)
+    }
+
+    func testRuntimeRejectsBadHeadersAndTornRead() throws {
+        let table = RTOSTaskTable(tasks: [try task(0x20000114)], tick: 102, kernelCount: 2)
+        func decode(_ words: [UInt32], _ reply: [UInt32]? = nil) throws {
+            _ = try RTOSRuntime.decode(words, directory: directory, table: table,
+                                       session: UUID(), work: nil) { _ in
+                guard let reply else { XCTFail("不应读取计数器"); return [] }
+                return reply
+            }
+        }
+        let bad: [(Int,UInt32)] = [(0,0),(1,1),(1,2),(2,0),(3,3),(3,60),(3,.max),(4,0),(8,0),(9,1)]
+        for (index,value) in bad {
+            var words = runtimeHeader
+            words[index] = value
+            XCTAssertThrowsError(try decode(words)) { error in
+                XCTAssertEqual(error is RTOSCaptureError, index == 1 && value == 1)
+            }
+        }
+        XCTAssertThrowsError(try decode([]))
+        XCTAssertThrowsError(try decode(runtimeHeader, [1]))
+        XCTAssertThrowsError(try decode(runtimeHeader, [121,1]))
     }
 }
