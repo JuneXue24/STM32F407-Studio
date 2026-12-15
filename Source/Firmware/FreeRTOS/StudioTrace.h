@@ -1,0 +1,20 @@
+#pragma once
+/* Single-core 32-bit FreeRTOS V11.1.0. Include last in FreeRTOSConfig.h.
+ * Build StudioTrace.c once. Do not replace an existing trace recorder. */
+#ifdef traceTASK_SWITCHED_IN
+#error "Merge the existing switch hook before adding StudioTrace."
+#endif
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+void studioSwitch(uint32_t tick, const void *tcb, uint32_t priority,
+                  const char *name, uint32_t hz);
+#ifdef __cplusplus
+}
+#endif
+#define traceTASK_SWITCHED_IN() \
+    studioSwitch(xTickCount, pxCurrentTCB, pxCurrentTCB->uxPriority, \
+                 (const char *)pxCurrentTCB->pcTaskName, configTICK_RATE_HZ)
+#endif

@@ -182,3 +182,7 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 发布分支重新打包，核对应用版本与 Source/VERSION，解压后逐份比对说明文件。上传后从 GitHub Release 重新下载 ZIP 和校验文件，以正式资产的 SHA-256 为准。
 
 [正式版工作流](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Arelease%2Fv0.10.5) · [发布说明](docs/releases/v0.10.5.md) · [逐版更新](CHANGELOG.md)
+
+## v0.11.0 · 实验固件
+
+从 v0.10.5 正式版切出 feature/v0.11.0-freertos。为 Cortex-M4 整数应用新增 Sensor、Logger 和空闲任务，使用真实内核切入钩子记录最近 32 次调度。固件独立构建，默认 Renode STM32F4 SysTick 时钟为 72 MHz。

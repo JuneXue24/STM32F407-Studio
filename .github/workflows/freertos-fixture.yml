@@ -1,0 +1,33 @@
+name: Build FreeRTOS teaching firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/v0.11.0-freertos']
+    paths: ['Source/Firmware/FreeRTOS/**', '.github/workflows/freertos-fixture.yml']
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
+          path: kernel
+          persist-credentials: false
+      - name: Build and inspect Cortex-M4 image
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+          bash Source/Firmware/FreeRTOS/build.sh "$PWD/kernel"
+          arm-none-eabi-size Source/Firmware/freertos-demo.elf
+          sha256sum Source/Firmware/freertos-demo.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freertos-demo
+          path: Source/Firmware/freertos-demo.elf

@@ -191,3 +191,7 @@ IdleFrame.stressBurst 含八个不同的 256 B 区段。--idle 需从当前写�
 ## v0.10.5 正式版维护
 
 正式版使用 Build 45。发布分支为 release/v0.10.5，标签为 v0.10.5。工作流核对 Info.plist 与 Source/VERSION，解压后比对版本文件、首页、更新日志、中文手册和当版发布说明。保留发布后下载校验，并在更新首页直链时一并更新校验命令。详见 [发布记录](agent.md) 和 [发布说明](docs/releases/v0.10.5.md)。
+
+## v0.11.0 · FreeRTOS 实验固件
+
+FreeRTOS-Kernel V11.1.0 固定到 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0。使用 Source/Firmware/FreeRTOS/build.sh 和 ARM GNU 工具链构建，保留本地 ELF 符号与 MIT 声明。任务切入记录格式见 StudioTrace.c。修改记录布局必须同步解码、异常输入测试与 Renode 回归。不要通过猜测 TCB 偏移来推断任务状态。
