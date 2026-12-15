@@ -26,11 +26,15 @@ jobs:
           cat > Package.swift <<'SWIFT'
           // swift-tools-version: 5.10
           import PackageDescription
+          import Foundation
           let package = Package(name: "LabSmoke", platforms: [.macOS("26.0")], targets: [
               .target(name: "LabCore", resources: [.process("Resources")]),
               .testTarget(name: "LabCoreTests", dependencies: ["LabCore"]),
               .executableTarget(name: "LabCheck", dependencies: ["LabCore"])
           ])
+          if ProcessInfo.processInfo.environment["CHECK_WORKSPACE"] == "1" {
+              package.targets.append(.executableTarget(name: "VirtualLab", dependencies: ["LabCore"]))
+          }
           SWIFT
           swift test --filter 'RTOSTests|IdleCaptureTests'
       - name: Run the bundled ELF with Renode 1.17.1
@@ -43,8 +47,10 @@ jobs:
           hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
-      - name: Type-check the workspace without producing a Mac app
+      - name: Compile the workspace target with SwiftPM package visibility
         run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP/lab"
-          swiftc -typecheck -parse-as-library -I .build/debug/Modules -module-name VirtualLab \
-            -target arm64-apple-macosx26.0 $(find Sources/VirtualLab -name '*.swift')
+          # Add the UI only after the independent headless tests. SwiftPM supplies
+          # the same package identity as LabCore for the internal rendering fixtures.
+          CHECK_WORKSPACE=1 swift build --target VirtualLab

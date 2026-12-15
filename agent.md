@@ -200,3 +200,5 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 [首次固件回归](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49495551723) 观察到 Tick 14、15、16 依次切入 Logger、Sensor 和 Logger。长时间推进恰好停在写入钩子内。窗口在同一会话内保留上次完整快照和 Tick，禁用旧数据导出，不自动推进。仅 --freertos 验收遇到专门的切换错误才可额外推进，每次 1 ms，最多三次。格式错误直接失败。
 
 [独立复测](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49496795648) 的 13 项单元测试与 9 项 Renode 检查通过，包含切换中重试、32 条记录回绕和 CSV。随后独立类型检查在状态栏版本字符串拼接处超时，将版本与构建号提取为单独的计算属性。
+
+独立验证的窗口编译改由 SwiftPM 处理，确保 UI 检查使用与 LabCore 一致的包身份。采集与波形测试夹具保持 package 级访问，不增加公开 API。
