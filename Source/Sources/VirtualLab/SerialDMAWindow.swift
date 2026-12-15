@@ -4,7 +4,9 @@ import UniformTypeIdentifiers
 
 struct SerialDMAWindow: View {
     @ObservedObject var model: LabModel
-    @State private var timeline = false
+    private enum Page: String { case receive, transmit, timeline }
+    @State private var page = Page.receive
+    @State private var transmission: SerialTransmit?
     @State private var flow: DMAFlow?
     @State private var reading: SerialDMAState?
     @State private var timing: SerialTiming?
@@ -21,10 +23,11 @@ struct SerialDMAWindow: View {
                     Text("USART2").tag(2)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 180)
                 if model.available {
-                    Picker("查看", selection: $timeline) {
-                        Text("接收缓冲区").tag(false)
-                        Text("传输时间轴").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 195)
+                    Picker("查看", selection: $page) {
+                        Text("接收缓冲区").tag(Page.receive)
+                        Text("发送检查").tag(Page.transmit)
+                        Text("传输时间轴").tag(Page.timeline)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 262)
                 }
                 Spacer()
                 if !model.available {
@@ -52,47 +55,54 @@ struct SerialDMAWindow: View {
             }
             if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
             if model.available {
-                if timeline, let flow {
+                if page == .transmit, let transmission, transmission.uart == model.dmaPort {
+                    TransmitPanel(state: transmission, timing: timing)
+                } else if page == .timeline, let flow {
                     DMAFlowPanel(flow: flow) {
                         model.boardAction({ session in
                             try session.recordIRQ(!flow.recording)
                             return try session.dmaFlow()
                         }) { self.flow = $0; manual += 1 }
                     }
-                } else if !timeline, let reading, reading.uart == model.dmaPort {
+                } else if page == .receive, let reading, reading.uart == model.dmaPort {
                     ReceiverPanel(state: reading, worker: model.worker, fields: model.terminals[model.dmaPort-1])
                         .id(model.dmaPort)
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-                DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1],
-                         timing: timingPort == model.dmaPort ? timing : nil)
+                if page != .transmit {
+                    DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1],
+                             timing: timingPort == model.dmaPort ? timing : nil)
+                }
             } else {
                 ContentUnavailableView("观察 DMA 如何搬运数据", systemImage: "rectangle.connected.to.line.below",
                     description: Text("选择实验 → 载入固件 → 发送并推进。\n也可以载入自己的固件，查看 USART1 或 USART2 的 DMA 接收缓冲区。"))
             }
         }
         .padding(16).background { StudioBackdrop() }
-        .onChange(of: model.dmaFocus, initial: true) { _, _ in timeline = model.isFlowDemo }
-        .onChange(of: model.available) { _, _ in reading = nil; flow = nil; timing = nil; failure = "" }
-        .task(id: "\(timeline)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
+        .onChange(of: model.dmaFocus, initial: true) { _, _ in page = model.isFlowDemo ? .timeline : .receive }
+        .onChange(of: model.available) { _, _ in reading = nil; transmission = nil; flow = nil; timing = nil; failure = "" }
+        .task(id: "\(page.rawValue)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort
-            let showEvents = timeline
+            let requestedPage = page
             guard model.available else { return }
             repeat {
                 if !model.busy {
                     do {
                         let next = try await model.worker.run(priority: .normal) { session in
                             let line = try session?.serialTiming(port)
-                            if showEvents { return (nil as SerialDMAState?, try session?.dmaFlow(), line) }
-                            return (try session?.serialDMA(port), nil as DMAFlow?, line)
+                            let rx = requestedPage == .receive ? try session?.serialDMA(port) : nil
+                            let tx = requestedPage == .transmit ? try session?.serialTransmit(port) : nil
+                            let events = requestedPage == .timeline ? try session?.dmaFlow() : nil
+                            return (rx, tx, events, line)
                         }
                         guard !Task.isCancelled, model.available, model.dmaPort == port else { return }
-                        (reading, flow, timing) = next
+                        (reading, transmission, flow, timing) = next
                         timingPort = port
                         failure = ""
                     } catch {
                         guard !Task.isCancelled else { return }
                         flow = nil
                         reading = nil
+                        transmission = nil
                         timing = nil
                         failure = error.localizedDescription
                     }
@@ -106,6 +116,10 @@ struct SerialDMAWindow: View {
     static func checkRendering() -> Bool {
         let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000 0 0 2 536871168,0,16,0"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
+        let txSample = "134218840 0 1073811460 536871424 8220 128 0 done 4 4 536871424 134218841 41424344"
+        guard let tx = try? SerialTransmit(uart: 1, report: txSample) else { return false }
+        let txView = TransmitPanel(state: tx, timing: nil).frame(width: 810, height: 420)
+        guard ImageRenderer(content: txView).cgImage != nil else { return false }
         let view = ReceiverPanel(state: state, worker: SessionScheduler(), fields: SerialFields()).frame(width: 950, height: 490)
         guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n1010000,2,2,RX,IDLE,8,1,0,0") else { return false }
         let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)

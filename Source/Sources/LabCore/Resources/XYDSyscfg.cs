@@ -256,6 +256,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             bool send = (value & 0xc0)==0x40 && dma.ReadDoubleWord(b+8)==dr;
             bool rx = (value & 0xc0)==0 && Array.IndexOf(streams,s)>=0;
             if(timers[s]!=null) timers[s].Enabled=false;
+            if(s==tx) lock(txPreview) { if(txState=="active") txState="stopped"; }
             managed[s]=0;
             tags[s]=0;
             if(!send && !copy && !rx) return value;
@@ -301,6 +302,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             managed[id] &= ~1u;
             if(timers[id]!=null) timers[id].Enabled=false;
+            if(id==tx && mode=="TX") lock(txPreview) { txState="error"; }
             Log(id,mode,"ERROR",dma.ReadDoubleWord(Base(id)+4),source,target);
             Flag(id,8);
         }
@@ -313,6 +315,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             uint src=send ? m0 : par, dst=send ? dr : m0;
             string mode=send ? "TX" : "COPY";
             capacity[id]=count;
+            if(send && id==tx)
+            {
+                lock(txPreview)
+                {
+                    txPreview.Clear();
+                    txState="active";
+                    txTotal=count;
+                    txMoved=0;
+                    txOrigin=m0;
+                    txControl=cr;
+                }
+            }
             bool ok = count!=0 && (cr & (DBM|256))==0 && width<=4 && ((cr>>11)&3)==((cr>>13)&3)
                 && Valid(m0,(cr&1024)!=0 ? width*count : width) && m0%width==0;
             if(send) ok &= id==tx && ((cr>>25)&7)==4 && width==1 && (cr&512)==0;
@@ -361,7 +375,17 @@ namespace Antmicro.Renode.Peripherals.Lab
             { Fail(id,mode,source,target); return; }
             if(left==capacity[id]) Log(id,mode,"REQUEST",left,source,target);
             var bus=machine.SystemBus;
-            if(send) uart.WriteDoubleWord(4,bus.ReadByte(source));
+            if(send)
+            {
+                byte value=bus.ReadByte(source);
+                uart.WriteDoubleWord(4,value);
+                lock(txPreview)
+                {
+                    if(txPreview.Count<256) txPreview.Add(value);
+                    txMoved++;
+                    if(left==1) txState="done";
+                }
+            }
             else if(width==1) bus.WriteByte(target,bus.ReadByte(source));
             else if(width==2) bus.WriteWord(target,bus.ReadWord(source));
             else bus.WriteDoubleWord(target,bus.ReadDoubleWord(source));
@@ -519,6 +543,25 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        // Keep the last actual DR writes separate from live configuration. A
+        // firmware ISR may already have repurposed M0 or cleared the TC flag.
+        private readonly List<byte> txPreview = new List<byte>();
+        private string txState = "none";
+        private uint txTotal, txMoved, txOrigin, txControl;
+
+        public string TransmitSnapshot()
+        {
+            long b = Base(tx);
+            uint cr = Control(tx), left = dma.ReadDoubleWord(b+4), par = dma.ReadDoubleWord(b+8);
+            uint m0 = dma.ReadDoubleWord(b+12), cr1 = uart.ReadDoubleWord(12);
+            uint status = (AfterRead(dma.ReadDoubleWord(4),4)>>Shift(tx)) & 0x3du;
+            lock(txPreview)
+            {
+                string data = txPreview.Count==0 ? "-" : Convert.ToHexString(txPreview.ToArray());
+                return FormattableString.Invariant($"TXDMA_{cr} {left} {par} {m0} {cr1} {dmat} {status} {txState} {txTotal} {txMoved} {txOrigin} {txControl} {data}");
+            }
+        }
+
         // The inspector must not consume DR or participate in the SR/DR clear sequence.
         public string LineSettings()
         {
@@ -554,6 +597,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 dmat=0;
+                lock(txPreview)
+                {
+                    txState="none";
+                    txTotal=txMoved=txOrigin=txControl=0;
+                    txPreview.Clear();
+                }
                 for(int id=0;id<8;id++)
                 {
                     if(timers[id]!=null) timers[id].Enabled=false;

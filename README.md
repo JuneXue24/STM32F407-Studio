@@ -20,7 +20,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 
 ## 安装与入门
 
-> 当前开发分支为 v0.10.5。上方下载链接对应 v0.10.4。要使用[单帧事件](使用说明.md#idle-timeline)、[字节去向](使用说明.md#idle-writes)和[波特率对照实验](使用说明.md#idle-rates)，请构建本分支。
+> 当前开发分支为 v0.10.5。上方下载链接对应 v0.10.4。要使用[单帧事件](使用说明.md#idle-timeline)、[字节去向](使用说明.md#idle-writes)、[波特率对照实验](使用说明.md#idle-rates)和[发送检查](使用说明.md#tx-check)，请构建本分支。
 
 | 使用方式 | 所需环境 |
 | --- | --- |
@@ -66,6 +66,7 @@ shasum -a 256 -c STM32F407-Studio-0.10.4-Mac.sha256
 | 按键或传感器是否触发了中断 | GPIO · LED 与按键、EXTI · 传感器与编码器、NVIC · 嵌套中断 | 板卡状态、EXTI 挂起位和中断进入、抢占、返回记录 |
 | 占空比和脉宽如何影响输出 | PWM · 双 RGB 与舵机、超声波测距 | 两盏 RGB 的极性、PB10 脉宽、TRIG/ECHO 时间差 |
 | 两次采样分别写到哪里 | 光敏与 MQ-2（ADC1 扫描）、ADC1 + DMA2 · 双通道采集、ADC1 + DMA2 · Stream4 | 改变 PC0、PC1 输入，对照 USART1、SRAM 和 DMA 完成次数 |
+| 写入发送缓冲后一直没有输出 | DMA · 发送、双缓冲与内存复制 | 发送检查中的 DMAT、EN、NDTR 和 DR 写入记录 |
 | 同样的 20 B 为什么需要不同接收时间 | 双串口 · 9600 与 115200 对照 | 分频、字符格式、发送前估算和接收完成时间 |
 | 一帧是否一定填满缓冲区 | USART · 双串口、双串口 · DMA 循环接收与 IDLE、DMA · 发送、双缓冲与内存复制 | 两个终端、NDTR、M0/M1、HT/TC 与 IDLE 时间轴 |
 | 一行 C 改了哪些数据 | C 固件 · 单步与断点 | [示例源码](Source/Firmware/debug-demo.c)、Thumb 指令、数组和 RAM 差异 |

@@ -171,3 +171,7 @@ XYDSerialDMA 在首个 RX 请求前取得时间轴全局序号下界，固件读
 ## v0.10.5 Build 41
 
 LineSettings 仅查看 BRR、CR1、CR2 及模型波特率。暂停发送前须在初始化之后再次读取配置。SerialAdvance 以半位为单位计算字符长度，受 LabSession 单次推进上限约束。rates-demo.S 复用 idle-demo.S，仅将 USART1 分频改成 8750。修改示例须同步菜单、打包脚本、AnalysisPreset 和 --rates 检查。运行中发送与串口助手保持原路径。
+
+## v0.10.5 Build 42
+
+TransmitSnapshot 只查看对应 TX 流和 CR1、DMAT 的现值，最近一次发送的起始地址和字节由 StartTimed 与 Tick 记录。保持源地址只读一次，禁止通过 DR、SR 或 DrainBuffer 反向读取发送结果。传输寄存器与预览各自保留，避免 ISR 清标志或改地址后丢失已发送内容。--flow 在 1 ms 和 5 ms 采样。

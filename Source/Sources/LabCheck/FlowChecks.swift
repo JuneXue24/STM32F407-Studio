@@ -4,8 +4,19 @@ import LabCore
 func checkFlow(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     try lab.recordIRQ(true)
-    try lab.advance(milliseconds: 5)
+    try lab.advance(milliseconds: 1)
+    let mid = try lab.serialTransmit(1)
+    let early = try lab.serialTransmit(2)
+    try check(mid.phase == .active && mid.moved > 0 && mid.remaining > 0 && mid.moved + mid.remaining == 16
+              && mid.bytes == Data("ABCDEFGHIJKLMNOP".utf8.prefix(mid.moved)) &&
+              early.phase == .done && early.bytes == Data("ABCD".utf8),
+              "1 ms 时 USART1 部分搬运，USART2 已完成，查看发送记录不消耗串口输出")
+    try lab.advance(milliseconds: 4)
     let output = try lab.snapshot()
+    let complete = try lab.serialTransmit(1)
+    try check(complete.phase == .done && complete.origin == 0x20000200 && complete.remaining == 0 &&
+              complete.bytes == output.uart[0] && complete.moved == 16 && complete.issues.isEmpty,
+              "USART1 DMA 写入 DR 的记录与独立串口输出一致")
     let initial = try lab.dmaFlow()
     print("DMA setup", output.pc, output.uart, initial.events.map { "\($0.stream.irq)/\($0.action)@\($0.time)" })
     try check(output.uart == [Data("ABCDEFGHIJKLMNOP".utf8), Data("ABCD".utf8)],

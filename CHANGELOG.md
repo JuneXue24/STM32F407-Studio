@@ -6,7 +6,8 @@
 
 ## v0.10.5 · 开发中
 
-- Build 41　[双串口波特率对照](使用说明.md#idle-rates)，暂停发送时按固件实际配置和编码长度计算推进时间。
+- Build 42　[发送检查](使用说明.md#tx-check)显示双串口发送配置、阻塞原因和实际写入 DR 的前 256 B。修正引脚页的本地化提示。
+- [Build 41](https://github.com/JuneXue24/STM32F407-Studio/commit/1f1be32446494f340f8a7e58458dc5ae8f55734a)　[双串口波特率对照](使用说明.md#idle-rates)，暂停发送时按固件实际配置和编码长度计算推进时间。
 - [Build 40](https://github.com/JuneXue24/STM32F407-Studio/commit/15a3cd34ae68c9cba8fae6d21f6b6ce2d23a62fe)　新增[逐字节地址与覆盖检查](使用说明.md#idle-writes)，按接收顺序或 SRAM 地址查看，支持单独导出。
 - [Build 39](https://github.com/JuneXue24/STM32F407-Studio/commit/037af8679e64b08ca5be6679d963e561cf771e50)　[按 IDLE 帧查看 DMA 事件](使用说明.md#idle-timeline)，统计 HT、TC、缓冲切换、DMA 中断和异常。单帧导出保留原事件序号，明确提示覆盖。
 
