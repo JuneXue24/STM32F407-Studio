@@ -146,3 +146,7 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 [首轮开发构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49115964696) 中单元测试通过，Renode 长帧检查暴露 10 ms 的固定推进量不足。按示例 115200 波特率、8N1 和编码后长度预留空闲与处理时间，长帧自动推进 30 ms。新增 10 ms 观察中间状态的检查。
 
 [版本构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Arelease%2Fv0.10.4) · [发布说明](docs/releases/v0.10.4.md) · [帧 CSV 说明](使用说明.md#idle-export)
+
+## v0.10.5 Build 39 · 开发中
+
+串口 DMA 接收面板增加单帧事件快照和独立 CSV。区间覆盖首个请求至 IDLE，按流排除无关记录。支持事件部分覆盖和全部覆盖提示。新增 IdleTimelineTests，扩展 --idle、--flow 和双外观渲染检查。

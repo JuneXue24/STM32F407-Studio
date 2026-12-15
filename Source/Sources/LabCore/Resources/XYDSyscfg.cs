@@ -407,11 +407,14 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(frames.Count == 32) frames.Dequeue();
                 uint left = dma.ReadDoubleWord(Base(id)+4);
                 // Observe the firmware's SR read, never poll SR or DR from the inspector.
-                if(pending>0) Log(id,"RX","IDLE",left,0,0);
+                long end = pending>0 ? trace.RecordIdle(stamp,controller,id,left,(tags[id] & CT)!=0 ? 1 : 0) : -1;
+                // Do not assign a mixed-stream burst to the stream selected at SR read.
+                bool linked = end>=0 && burstStream==id && firstEvent>=0;
                 frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+left
                     +" "+pending+" "+((uart.ReadDoubleWord(12)>>4)&1)+" "+
                     (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1)
-                    +" "+(rejected-rejectedAtIdle));
+                    +" "+(rejected-rejectedAtIdle)+" "+(linked ? firstEvent : -1)+" "+(linked ? end : -1));
+                firstEvent = -1;
                 rejectedAtIdle = rejected;
                 pending = 0;
                 preview.Clear();
@@ -436,6 +439,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 uint count = capacity[id];
                 bool dbm=(cr&DBM)!=0, second=dbm && (cr&CT)!=0;
                 uint target = second ? other[id] : mem;
+                if(firstEvent<0)
+                {
+                    firstEvent = trace.NextFlowSequence();
+                    burstStream = id;
+                }
+                else if(burstStream!=id) burstStream = -1;
                 if((cr & 1)==0 || ((cr>>25)&7)!=4 || (cr & 0x7ec0)!=0x400
                     || (dma.ReadDoubleWord(b+20)&4)!=0 || dma.ReadDoubleWord(b+8)!=dr
                     || !Valid(mem,count) || (dbm && !Valid(other[id],count)) || left==0 || left>count)
@@ -452,7 +461,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(corrected!=mem) dma.WriteDoubleWord(b+12,corrected);
                 try { dma.OnGPIO(id,true); }
                 finally { if(corrected!=mem) dma.WriteDoubleWord(b+12,mem); }
-                if(dma.ReadDoubleWord(b+4)!=left-1) { rejected++; return; }
+                if(dma.ReadDoubleWord(b+4)!=left-1)
+                {
+                    rejected++;
+                    Log(id,"RX","ERROR",left,dr,target+index);
+                    return;
+                }
                 nativeOffset[id] = left==1 ? 0u : nativeOffset[id]+1;
                 idleSeen = false;
                 moved[id]++;
@@ -515,6 +529,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     moved[id]=wraps[id]=0;
                 }
                 pending=rejected=rejectedAtIdle=sequence=0;
+                firstEvent = -1;
                 idleSeen=false;
                 frames.Clear();
                 preview.Clear();
@@ -529,6 +544,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly uint dr;
         private readonly uint[] tags=new uint[8], capacity=new uint[8], nativeOffset=new uint[8];
         private readonly long[] moved=new long[8], wraps=new long[8];
+        private long firstEvent = -1;
+        private int burstStream;
         private long pending, rejected, rejectedAtIdle, sequence, lastByteTime;
         private bool idleSeen;
         private readonly Queue<string> frames = new Queue<string>();

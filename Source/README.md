@@ -72,3 +72,7 @@ swift test -c release --filter IdleCaptureTests
 ```
 
 [IdleCaptureTests](Tests/LabCoreTests/IdleCaptureTests.swift) 另覆盖旧快照、同时间帧序、数据流切换、满 32 帧的覆盖计数、缺失字段及畸形输入。时间轴事件 CSV 与 IDLE 帧 CSV 分别由 `DMAFlow` 和 `SerialDMAState` 生成。
+
+## Build 39
+
+运行 --flow 检查双缓冲 20 B 的帧事件区间与 DMA2 Stream2 时间轴一致。--idle 核对 255 B 跨 16 次重装，并排除另一个串口的活动。IdleTimelineTests 覆盖相同时间戳、仅 IDLE、跨流、旧记录、序号异常、覆盖和 CSV 字段。

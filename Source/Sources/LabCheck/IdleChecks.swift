@@ -82,4 +82,14 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
               "USART2 独立筛选 CRC 错误并导出收到值和计算值")
     try check(try lab.readRAMWord(0x20000110) == 0x12345678 && lab.readRAMWord(0x20000208) == 0xa5a5a5a5,
               "长帧与截断帧未破坏两个 SRAM 缓冲区的边界")
+    guard let longFrame = longRX.frames.first, let badFrame = damaged.frames.first else {
+        throw LabFailure("缺少长帧或错误帧。")
+    }
+    let timeline = try lab.dmaFlow()
+    let span = try IdleTimeline(uart: 1, frame: longFrame, flow: timeline)
+    let other = try IdleTimeline(uart: 2, frame: badFrame, flow: timeline)
+    try check(!span.partial && span.count("TC") == 16 && span.count("HT") == 16 &&
+              span.count("IDLE") == 1 && span.events.allSatisfy { $0.stream == longRX.stream } &&
+              other.count("TC") == 1 && other.events.allSatisfy { $0.stream == damaged.stream },
+              "按帧隔离双串口事件，长帧跨 16 次重装，错误帧保留独立的时间轴")
 }

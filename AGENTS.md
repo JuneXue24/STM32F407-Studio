@@ -159,3 +159,7 @@ XYDSerialDMA 的输入 0–7 接原生 DMA IRQ，输入 8 接 USART DMARequest�
 XYDSyscfg.cs 中的 XYDSerialDMA 为每个 USART 保留最近 32 帧。九列帧在末字节时间后附加本次分帧期间的拒绝请求数，记录上限为 256 B。七、八列旧帧按 128 B 上限解码，缺失时间与拒绝计数保持未知。快照只观察固件对 SR 的读取。不得轮询 SR 或 DR 来触发分帧。
 
 IdleCapture.swift 将拒收、截断、过短和 CRC 错误分开处理。SerialDMAWindow 的导出按钮在弹出保存框之前固定快照，串口各自保留序号，CSV 中的流号取自当时的帧。修改字段时同步更新 IdleCaptureTests、LabCheck 的 --idle 和《使用说明》。发布说明见 [v0.10.4](docs/releases/v0.10.4.md)。
+
+## v0.10.5 Build 39
+
+XYDSerialDMA 在首个 RX 请求前取得时间轴全局序号下界，固件读到 IDLE 时用同一时间戳写入帧与事件。十一列帧追加起止序号，均从 0 开始且含端点。空帧或流号变化写 -1 -1。继续读取七、八、九列帧。XYDTrace 和 XYDSyscfg 分别装载，跨文件调用使用公开方法。IdleTimeline 核对末事件的流、时间和 NDTR，禁止按时间就近匹配。详见 [事件区间](使用说明.md#idle-timeline)。

@@ -41,7 +41,7 @@ struct DMAFlowPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(visible.reversed()) { event in
-                            eventRow(event)
+                            DMAEventRow(event: event)
                             Divider()
                         }
                     }
@@ -65,7 +65,12 @@ struct DMAFlowPanel: View {
         catch { exportFailure = error.localizedDescription }
     }
 
-    private func eventRow(_ event: DMAFlowEvent) -> some View {
+}
+
+struct DMAEventRow: View {
+    let event: DMAFlowEvent
+
+    var body: some View {
         let names = ["IDLE":"读到 IDLE", "ARM":"已使能", "REQUEST":"首次搬运", "HT":"半传输 HT", "TC":"完成 TC",
                      "SWITCH":"切到 M\(event.bank)", "ERROR":"请求异常", "ENTER":"进入中断", "EXIT":"退出中断"]
         let modes = ["RX":"接收", "TX":"发送", "COPY":"复制", "IRQ":"IRQ"]

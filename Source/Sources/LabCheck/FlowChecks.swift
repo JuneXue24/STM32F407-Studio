@@ -45,4 +45,9 @@ func checkFlow(install: RenodeInstallation, firmware: Firmware) throws {
     try check(try lab.readRAMWord(0x20000008) == 3 && lab.readRAMWord(0x2000000c) == 2 &&
               lab.readRAMWord(0x20000308) == 0x13579bdf && lab.readRAMWord(0x20000408) == 0x2468ace0,
               "接收 ISR 计数与双缓冲边界正确")
+    guard let completed = rx.frames.first else { throw LabFailure("双缓冲没有产生 IDLE 帧。") }
+    let interval = try IdleTimeline(uart: 1, frame: completed, flow: flow)
+    try check(!interval.partial && interval.events.map(\.id) == events.map(\.id)
+              && interval.count("SWITCH") == 2 && interval.count("ENTER") == 5,
+              "按帧定位双缓冲事件，保留同流中断且排除其他控制器")
 }

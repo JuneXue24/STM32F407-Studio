@@ -7,26 +7,31 @@ public struct DMAFlowEvent: Identifiable, Sendable {
     public let mode, action: String
     public let remaining, bank: Int
     public let source, target: UInt32
+
+    func columns(dropped: Int) -> [String] {
+        let irq = self.mode == "IRQ"
+        let address = !irq && self.action != "IDLE"
+        return [
+            String(self.id), String(self.time), String(self.stream.controller), String(self.stream.index), self.mode, self.action,
+            irq ? "" : String(self.remaining), self.mode == "RX" ? String(self.bank) : "",
+            address ? String(format: "0x%08X", self.source) : "",
+            address ? String(format: "0x%08X", self.target) : "",
+            irq ? String(self.stream.irq) : "", String(dropped)
+        ]
+    }
 }
 
 public struct DMAFlow: Sendable {
     public let recording: Bool
     public let dropped: Int
     public let events: [DMAFlowEvent]
+    static let csvHeader = "sequence,time_ns,controller,stream,mode,action,ndtr,bank,source,target,irq,overwritten_total"
 
     /// Export in capture order, including the global sequence so a truncated buffer is apparent.
     public func csv(stream: DMAStream? = nil) -> String {
-        var result = "sequence,time_ns,controller,stream,mode,action,ndtr,bank,source,target,irq,overwritten_total\r\n"
+        var result = Self.csvHeader + "\r\n"
         for e in events where stream == nil || e.stream == stream {
-            let irq = e.mode == "IRQ"
-            let address = !irq && e.action != "IDLE"
-            let fields = [
-                String(e.id), String(e.time), String(e.stream.controller), String(e.stream.index), e.mode, e.action,
-                irq ? "" : String(e.remaining), e.mode == "RX" ? String(e.bank) : "",
-                address ? String(format: "0x%08X", e.source) : "",
-                address ? String(format: "0x%08X", e.target) : "",
-                irq ? String(e.stream.irq) : "", String(dropped)
-            ]
+            let fields = e.columns(dropped: dropped)
             result += fields.joined(separator: ",") + "\r\n"
         }
         return result

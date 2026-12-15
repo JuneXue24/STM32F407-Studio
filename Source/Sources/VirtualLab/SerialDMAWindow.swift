@@ -57,7 +57,7 @@ struct SerialDMAWindow: View {
                         }) { self.flow = $0; manual += 1 }
                     }
                 } else if !timeline, let reading, reading.uart == model.dmaPort {
-                    ReceiverPanel(state: reading, fields: model.terminals[model.dmaPort-1])
+                    ReceiverPanel(state: reading, worker: model.worker, fields: model.terminals[model.dmaPort-1])
                         .id(model.dmaPort)
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
                 DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1])
@@ -97,12 +97,16 @@ struct SerialDMAWindow: View {
     }
 
     static func checkRendering() -> Bool {
-        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000"
+        let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000 0 0 2"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
-        let view = ReceiverPanel(state: state, fields: SerialFields()).frame(width: 950, height: 490)
-        guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n300,2,2,RX,IDLE,8,1,0,0") else { return false }
+        let view = ReceiverPanel(state: state, worker: SessionScheduler(), fields: SerialFields()).frame(width: 950, height: 490)
+        guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n1010000,2,2,RX,IDLE,8,1,0,0") else { return false }
         let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)
+        guard let frame = state.frames.first,
+              let span = try? IdleTimeline(uart: 1, frame: frame, flow: feed) else { return false }
+        let detail = IdleEventList(snapshot: span).frame(width: 810, height: 400)
         return ImageRenderer(content: view).cgImage != nil && ImageRenderer(content: panel).cgImage != nil
+            && ImageRenderer(content: detail).cgImage != nil
     }
 }
 
@@ -154,6 +158,8 @@ private struct DMAInput: View {
 
 private struct ReceiverPanel: View {
     let state: SerialDMAState
+    let worker: SessionScheduler
+    @State private var inspecting: IdleFrame?
     @ObservedObject var fields: SerialFields
     @State private var mode = 0
     @State private var filter = IdleFilter.all
@@ -244,6 +250,9 @@ private struct ReceiverPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(.leading, 12).frame(minWidth: 360)
         }
+        .sheet(item: $inspecting) { frame in
+            IdleTimelineSheet(worker: worker, uart: state.uart, frame: frame)
+        }
         .alert("IDLE 帧导出失败", isPresented: Binding(get: { exportFailure != nil },
             set: { if !$0 { exportFailure = nil } })) {
             Button("好") { exportFailure = nil }
@@ -304,6 +313,13 @@ private struct ReceiverPanel: View {
                 Text("Stream\(frame.stream) · " + (frame.interruptEnabled ? "IDLEIE 开" : "IDLEIE 关"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                if frame.eventRange != nil {
+                    Button("查看事件") { inspecting = frame }.controlSize(.small)
+                        .help("固定本帧从首个接收请求到固件读到 IDLE 的同流事件。")
+                } else if frame.count > 0 {
+                    Text("无法定位事件").font(.caption).foregroundStyle(.secondary)
+                        .help("旧快照或接收期间切换了数据流。")
+                }
                 if !frame.bytes.isEmpty {
                     Button(frame.bytes.count == frame.count && frame.crc != .rejected ? "复制 HEX" : "复制已记录部分") {
                         NSPasteboard.general.clearContents()

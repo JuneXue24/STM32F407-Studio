@@ -107,12 +107,25 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             AddFlow(Now(false),controller,stream,mode,action,left,bank,source,target);
         }
-        private void AddFlow(long time, int controller, int stream, string mode, string action, uint left, int bank, uint source, uint target)
+        // The next global sequence is also the lower bound when a short RX burst
+        // starts mid-buffer and never generates a REQUEST, HT or TC event.
+        public long NextFlowSequence()
+        {
+            lock(flow) { return flowLost + flow.Count; }
+        }
+
+        public long RecordIdle(long stamp, int controller, int stream, uint left, int bank)
+        {
+            return AddFlow(stamp,controller,stream,"RX","IDLE",left,bank,0,0);
+        }
+
+        private long AddFlow(long time, int controller, int stream, string mode, string action, uint left, int bank, uint source, uint target)
         {
             lock(flow)
             {
                 if(flow.Count == 256) { flow.Dequeue(); flowLost++; }
                 flow.Enqueue(FormattableString.Invariant($"{time},{controller},{stream},{mode},{action},{left},{bank},{source},{target}"));
+                return flowLost + flow.Count - 1;
             }
         }
         public string DMASnapshot()

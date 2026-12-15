@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.10.5 · 开发中
+
+- Build 39　[按 IDLE 帧查看 DMA 事件](使用说明.md#idle-timeline)，统计 HT、TC、缓冲切换、DMA 中断和异常。单帧导出保留原事件序号，明确提示覆盖。
+
 ## v0.10.4 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4)
 
 - [Build 38](https://github.com/JuneXue24/STM32F407-Studio/commit/517dd366cee077aef7f0078ef027809136022314)　两路串口的 IDLE 帧各保留最近 32 条，每帧上限从 128 B 提升到 256 B。新增 255 B 响应和错误 CRC 示例，支持按校验结果筛选、复制 HEX、按串口导出帧 CSV。数据截断、DMA 拒收和长度不足均列为「未校验」。旧快照维持原有精度。
