@@ -77,14 +77,19 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try lab.pulse(Board.keys[0], milliseconds: 8)
     let firstStack = try capture(stacks: true)
     let awake = try table(firstStack)
-    var prior = try measure(firstStack, depth: 1)
+    let one = try measure(firstStack, depth: 1)
+    var prior = one
     try check(prior.peak > initial.peak, "局部数组写入使历史栈水位变化")
     let beacon = awake.tasks.first { $0.name == "Beacon" }
     try check(beacon?.state == .blocked && (beacon?.remaining ?? 0) > 0 &&
               (beacon?.remaining ?? 51) <= 50, "K1 恢复 Beacon 后进入限时阻塞")
     try check(try lab.snapshot().leds[2] == true, "Beacon 等待时 LED3 点亮")
     try lab.advance(milliseconds: 50)
-    let parked = try table(capture())
+    let afterOne = try capture(stacks: true)
+    let parked = try table(afterOne)
+    let firstReturn = try measure(afterOne, depth: 1)
+    try check(firstReturn.peak == prior.peak && (firstReturn.pointerUsed ?? Int.max) < (prior.pointerUsed ?? 0),
+              "第一轮返回后保存的 SP 回升，历史峰值保留")
     try check(parked.tasks.first(where: { $0.name == "Beacon" })?.state == .suspended,
               "Beacon 延时结束后重新挂起")
     try check(try lab.snapshot().leds[2] == false, "Beacon 重新挂起时 LED3 熄灭")
@@ -100,7 +105,13 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
                   "递归返回后保存的 SP 回升，历史峰值保留")
         prior = active
     }
-    try check(prior.warning(threshold: 30) != nil, "30% 余量阈值触发提醒")
+    try check(prior.warning(threshold: 30) == nil && prior.warning(threshold: 35) == "高水位余量偏低",
+              "7 层后余量介于 30% 与 35% 之间，切换阈值可观察提醒")
+    try lab.pulse(Board.keys[0], milliseconds: 8)
+    let repeated = try measure(capture(stacks: true), depth: 1)
+    try check(repeated.peak == prior.peak && repeated.pointerUsed == one.pointerUsed &&
+              repeated.task.state == .blocked, "第五轮从 1 层重新开始且保留 7 层峰值")
+    try lab.advance(milliseconds: 50)
     try lab.advance(milliseconds: 130)
     let next = try capture()
     let latest = try table(next)

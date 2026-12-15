@@ -23,7 +23,7 @@ struct RTOSStackView: View {
                 if report.missing > 0 { Text("\(report.missing) 项缺少分配长度").foregroundStyle(.secondary) }
                 Spacer()
                 Picker("余量提醒", selection: $threshold) {
-                    ForEach([10, 20, 25, 30], id: \.self) { n in Text("≤ \(n)%").tag(n) }
+                    ForEach([10, 20, 25, 30, 35], id: \.self) { n in Text("≤ \(n)%").tag(n) }
                 }.fixedSize().help("按历史最小余量或当前可用 SP 距栈底的比例提醒")
             }
             if demo {
