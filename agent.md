@@ -222,3 +222,5 @@ Swift 端按编译器提供的布局读取对齐的任务字段，支持运行�
 ## v0.11.0 Build 49 · CPU 统计
 
 [固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49544101451) 的 SHA-256 为 `271cc5d5a9e0d9d40406f26b3a9f2352efd88e01c855e0d55e5e062fe30687ec`。RUS1 在切换边界公开 64 位内核总计数与 TCB 计数偏移。Swift 按需读取，区间由会话、频率和任务代次约束。K2 通过 PE2 在 Logger 的两种工作量之间切换。验收覆盖两档负载及恢复、空闲与总时长、历史回绕、旧固件、计数高字和 CSV。见[实验步骤](使用说明.md#rtos-cpu)。
+
+[Build 49 专项回归](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49544961146) 通过 30 项单元测试、Renode 实验与窗口编译。Logger 忙等 4、1、4 Tick 时三个 200 ms 区间的总占用率为 48.03%、30.01%、48.03%。本次固件 7 层递归后的高水位为 80 字，内核值与窗口计算一致。
