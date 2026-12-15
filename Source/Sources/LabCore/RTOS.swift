@@ -1,5 +1,13 @@
 import Foundation
 
+public enum RTOSCaptureError: LocalizedError {
+    case switching
+
+    public var errorDescription: String? {
+        "暂停时内核正在切换任务。请推进 1 ms 后重新采集。"
+    }
+}
+
 /// Single-core FreeRTOS. No TCB field offsets are assumed and no target pointers are followed.
 struct RTOSSymbols {
     static let recordWords = 6
@@ -59,9 +67,8 @@ public struct RTOSSnapshot: Sendable {
         self.taskCount = count
         self.running = running
         guard let words else { hz = nil; total = nil; events = []; return }
-        guard words.count >= 4, words[3] == 0 else {
-            throw LabFailure("调度记录不完整或正在写入，请推进 1 ms 后再读。")
-        }
+        guard words.count >= 4, words[3] <= 1 else { throw LabFailure("调度记录头无效。") }
+        guard words[3] == 0 else { throw RTOSCaptureError.switching }
         if words.prefix(4).allSatisfy({ $0 == 0 }) {
             hz = nil; total = 0; events = []; return
         }
@@ -95,7 +102,7 @@ public struct RTOSSnapshot: Sendable {
                                    elapsed: delta))
         }
         if let last = rows.last, last.tcb != self.current {
-            throw LabFailure("任务切换尚未完成，请推进 1 ms 后重新采集。")
+            throw RTOSCaptureError.switching
         }
         events = rows
     }
@@ -132,6 +139,7 @@ public extension LabSession {
                 try readWords((0..<length).map { address + UInt32((offset + $0) * 4) })
             }
             let header = try read(0, 4)
+            if header[3] == 1 { throw RTOSCaptureError.switching }
             let length = min(Int(header[2]), RTOSSymbols.capacity)
             trace = header + (try read(4, length * RTOSSymbols.recordWords))
         }

@@ -54,6 +54,13 @@ final class RTOSTests: XCTestCase {
         XCTAssertEqual(snapshot.events.map(\.id), [1,2,3])
     }
 
+    func testOnlyInFlightCaptureIsRetryable() {
+        XCTAssertThrowsError(try capture([0,0,0,1])) { XCTAssertTrue($0 is RTOSCaptureError) }
+        XCTAssertThrowsError(try capture([0,0,0,2])) { XCTAssertFalse($0 is RTOSCaptureError) }
+        XCTAssertThrowsError(try capture([0,0,0])) { XCTAssertFalse($0 is RTOSCaptureError) }
+        XCTAssertThrowsError(try capture(header(2) + row(1))) { XCTAssertFalse($0 is RTOSCaptureError) }
+    }
+
     func testRejectTornOrMalformedRecords() {
         XCTAssertThrowsError(try capture([0,0,0,1]))
         XCTAssertThrowsError(try capture(header(2) + row(1)))

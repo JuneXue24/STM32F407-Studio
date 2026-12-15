@@ -69,6 +69,7 @@ final class LabModel: ObservableObject {
     var debugWindowVisible = false
     var eepromWindowVisible = false
     var norWindowVisible = false
+    @Published var rtosSessionID = UUID()
     var rtosWindowVisible = false
     @Published var rtosFocus = 0
     var dmaWindowVisible = false
@@ -542,6 +543,7 @@ final class LabModel: ObservableObject {
     }
 
     func clearSnapshots() {
+        rtosSessionID = UUID()
         instruments.clear()
         snapshot = nil
         clearCPU()

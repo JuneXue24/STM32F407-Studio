@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct RTOSWindow: View {
     @ObservedObject var model: LabModel
     @State private var sample: RTOSSnapshot?
+    @State private var previous: RTOSSnapshot?
     @State private var notice = ""
     @State private var refresh = 0
     @State private var selection: UInt32?
@@ -19,6 +20,11 @@ struct RTOSWindow: View {
             controls
             Divider()
             if let sample {
+                if !notice.isEmpty {
+                    Label("显示上次完整快照（Tick \(sample.tick.map { String($0) } ?? "未知")）。" + notice,
+                          systemImage: "clock.badge.exclamationmark")
+                        .foregroundStyle(.orange).font(.callout)
+                }
                 RTOSOverview(sample: sample, selection: $selection)
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
@@ -38,13 +44,21 @@ struct RTOSWindow: View {
             sample = nil
             notice = ""
             selection = nil
-            guard model.available, !model.busy, !model.isRunning else { return }
+            guard model.available else { previous = nil; return }
+            guard !model.busy, !model.isRunning else { return }
             do {
                 let next = try await model.worker.run(priority: .normal) { session in
                     try session?.rtosSnapshot()
                 }
                 guard !Task.isCancelled else { return }
-                if let next { sample = next } else { notice = "仿真会话已结束。" }
+                if let next {
+                    sample = next
+                    previous = next
+                } else { notice = "仿真会话已结束。" }
+            } catch let error as RTOSCaptureError {
+                guard !Task.isCancelled else { return }
+                notice = error.localizedDescription
+                if previous?.events.isEmpty == false { sample = previous }
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -74,7 +88,7 @@ struct RTOSWindow: View {
                     Button("运行") { model.run() }
                     Button("刷新") { refresh += 1 }
                     Button("导出 CSV…") { if let sample { save(sample) } }
-                        .disabled(sample?.events.isEmpty != false)
+                        .disabled(!notice.isEmpty || sample?.events.isEmpty != false)
                 }
                 Button("停止") { model.stop() }
             }

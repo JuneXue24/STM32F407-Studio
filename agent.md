@@ -194,3 +194,7 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 ### Build 46 · 独立回归
 
 独立检查会在临时目录内装配 LabCore、LabCheck 和单元测试，执行 --freertos，并对窗口做静态类型检查。应用打包仍使用 xcode-27。首次检查暴露旧版编译器对 IDLE 帧导出的长表达式推断超时，拆分后同时运行 IdleCaptureTests，核对字段顺序与空值。
+
+### Build 46 · 处理暂停在切换中的情况
+
+[首次固件回归](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49495551723) 观察到 Tick 14、15、16 依次切入 Logger、Sensor 和 Logger。长时间推进恰好停在写入钩子内。窗口在同一会话内保留上次完整快照和 Tick，禁用旧数据导出，不自动推进。仅 --freertos 验收遇到专门的切换错误才可额外推进，每次 1 ms，最多三次。格式错误直接失败。

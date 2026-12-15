@@ -46,7 +46,7 @@ struct VirtualLabApp: App {
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
         Window("FreeRTOS 任务调度", id: "rtos-window") {
-            RTOSWindow(model: model)
+            RTOSWindow(model: model).id(model.rtosSessionID)
                 .frame(minWidth: 845, minHeight: 560)
                 .preferredColorScheme(scheme)
                 .onAppear { model.rtosWindowVisible = true }
