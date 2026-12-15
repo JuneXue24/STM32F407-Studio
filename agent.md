@@ -202,3 +202,5 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 [独立复测](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49496795648) 的 13 项单元测试与 9 项 Renode 检查通过，包含切换中重试、32 条记录回绕和 CSV。随后独立类型检查在状态栏版本字符串拼接处超时，将版本与构建号提取为单独的计算属性。
 
 独立验证的窗口编译改由 SwiftPM 处理，确保 UI 检查使用与 LabCore 一致的包身份。采集与波形测试夹具保持 package 级访问，不增加公开 API。
+
+[独立检查](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49497855135) 通过。Xcode 27 工作流中 105 项单元测试、双外观与 Renode 回归通过，解压复查发现缺少本版说明。补齐 [预览说明](docs/releases/v0.11.0.md)，打包前先检查说明文件，保留解压后的逐字节比对。
