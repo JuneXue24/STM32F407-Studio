@@ -256,7 +256,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             bool send = (value & 0xc0)==0x40 && dma.ReadDoubleWord(b+8)==dr;
             bool rx = (value & 0xc0)==0 && Array.IndexOf(streams,s)>=0;
             if(timers[s]!=null) timers[s].Enabled=false;
-            if(s==tx) lock(txPreview) { if(txState=="active") txState="stopped"; }
+            if(s==tx) lock(txPreview)
+            {
+                if(txState=="active") { txState="stopped"; txEnd=trace.MediaTime(); }
+            }
             managed[s]=0;
             tags[s]=0;
             if(!send && !copy && !rx) return value;
@@ -302,7 +305,11 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             managed[id] &= ~1u;
             if(timers[id]!=null) timers[id].Enabled=false;
-            if(id==tx && mode=="TX") lock(txPreview) { txState="error"; }
+            if(id==tx && mode=="TX") lock(txPreview)
+            {
+                txState="error";
+                txEnd=trace.MediaTime();
+            }
             Log(id,mode,"ERROR",dma.ReadDoubleWord(Base(id)+4),source,target);
             Flag(id,8);
         }
@@ -319,6 +326,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 lock(txPreview)
                 {
+                    if(txState!="none")
+                    {
+                        if(txHistory.Count==31) txHistory.Dequeue();
+                        txHistory.Enqueue(Attempt());
+                    }
+                    txSequence++;
+                    txBegin=trace.MediaTime();
+                    txFirst=txEnd=-1;
                     txPreview.Clear();
                     txState="active";
                     txTotal=count;
@@ -382,8 +397,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                 lock(txPreview)
                 {
                     if(txPreview.Count<256) txPreview.Add(value);
+                    if(txMoved==0) txFirst=trace.MediaTime();
                     txMoved++;
-                    if(left==1) txState="done";
+                    if(left==1) { txState="done"; txEnd=trace.MediaTime(); }
                 }
             }
             else if(width==1) bus.WriteByte(target,bus.ReadByte(source));
@@ -549,6 +565,25 @@ namespace Antmicro.Renode.Peripherals.Lab
         private string txState = "none";
         private uint txTotal, txMoved, txOrigin, txControl;
 
+        private readonly Queue<string> txHistory = new Queue<string>();
+        private long txSequence, txBegin, txFirst, txEnd;
+
+        private string Attempt()
+        {
+            string data = txPreview.Count==0 ? "-" : Convert.ToHexString(txPreview.ToArray());
+            return FormattableString.Invariant($"{txSequence} {txState} {txTotal} {txMoved} {txOrigin} {txControl} {txBegin} {txFirst} {txEnd} {data}");
+        }
+
+        // History is requested on demand. The regular refresh only returns one preview.
+        public string TransmitHistory()
+        {
+            lock(txPreview)
+            {
+                if(txState=="none") return "TXLOG_-";
+                return "TXLOG_"+(txHistory.Count==0 ? "" : string.Join("|",txHistory)+"|")+Attempt();
+            }
+        }
+
         public string TransmitSnapshot()
         {
             long b = Base(tx);
@@ -600,6 +635,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 lock(txPreview)
                 {
                     txState="none";
+                    txHistory.Clear();
+                    txSequence=0;
                     txTotal=txMoved=txOrigin=txControl=0;
                     txPreview.Clear();
                 }

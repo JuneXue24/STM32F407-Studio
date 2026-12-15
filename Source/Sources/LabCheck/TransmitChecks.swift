@@ -41,4 +41,14 @@ func checkTransmitGate(install: RenodeInstallation, firmware: Firmware) throws {
     let again = try lab.serialTransmit(1)
     try check(try lab.readRAMWord(0x20000000) == 1 && again.enabled && !again.dmat &&
               again.moved == 0 && again.flags & 0x38 == 0, "第 4 次 K1 回到初始等待，记录和标志已重新装载")
+    let history = try lab.transmitHistory(1)
+    let control = try lab.transmitHistory(2)
+    try check(history.attempts.map(\.phase) == [.done,.error,.done,.active] &&
+              history.attempts.map(\.channel) == [4,3,4,4] &&
+              history.attempts.map(\.bytes) == [done.bytes,Data(),recovered.bytes,Data()] &&
+              (history.attempts.first?.waitNS ?? 0) >= 3_000_000 &&
+              history.csv().contains(",error,3,1,") && history.attempts.last?.first == nil,
+              "清除标志并重装后仍能查看等待时间、错误通道和两次完整输出")
+    try check(control.attempts.count == 1 && control.attempts.first?.bytes == fixed.bytes &&
+              control.attempts.first?.increment == false, "固定地址的 USART2 历史与 USART1 独立")
 }

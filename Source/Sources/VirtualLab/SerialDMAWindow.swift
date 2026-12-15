@@ -71,7 +71,7 @@ struct SerialDMAWindow: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                    TransmitPanel(state: transmission, timing: timing)
+                    TransmitPanel(state: transmission, worker: model.worker, timing: timing).id(model.dmaPort)
                 } else if page == .timeline, let flow {
                     DMAFlowPanel(flow: flow) {
                         model.boardAction({ session in
@@ -140,8 +140,12 @@ struct SerialDMAWindow: View {
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
         let txSample = "134218840 0 1073811460 536871424 8220 128 0 done 4 4 536871424 134218841 41424344"
         guard let tx = try? SerialTransmit(uart: 1, report: txSample) else { return false }
-        let txView = TransmitPanel(state: tx, timing: nil).frame(width: 810, height: 420)
-        guard ImageRenderer(content: txView).cgImage != nil else { return false }
+        let txView = TransmitPanel(state: tx, worker: SessionScheduler(), timing: nil).frame(width: 810, height: 420)
+        let txRow = "1 done 4 4 536871424 134218841 0 100 400 41424344|2 error 4 0 536871424 100664385 500 -1 500 -"
+        guard let history = try? TransmitHistory(uart: 1, report: txRow) else { return false }
+        let historyView = TransmitAttemptList(history: history).frame(width: 720, height: 360)
+        guard ImageRenderer(content: txView).cgImage != nil,
+              ImageRenderer(content: historyView).cgImage != nil else { return false }
         let view = ReceiverPanel(state: state, worker: SessionScheduler(), fields: SerialFields()).frame(width: 950, height: 490)
         guard let feed = try? DMAFlow("1,0\n100,2,2,RX,SWITCH,8,1,1073811460,536871936\n200,2,2,IRQ,ENTER,0,0,0,0\n1010000,2,2,RX,IDLE,8,1,0,0") else { return false }
         let panel = DMAFlowPanel(flow: feed, toggle: {}).frame(width: 820, height: 390)

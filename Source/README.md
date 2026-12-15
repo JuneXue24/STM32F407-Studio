@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.10.4 Build 38
+# STM32F407 Studio 0.10.5 Build 44
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -94,3 +94,7 @@ swift test -c release --filter IdleCaptureTests
 ~~~sh
 "$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/tx-gate-demo.elf" --tx-gate
 ~~~
+
+## Build 44
+
+--tx-gate 在第四次按键后读取双路历史，核对三次已结束的传输与一次正在等待的启动，检查 CH3、缺失的首字节时间、DMAT 等待时长和固定地址串口的独立记录。TransmitHistoryTests 验证 32 次上限、截断、异常时间及 CSV。

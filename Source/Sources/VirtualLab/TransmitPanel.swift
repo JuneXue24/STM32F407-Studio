@@ -3,6 +3,8 @@ import SwiftUI
 
 struct TransmitPanel: View {
     let state: SerialTransmit
+    let worker: SessionScheduler
+    @State private var showHistory = false
     let timing: SerialTiming?
 
     private var phase: String {
@@ -21,6 +23,7 @@ struct TransmitPanel: View {
                 Text("USART\(state.uart) · 固件发送").font(.headline)
                 Text(state.stream.name).foregroundStyle(.secondary)
                 Spacer()
+                Button("发送历史…") { showHistory = true }
                 if let timing, let baud = timing.baud {
                     Text("\(String(baud)) Bd · \(timing.format)").monospacedDigit()
                 }
@@ -83,6 +86,9 @@ struct TransmitPanel: View {
             }.textSelection(.enabled)
             Text("记录最近一次 DMA 写入 DR 的前 256 B。固件可以清除 TCIF 或重配寄存器。DMA 搬运完成不能证明最后一位已离开发送引脚。")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+        .sheet(isPresented: $showHistory) {
+            TransmitHistorySheet(worker: worker, uart: state.uart)
         }
     }
 }

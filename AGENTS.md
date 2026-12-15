@@ -179,3 +179,7 @@ TransmitSnapshot 只查看对应 TX 流和 CR1、DMAT 的现值，最近一次�
 ## v0.10.5 Build 43
 
 tx-gate-demo.S 使用 PA0 的完整按下松开周期，阶段值写到 0x20000000，前端仅调用现有 pulse。--tx-gate 检查 DMAT 等待、CH3 的模型错误、CH4 恢复、重复装载及 USART2 固定地址发送。固件身份取不可变 ELF 的 SHA-256，在解析成功后计算。新增示例须同步菜单、模板、打包和回归入口。
+
+## v0.10.5 Build 44
+
+TransmitHistory 只在打开或刷新历史时请求。txHistory 保存此前最多 31 次启动，当前一次独立保留，访问共用 txPreview 锁。时间为仿真纳秒，未发生写入或结束使用 -1，对外 CSV 留空。K1 实验需检查重试不会抹掉上一轮 CH3 的错误。分发说明见 [v0.10.5](docs/releases/v0.10.5.md)。

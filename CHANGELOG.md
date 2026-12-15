@@ -4,9 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-## v0.10.5 · 开发中
+## v0.10.5 · [开发版说明](docs/releases/v0.10.5.md)
 
-- Build 43　新增[K1 排查串口发送实验](使用说明.md#tx-gate)，复现 DMAT 关闭、通道配置错误、恢复和重新装载。固件哈希只在解析时计算一次。
+- Build 44　[发送历史与 CSV](使用说明.md#tx-history)保留每路最近 32 次启动，记录首字节等待、通道、传输结果和原始字节。
+- [Build 43](https://github.com/JuneXue24/STM32F407-Studio/commit/cf57fdf4a6fad733d10cd48c95b96046bb07e0e6)　新增[K1 排查串口发送实验](使用说明.md#tx-gate)，复现 DMAT 关闭、通道配置错误、恢复和重新装载。固件哈希只在解析时计算一次。
 - [Build 42](https://github.com/JuneXue24/STM32F407-Studio/commit/02161228a8de2a71f93c0eb5fe471853ca30d9c2)　[发送检查](使用说明.md#tx-check)显示双串口发送配置、阻塞原因和实际写入 DR 的前 256 B。修正引脚页的本地化提示。
 - [Build 41](https://github.com/JuneXue24/STM32F407-Studio/commit/1f1be32446494f340f8a7e58458dc5ae8f55734a)　[双串口波特率对照](使用说明.md#idle-rates)，暂停发送时按固件实际配置和编码长度计算推进时间。
 - [Build 40](https://github.com/JuneXue24/STM32F407-Studio/commit/15a3cd34ae68c9cba8fae6d21f6b6ce2d23a62fe)　新增[逐字节地址与覆盖检查](使用说明.md#idle-writes)，按接收顺序或 SRAM 地址查看，支持单独导出。
@@ -16,7 +17,7 @@
 
 - [Build 38](https://github.com/JuneXue24/STM32F407-Studio/commit/517dd366cee077aef7f0078ef027809136022314)　两路串口的 IDLE 帧各保留最近 32 条，每帧上限从 128 B 提升到 256 B。新增 255 B 响应和错误 CRC 示例，支持按校验结果筛选、复制 HEX、按串口导出帧 CSV。数据截断、DMA 拒收和长度不足均列为「未校验」。旧快照维持原有精度。
   - [文档与预览](https://github.com/JuneXue24/STM32F407-Studio/commit/acf81a9034ef8aa3e81a5f247e0dd1806d18496b)　重写首页，增加三维板卡正反面及立体预览，补齐构建内各次提交。
-  - [发布提交](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.4/) · [实验与 CSV 字段](使用说明.md#idle-export) · [升级说明](docs/releases/v0.10.4.md)。修正 10 ms 固定推进量不足以收完长帧的问题。保留短帧步长，255 B 示例改为 30 ms，补测接收中途和完成时的状态。
+  - [发布提交](https://github.com/JuneXue24/STM32F407-Studio/commit/45f53a97fb94aaeb3aba5d8b94aaf70036b88921) · [实验与 CSV 字段](使用说明.md#idle-export) · [升级说明](docs/releases/v0.10.4.md)。修正 10 ms 固定推进量不足以收完长帧的问题。保留短帧步长，255 B 示例改为 30 ms，补测接收中途和完成时的状态。
 
 ## v0.10.3 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.3)
 
