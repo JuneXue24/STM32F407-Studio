@@ -76,3 +76,13 @@ swift test -c release --filter IdleCaptureTests
 ## Build 39
 
 运行 --flow 检查双缓冲 20 B 的帧事件区间与 DMA2 Stream2 时间轴一致。--idle 核对 255 B 跨 16 次重装，并排除另一个串口的活动。IdleTimelineTests 覆盖相同时间戳、仅 IDLE、跨流、旧记录、序号异常、覆盖和 CSV 字段。
+
+## Build 40–41
+
+--flow 和 --idle 会把每个地址最后一次写入的字节与对应 SRAM 快照比较。运行两种速率的并行实验可使用下列命令。
+
+~~~sh
+"$contents/Helpers/stm32-lab-check" /Applications/Renode.app "$contents/Resources/rates-demo.elf" --rates
+~~~
+
+两路同时注入 20 B，10 ms 检查快端 IDLE 与慢端部分进度，30 ms 检查慢端 IDLE、两个 NDTR 与独立 ISR 计数。

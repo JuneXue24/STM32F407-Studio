@@ -6,7 +6,7 @@
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。可以从 21 个内置实验开始，也可以直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。当前开发分支提供 22 个内置实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
 
 **[下载 Mac 完整包 · v0.10.4 Build 38](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.4/STM32F407-Studio-0.10.4-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.4/STM32F407-Studio-0.10.4-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.4) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
@@ -19,6 +19,8 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 <a id="start"></a>
 
 ## 安装与入门
+
+> 当前开发分支为 v0.10.5。上方下载链接对应 v0.10.4。要使用[单帧事件](使用说明.md#idle-timeline)、[字节去向](使用说明.md#idle-writes)和[波特率对照实验](使用说明.md#idle-rates)，请构建本分支。
 
 | 使用方式 | 所需环境 |
 | --- | --- |
@@ -64,6 +66,7 @@ shasum -a 256 -c STM32F407-Studio-0.10.4-Mac.sha256
 | 按键或传感器是否触发了中断 | GPIO · LED 与按键、EXTI · 传感器与编码器、NVIC · 嵌套中断 | 板卡状态、EXTI 挂起位和中断进入、抢占、返回记录 |
 | 占空比和脉宽如何影响输出 | PWM · 双 RGB 与舵机、超声波测距 | 两盏 RGB 的极性、PB10 脉宽、TRIG/ECHO 时间差 |
 | 两次采样分别写到哪里 | 光敏与 MQ-2（ADC1 扫描）、ADC1 + DMA2 · 双通道采集、ADC1 + DMA2 · Stream4 | 改变 PC0、PC1 输入，对照 USART1、SRAM 和 DMA 完成次数 |
+| 同样的 20 B 为什么需要不同接收时间 | 双串口 · 9600 与 115200 对照 | 分频、字符格式、发送前估算和接收完成时间 |
 | 一帧是否一定填满缓冲区 | USART · 双串口、双串口 · DMA 循环接收与 IDLE、DMA · 发送、双缓冲与内存复制 | 两个终端、NDTR、M0/M1、HT/TC 与 IDLE 时间轴 |
 | 一行 C 改了哪些数据 | C 固件 · 单步与断点 | [示例源码](Source/Firmware/debug-demo.c)、Thumb 指令、数组和 RAM 差异 |
 | 为什么 EEPROM 没有应答 | I²C · EEPROM、AT24C02 · 应答与随机读、存储器 · 两种写保护对照 | 地址、重复起始、第九个时钟的应答方、写忙和 WP |
@@ -120,7 +123,7 @@ USART1 和 USART2 可独立选择 UTF-8、GBK 或 HEX，支持日志搜索、定
 | ADC1 | DMA2 CH0，Stream0 或 4 | 示例使用双通道扫描，由固件中断重装 NDTR |
 | SRAM 复制 | DMA2 | 128 KiB SRAM 内，源和目标等宽、对齐，支持 8、16、32 位 |
 
-「寄存器调试」可检查两组 DMA 的 16 条流。「串口 DMA 与 IDLE」提供两种导出。**帧 CSV** 按串口保留最近 32 帧，每帧最多 256 B。**时间轴 CSV** 按流筛选最近 256 个事件，记录 HT、TC、缓冲区切换和固件观察到 IDLE 的时刻。开启中断记录后可核对 CPU 的进入与返回。时间差包含固件响应时间。
+「寄存器调试」可检查两组 DMA 的 16 条流。「串口 DMA 与 IDLE」支持按端口、数据流或单帧导出。**帧 CSV** 按串口保留最近 32 帧，每帧最多 256 B。**时间轴 CSV** 按流筛选最近 256 个事件，记录 HT、TC、缓冲区切换和固件观察到 IDLE 的时刻。开启中断记录后可核对 CPU 的进入与返回。时间差包含固件响应时间。
 
 <a id="debug"></a>
 

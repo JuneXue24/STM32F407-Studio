@@ -6,6 +6,7 @@ enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
     case flow = "DMA · 发送、双缓冲与内存复制"
+    case rates = "双串口 · 9600 与 115200 对照"
     case idle = "双串口 · DMA 循环接收与 IDLE"
     case dma4 = "ADC1 + DMA2 · Stream4"
     case dma = "ADC1 + DMA2 · 双通道采集"
@@ -35,6 +36,7 @@ enum Example: String, CaseIterable {
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
         case .flow: return ("flow-demo", "digital-probe")
+        case .rates: return ("rates-demo", "digital-probe")
         case .idle: return ("idle-demo", "digital-probe")
         case .dma4: return ("dma4-demo", "analog-demo")
         case .dma: return ("dma-demo", "analog-demo")
@@ -233,7 +235,8 @@ extension LabModel {
             var doc = ProjectDocument()
             doc.modules = try ModuleMigration.decode(Data(contentsOf: config))
             doc.firmware = try Firmware(url: image)
-            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : (item == .serial || item == .idle || item == .flow) ? .serial : .modules).rawValue
+            let serialDMA = [Example.idle, .rates, .flow].contains(item)
+            doc.workspace.page = ((item == .dma || item == .dma4 || item == .irq || item == .debugger) ? WorkspaceTab.debug : (item == .serial || serialDMA) ? .serial : .modules).rawValue
             doc.notes = item.rawValue
             if item == .bulk || item == .cross || item == .erase || item == .pages || item == .nor || item == .protect { doc.workspace.page = WorkspaceTab.circuits.rawValue }
             if item == .ack { doc.workspace.page = WorkspaceTab.circuits.rawValue }
@@ -242,15 +245,18 @@ extension LabModel {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
+            if item == .rates { doc.instruments.baud = 9600 }
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
-            if item == .idle || item == .flow {
+            if serialDMA {
                 bridgeTX = true
                 dmaPort = 1
                 bridgeRX = true
-                terminals[0].ending = .none
-                terminals[0].command = item == .flow ? "0123456789ABCDEFGHIJ" : "01 03 00 00 00 02 C4 0B"
-                terminals[0].hexMode = item == .idle
+                for port in terminals.prefix(item == .rates ? 2 : 1) {
+                    port.ending = .none
+                    port.command = item == .idle ? "01 03 00 00 00 02 C4 0B" : "0123456789ABCDEFGHIJ"
+                    port.hexMode = item == .idle
+                }
                 dmaFocus += 1
             }
             if item == .ack {

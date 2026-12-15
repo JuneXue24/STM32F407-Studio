@@ -35,6 +35,7 @@ install -m 644 Firmware/lesson-demo.elf "$bundle/Contents/Resources/lesson-demo.
 install -m 644 Firmware/analog-demo.elf "$bundle/Contents/Resources/analog-demo.elf"
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/flow-demo.elf" Firmware/flow-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/idle-demo.elf" Firmware/idle-demo.S
+python3 Scripts/build-fixture.py "$bundle/Contents/Resources/rates-demo.elf" Firmware/rates-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/dma-demo.elf" Firmware/dma-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/dma4-demo.elf" Firmware/dma4-demo.S
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/protect-demo.elf" Firmware/protect-demo.S
@@ -88,7 +89,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>40</string>
+<key>CFBundleVersion</key><string>41</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>

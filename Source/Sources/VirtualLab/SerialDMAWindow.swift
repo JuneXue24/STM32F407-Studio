@@ -7,6 +7,8 @@ struct SerialDMAWindow: View {
     @State private var timeline = false
     @State private var flow: DMAFlow?
     @State private var reading: SerialDMAState?
+    @State private var timing: SerialTiming?
+    @State private var timingPort = 0
     @State private var failure = ""
     @State private var follow = true
     @State private var manual = 0
@@ -26,6 +28,7 @@ struct SerialDMAWindow: View {
                 }
                 Spacer()
                 if !model.available {
+                    Button("波特率对照") { model.example(.rates) }
                     Button("发送与双缓冲实验") { model.example(.flow) }
                     Button("打开循环接收实验") { model.example(.idle) }
                     Button("载入固件") { model.load() }.disabled(model.firmware == nil)
@@ -60,7 +63,8 @@ struct SerialDMAWindow: View {
                     ReceiverPanel(state: reading, worker: model.worker, fields: model.terminals[model.dmaPort-1])
                         .id(model.dmaPort)
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-                DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1])
+                DMAInput(model: model, uart: model.dmaPort, fields: model.terminals[model.dmaPort-1],
+                         timing: timingPort == model.dmaPort ? timing : nil)
             } else {
                 ContentUnavailableView("观察 DMA 如何搬运数据", systemImage: "rectangle.connected.to.line.below",
                     description: Text("选择实验 → 载入固件 → 发送并推进。\n也可以载入自己的固件，查看 USART1 或 USART2 的 DMA 接收缓冲区。"))
@@ -68,7 +72,7 @@ struct SerialDMAWindow: View {
         }
         .padding(16).background { StudioBackdrop() }
         .onChange(of: model.dmaFocus, initial: true) { _, _ in timeline = model.isFlowDemo }
-        .onChange(of: model.available) { _, _ in reading = nil; flow = nil; failure = "" }
+        .onChange(of: model.available) { _, _ in reading = nil; flow = nil; timing = nil; failure = "" }
         .task(id: "\(timeline)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort
             let showEvents = timeline
@@ -77,16 +81,19 @@ struct SerialDMAWindow: View {
                 if !model.busy {
                     do {
                         let next = try await model.worker.run(priority: .normal) { session in
-                            if showEvents { return (nil as SerialDMAState?, try session?.dmaFlow()) }
-                            return (try session?.serialDMA(port), nil as DMAFlow?)
+                            let line = try session?.serialTiming(port)
+                            if showEvents { return (nil as SerialDMAState?, try session?.dmaFlow(), line) }
+                            return (try session?.serialDMA(port), nil as DMAFlow?, line)
                         }
                         guard !Task.isCancelled, model.available, model.dmaPort == port else { return }
-                        (reading, flow) = next
+                        (reading, flow, timing) = next
+                        timingPort = port
                         failure = ""
                     } catch {
                         guard !Task.isCancelled else { return }
                         flow = nil
                         reading = nil
+                        timing = nil
                         failure = error.localizedDescription
                     }
                     if !follow { return }
@@ -116,13 +123,21 @@ private struct DMAInput: View {
     let uart: Int
     @ObservedObject var fields: SerialFields
 
-    private var advanceMS: Int {
+    let timing: SerialTiming?
+
+    private var plan: SerialAdvance {
         let bytes = try? fields.ending.encode(fields.command, hexMode: fields.hexMode, codec: fields.codec)
-        return IdleFrame.suggestedAdvanceMS(byteCount: bytes?.count ?? 0)
+        return SerialAdvance(byteCount: bytes?.count ?? 0, settings: timing)
+    }
+
+    private var timingLabel: String {
+        guard let timing, let baud = timing.baud else { return "波特率待配置 · 暂按 115200 8N1 估算" }
+        return String(format: "BRR 0x%04X", Int(timing.divider)) + " · \(baud) Bd · \(timing.format)"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let estimate = plan
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Menu("填入示例") {
                     Button("8 字节 · Modbus RTU") { fill("01 03 00 00 00 02 C4 0B", hex: true) }
@@ -136,11 +151,19 @@ private struct DMAInput: View {
                 Picker("换行", selection: $fields.ending) {
                     ForEach(LineEnding.allCases) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().frame(width: 85)
-                Button(model.isRunning ? "发送" : "发送并推进 \(advanceMS) ms", action: send)
+                Button(model.isRunning ? "发送" : "发送并推进约 \(estimate.milliseconds) ms", action: send)
                     .buttonStyle(.glassProminent).disabled(fields.command.isEmpty || model.busy)
             }
-            Text("与双串口助手同步。暂停时按示例的 115200 波特率估算推进时间，低速固件可继续推进。")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text(timingLabel).monospacedDigit()
+                if !model.isRunning {
+                    if estimate.capped {
+                        Text("超过单次 10 秒上限，发送后请继续推进。").foregroundStyle(.orange)
+                    } else {
+                        Text("以发送前配置为准，预留空闲和处理时间。")
+                    }
+                }
+            }.font(.caption).foregroundStyle(.secondary)
         }.controlSize(.small).padding(10).studioGlass()
     }
 
@@ -153,7 +176,7 @@ private struct DMAInput: View {
     private func send() {
         guard !fields.command.isEmpty, !model.busy else { return }
         model.send(fields.command, uart: uart, hexMode: fields.hexMode, ending: fields.ending,
-                   advanceMS: model.isRunning ? nil : advanceMS)
+                   advanceForIdle: !model.isRunning)
     }
 }
 

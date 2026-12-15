@@ -99,3 +99,31 @@ func checkIdle(install: RenodeInstallation, firmware: Firmware) throws {
                   longRX.bytes.indices.contains(write.index) && longRX.bytes[write.index] == write.value
               }, "非零起点跨尾写入，最后 16 个字节逐一对应接收完成时的 SRAM")
 }
+
+func checkRates(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 2)
+    let slow = try lab.serialTiming(1)
+    let fast = try lab.serialTiming(2)
+    let bytes = Data("0123456789ABCDEFGHIJ".utf8)
+    let a = SerialAdvance(byteCount: bytes.count, settings: slow)
+    let b = SerialAdvance(byteCount: bytes.count, settings: fast)
+    print("USART timing", slow, fast, a, b)
+    try check(slow.divider == 8750 && fast.divider == 364 && slow.format == "8N1" &&
+              fast.format == "8N1" && !a.fallback && !b.fallback &&
+              a.milliseconds == 30 && b.milliseconds == 10, "同一份 20 B 按两个串口的实际分频分别估算")
+    for port in 1...2 { try lab.send(bytes, uart: port) }
+    try lab.advance(milliseconds: b.milliseconds)
+    let partial = try lab.serialDMA(1)
+    let complete = try lab.serialDMA(2)
+    try check(partial.frames.isEmpty && (1..<bytes.count).contains(partial.pending) &&
+              complete.frames.first?.bytes == bytes && complete.remaining == 4,
+              "10 ms 时 USART2 已完成，USART1 仍在接收")
+    _ = try lab.serialTiming(1)
+    try lab.advance(milliseconds: a.milliseconds - b.milliseconds)
+    let final = try lab.serialDMA(1)
+    try check(final.frames.first?.bytes == bytes && final.remaining == 12 &&
+              final.frames.count == 1 && final.wraps == 1, "30 ms 时 USART1 已完整接收，途中读取时序没有额外分帧")
+    try check(try lab.readRAMWord(0x20000000) == 1 && lab.readRAMWord(0x20000004) == 1,
+              "两路固件各进入一次 IDLE 中断")
+}

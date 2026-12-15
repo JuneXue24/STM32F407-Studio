@@ -519,6 +519,16 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        // The inspector must not consume DR or participate in the SR/DR clear sequence.
+        public string LineSettings()
+        {
+            uint brr = uart.ReadDoubleWord(8) & 65535u;
+            uint cr1 = uart.ReadDoubleWord(12);
+            uint cr2 = uart.ReadDoubleWord(16);
+            ulong baud = (brr & 0xfff0u)==0 ? 0UL : uart.BaudRate;
+            return FormattableString.Invariant($"LINE_{brr} {cr1} {cr2} {baud}");
+        }
+
         public string Snapshot()
         {
             lock(gate)

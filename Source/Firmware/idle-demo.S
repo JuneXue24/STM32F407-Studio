@@ -40,7 +40,11 @@ reset:
     store 0x40020024, 0x700
     store 0x20000110, 0x12345678
     store 0x20000208, 0xa5a5a5a5
+#ifdef MIXED_BAUD
+    receive 0x40026440, 0x40011000, 0x20000100, 16, 8750
+#else
     receive 0x40026440, 0x40011000, 0x20000100, 16, 729
+#endif
     receive 0x40026088, 0x40004400, 0x20000200, 8, 364
     store 0xe000e104, 0x60
 wait:

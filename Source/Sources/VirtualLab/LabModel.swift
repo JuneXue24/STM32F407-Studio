@@ -381,9 +381,9 @@ final class LabModel: ObservableObject {
         instrumentFocus += 1
     }
 
-    func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding, advanceMS: Int? = nil) {
+    func send(_ text: String, uart: Int, hexMode: Bool, ending: LineEnding, advanceForIdle: Bool = false) {
         let initialize = state == .ready
-        if advanceMS != nil && isRunning { return }
+        if advanceForIdle && isRunning { return }
         do {
             guard uart != 1 || bridgeTX else { throw LabFailure("J8 的 CH340 TX 跳帽已断开。") }
             let bytes = try ending.encode(text, hexMode: hexMode, codec: terminals[uart-1].codec)
@@ -395,10 +395,14 @@ final class LabModel: ObservableObject {
                 let history = self.sendHistory[uart-1].filter { $0 != text }
                 self.sendHistory[uart-1] = Array(([text] + history).prefix(30))
             }) { session in
-                if advanceMS != nil && initialize { try session.advance(milliseconds: 2) }
+                if advanceForIdle && initialize { try session.advance(milliseconds: 2) }
+                // Sample after initialization, even when UI refresh is off or the last
+                // snapshot was taken before firmware changed BRR.
+                let timing = advanceForIdle ? try session.serialTiming(uart) : nil
                 try session.send(bytes, uart: uart)
-                if let advanceMS {
-                    try session.advance(milliseconds: advanceMS)
+                if advanceForIdle {
+                    let plan = SerialAdvance(byteCount: bytes.count, settings: timing)
+                    try session.advance(milliseconds: plan.milliseconds)
                     return .paused
                 }
                 return nil

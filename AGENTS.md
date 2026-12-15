@@ -167,3 +167,7 @@ XYDSerialDMA 在首个 RX 请求前取得时间轴全局序号下界，固件读
 ## v0.10.5 Build 40
 
 串口帧第十二列存储 M0、M1、每区容量、首个物理位置，单区 M1 为 0，无可验证布局写短横线。ObserveDestination 校验所有成功搬运，包含预览长度之外的尾部。帧内覆盖按单区或双区周期计算。禁止用最新寄存器反推旧帧。--flow 验证双区逐字节结果，--idle 验证从偏移 12 开始的 255 B 连续写。
+
+## v0.10.5 Build 41
+
+LineSettings 仅查看 BRR、CR1、CR2 及模型波特率。暂停发送前须在初始化之后再次读取配置。SerialAdvance 以半位为单位计算字符长度，受 LabSession 单次推进上限约束。rates-demo.S 复用 idle-demo.S，仅将 USART1 分频改成 8750。修改示例须同步菜单、打包脚本、AnalysisPreset 和 --rates 检查。运行中发送与串口助手保持原路径。
