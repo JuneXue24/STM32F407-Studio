@@ -9,12 +9,23 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#ifdef STUDIO_RUNTIME_HZ
+#ifdef traceTASK_SWITCHED_OUT
+#error "Merge your switch-out hook before enabling Studio CPU statistics."
+#endif
+void studioBeginRuntime(void);
+void studioEndRuntime(void);
+#define traceTASK_SWITCHED_OUT() studioBeginRuntime()
+#define STUDIO_ACCOUNTED() studioEndRuntime()
+#else
+#define STUDIO_ACCOUNTED() ((void)0)
+#endif
 void studioSwitch(uint32_t tick, const void *tcb, uint32_t priority,
                   const char *name, uint32_t hz);
 #ifdef __cplusplus
 }
 #endif
 #define traceTASK_SWITCHED_IN() \
-    studioSwitch(xTickCount, pxCurrentTCB, pxCurrentTCB->uxPriority, \
-                 (const char *)pxCurrentTCB->pcTaskName, configTICK_RATE_HZ)
+    do { studioSwitch(xTickCount, pxCurrentTCB, pxCurrentTCB->uxPriority, \
+                 (const char *)pxCurrentTCB->pcTaskName, configTICK_RATE_HZ); STUDIO_ACCOUNTED(); } while (0)
 #endif

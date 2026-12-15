@@ -10,6 +10,37 @@ _Static_assert(sizeof(void *) == 4 && sizeof(TickType_t) == 4 &&
 enum { studioHeader = 20, studioSlots = 16 };
 volatile uint32_t studioTasks[studioHeader + studioSlots];
 
+#ifdef STUDIO_RUNTIME_HZ
+#if configGENERATE_RUN_TIME_STATS != 1 || STUDIO_RUNTIME_HZ == 0
+#error "Studio CPU statistics require FreeRTOS run time stats and a clock frequency."
+#endif
+_Static_assert(sizeof(configRUN_TIME_COUNTER_TYPE) == 8, "Use a monotonic 64-bit counter.");
+/* RUS1. Freeze the denominator at the very same switch as the TCB counters.
+ * Slot generations distinguish a new task reusing a deleted task's TCB. */
+enum { runtimeHeader = 8 };
+volatile uint32_t studioRuntime[runtimeHeader + studioSlots];
+static uint32_t lastGeneration;
+void studioBeginRuntime(void)
+{
+    studioRuntime[1] = 1;
+    __asm volatile ("" ::: "memory");
+}
+
+void studioEndRuntime(void)
+{
+    __asm volatile ("" ::: "memory");
+    const uint64_t total = ulTotalRunTime[0];
+    studioRuntime[2] = STUDIO_RUNTIME_HZ;
+    studioRuntime[3] = offsetof(TCB_t, ulRunTimeCounter);
+    studioRuntime[4] = (uintptr_t)xIdleTaskHandles[0];
+    studioRuntime[5] = (uint32_t)total;
+    studioRuntime[6] = (uint32_t)(total >> 32);
+    studioRuntime[7] = xTickCount;
+    studioRuntime[0] = 0x31535552u;
+    studioRuntime[1] = 0;
+}
+#endif
+
 #if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
 #if portSTACK_GROWTH != -1 || configRECORD_STACK_HIGH_ADDRESS != 1 || tskSET_NEW_STACKS_TO_KNOWN_VALUE != 1
 #error "Studio stacks require descending filled stacks and configRECORD_STACK_HIGH_ADDRESS."
@@ -90,6 +121,10 @@ void studioRegisterTask(void *task)
             studioStacks[slot + 1] = (uintptr_t)tcb->pxEndOfStack;
             studioStacks[slot + 2] = 0;
 #endif
+#ifdef STUDIO_RUNTIME_HZ
+            studioRuntime[runtimeHeader + i - studioHeader] =
+                lastGeneration == UINT32_MAX ? 0 : ++lastGeneration;
+#endif
             studioTasks[i] = (uintptr_t)task;
             break;
         }
@@ -103,6 +138,9 @@ void studioUnregisterTask(void *task)
     for (unsigned i = studioHeader; i < studioHeader + studioSlots; ++i)
         if (studioTasks[i] == (uintptr_t)task) {
             studioTasks[i] = 0;
+#ifdef STUDIO_RUNTIME_HZ
+            studioRuntime[runtimeHeader + i - studioHeader] = 0;
+#endif
 #if defined(STUDIO_TASK_STACKS) && STUDIO_TASK_STACKS
             unsigned slot = studioStackSlot(i);
             for (unsigned j = 0; j < stackFields; ++j) studioStacks[slot + j] = 0;

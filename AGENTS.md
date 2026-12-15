@@ -207,3 +207,7 @@ StudioTasks.h 与 freertos_tasks_c_additions.h 必须配套。FTM1 目录在任�
 ## v0.11.0 Build 48 · 任务栈
 
 启用 STUDIO_TASK_STACKS、configRECORD_STACK_HIGH_ADDRESS 和 INCLUDE_uxTaskGetStackHighWaterMark 后，FST1 与 FTM1 共用槽号。容量来自创建参数，不能从对齐后的栈顶推算。栈填充值和栈指针偏移由内核提供。示例用 K1 触发有界递归，验收时和 Sensor 采集的内核高水位交叉核对。保留未接入 FST1 的旧固件路径。
+
+## v0.11.0 Build 49 · CPU 运行统计
+
+RUS1 与 FTM1 同槽。仅在内核完成切换记账后读取 64 位 ulRunTimeCounter，以同次 ulTotalRunTime 为分母，空闲任务由 xIdleTaskHandles 标识。保持同一会话、同一频率及任务代次，缺失份额单独展示。示例 SysTick 计时依赖固定时钟和周期中断，K2 低电平切换 Logger 的忙等长度。验收时先跑原有任务与栈回归，再比较 K2 前后相同长度的区间，检查 32 条切入历史回绕后统计仍有效。

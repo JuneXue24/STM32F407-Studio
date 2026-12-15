@@ -11,7 +11,7 @@
 #define configSUPPORT_STATIC_ALLOCATION 1
 #define configKERNEL_PROVIDED_STATIC_MEMORY 1
 #define configUSE_IDLE_HOOK 0
-#define configUSE_TICK_HOOK 0
+#define configUSE_TICK_HOOK 1
 #define configUSE_TIMERS 0
 /* V11.1.0 builds the static timer memory provider even with timers disabled. */
 #define configTIMER_TASK_STACK_DEPTH configMINIMAL_STACK_SIZE
@@ -19,6 +19,16 @@
 #define configKERNEL_INTERRUPT_PRIORITY 0xf0
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 0x50
 #define INCLUDE_vTaskDelay 1
+/* Demo clock only. Other ports supply their own monotonic 64-bit counter. */
+#define STUDIO_RUNTIME_HZ configCPU_CLOCK_HZ
+#define configGENERATE_RUN_TIME_STATS 1
+#define configRUN_TIME_COUNTER_TYPE uint64_t
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() ((void)0)
+#define portGET_RUN_TIME_COUNTER_VALUE() studioDemoClock()
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+uint64_t studioDemoClock(void);
+#endif
 #include "StudioTrace.h"
 
 /* Optional live task directory, independent of the FRT1 switch recorder. */
