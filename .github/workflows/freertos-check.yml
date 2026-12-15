@@ -32,7 +32,7 @@ jobs:
               .executableTarget(name: "LabCheck", dependencies: ["LabCore"])
           ])
           SWIFT
-          swift test --filter RTOSTests
+          swift test --filter 'RTOSTests|IdleCaptureTests'
       - name: Run the bundled ELF with Renode 1.17.1
         run: |
           set -euo pipefail
@@ -44,7 +44,6 @@ jobs:
           trap 'hdiutil detach "$mount"' EXIT
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
       - name: Type-check the workspace without producing a Mac app
-        if: success() || failure()
         run: |
           cd "$RUNNER_TEMP/lab"
           swiftc -typecheck -parse-as-library -I .build/debug/Modules -module-name VirtualLab \

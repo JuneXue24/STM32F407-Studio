@@ -190,3 +190,7 @@ W25Q64 使用 Renode 虚拟时钟完成写入和擦除，记录拒绝原因。no
 ## v0.11.0 Build 46 · 开发中
 
 [内核固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49494217726) 已通过。V11.1.0 静态分配需要声明定时器任务栈深度，即使关闭定时器服务。ELF 摘要为 `6e10906563635d7321b6a13d809a7fe18ac9f52f711d53ddbf1dd535c6ceaf2f`。新增任务切入时间轴、选中事件、Tick 与任务数、暂停采集和 CSV。普通固件可按保留的符号显示内核字段。
+
+### Build 46 · 独立回归
+
+独立检查会在临时目录内装配 LabCore、LabCheck 和单元测试，执行 --freertos，并对窗口做静态类型检查。应用打包仍使用 xcode-27。首次检查暴露旧版编译器对 IDLE 帧导出的长表达式推断超时，拆分后同时运行 IdleCaptureTests，核对字段顺序与空值。

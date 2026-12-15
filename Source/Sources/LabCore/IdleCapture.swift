@@ -51,11 +51,14 @@ public extension SerialDMAState {
     func idleCSV(matching filter: IdleFilter = .all) -> String {
         var result = "sequence,uart,controller,stream,idle_ns,last_byte_ns,delay_ns,ndtr,idle_ie,bytes,captured_bytes,rejected_requests,overwritten_total,rtu_crc,received_crc,calculated_crc,hex\r\n"
         for frame in idleFrames(matching: filter).reversed() {
-            var row = [String(frame.id), String(uart), String(stream.controller), String(frame.stream),
-                       String(frame.time), frame.lastByteTime.map { String($0) } ?? "",
-                       frame.observationDelay.map { String($0) } ?? "", String(frame.remaining),
-                       frame.interruptEnabled ? "1" : "0", String(frame.count), String(frame.bytes.count),
-                       frame.rejectedRequests.map { String($0) } ?? "", String(overwrittenFrames)]
+            var row: [String] = [String(frame.id), String(uart), String(stream.controller),
+                                 String(frame.stream), String(frame.time)]
+            row.append(frame.lastByteTime.map { String($0) } ?? "")
+            row.append(frame.observationDelay.map { String($0) } ?? "")
+            row += [String(frame.remaining), frame.interruptEnabled ? "1" : "0",
+                    String(frame.count), String(frame.bytes.count)]
+            row.append(frame.rejectedRequests.map { String($0) } ?? "")
+            row.append(String(overwrittenFrames))
             row += frame.crc.columns
             row.append(SerialBytes.hex(frame.bytes))
             result += row.joined(separator: ",") + "\r\n"
