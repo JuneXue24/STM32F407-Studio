@@ -5,15 +5,15 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     // A RunFor boundary may halt inside the switch-in hook. Only this test
     // opts into advancing time, and only for that specific transient condition.
-    func capture() throws -> RTOSSnapshot {
+    func capture(stacks: Bool = false) throws -> RTOSSnapshot {
         for _ in 0..<3 {
-            do { return try lab.rtosSnapshot() }
+            do { return try lab.rtosSnapshot(includeStacks: stacks) }
             catch RTOSCaptureError.switching {
                 print("FreeRTOS 切换中，验收程序显式推进 1 ms 后重试")
                 try lab.advance(milliseconds: 1)
             }
         }
-        return try lab.rtosSnapshot()
+        return try lab.rtosSnapshot(includeStacks: stacks)
     }
     let cold = try lab.rtosSnapshot()
     try check(cold.events.isEmpty && cold.current == nil, "FreeRTOS 启动前没有虚构的任务")
@@ -56,8 +56,29 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let before = try table(first)
     try check(before.tasks.first(where: { $0.state == .running })?.tcb == first.current,
               "当前任务、TCB 与时间轴对应")
+    let watermark = try lab.symbol("studioBeaconWatermark")
+    func measure(_ capture: RTOSSnapshot, depth: UInt32) throws -> RTOSStack {
+        guard let report = capture.stacks, let row = report.rows.first(where: { $0.task.name == "Beacon" }) else {
+            throw LabFailure(capture.stackError ?? "Beacon 栈记录缺失。")
+        }
+        let native = try lab.readRAMWord(watermark)
+        print("STACK depth=\(depth) peak=\(row.peak) freeWords=\(row.freeWords) FreeRTOS=\(native) delta=\(row.pointerUsed ?? -1)")
+        try check(report.depth == depth && row.freeWords == Int(native) && row.freeWords > 0,
+                  "递归 \(depth) 层与 uxTaskGetStackHighWaterMark 一致")
+        return row
+    }
+    let baseline = try capture(stacks: true)
+    guard let report = baseline.stacks else { throw LabFailure(baseline.stackError ?? "没有 FST1") }
+    try check(report.rows.count == 4 && report.missing == 0 &&
+              report.rows.allSatisfy { $0.capacity == 1024 && $0.initialTop <= $0.lastByte && $0.freeWords > 0 },
+              "四个任务均登记 256 字，分配长度包含栈顶对齐空间")
+    try check(report.csv(threshold: 25).components(separatedBy: "\r\n").count == 6, "任务栈独立 CSV")
+    let initial = try measure(baseline, depth: 0)
     try lab.pulse(Board.keys[0], milliseconds: 8)
-    let awake = try table(capture())
+    let firstStack = try capture(stacks: true)
+    let awake = try table(firstStack)
+    var prior = try measure(firstStack, depth: 1)
+    try check(prior.peak > initial.peak, "局部数组写入使历史栈水位变化")
     let beacon = awake.tasks.first { $0.name == "Beacon" }
     try check(beacon?.state == .blocked && (beacon?.remaining ?? 0) > 0 &&
               (beacon?.remaining ?? 51) <= 50, "K1 恢复 Beacon 后进入限时阻塞")
@@ -67,6 +88,19 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try check(parked.tasks.first(where: { $0.name == "Beacon" })?.state == .suspended,
               "Beacon 延时结束后重新挂起")
     try check(try lab.snapshot().leds[2] == false, "Beacon 重新挂起时 LED3 熄灭")
+    for depth: UInt32 in [3,5,7] {
+        try lab.pulse(Board.keys[0], milliseconds: 8)
+        let active = try measure(capture(stacks: true), depth: depth)
+        try check(active.peak >= prior.peak + 160 && active.task.state == .blocked,
+                  "新增两层递归保留两个 80 B 数组")
+        try lab.advance(milliseconds: 50)
+        let returned = try measure(capture(stacks: true), depth: depth)
+        try check(returned.task.state == .suspended && returned.freeWords <= active.freeWords &&
+                  (returned.pointerUsed ?? Int.max) < (active.pointerUsed ?? 0),
+                  "递归返回后保存的 SP 回升，历史峰值保留")
+        prior = active
+    }
+    try check(prior.warning(threshold: 30) != nil, "30% 余量阈值触发提醒")
     try lab.advance(milliseconds: 130)
     let next = try capture()
     let latest = try table(next)

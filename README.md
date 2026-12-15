@@ -10,7 +10,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 
 **[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
-> **v0.11.0 开发预览 · Build 47**　[FreeRTOS 任务抢占与延时](使用说明.md#freertos)已加入本分支。上方正式下载仍为 v0.10.5。体验预览版请使用本分支的 [Actions 构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Afeature%2Fv0.11.0-freertos) 或[从源码构建](#build)。
+> **v0.11.0 开发预览 · Build 48**　打开 [FreeRTOS 任务抢占与延时](使用说明.md#freertos)，按 K1 观察 [Beacon 的任务栈与高水位](使用说明.md#rtos-stacks)。上方正式下载仍为 v0.10.5。体验预览版请使用本分支的 [Actions 构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Afeature%2Fv0.11.0-freertos) 或[从源码构建](#build)。
 
 ![随软件提供的 XYD 开发板模型，依次为正面、立体和背面](docs/board-views.png)
 

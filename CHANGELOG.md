@@ -6,7 +6,9 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 48](https://github.com/JuneXue24/STM32F407-Studio/commit/5ee69a4f1ae268a1ecdbe2f500ca1852c10689f9)　新增 [FreeRTOS 任务栈](使用说明.md#rtos-stacks)。对照分配量、SP 与历史最小余量，按阈值提醒并导出 CSV。按 K1 逐轮观察 1、3、5、7 层递归。
 - [Build 47](https://github.com/JuneXue24/STM32F407-Studio/commit/cd0ae3c7a57dd9f4cf42762e1fba1339e7c35ed5)　新增 [FreeRTOS 任务管理器](使用说明.md#rtos-tasks)。按状态筛选、按名称或 TCB 搜索，查看到期 Tick，跳转至最近一次切入，导出任务快照。按 K1 可恢复 Beacon 并观察 LED3。
+  - [任务窗口与回归](https://github.com/JuneXue24/STM32F407-Studio/commit/152a5ed02238816f29a22670c83f2bbd369b50d2)　连接暂停快照、任务管理器与时间轴，验证按键、状态与历史记录回绕。
 - [Build 46](https://github.com/JuneXue24/STM32F407-Studio/commit/b666ddd7eb554277b20cd24fa2663dd8f8fbdc6a)　增加 [FreeRTOS 调度窗口](使用说明.md#freertos)、暂停快照、按任务分行的 Tick 时间轴与 CSV。普通单核固件按符号提供基本字段。
   - [实验固件](https://github.com/JuneXue24/STM32F407-Studio/commit/c787c1b21121c84a3468d2f323495fe2b7640a96)　固定 FreeRTOS-Kernel V11.1.0，新增两个 LED 任务和 32 条切入记录。
   - [编译修复](https://github.com/JuneXue24/STM32F407-Studio/commit/02679255a95e4a2c6bb380785e5177329255a0bf)　补上内核静态内存提供函数需要的栈深度定义。

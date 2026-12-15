@@ -277,6 +277,21 @@ public final class LabSession {
         return try readWords([address])[0]
     }
 
+    /// Reuse the session-private binary capture. Never read registers or cross RAM banks.
+    func pausedRAM(_ ram: UInt32, count: Int) throws -> Data {
+        guard !running, FlashComparison.validBuffer(ram, count: count) else {
+            throw LabFailure("需要暂停仿真并指定完整的 SRAM 或 CCM 区间。")
+        }
+        let file = directory.appendingPathComponent("trace.ram")
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        defer { try? FileManager.default.removeItem(at: file) }
+        let size = try tagged("sysbus.trace CaptureRAM \(hex(ram)) \(count)", "RAM_")
+        guard Int(size) == count else { throw LabFailure("读取 RAM 失败。") }
+        let buffer = try Data(contentsOf: file)
+        guard buffer.count == count else { throw LabFailure("RAM 快照不完整。") }
+        return buffer
+    }
+
     func readWords(_ addresses: [UInt32]) throws -> [UInt32] {
         // Short lines avoid AntShell wrapping commands and keep diagnostics readable.
         try addresses.chunks(of: 4).flatMap { batch in

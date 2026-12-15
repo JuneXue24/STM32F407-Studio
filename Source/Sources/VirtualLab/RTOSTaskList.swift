@@ -3,6 +3,7 @@ import SwiftUI
 
 enum RTOSPage: String, CaseIterable {
     case tasks = "任务管理器"
+    case stacks = "任务栈"
     case timeline = "切换时间轴"
 }
 

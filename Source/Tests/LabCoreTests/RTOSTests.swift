@@ -20,6 +20,7 @@ final class RTOSTests: XCTestCase {
         XCTAssertNotNil(kernel.count)
         XCTAssertNotNil(kernel.trace)
         XCTAssertNotNil(kernel.directory)
+        XCTAssertNotNil(kernel.stacks)
         XCTAssertNotNil(kernel.running)
         XCTAssertFalse(DebugWatch.symbols(elf).contains { ["xTickCount", "studioRTOS"].contains($0.name) })
     }
@@ -155,5 +156,96 @@ extension RTOSTests {
         let old = try capture(header(1) + row(1))
         XCTAssertNil(old.table)
         XCTAssertEqual(old.events.count, 1)
+    }
+}
+
+extension RTOSTests {
+    private var stackMetadata: [UInt32] {
+        [0x31545346, 0xA5, 4, 0, 8, 0x20002000, 0x20002038, 16] +
+            Array(repeating: UInt32(0), count: 45)
+    }
+
+    private func stackReport(filled: Int, sp: UInt32 = 0x20002020, running: Bool = false,
+                             short: Bool = false) throws -> RTOSStackReport {
+        let layout = try RTOSStackLayout(stackMetadata, directory: directory)
+        let table = RTOSTaskTable(tasks: [try task(0x20000114, current: running)], tick: 8, kernelCount: 1)
+        return try layout.capture(table, cpuSP: sp, depth: nil, readWord: { address in
+            XCTAssertFalse(running)
+            XCTAssertEqual(address, self.pointer)
+            return sp
+        }) { address, count in
+            XCTAssertEqual(address, 0x20002000)
+            XCTAssertEqual(count, 64)
+            if short { return Data() }
+            return Data(repeating: 0xA5, count: filled) + Data(repeating: 0, count: count-filled)
+        }
+    }
+
+    func testStackAllocationAlignmentAndWatermark() throws {
+        let report = try stackReport(filled: 19)
+        let row = try XCTUnwrap(report.rows.first)
+        XCTAssertEqual(row.freeWords, 4)
+        XCTAssertEqual(row.freeBytes, 16)
+        XCTAssertEqual(row.lastByte, 0x2000203f)
+        XCTAssertEqual(row.initialTop, 0x20002038)
+        XCTAssertEqual(row.peak, 48)
+        XCTAssertEqual(row.peakPercent, 75)
+        XCTAssertEqual(row.pointerUsed, 24)
+        XCTAssertNotNil(row.warning(threshold: 25))
+        XCTAssertNil(row.warning(threshold: 20))
+        XCTAssertTrue(report.csv(threshold: 25).contains(",24,4,16,48,75.00,25,"))
+    }
+
+    func testStackAllFilledAndExhausted() throws {
+        XCTAssertEqual(try stackReport(filled: 64).rows.first?.peak, 0)
+        let row = try XCTUnwrap(stackReport(filled: 0).rows.first)
+        XCTAssertEqual(row.peak, 64)
+        XCTAssertNotNil(row.warning(threshold: 10))
+        XCTAssertThrowsError(try stackReport(filled: 8, short: true))
+    }
+
+    func testStackPointerSourcesAndBounds() throws {
+        let interrupt = try XCTUnwrap(stackReport(filled: 32, sp: 0x2001fff0, running: true).rows.first)
+        XCTAssertNil(interrupt.pointer)
+        XCTAssertNil(interrupt.pointerUsed)
+        let taskSP = try XCTUnwrap(stackReport(filled: 32, running: true).rows.first)
+        XCTAssertEqual(taskSP.pointer, 0x20002020)
+        let corrupt = try XCTUnwrap(stackReport(filled: 32, sp: 0x10000000).rows.first)
+        XCTAssertNil(corrupt.pointerUsed)
+        XCTAssertNotNil(corrupt.warning(threshold: 25))
+        let near = try XCTUnwrap(stackReport(filled: 32, sp: 0x20002004).rows.first)
+        XCTAssertNotNil(near.warning(threshold: 10))
+    }
+
+    func testStackMetadataRejection() throws {
+        let invalid: [(Int,UInt32)] = [(0,0),(1,256),(2,2),(3,1),(3,64),(4,0),(5,0x40000000),
+                                      (5,0x2001fff0),(6,0x2000203c),(7,.max),(8,0x20001004)]
+        for (index,value) in invalid {
+            var words = stackMetadata
+            words[index] = value
+            XCTAssertThrowsError(try RTOSStackLayout(words, directory: directory))
+        }
+        var bad = stackMetadata
+        bad[5] = pointer
+        bad[6] = pointer + 56
+        XCTAssertThrowsError(try RTOSStackLayout(bad, directory: directory))
+        var duplicated = directory
+        duplicated[21] = pointer + 128
+        bad = stackMetadata
+        bad[8] = bad[5]; bad[9] = bad[6]; bad[10] = bad[7]
+        XCTAssertThrowsError(try RTOSStackLayout(bad, directory: duplicated))
+    }
+
+    func testStackPendingDepthAndLegacyBuild() throws {
+        var pending = stackMetadata
+        pending[7] = 0
+        let layout = try RTOSStackLayout(pending, directory: directory)
+        let table = RTOSTaskTable(tasks: [try task(0x20000114)], tick: 0, kernelCount: 1)
+        let report = try layout.capture(table, cpuSP: 0, depth: nil,
+            readWord: { _ in XCTFail(); return 0 }, readData: { _,_ in XCTFail(); return Data() })
+        XCTAssertTrue(report.rows.isEmpty)
+        XCTAssertEqual(report.missing, 1)
+        let old = try RTOSSymbols([DebugWatch(name: "pxCurrentTCB", address: pointer)])
+        XCTAssertNil(old.stacks)
     }
 }

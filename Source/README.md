@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 47 · 开发预览
+# STM32F407 Studio 0.11.0 Build 48 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -128,3 +128,19 @@ swift test -c release --filter RTOSTests
 FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任务控制块大小、名称和状态字段偏移、通知范围及内核列表地址。后 16 个字登记当前任务指针。布局由编译器生成，创建与删除时更新。窗口只在暂停后读取已验证的 RAM 范围。状态判断参考 FreeRTOS-Kernel V11.1.0 的 eTaskGetState，区分挂起与无限期等待。
 
 支持单核、32 位目标，TCB 最多 4096 B、任务名称最多 256 B、通知槽最多 64 个、优先级最多 256 级。任务目录不改变旧的 FRT1 记录布局。详见 [RTOSTasks.swift](Sources/LabCore/RTOSTasks.swift) 与[操作步骤](../使用说明.md#rtos-tasks)。
+
+<a id="studio-stacks"></a>
+
+## Build 48 · 任务栈记录
+
+在上面的任务目录基础上，参照 [FreeRTOSConfig.h](Firmware/FreeRTOS/FreeRTOSConfig.h) 在包含 StudioTasks.h 前启用以下配置，保留 studioTasks 和 studioStacks 符号，完整重编内核和应用。未接入栈记录的固件仍可使用原有功能。
+
+```c
+#define STUDIO_TASK_STACKS 1
+#define configRECORD_STACK_HIGH_ADDRESS 1
+#define INCLUDE_uxTaskGetStackHighWaterMark 1
+```
+
+本次验证针对单核 FreeRTOS-Kernel V11.1.0 和向低地址增长的 32 位 Cortex-M 栈。创建返回钩子依赖该版本 xTaskCreateStatic 和 xTaskCreate 的局部变量。移植时先检查已有钩子和内核源码。FST1 另占 212 B RAM，5 个头字段记录标识、填充值、字宽、pxTopOfStack 偏移和对齐字节数，随后 16 组按 FTM1 槽号记录低地址、对齐后的初始栈顶和创建时的字数。若创建函数尚未返回或创建路径没有登记长度，窗口将该项列为缺失。
+
+[读取逻辑](Sources/LabCore/RTOSStacks.swift) 在暂停并打开任务栈页时校验地址、长度、对齐和区域重叠，再读取栈内容。示例由 Sensor 周期采集 Beacon 的 uxTaskGetStackHighWaterMark，验收程序在稳定时段独立核对。填充值扫描可能低估未写入的空间。详见[任务栈实验](../使用说明.md#rtos-stacks)。

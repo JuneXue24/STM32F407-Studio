@@ -203,13 +203,7 @@ public extension LabSession {
               FlashComparison.validBuffer(ram, count: count) else {
             throw LabFailure("请检查 Flash、RAM 的起始地址和长度。")
         }
-        let file = directory.appendingPathComponent("trace.ram")
-        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
-        defer { try? FileManager.default.removeItem(at: file) }
-        let size = try tagged("sysbus.trace CaptureRAM \(hex(ram)) \(count)", "RAM_")
-        guard Int(size) == count else { throw LabFailure("读取 RAM 失败。") }
-        let buffer = try Data(contentsOf: file)
-        guard buffer.count == count else { throw LabFailure("RAM 快照不完整。") }
+        let buffer = try pausedRAM(ram, count: count)
         let snapshot = try storageSnapshot(.nor)
         return (snapshot, try FlashComparison(image: snapshot.bytes, address: flash, file: buffer, ramBase: ram, serial: serial))
     }

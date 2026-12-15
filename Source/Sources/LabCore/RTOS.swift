@@ -14,13 +14,16 @@ struct RTOSSymbols {
     static let capacity = 32
     static let sizes = ["pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
-                        "studioRTOS": (4 + capacity * recordWords) * 4]
+                        "studioRTOS": (4 + capacity * recordWords) * 4,
+                        "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4]
     let current: UInt32
     let tick: UInt32?
     let count: UInt32?
     let running: UInt32?
     let trace: UInt32?
     let directory: UInt32?
+    let stacks: UInt32?
+    let depth: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
         func unique(_ name: String) throws -> UInt32? {
@@ -37,6 +40,8 @@ struct RTOSSymbols {
         running = try unique("xSchedulerRunning")
         trace = try unique("studioRTOS")
         directory = try unique("studioTasks")
+        stacks = try? unique("studioStacks")
+        depth = try? unique("studioBeaconDepth")
     }
 }
 
@@ -59,6 +64,8 @@ public struct RTOSSnapshot: Sendable {
     public let events: [RTOSSwitch]
     public private(set) var table: RTOSTaskTable?
     public private(set) var tableError: String?
+    public fileprivate(set) var stacks: RTOSStackReport?
+    public fileprivate(set) var stackError: String?
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
 
@@ -150,7 +157,7 @@ public struct RTOSSnapshot: Sendable {
 }
 
 public extension LabSession {
-    func rtosSnapshot() throws -> RTOSSnapshot {
+    func rtosSnapshot(includeStacks: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -174,6 +181,17 @@ public extension LabSession {
         if let address = map.directory, result.current != nil {
             let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
             try result.attachDirectory(words, read: readWords)
+            if includeStacks, let stackBase = map.stacks, let table = result.table {
+                do {
+                    let metadata = try readWords((0..<RTOSStackLayout.wordCount).map { stackBase + UInt32($0 * 4) })
+                    let layout = try RTOSStackLayout(metadata, directory: words)
+                    let sp = try valuesFor("sysbus.cpu GetRegister 13", count: 1)[0]
+                    result.stacks = try layout.capture(table, cpuSP: sp, depth: try value(map.depth),
+                        readWord: readRAMWord, readData: pausedRAM)
+                } catch {
+                    result.stackError = error.localizedDescription
+                }
+            }
         }
         return result
     }

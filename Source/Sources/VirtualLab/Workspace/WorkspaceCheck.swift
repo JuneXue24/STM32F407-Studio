@@ -152,6 +152,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                                 search: .constant(""), locate: { _ in })
     check(ImageRenderer(content: taskList.frame(width: 810, height: 368)).cgImage != nil,
           "FreeRTOS 四种状态任务表")
+    let stackView = RTOSStackView(report: .renderingFixture, demo: true,
+                                  threshold: .constant(25), selected: .constant(nil))
+    check(ImageRenderer(content: stackView.frame(width: 960, height: 530)).cgImage != nil,
+          "FreeRTOS 任务栈、低余量提醒和地址区间")
     print("UI_CHECK_OK")
     exit(0)
 }

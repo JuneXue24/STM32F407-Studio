@@ -10,13 +10,15 @@ struct RTOSWindow: View {
     @State private var refresh = 0
     @State private var selection: UInt32?
     @State private var page: RTOSPage = .tasks
+    @State private var stackSelection: UInt32?
+    @State private var threshold = 25
     @State private var filter: RTOSTaskState?
     @State private var query = ""
     @State private var demo = false
     @State private var exportError: String?
 
     private var request: String {
-        "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)"
+        "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)/\(page == .stacks)"
     }
 
     var body: some View {
@@ -29,7 +31,8 @@ struct RTOSWindow: View {
                           systemImage: "clock.badge.exclamationmark")
                         .foregroundStyle(.orange).font(.callout)
                 }
-                RTOSOverview(sample: sample, selection: $selection, page: $page, filter: $filter, query: $query)
+                RTOSOverview(sample: sample, selection: $selection, page: $page, filter: $filter, query: $query,
+                             stackSelection: $stackSelection, threshold: $threshold, demo: demo)
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
                     description: Text(model.errorText ?? "打开抢占实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
@@ -47,6 +50,7 @@ struct RTOSWindow: View {
         .task(id: model.firmware?.sha256) {
             demo = model.matchesExample(.rtos)
             page = demo ? .tasks : .timeline
+            stackSelection = nil
             query = ""
             filter = nil
         }
@@ -57,8 +61,9 @@ struct RTOSWindow: View {
             guard model.available else { previous = nil; return }
             guard !model.busy, !model.isRunning else { return }
             do {
+                let includeStacks = page == .stacks
                 let next = try await model.worker.run(priority: .normal) { session in
-                    try session?.rtosSnapshot()
+                    try session?.rtosSnapshot(includeStacks: includeStacks)
                 }
                 guard !Task.isCancelled else { return }
                 if let next {
@@ -68,7 +73,9 @@ struct RTOSWindow: View {
             } catch let error as RTOSCaptureError {
                 guard !Task.isCancelled else { return }
                 notice = error.localizedDescription
-                if previous?.events.isEmpty == false { sample = previous }
+                if page == .stacks ? previous?.stacks != nil : previous?.events.isEmpty == false {
+                    sample = previous
+                }
             } catch {
                 if !Task.isCancelled { notice = error.localizedDescription }
             }
@@ -101,22 +108,42 @@ struct RTOSWindow: View {
                     }
                     Button("运行") { model.run() }
                     Button("刷新") { refresh += 1 }
-                    Button(page == .tasks ? "导出任务…" : "导出切换…") { if let sample { save(sample) } }
-                        .disabled(!notice.isEmpty || (page == .tasks
-                            ? sample?.table?.tasks.isEmpty != false : sample?.events.isEmpty != false))
-                        .help(page == .tasks ? "导出本次快照全部任务，包含被筛选隐藏的行" : "导出保留的切入记录")
+                    Button(exportTitle) { if let sample { save(sample) } }
+                        .disabled(!notice.isEmpty || !canExport)
+                        .help("导出此页完整快照，包含被筛选隐藏的行")
                 }
                 Button("停止") { model.stop() }
             }
         }.disabled(model.busy)
     }
 
+    private var exportTitle: String {
+        switch page {
+        case .tasks: return "导出任务…"
+        case .stacks: return "导出栈…"
+        case .timeline: return "导出切换…"
+        }
+    }
+
+    private var canExport: Bool {
+        switch page {
+        case .tasks: return sample?.table?.tasks.isEmpty == false
+        case .stacks: return sample?.stacks?.rows.isEmpty == false
+        case .timeline: return sample?.events.isEmpty == false
+        }
+    }
+
     private func save(_ snapshot: RTOSSnapshot) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        let csv = page == .tasks ? snapshot.table?.csv() : snapshot.csv()
+        let csv: String?
+        let kind: String
+        switch page {
+        case .tasks: csv = snapshot.table?.csv(); kind = "tasks"
+        case .stacks: csv = snapshot.stacks?.csv(threshold: threshold); kind = "stacks"
+        case .timeline: csv = snapshot.csv(); kind = "switches"
+        }
         guard let csv else { return }
-        let kind = page == .tasks ? "tasks" : "switches"
         panel.nameFieldStringValue = "FreeRTOS-\(kind)-\(snapshot.tick ?? 0).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try csv.write(to: url, atomically: true, encoding: .utf8) }
@@ -130,6 +157,9 @@ private struct RTOSOverview: View {
     @Binding var page: RTOSPage
     @Binding var filter: RTOSTaskState?
     @Binding var query: String
+    @Binding var stackSelection: UInt32?
+    @Binding var threshold: Int
+    let demo: Bool
 
     private var tasks: [RTOSSwitch] {
         var seen = Set<UInt32>()
@@ -162,9 +192,9 @@ private struct RTOSOverview: View {
                     ForEach(RTOSPage.allCases, id: \.self) { item in
                         Text(item.rawValue).tag(item)
                     }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 254)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 345)
                 Spacer()
-                Text(page == .tasks ? "暂停快照 · 按优先级降序" : "切入记录 · 最新在上")
+                Text(page == .timeline ? "切入记录 · 最新在上" : "暂停快照 · 按优先级降序")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if page == .tasks {
@@ -179,6 +209,15 @@ private struct RTOSOverview: View {
                         systemImage: "list.bullet.rectangle",
                         description: Text(sample.tableError ?? (waiting ? "载入后点击「推进 25 ms」。"
                             : "请在内核中接入 StudioTasks。旧固件仍可切换到时间轴查看已有记录。")))
+                }
+            } else if page == .stacks {
+                if let report = sample.stacks, !report.rows.isEmpty {
+                    RTOSStackView(report: report, demo: demo, threshold: $threshold, selected: $stackSelection)
+                } else {
+                    let waiting = sample.running == false || sample.total == 0
+                    ContentUnavailableView(waiting ? "等待调度器启动" : "栈信息不可用", systemImage: "square.stack.3d.up",
+                        description: Text(sample.stackError ?? sample.tableError ?? (waiting ? "请推进 25 ms。"
+                            : "请新建 Build 48 示例，或重新编译接入 StudioTasks 和栈记录的固件。")))
                 }
             } else if sample.events.isEmpty {
                 ContentUnavailableView(sample.total == nil ? "仅有内核符号快照" : "等待首次调度",
