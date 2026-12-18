@@ -80,6 +80,8 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
+    public fileprivate(set) var syncReport: RTOSSyncReport?
+    public fileprivate(set) var syncError: String?
     public fileprivate(set) var automatic = false
     public fileprivate(set) var pointers: [RTOSStackPointer] = []
     public fileprivate(set) var probe: RTOSProbe?
@@ -176,7 +178,7 @@ public struct RTOSSnapshot: Sendable {
 
 public extension LabSession {
     func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false,
-                      includeQueues: Bool = false) throws -> RTOSSnapshot {
+                      includeQueues: Bool = false, includeSync: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -255,6 +257,11 @@ public extension LabSession {
                     result.stackError = error.localizedDescription
                 }
             }
+        }
+        if includeSync, let table = result.table {
+            do {
+                result.syncReport = try rtosDebug.get().synchronization(table, bytes: pausedRAM)
+            } catch { result.syncError = error.localizedDescription }
         }
         return result
     }

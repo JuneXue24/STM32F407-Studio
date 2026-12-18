@@ -535,3 +535,36 @@ extension RTOSTests {
         XCTAssertEqual(RTOSProbe(samples: data.samples, idle: pointer, tick: 42).busy, 0.5)
     }
 }
+
+extension RTOSTests {
+    private func syncImage() throws -> RTOSDebugInfo {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        return try RTOSDebugInfo(Firmware(url: root.appendingPathComponent("Firmware/sync-demo.elf")))
+    }
+
+    func testSyncFieldsAndWaitFlags() throws {
+        let info = try syncImage()
+        XCTAssertEqual(info.semaphoreHandles, ["startHigh","releaseLow","busLock","tokens"])
+        XCTAssertEqual(info.eventHandles, ["inputs"])
+        let task = RTOSTaskTable.renderingFixture.tasks[0]
+        let w = RTOSSyncReport.Wait(task: task, flags: 0x85000044)
+        XCTAssertTrue(w.clear && w.all)
+        XCTAssertEqual(w.mask, 0x44)
+        let any = RTOSSyncReport.Wait(task: task, flags: 0x80000080)
+        XCTAssertFalse(any.clear || any.all)
+        XCTAssertEqual(any.mask, 128)
+    }
+
+    func testSyncRejectsPeripheralHandlesAndShortReads() throws {
+        let info = try syncImage()
+        let table = RTOSTaskTable.renderingFixture
+        let r = try info.synchronization(table) { address,size in
+            XCTAssertLessThan(address,0x40000000)
+            return size == 4 ? Data([0,0,0,0x40]) : Data(repeating: 0,count: size)
+        }
+        XCTAssertTrue(r.objects.isEmpty)
+        XCTAssertEqual(r.warnings.count,5)
+        XCTAssertThrowsError(try info.synchronization(table) { _,_ in Data() })
+    }
+}

@@ -269,3 +269,50 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               busy > 0 && busy < 1 && after.events.isEmpty && after.total == nil,
               "20 ms 采样覆盖应用任务与空闲任务，不混入内核事件")
 }
+
+func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    func sample(_ key: Int? = nil) throws -> RTOSSyncReport {
+        if let key { try lab.pulse(Board.keys[key-1], milliseconds: 8) }
+        for _ in 0..<5 {
+            do {
+                let s = try lab.rtosSnapshot(includeSync: true)
+                guard let r = s.syncReport else { throw LabFailure(s.syncError ?? s.tableError ?? "缺少同步信息") }
+                print("SYNC",r.csv(),r.warnings)
+                if r.warnings.isEmpty { return r }
+            } catch RTOSCaptureError.switching {}
+            try lab.advance(milliseconds: 1)
+        }
+        throw LabFailure("同步信息持续不可读")
+    }
+    func object(_ r: RTOSSyncReport, _ name: String) throws -> RTOSSyncReport.Object {
+        guard let o = r.objects.first(where: { $0.name == name }) else { throw LabFailure("未找到 \(name)") }
+        return o
+    }
+    func low(_ r: RTOSSyncReport) -> RTOSSyncReport.Notification? {
+        r.notifications.first(where: { $0.task.name == "Low" })
+    }
+    try lab.advance(milliseconds: 25)
+    let initial = try sample()
+    let lock = try object(initial,"busLock"), gate = try object(initial,"startHigh")
+    try check(lock.holder?.name == "Low" && lock.basePriority == 1 && !lock.inherited &&
+              gate.kind == "二值信号量" && gate.waits.first?.task.name == "High", "Low 持锁，High 等待二值信号量")
+    let competing = try object(sample(1),"busLock")
+    try check(competing.inherited && competing.holder?.priority == 4 &&
+              competing.waits.first?.task.name == "High", "K1 争锁，Low 从 1 继承到 4")
+    let partial = try object(sample(3),"inputs")
+    let w = partial.waits.first
+    try check(partial.value == 4 && w?.task.name == "Events" && w?.mask == 0x44 &&
+              w?.all == true && w?.clear == true, "K3 单独置位，Events 仍等待全部位并请求清位")
+    let complete = try sample(4)
+    try check(try object(complete,"inputs").value == 0 && object(complete,"tokens").value == 1 &&
+              low(complete)?.value == 1 && low(complete)?.state == "已收到", "K4 满足条件，清位并累积通知")
+    for _ in 0..<3 { try lab.pulse(Board.keys[2],milliseconds: 8); try lab.pulse(Board.keys[3],milliseconds: 8) }
+    let full = try sample()
+    try check(try object(full,"tokens").value == 3 && low(full)?.value == 3, "计数达到上限后不再增加通知")
+    let released = try sample(2)
+    try check(try object(released,"busLock").holder == nil && low(released)?.task.priority == 1 &&
+              low(released)?.value == 0 && object(released,"tokens").value == 0, "K2 释放，恢复优先级并清空通知和计数")
+    try lab.advance(milliseconds: 120)
+    try check(try object(sample(),"busLock").holder?.name == "Low", "Low 再次持锁，可重复实验")
+}

@@ -58,6 +58,7 @@ jobs:
           "$helper" --self-test Source/Firmware/board-fixture.elf
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/freertos-demo.elf" --freertos
           "$helper" "$renode" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
+          "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/sync-demo.elf" --sync-rtos
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/flow-demo.elf" --flow
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/idle-demo.elf" --idle
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/rates-demo.elf" --rates

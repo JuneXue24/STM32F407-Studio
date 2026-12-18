@@ -19,6 +19,8 @@ struct RTOSDebugInfo {
     private var records: [String:Record] = [:]
     private var conflicts = Set<String>()
     private(set) var handles = Set<String>()
+    private(set) var semaphoreHandles = Set<String>()
+    private(set) var eventHandles = Set<String>()
 
     func object(_ name: String) -> Object? {
         guard let found = symbols[name], found.count == 1 else { return nil }
@@ -196,7 +198,17 @@ struct RTOSDebugInfo {
             if d.tag == 0x13 && d.size > 0 && d.size <= 4096 { layouts[key] = Record(size: d.size) }
         }
         for d in dies.values {
-            if d.tag == 0x34, dies[d.type]?.name == "QueueHandle_t" { handles.insert(d.name) }
+            if d.tag == 0x34, !d.name.isEmpty, object(d.name)?.size == 4 {
+                var index = d.type
+                for _ in 0..<8 {
+                    guard let type = dies[index] else { break }
+                    if type.name == "QueueHandle_t" { handles.insert(d.name); break }
+                    if type.name == "SemaphoreHandle_t" { semaphoreHandles.insert(d.name); break }
+                    if type.name == "EventGroupHandle_t" { eventHandles.insert(d.name); break }
+                    guard [0x16, 0x26, 0x35].contains(type.tag) else { break }
+                    index = type.type
+                }
+            }
             guard d.tag == 13, let loc = d.location, loc < 4096, layouts[d.parent] != nil else { continue }
             layouts[d.parent]?.offsets[d.name] = loc
             layouts[d.parent]?.lengths[d.name] = arrays[d.type]
