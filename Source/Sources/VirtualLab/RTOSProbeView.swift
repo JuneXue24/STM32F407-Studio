@@ -93,3 +93,53 @@ struct RTOSPointerView: View {
         }
     }
 }
+
+struct RTOSAddressView: View {
+    let report: RTOSAddresses
+    let reason: String?
+    let sample: () -> Void
+    let timeline: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading,spacing: 12) {
+            HStack {
+                Label("任务地址",systemImage: "list.number").font(.headline)
+                if report.sampleCount > 0 {
+                    Text("上次采样 · 结束 Tick \(report.sampleTick.map { String($0) } ?? "未知") · \(report.observed) 个地址")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("查看时间轴",action: timeline)
+                Button("采样 20 ms",action: sample).buttonStyle(.borderedProminent)
+            }
+            Text("当前地址来自暂停快照。采样会推进 20 ms，每 250 µs 读一次当前任务。短任务或一直阻塞的任务可能不会出现。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false,vertical: true)
+            Grid(alignment: .leading,horizontalSpacing: 16) {
+                GridRow {
+                    Text("任务地址（TCB）")
+                    Text("来源")
+                    Text("采样命中")
+                    Text("首次出现")
+                    Text("末次出现")
+                }.font(.caption).foregroundStyle(.secondary)
+                ForEach(report.rows) { row in
+                    GridRow {
+                        Text(hex(row.id)).font(.body.monospaced()).textSelection(.enabled)
+                        Text(row.current ? "当前" : "仅上次采样")
+                            .foregroundStyle(row.current ? Color.accentColor : Color.secondary)
+                        Text(report.sampleCount == 0 ? "—" : "\(row.hits) / \(report.sampleCount)")
+                        Text(row.firstUS.map { "\($0) µs" } ?? "—")
+                        Text(row.lastUS.map { "\($0) µs" } ?? "—")
+                    }.monospacedDigit().padding(.vertical,4)
+                }
+            }.frame(maxWidth: .infinity,alignment: .leading).padding(12).studioGlass()
+            Text("时间从上次采样起点算起。任务删除后地址可能复用，出现过的地址数不等于当前任务数。")
+                .font(.callout).foregroundStyle(.secondary)
+            if let reason {
+                Label(reason,systemImage: "info.circle").font(.callout).textSelection(.enabled)
+            }
+            Text("如需任务名和优先级，请点工具栏的文档放大镜检查固件，保留内核调试信息后完整重编。")
+                .font(.callout).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity,alignment: .leading)
+    }
+}

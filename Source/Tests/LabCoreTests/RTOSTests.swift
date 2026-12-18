@@ -528,6 +528,30 @@ extension RTOSTests {
         XCTAssertEqual(info.object("pxCurrentTCB")?.address, map.current)
     }
 
+    func testAddressReportDoesNotInventTasksOrSamples() throws {
+        let report = RTOSAddresses(current: 0x20001238,tick: 3375,count: 3,probe: nil)
+        XCTAssertEqual(report.rows.map(\.id), [0x20001238])
+        XCTAssertTrue(report.rows[0].current)
+        XCTAssertEqual(report.observed,0)
+        XCTAssertNil(report.rows[0].firstUS)
+        XCTAssertTrue(report.csv().contains("3375,3,0x20001238,1,,0,0,,\r\n"))
+        XCTAssertNil(try capture(header(0)).addresses)
+    }
+
+    func testPreviousProbeIsKeptSeparateFromCurrentAddress() {
+        let probe = RTOSProbe(samples: [pointer+8,pointer,pointer+8,pointer+8],idle: nil,tick: 42)
+        let report = RTOSAddresses(current: pointer+16,tick: 44,count: 2,probe: probe)
+        XCTAssertEqual(report.rows.map(\.id),[pointer+16,pointer,pointer+8])
+        XCTAssertEqual(report.rows.map(\.hits),[0,1,3])
+        XCTAssertEqual(report.observed,2)
+        XCTAssertEqual(report.rows.map(\.current),[true,false,false])
+        XCTAssertTrue(report.csv().contains("44,2,0x20001008,0,42,4,3,250,1000"))
+        let again = RTOSAddresses(current: pointer,tick: nil,count: nil,probe: probe)
+        XCTAssertEqual(again.rows.count,2)
+        XCTAssertEqual(again.rows.first?.hits,1)
+        XCTAssertTrue(again.csv().contains(",,0x20001000,1,42,4,1,500,500"))
+    }
+
     func testProbeWithoutIdleNeverReportsLoad() {
         let data = RTOSProbe(samples: [pointer, pointer+128], idle: nil, tick: 42)
         XCTAssertNil(data.busy)

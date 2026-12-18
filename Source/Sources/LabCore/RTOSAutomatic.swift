@@ -143,6 +143,7 @@ public struct RTOSStackPointer: Identifiable, Sendable {
 }
 
 public struct RTOSProbe: Sendable {
+    static let intervalUS = 250
     public var names: [UInt32:String] = [:]
     public let samples: [UInt32]
     public let idle: UInt32?
@@ -154,7 +155,7 @@ public struct RTOSProbe: Sendable {
     public func csv() -> String {
         var lines = ["offset_us,current_tcb,idle_tcb"]
         for (i,tcb) in samples.enumerated() {
-            lines.append("\((i+1)*250),\(hex(tcb)),\(idle.map(hex) ?? "")")
+            lines.append("\((i+1)*Self.intervalUS),\(hex(tcb)),\(idle.map(hex) ?? "")")
         }
         return lines.joined(separator: "\r\n") + "\r\n"
     }
@@ -169,7 +170,7 @@ extension LabSession {
         var samples: [UInt32] = []
         rtosProbe = nil
         for _ in 0..<80 {
-            try advanceUS(250)
+            try advanceUS(RTOSProbe.intervalUS)
             let pointer = try readRAMWord(map.current)
             guard DebugWatch.valid(pointer) else { throw LabFailure("当前任务地址无效，请等待调度器启动。") }
             samples.append(pointer)

@@ -167,6 +167,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let pointerView = RTOSPointerView(pointers: RTOSStackPointer.renderingFixture)
     check(ImageRenderer(content: pointerView.frame(width: 815, height: 470)).cgImage != nil,
           "FreeRTOS 普通固件保存的栈指针")
+    for sampled in [false,true] {
+        let addressView = RTOSAddressView(report: .renderingFixture(sampled: sampled),reason: "未解析任务目录",
+                                          sample: {},timeline: {})
+        check(ImageRenderer(content: addressView.frame(width: 805,height: 420)).cgImage != nil,
+              sampled ? "FreeRTOS 采样地址列表" : "FreeRTOS 当前地址快照")
+    }
     for timeline in [true, false] {
         let probeView = RTOSProbeView(probe: .renderingFixture, timeline: timeline, sample: {})
         check(ImageRenderer(content: probeView.frame(width: 815, height: 470)).cgImage != nil,

@@ -268,6 +268,31 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               probe.names.count == 3 && probe.csv().contains("20000,0x") &&
               busy > 0 && busy < 1 && after.events.isEmpty && after.total == nil,
               "20 ms 采样覆盖应用任务与空闲任务，不混入内核事件")
+    try check(after.addresses == nil, "完整任务表优先于地址模式")
+
+    // Hide only the debug section name in a temporary copy. Keep the executable
+    // segments and kernel symbols identical to the three-task AXF above.
+    var data = try Data(contentsOf: firmware.url)
+    guard let match = data.range(of: Data(".debug_info".utf8)) else { throw LabFailure("普通固件缺少调试段") }
+    data[match.lowerBound] = 95
+    let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".axf")
+    try data.write(to: copy,options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: copy) }
+    let plain = try LabSession(install: install,firmware: Firmware(url: copy))
+    try plain.advance(milliseconds: 23)
+    let first = try plain.rtosSnapshot()
+    guard let one = first.addresses else { throw LabFailure("无法读取当前任务地址") }
+    try check(first.table == nil && one.kernelCount == 3 && one.rows.count == 1 &&
+              one.rows.first?.id == first.current && one.sampleCount == 0,
+              "缺少调试类型时保留真实当前地址，不虚构另两个任务")
+    try check(try plain.rtosSnapshot().tick == first.tick,"地址视图刷新保持暂停")
+    try plain.sampleRTOS()
+    let sampled = try plain.rtosSnapshot()
+    guard let report = sampled.addresses else { throw LabFailure("采样后地址模式丢失") }
+    try check(report.observed == 3 && report.rows.reduce(0) { $0 + $1.hits } == 80 &&
+              Set(report.rows.map(\.id)) == Set(table.tasks.map(\.id)) &&
+              report.rows.first?.id == sampled.current && report.sampleTick == sampled.tick &&
+              report.csv().contains("20000"), "无类型信息的 AXF 实采 80 点，三个地址与完整任务表一致")
 }
 
 func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {

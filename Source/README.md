@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 57 · 开发预览
+# STM32F407 Studio 0.11.0 Build 58 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -207,3 +207,7 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 在 Source 目录用 `STUDIO_DIAG_RENODE=/Applications/Renode.app bash Scripts/package-app.sh` 构建到空目录。脚本运行已签名的 stm32-lab-check 与同包 diagnosis-demo.elf，按八个检查点采集，在应用签名前将 FreeRTOS-Diagnosis.json 写入 Resources。未指定 STUDIO_DIAG_RENODE 时不会运行仿真，应用隐藏「内置示例」按钮。
 
 用 `STUDIO_DIAG_EXPORT=/tmp/new-diagnosis.json` 配合检查器的 `--diagnosis` 可单独保存示例，目标文件必须尚不存在。写入后按普通历史文件的方式读回并比较八个报告。包内示例另在浅色和深色模式逐页渲染。见[操作说明](../使用说明.md#rtos-sample)。
+
+## Build 58 · 只有内核符号时的任务地址
+
+[地址汇总](Sources/LabCore/RTOSAddresses.swift) 仅用于普通固件已定位当前任务但无法取得任务表时。暂停地址与上次采样分开处理，按地址汇总命中和偏移，保留两个 Tick。检查器对 plain.axf 的临时副本隐藏 .debug_info 段名，保留内核符号和程序段，验证只读刷新、地址集合和 80 个采样点。详见[地址模式](../使用说明.md#rtos-address)。

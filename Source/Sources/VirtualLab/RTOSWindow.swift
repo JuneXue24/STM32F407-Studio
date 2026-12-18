@@ -195,7 +195,7 @@ struct RTOSWindow: View {
         switch page {
         case .diagnosis: return "当前诊断 CSV…"
         case .sync: return "导出同步…"
-        case .tasks: return "导出任务…"
+        case .tasks: return sample?.addresses == nil ? "导出任务…" : "导出地址…"
         case .stacks: return "导出栈…"
         case .queues: return "导出队列…"
         case .runtime: return "导出统计…"
@@ -210,7 +210,7 @@ struct RTOSWindow: View {
         case .sync:
             guard let r = sample?.syncReport else { return false }
             return !r.objects.isEmpty || !r.notifications.isEmpty
-        case .tasks: return sample?.table?.tasks.isEmpty == false
+        case .tasks: return sample?.addresses != nil || sample?.table?.tasks.isEmpty == false
         case .stacks: return sample?.stacks?.rows.isEmpty == false || sample?.pointers.isEmpty == false
         case .queues: return sample?.queues?.queues.isEmpty == false
         case .runtime:
@@ -228,7 +228,9 @@ struct RTOSWindow: View {
         switch page {
         case .diagnosis: csv = snapshot.diagnosis?.csv(); kind = "diagnosis"
         case .sync: csv = snapshot.syncReport?.csv(); kind = "sync"
-        case .tasks: csv = snapshot.table?.csv(); kind = "tasks"
+        case .tasks:
+            csv = snapshot.table?.csv() ?? snapshot.addresses?.csv()
+            kind = snapshot.table == nil ? "addresses" : "tasks"
         case .stacks:
             csv = snapshot.stacks?.csv(threshold: threshold) ?? RTOSStackPointer.csv(snapshot.pointers)
             kind = snapshot.stacks == nil ? "saved-sp" : "stacks"
@@ -293,6 +295,19 @@ private struct RTOSOverview: View {
         sample.events.first { $0.id == selection } ?? sample.events.last
     }
 
+    private var pageDescription: String {
+        if sample.usesProbe(on: page) { return "按固定间隔采样 · 估算" }
+        switch page {
+        case .tasks where sample.addresses != nil: return "地址模式 · 当前地址在前"
+        case .tasks,.stacks: return "暂停快照 · 按优先级降序"
+        case .diagnosis: return diagnosisPanel == .live ? "暂停快照" : "历史记录"
+        case .sync: return "暂停快照 · 同步对象"
+        case .queues: return "消息按接收顺序排列"
+        case .runtime: return "已结算区间 · 按运行时间降序"
+        case .timeline: return "切入记录 · 最新在上"
+        }
+    }
+
     private func metric(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).foregroundStyle(.secondary).font(.caption)
@@ -322,8 +337,7 @@ private struct RTOSOverview: View {
                     }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 644)
                 Spacer()
-                Text(page == .diagnosis ? (diagnosisPanel == .live ? "暂停快照" : "历史记录") : page == .sync ? "暂停快照 · 同步对象" : sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
-                     page == .timeline ? "切入记录 · 最新在上" : "暂停快照 · 按优先级降序")
+                Text(pageDescription)
                     .font(.caption).foregroundStyle(.secondary)
             }
             if sample.usesProbe(on: page), sample.current != nil {
@@ -358,6 +372,12 @@ private struct RTOSOverview: View {
                     RTOSTaskList(table: table, events: sample.events, state: $filter, search: $query) { id in
                         selection = id
                         page = .timeline
+                    }
+                } else if let addresses = sample.addresses {
+                    ScrollView {
+                        RTOSAddressView(report: addresses,reason: sample.tableError,
+                                        sample: probeAction,timeline: { page = .timeline })
+                            .disabled(stale)
                     }
                 } else {
                     let waiting = sample.current == nil || sample.total == 0
