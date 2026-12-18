@@ -128,6 +128,7 @@ public struct RTOSStackPointer: Identifiable, Sendable {
 }
 
 public struct RTOSProbe: Sendable {
+    public var names: [UInt32:String] = [:]
     public let samples: [UInt32]
     public let idle: UInt32?
     public let tick: UInt32?
@@ -146,7 +147,7 @@ public struct RTOSProbe: Sendable {
 
 extension LabSession {
     /// Only the explicit sample command advances virtual time. No hooks or writes.
-    public func sampleRTOS() throws {
+    public func sampleRTOS(tasks: [RTOSTask] = []) throws {
         guard !running else { throw LabFailure("请暂停后再采样。") }
         let map = try rtosSymbols.get()
         let idle = try map.idle.map { try readRAMWord($0) }
@@ -158,7 +159,31 @@ extension LabSession {
             guard DebugWatch.valid(pointer) else { throw LabFailure("当前任务地址无效，请等待调度器启动。") }
             samples.append(pointer)
         }
-        rtosProbe = RTOSProbe(samples: samples, idle: idle.flatMap { DebugWatch.valid($0) ? $0 : nil },
+        let names = Dictionary(tasks.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        rtosProbe = RTOSProbe(names: names, samples: samples, idle: idle.flatMap { DebugWatch.valid($0) ? $0 : nil },
                               tick: try map.tick.map { try readRAMWord($0) })
+    }
+}
+
+extension RTOSStackPointer {
+    package static func csv(_ rows: [Self]) -> String {
+        var lines = ["tcb,stack_low,saved_sp"]
+        lines += rows.map { "\(hex($0.id)),\(hex($0.low)),\($0.saved.map(hex) ?? "")" }
+        return lines.joined(separator: "\r\n") + "\r\n"
+    }
+
+    package static var renderingFixture: [Self] {
+        RTOSTaskTable.renderingFixture.tasks.enumerated().map { index, task in
+            let low = UInt32(0x20008000 + 1024 * index)
+            return Self(task: task, low: low, saved: low + 512)
+        }
+    }
+}
+
+extension RTOSProbe {
+    package static var renderingFixture: Self {
+        let points: [UInt32] = (0..<80).map { $0 % 4 == 0 ? 0x20001238 : 0x20002000 }
+        return Self(names: [0x20001238: "Task1", 0x20002000: "IDLE"],
+                    samples: points, idle: 0x20002000, tick: 3375)
     }
 }

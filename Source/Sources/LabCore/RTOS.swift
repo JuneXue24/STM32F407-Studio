@@ -212,6 +212,7 @@ public extension LabSession {
                         do {
                             let layout = try info.queueLayout(directory: directory, read: readWords)
                             result.queues = try layout.capture(table, read: readWords, bytes: pausedRAM)
+                            result.queues?.automatic = true
                         } catch { result.queueError = error.localizedDescription }
                     }
                 }

@@ -447,6 +447,14 @@ final class LabModel: ObservableObject {
         perform(onSuccess: nil, capture: group) { _ in nil }
     }
 
+    func sampleRTOS(_ tasks: [RTOSTask]) {
+        guard !isRunning else { return }
+        perform { session in
+            try session.sampleRTOS(tasks: tasks)
+            return .paused
+        }
+    }
+
     func advanceFirmware(milliseconds: Int) {
         guard !isRunning else { return }
         perform { session in

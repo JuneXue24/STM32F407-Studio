@@ -516,6 +516,18 @@ extension RTOSTests {
         XCTAssertThrowsError(try RTOSDebugInfo(broken))
     }
 
+    func testStockImageWithoutDebugTypesKeepsBasicSymbols() throws {
+        let image = try stockImage()
+        var bytes = image.data
+        let range = try XCTUnwrap(bytes.range(of: Data(".debug_info".utf8)))
+        bytes[range.lowerBound] = 95
+        let stripped = try Firmware(data: bytes, url: image.url)
+        let info = try RTOSDebugInfo(stripped)
+        XCTAssertThrowsError(try info.record("tskTaskControlBlock"))
+        let map = try RTOSSymbols(DebugWatch.ramObjects(stripped, sizes: RTOSSymbols.sizes))
+        XCTAssertEqual(info.object("pxCurrentTCB")?.address, map.current)
+    }
+
     func testProbeWithoutIdleNeverReportsLoad() {
         let data = RTOSProbe(samples: [pointer, pointer+128], idle: nil, tick: 42)
         XCTAssertNil(data.busy)

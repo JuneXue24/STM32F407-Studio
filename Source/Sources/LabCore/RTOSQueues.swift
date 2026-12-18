@@ -39,6 +39,7 @@ public struct RTOSQueue: Identifiable, Sendable {
 
 public struct RTOSQueueReport: Sendable {
     public let tick: UInt32?
+    public internal(set) var automatic = false
     public let queues: [RTOSQueue]
     public let missed: UInt32
     public let total: UInt32

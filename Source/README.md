@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 50 · 开发预览
+# STM32F407 Studio 0.11.0 Build 50.1 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -123,7 +123,7 @@ swift test -c release --filter RTOSTests
 
 ## Build 47 · 内核任务目录
 
-若要在自有固件中显示任务表，将 [StudioTasks.h](Firmware/FreeRTOS/StudioTasks.h) 与 [freertos_tasks_c_additions.h](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 放在 tasks.c 可搜索到的头文件目录，在 FreeRTOSConfig.h 末尾包含 StudioTasks.h。参照[示例配置](Firmware/FreeRTOS/FreeRTOSConfig.h)，启用 INCLUDE_vTaskSuspend 以使用挂起和恢复。保留 pxCurrentTCB、studioTasks 等符号，完整重编内核。已有任务创建、删除钩子或内核扩展头时，请先合并，避免覆盖原逻辑。任务目录与切入历史可以单独接入，时间轴仍需 StudioTrace。
+若要在自有固件中显式登记任务表，将 [StudioTasks.h](Firmware/FreeRTOS/StudioTasks.h) 与 [freertos_tasks_c_additions.h](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 放在 tasks.c 可搜索到的头文件目录，在 FreeRTOSConfig.h 末尾包含 StudioTasks.h。参照[示例配置](Firmware/FreeRTOS/FreeRTOSConfig.h)，启用 INCLUDE_vTaskSuspend 以使用挂起和恢复。保留 pxCurrentTCB、studioTasks 等符号，完整重编内核。已有任务创建、删除钩子或内核扩展头时，请先合并，避免覆盖原逻辑。任务目录与切入历史可以单独接入，时间轴仍需 StudioTrace。
 
 FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任务控制块大小、名称和状态字段偏移、通知范围及内核列表地址。后 16 个字登记当前任务指针。布局由编译器生成，创建与删除时更新。窗口只在暂停后读取已验证的 RAM 范围。状态判断参考 FreeRTOS-Kernel V11.1.0 的 eTaskGetState，区分挂起与无限期等待。
 
@@ -164,3 +164,11 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 支持 FreeRTOS-Kernel V11.1.0 单核、32 位指针和 Tick、普通非零宽度消息队列。FQU1 占 576 B，包含 16 字布局头、4 个 8 字登记槽和 16 个 6 字事件。布局偏移由 queue.c 编译器计算，代次用于隔离句柄复用。事件覆盖任务上下文的收发、等待、失败、队首插入与覆盖，未记录 ISR、窥视或复位操作。中断收发可改变暂停时的真实内容。信号量与互斥锁不在此页显示。
 
 [Swift 解码器](Sources/LabCore/RTOSQueues.swift) 只在暂停且选中队列页时读取。队列最多 256 条、每条最多 64 B、总存储最多 4096 B。超限或布局损坏时本页拒绝读取。校验 SRAM 或 CCM 地址、对象大小与区域重叠后，按 pcReadFrom 的下一槽起读，最多分两段读取有效消息。等待方通过 TCB 的事件容器与内核列表地址关联，不沿链表指针追踪。参见[K3、K4 对照实验](../使用说明.md#rtos-queues)。
+
+## Build 50.1 · 不加钩子读取普通固件
+
+[使用自己的 AXF 或 ELF](../使用说明.md#rtos-auto)。已有 Studio 目录优先。没有目录时，[RTOSDebugInfo](Sources/LabCore/RTOSDebugInfo.swift) 从 32 位 ELF 的符号和 DWARF 2–4 读取固定字段布局，[RTOSAutomatic](Sources/LabCore/RTOSAutomatic.swift) 验证就绪、延时和挂起链表的节点、归属、优先级及结束标记。仅在暂停时读 SRAM 和 CCM，不写固件。上限 16 个任务，按名称检查至多 64 个队列句柄候选，列出至多 4 个普通队列。自动识别不提供任务创建代次、栈高水位或历史事件。
+
+只有手动采样会推进 80 × 250 µs。没有 xIdleTaskHandle 或单元素 xIdleTaskHandles 时仅展示各地址样本比例。采样与真实事件分别导出。结构信息无法确认时保留基础快照，避免猜测偏移。
+
+[回归固件源码](Firmware/PlainRTOS/main.c) 使用 FreeRTOS-Kernel V10.5.1，构建脚本和内核提交见[独立工作流](../.github/workflows/plain-rtos.yml)。在 Source 下执行 swift test -c release，并将 Firmware/PlainRTOS/plain.axf 与 --plain-rtos 传给 LabCheck，检查任务、队列消息 407、保存的 SP、只读刷新和离散采样。该固件由 GCC 生成，不能代表所有 Keil 编译器配置。

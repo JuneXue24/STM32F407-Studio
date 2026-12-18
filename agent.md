@@ -228,3 +228,9 @@ Swift 端按编译器提供的布局读取对齐的任务字段，支持运行�
 ## v0.11.0 Build 50 · 消息队列
 
 [固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/49552520456) 生成含 FQU1 的示例，SHA-256 为 `6e6621c2457e4e64d925adce21e7536fb8ac7e6b10ecf9c977c39bf4794a29b2`。按 K3 或 K4 首次创建收发任务。队列页区分物理槽和逻辑次序，显示消息、事件和等待任务，并支持 CSV。先运行四任务旧回归，再对照 uxQueueMessagesWaiting、uxQueueSpacesAvailable 逐步验证空等、满等、回绕、双向超时与重新发送。见[操作步骤](使用说明.md#rtos-queues)。
+
+## v0.11.0 Build 50.1 · 普通 FreeRTOS 固件可视化
+
+- [独立构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50217842899) 使用 GCC、DWARF 3、V10.5.1，无 Studio 钩子。plain.axf SHA-256 为 9d0d1d1c798e23f58a17b17229418fafc1b2b92776dc9bee02ec6b4c4f2e73d6。
+- [Renode 核心回归](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50218350227) 读取到 Task1、Task2、IDLE，优先级 3、2、0，xQueue1 容量 5、首项 407。80 个样本覆盖 3 个地址。本次测试没有使用截图对应的 Keil AXF。
+- 任务调度窗口默认显示任务表，区分调试类型、内核符号与 Studio 记录。采样要显式点击，保留上次采样结束 Tick。验证两个外观下的保存 SP、CPU 采样及采样时间轴。

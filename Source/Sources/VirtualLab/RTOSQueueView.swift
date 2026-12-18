@@ -34,9 +34,12 @@ struct RTOSQueueView: View {
                             waiters("等待接收", tasks: q.receiving, count: q.receiveCount)
                         }
                         if report.missed > 0 {
-                            Text("登记槽已满，累计漏记 \(report.missed) 次创建。").foregroundStyle(.orange)
+                            Text(report.automatic ? "本次快照还有 \(report.missed) 个队列未列出。"
+                                 : "登记槽已满，累计漏记 \(report.missed) 次创建。").foregroundStyle(.orange)
                         }
-                        history(q)
+                        if report.automatic {
+                            Text("按全局句柄读取暂停时的队列，未记录收发历史。").foregroundStyle(.secondary)
+                        } else { history(q) }
                     }.padding(.trailing, 5)
                 }
             }

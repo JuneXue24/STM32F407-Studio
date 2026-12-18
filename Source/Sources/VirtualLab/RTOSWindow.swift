@@ -19,6 +19,8 @@ struct RTOSWindow: View {
     @State private var demo = false
     @State private var exportError: String?
 
+    private var usesProbe: Bool { sample?.current != nil && sample?.usesProbe(on: page) == true }
+
     private var request: String {
         "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)/\(page == .stacks)/\(page == .runtime)/\(page == .queues)"
     }
@@ -40,13 +42,14 @@ struct RTOSWindow: View {
                              toggle: { model.pulse(Board.keys[1], milliseconds: 8) },
                              queueSelection: $queueSelection,
                              queueKey: { model.pulse(Board.keys[$0], milliseconds: 8) },
-                             timeout: { model.advanceFirmware(milliseconds: 350) })
+                             timeout: { model.advanceFirmware(milliseconds: 350) },
+                             probeAction: { model.sampleRTOS(sample.table?.tasks ?? []) })
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
                     description: Text(model.errorText ?? "打开抢占实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
             } else if model.isRunning {
                 ContentUnavailableView("仿真运行中", systemImage: "pause.circle",
-                    description: Text("暂停后自动读取调度快照。固件在运行期间持续记录最近 32 次切入。"))
+                    description: Text("暂停后自动读取调度快照。普通固件可在暂停后使用「采样 20 ms」。"))
             } else if !notice.isEmpty {
                 ContentUnavailableView("暂时无法读取调度", systemImage: "info.circle",
                     description: Text(notice))
@@ -54,10 +57,11 @@ struct RTOSWindow: View {
                 ProgressView("读取调度快照…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(18).background { StudioBackdrop() }
         .task(id: model.firmware?.sha256) {
             demo = model.matchesExample(.rtos)
-            page = demo ? .tasks : .timeline
+            page = .tasks
             stackSelection = nil
             queueSelection = nil
             runtimeStart = nil
@@ -127,7 +131,7 @@ struct RTOSWindow: View {
                     Button("刷新") { refresh += 1 }
                     Button(exportTitle) { if let sample { save(sample) } }
                         .disabled(!notice.isEmpty || !canExport)
-                        .help("导出此页完整快照，包含被筛选隐藏的行")
+                        .help(usesProbe ? "导出上次采样的时间偏移和任务地址" : "导出此页完整快照，包含被筛选隐藏的行")
                 }
                 Button("停止") { model.stop() }
             }
@@ -135,6 +139,7 @@ struct RTOSWindow: View {
     }
 
     private var exportTitle: String {
+        if usesProbe { return "导出采样…" }
         switch page {
         case .tasks: return "导出任务…"
         case .stacks: return "导出栈…"
@@ -145,9 +150,10 @@ struct RTOSWindow: View {
     }
 
     private var canExport: Bool {
+        if usesProbe { return sample?.probe != nil }
         switch page {
         case .tasks: return sample?.table?.tasks.isEmpty == false
-        case .stacks: return sample?.stacks?.rows.isEmpty == false
+        case .stacks: return sample?.stacks?.rows.isEmpty == false || sample?.pointers.isEmpty == false
         case .queues: return sample?.queues?.queues.isEmpty == false
         case .runtime:
             guard let runtime = sample?.runtime, let report = try? runtime.report(since: runtimeStart) else { return false }
@@ -163,18 +169,30 @@ struct RTOSWindow: View {
         let kind: String
         switch page {
         case .tasks: csv = snapshot.table?.csv(); kind = "tasks"
-        case .stacks: csv = snapshot.stacks?.csv(threshold: threshold); kind = "stacks"
+        case .stacks:
+            csv = snapshot.stacks?.csv(threshold: threshold) ?? RTOSStackPointer.csv(snapshot.pointers)
+            kind = snapshot.stacks == nil ? "saved-sp" : "stacks"
         case .queues: csv = snapshot.queues?.csv(); kind = "queues"
+        case .runtime where usesProbe, .timeline where usesProbe:
+            csv = snapshot.probe?.csv()
+            kind = "samples"
         case .runtime:
             csv = try? snapshot.runtime?.report(since: runtimeStart).csv()
             kind = "cpu"
         case .timeline: csv = snapshot.csv(); kind = "switches"
         }
         guard let csv else { return }
-        panel.nameFieldStringValue = "FreeRTOS-\(kind)-\(snapshot.tick ?? 0).csv"
+        let tick = usesProbe ? snapshot.probe?.tick : snapshot.tick
+        panel.nameFieldStringValue = "FreeRTOS-\(kind)-\(tick ?? 0).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try csv.write(to: url, atomically: true, encoding: .utf8) }
         catch { exportError = error.localizedDescription }
+    }
+}
+
+private extension RTOSSnapshot {
+    func usesProbe(on page: RTOSPage) -> Bool {
+        (page == .runtime && runtime == nil && runtimeError == nil) || (page == .timeline && total == nil)
     }
 }
 
@@ -194,6 +212,7 @@ private struct RTOSOverview: View {
     @Binding var queueSelection: UInt32?
     let queueKey: (Int) -> Void
     let timeout: () -> Void
+    let probeAction: () -> Void
 
     private var tasks: [RTOSSwitch] {
         var seen = Set<UInt32>()
@@ -215,11 +234,16 @@ private struct RTOSOverview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                metric("当前任务", sample.currentTask?.name ?? sample.current.map(hex) ?? "—")
+                metric("当前任务", sample.currentName ?? sample.current.map(hex) ?? "—")
                 metric("内核任务数", sample.taskCount.map { String($0) } ?? "—")
                 metric("系统 Tick", sample.tick.map { String($0) } ?? "—")
-                metric("配置频率", sample.hz.map { "\($0) Hz" } ?? "—")
-                metric("累计切入", sample.total.map { String($0) } ?? "—")
+                if sample.automatic && sample.total == nil {
+                    metric("数据来源", sample.table == nil ? "内核符号" : "调试信息")
+                    metric("上次采样", sample.probe.map { "\($0.samples.count) 点" } ?? "未采样")
+                } else {
+                    metric("配置频率", sample.hz.map { "\($0) Hz" } ?? "—")
+                    metric("累计切入", sample.total.map { String($0) } ?? "—")
+                }
             }.padding(14).studioGlass()
             HStack {
                 Picker("视图", selection: $page) {
@@ -228,59 +252,62 @@ private struct RTOSOverview: View {
                     }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 530)
                 Spacer()
-                Text(page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
+                Text(sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
                      page == .timeline ? "切入记录 · 最新在上" : "暂停快照 · 按优先级降序")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if page == .tasks {
+            if sample.usesProbe(on: page), sample.current != nil {
+                RTOSProbeView(probe: sample.probe, timeline: page == .timeline, sample: probeAction)
+                    .disabled(stale)
+            } else if page == .tasks {
                 if let table = sample.table {
                     RTOSTaskList(table: table, events: sample.events, state: $filter, search: $query) { id in
                         selection = id
                         page = .timeline
                     }
                 } else {
-                    let waiting = sample.running == false || sample.total == 0
+                    let waiting = sample.current == nil || sample.total == 0
                     ContentUnavailableView(waiting ? "等待调度器启动" : "任务目录不可用",
                         systemImage: "list.bullet.rectangle",
                         description: Text(sample.tableError ?? (waiting ? "载入后点击「推进 25 ms」。"
-                            : "请在内核中接入 StudioTasks。旧固件仍可切换到时间轴查看已有记录。")))
+                            : "请保留内核调试信息后完整重编。也可在时间轴按地址采样。")))
                 }
             } else if page == .queues {
                 if let report = sample.queues, !report.queues.isEmpty {
                     RTOSQueueView(report: report, selection: $queueSelection, demo: demo,
                                   key: queueKey, timeout: timeout)
                 } else {
-                    let waiting = sample.running == false || sample.total == 0
+                    let waiting = sample.current == nil || sample.total == 0
                     ContentUnavailableView(waiting ? "等待调度器启动" : "没有可用的消息队列",
                         systemImage: "tray.2",
                         description: Text(sample.queueError ?? sample.tableError ?? (waiting ? "请推进 25 ms。"
-                            : "请新建本版示例，或在固件中接入 StudioQueues 并创建消息队列。")))
+                            : "请确认已创建普通消息队列，保留全局 QueueHandle_t 及 queue.c 的调试信息。")))
                 }
             } else if page == .runtime {
                 if let runtime = sample.runtime {
                     RTOSRuntimeView(runtime: runtime, start: $runtimeStart, demo: demo, stale: stale,
                                     advance: advance, toggle: toggle)
                 } else {
-                    let waiting = sample.running == false || sample.total == 0
+                    let waiting = sample.current == nil || sample.total == 0
                     ContentUnavailableView(waiting ? "等待调度器启动" : "运行统计不可用", systemImage: "chart.bar",
                         description: Text(sample.runtimeError ?? sample.tableError ?? (waiting ? "请推进 25 ms。"
                             : "请新建本版示例，或在自有固件中启用内核运行统计及 Studio 记录。")))
                 }
             } else if page == .stacks {
-                if let report = sample.stacks, !report.rows.isEmpty {
+                if !sample.pointers.isEmpty {
+                    RTOSPointerView(pointers: sample.pointers)
+                } else if let report = sample.stacks, !report.rows.isEmpty {
                     RTOSStackView(report: report, demo: demo, threshold: $threshold, selected: $stackSelection)
                 } else {
-                    let waiting = sample.running == false || sample.total == 0
+                    let waiting = sample.current == nil || sample.total == 0
                     ContentUnavailableView(waiting ? "等待调度器启动" : "栈信息不可用", systemImage: "square.stack.3d.up",
                         description: Text(sample.stackError ?? sample.tableError ?? (waiting ? "请推进 25 ms。"
-                            : "请新建本版示例，或重新编译接入 StudioTasks 和栈记录的固件。")))
+                            : "请保留 TCB 的 pxStack 和 pxTopOfStack 调试信息。历史高水位需要栈记录。")))
                 }
             } else if sample.events.isEmpty {
-                ContentUnavailableView(sample.total == nil ? "仅有内核符号快照" : "等待首次调度",
+                ContentUnavailableView("等待首次调度",
                     systemImage: "list.bullet.rectangle",
-                    description: Text(sample.total == nil
-                        ? "固件未提供匹配的 StudioTrace 记录区。接入切换钩子后可查看任务名称和切入历史。"
-                        : "推进 25 ms，等待固件启动调度器。"))
+                    description: Text("推进 25 ms，等待固件启动调度器。"))
             } else {
                 HStack {
                     Text("任务时间轴").font(.headline)

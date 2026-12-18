@@ -1,0 +1,95 @@
+import LabCore
+import SwiftUI
+
+struct RTOSProbeView: View {
+    let probe: RTOSProbe?
+    let timeline: Bool
+    let sample: () -> Void
+
+    private func color(_ index: Int) -> Color {
+        let palette: [Color] = [.blue, .orange, .purple, .pink, .indigo, .cyan, .brown]
+        return palette[index % palette.count]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label(timeline ? "当前任务采样时间轴" : "CPU 采样估算", systemImage: "waveform.path.ecg")
+                    .font(.headline)
+                Spacer()
+                Button("采样 20 ms", action: sample).buttonStyle(.borderedProminent)
+            }
+            Text("点击采样会推进仿真，每 250 µs 读取一次当前任务。短任务可能漏采，同一任务连续出现也可能发生过切换。")
+                .font(.callout).foregroundStyle(.secondary)
+            if let probe {
+                let addresses = Array(Set(probe.samples)).sorted()
+                HStack {
+                    Text(probe.busy.map { String(format: "非空闲样本 %.1f%%", $0 * 100) }
+                         ?? "未识别空闲任务，仅显示样本占比").font(.headline)
+                    Spacer()
+                    Text("上次采样 · \(probe.samples.count) 点 · 结束 Tick \(probe.tick.map { String($0) } ?? "—")")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if timeline {
+                    HStack(spacing: 1) {
+                        ForEach(probe.samples.indices, id: \.self) { i in
+                            let tcb = probe.samples[i]
+                            Rectangle().fill(color(addresses.firstIndex(of: tcb) ?? 0))
+                                .help("\((i+1)*250) µs · \(hex(tcb))")
+                        }
+                    }.frame(height: 34).clipShape(RoundedRectangle(cornerRadius: 6))
+                    HStack { Text("0 ms"); Spacer(); Text("10 ms"); Spacer(); Text("20 ms") }
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
+                            let n = probe.samples.filter { $0 == address }.count
+                            HStack {
+                                Circle().fill(color(index)).frame(width: 10, height: 10)
+                                Text(probe.names[address] ?? (address == probe.idle ? "IDLE" : "任务"))
+                                    .frame(width: 110, alignment: .leading).lineLimit(1)
+                                Text(hex(address)).font(.body.monospaced()).textSelection(.enabled)
+                                ProgressView(value: Double(n), total: Double(probe.samples.count)).tint(color(index))
+                                Text("\(n) 点").frame(width: 60, alignment: .trailing)
+                                Text(String(format: "%.1f%%", Double(n)*100 / Double(probe.samples.count)))
+                                    .frame(width: 72, alignment: .trailing)
+                            }.monospacedDigit().padding(.horizontal, 10).padding(.vertical, 6)
+                        }
+                    }
+                }
+            } else {
+                ContentUnavailableView("尚未采样", systemImage: "chart.bar",
+                    description: Text("点击「采样 20 ms」可查看接下来 20 ms 的任务分布。"))
+            }
+        }
+    }
+}
+
+struct RTOSPointerView: View {
+    let pointers: [RTOSStackPointer]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("任务栈 · TCB 保存值").font(.headline)
+            Text("当前任务的保存值可能早于本次暂停。栈底与保存的 SP 之间的距离不能代表历史最小余量。")
+                .foregroundStyle(.secondary).font(.callout)
+            ScrollView {
+                VStack(spacing: 9) {
+                    ForEach(pointers) { p in
+                        HStack {
+                            Text(p.task.name).bold().lineLimit(1)
+                            Text(p.task.state.rawValue).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("低地址 \(hex(p.low))")
+                            Spacer()
+                            Text("保存 SP \(p.saved.map(hex) ?? "—")")
+                            Text(p.saved.map { "距栈底 \($0-p.low) B" } ?? "无法确认")
+                                .frame(width: 160, alignment: .trailing)
+                        }.monospacedDigit().padding(12).studioGlass()
+                    }
+                }.textSelection(.enabled)
+            }
+        }
+    }
+}

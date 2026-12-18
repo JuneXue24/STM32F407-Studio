@@ -164,6 +164,14 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                                   demo: true, key: { _ in }, timeout: {})
     check(ImageRenderer(content: queueView.frame(width: 815, height: 470)).cgImage != nil,
           "FreeRTOS 消息队列、回绕和发送等待")
+    let pointerView = RTOSPointerView(pointers: RTOSStackPointer.renderingFixture)
+    check(ImageRenderer(content: pointerView.frame(width: 815, height: 470)).cgImage != nil,
+          "FreeRTOS 普通固件保存的栈指针")
+    for timeline in [true, false] {
+        let probeView = RTOSProbeView(probe: .renderingFixture, timeline: timeline, sample: {})
+        check(ImageRenderer(content: probeView.frame(width: 815, height: 470)).cgImage != nil,
+              timeline ? "FreeRTOS 普通固件采样时间轴" : "FreeRTOS 普通固件 CPU 采样")
+    }
     print("UI_CHECK_OK")
     exit(0)
 }

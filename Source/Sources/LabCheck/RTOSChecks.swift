@@ -258,11 +258,14 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let before = try lab.readRAMWord(lab.symbol("xTickCount"))
     _ = try capture()
     try check(try lab.readRAMWord(lab.symbol("xTickCount")) == before, "普通刷新不推进时间")
-    try lab.sampleRTOS()
+    try check(sample.queues?.automatic == true && RTOSStackPointer.csv(sample.pointers).contains("saved_sp"),
+              "区分全局句柄快照和事件记录，导出保存的 SP")
+    try lab.sampleRTOS(tasks: table.tasks)
     let after = try capture()
     guard let probe = after.probe, let busy = probe.busy else { throw LabFailure("采样缺少空闲任务句柄") }
     print("PLAIN samples=\(probe.samples.count) unique=\(Set(probe.samples).count) busy=\(busy)")
     try check(probe.samples.count == 80 && Set(probe.samples) == Set(table.tasks.map(\.id)) &&
+              probe.names.count == 3 && probe.csv().contains("20000,0x") &&
               busy > 0 && busy < 1 && after.events.isEmpty && after.total == nil,
               "20 ms 采样覆盖应用任务与空闲任务，不混入内核事件")
 }

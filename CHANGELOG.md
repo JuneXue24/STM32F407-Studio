@@ -6,8 +6,11 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 50.1](https://github.com/JuneXue24/STM32F407-Studio/commit/8a4d306e217a8e85289b8d118851330343c2966d)　支持[直接导入普通 FreeRTOS 固件](使用说明.md#rtos-auto)，读取任务、保存的栈指针和全局消息队列，手动采样 CPU 与调度时间轴。
+  - [自动解析与回归](https://github.com/JuneXue24/STM32F407-Studio/commit/8473451830f975dd7ad4fc53389203776bfd0756)　从调试信息取得字段偏移，以无钩子的 V10.5.1 固件核对暂停快照和离散采样。
 - [Build 50](https://github.com/JuneXue24/STM32F407-Studio/commit/eaf2a719898eb26aef0363674a3aaea642d014c5)　新增 [FreeRTOS 消息队列](使用说明.md#rtos-queues)。按 K3、K4 观察生产者和消费者、FIFO 内容、环形槽位、阻塞与超时，导出独立 CSV。
   - [队列窗口与验收](https://github.com/JuneXue24/STM32F407-Studio/commit/4094936299daf9168725725e6f51d0b445a15284)　按接收顺序读取环形消息区，关联事件等待列表，增加 K3、K4 收发及异常输入回归。
+  - [验收修复](https://github.com/JuneXue24/STM32F407-Studio/commit/611b2c28567bcde1247f98573d5640cfa052e7a5)　区分队列恢复与调度器恢复，校正收发测试。
 - [Build 49](https://github.com/JuneXue24/STM32F407-Studio/commit/ffc726827db363ffcbbb00fd7ac1f9656688d39d)　新增 [FreeRTOS CPU 统计](使用说明.md#rtos-cpu)，按启动累计或自选区间查看 CPU 占用率、空闲占比和各任务用时。按 K2 切换 Logger 负载，导出统计 CSV。
   - [CPU 统计窗口和回归](https://github.com/JuneXue24/STM32F407-Studio/commit/e8aa5e1e93942b667c7d338e9b45abbb16e8b31e)　以空闲任务句柄识别空闲时间，在 K2 实验中验证负载下降与恢复，以及区间计数和内核总计数一致。
   - [实测记录](https://github.com/JuneXue24/STM32F407-Studio/commit/ca8e7400616df7b87bd2b3b1d72d6168413e8d2a)　补充三轮各 200 ms 的 CPU 占用率与栈余量对照数据。
