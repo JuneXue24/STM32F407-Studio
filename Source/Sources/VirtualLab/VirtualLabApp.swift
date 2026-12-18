@@ -45,6 +45,10 @@ struct VirtualLabApp: App {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)
         }.defaultSize(width: 960, height: 680)
+        Window("FreeRTOS 诊断历史", id: "rtos-archive") {
+            RTOSArchiveWindow().frame(minWidth: 845,minHeight: 560)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 1050,height: 735)
         Window("FreeRTOS 任务调度", id: "rtos-window") {
             RTOSWindow(model: model).id(model.rtosSessionID)
                 .frame(minWidth: 845, minHeight: 560)

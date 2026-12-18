@@ -372,4 +372,7 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
               graph.changes.contains { $0.name == "Beta" }, "诊断对照定位新等待环与两个变化任务")
     let json = try JSONSerialization.jsonObject(with: history.json()) as? [String:Any]
     try check((json?["entries"] as? [Any])?.count == 8, "完整导出历史 JSON")
+    let offline = try RTOSHistory.restore(history.json())
+    try check(offline.entries.map(\.report) == history.entries.map(\.report),
+              "真实诊断历史离线往返保留依赖、等待环、对照测量和堆块")
 }

@@ -1,7 +1,7 @@
 import Foundation
 
-public struct RTOSDiagnosis: Sendable, Equatable, Encodable {
-    public struct Edge: Identifiable, Sendable, Equatable, Encodable {
+public struct RTOSDiagnosis: Sendable, Equatable, Codable {
+    public struct Edge: Identifiable, Sendable, Equatable, Codable {
         public let task: RTOSTask
         public let reason: String
         public let resource: String
@@ -9,7 +9,7 @@ public struct RTOSDiagnosis: Sendable, Equatable, Encodable {
         public let owner: RTOSTask?
         public var id: UInt32 { task.id }
     }
-    public struct Cycle: Identifiable, Sendable, Equatable, Encodable {
+    public struct Cycle: Identifiable, Sendable, Equatable, Codable {
         public let edges: [Edge]
         public var id: UInt32 { edges[0].id }
         public var timed: Bool { edges.contains { $0.task.wake != nil } }
@@ -17,7 +17,7 @@ public struct RTOSDiagnosis: Sendable, Equatable, Encodable {
             (edges.map { "\($0.task.name) → \($0.resource)" } + [edges[0].task.name]).joined(separator: " → ")
         }
     }
-    public struct Experiment: Sendable, Equatable, Encodable {
+    public struct Experiment: Sendable, Equatable, Codable {
         public let mode: UInt32
         public let binaryTicks: UInt32
         public let mutexTicks: UInt32

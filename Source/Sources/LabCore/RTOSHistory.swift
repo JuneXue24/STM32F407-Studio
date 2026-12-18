@@ -2,7 +2,7 @@ import Foundation
 
 /// Ordered by capture, not target Tick (which can repeat or wrap).
 public struct RTOSHistory: Sendable, Encodable {
-    public struct Entry: Identifiable, Sendable, Encodable {
+    public struct Entry: Identifiable, Sendable, Codable {
         public let id: UInt64
         public let report: RTOSDiagnosis
         public var label: String {
@@ -91,5 +91,75 @@ extension RTOSHistory {
                                      heap: current.heap,heapError: nil,experiment: nil,tick: 3))
         history.record(current)
         return history
+    }
+}
+
+extension RTOSHistory {
+    // Keep decoding separate from the live session. Do not trust indices, cycle
+    // paths, totals or memory bounds supplied by a previously exported file.
+    private struct Archive: Decodable {
+        let format: String
+        let entries: [Entry]
+        let discarded: UInt64
+    }
+    private static let maxFileBytes = 48 * 1024 * 1024
+    private static let invalid = LabFailure("文件不是有效的 FreeRTOS 诊断历史，或快照字段不一致。")
+
+    public static func open(_ url: URL) throws -> Self {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey,.fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize, (1...maxFileBytes).contains(size)
+        else { throw LabFailure("请选择不超过 48 MB 的诊断历史 JSON 文件。") }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: maxFileBytes+1), data.count == size else { throw invalid }
+        return try restore(data)
+    }
+
+    public static func restore(_ data: Data) throws -> Self {
+        var history = Self()
+        guard data.count <= maxFileBytes, let archive = try? JSONDecoder().decode(Archive.self,from: data),
+              archive.format == history.format, (1...limit).contains(archive.entries.count),
+              archive.discarded <= UInt64.max - UInt64(limit) else { throw invalid }
+        var previous = archive.discarded
+        for entry in archive.entries {
+            previous += 1
+            guard entry.id == previous else { throw invalid }
+            try validate(entry.report)
+        }
+        history.entries = archive.entries
+        history.discarded = archive.discarded
+        return history
+    }
+
+    private static func validate(_ r: RTOSDiagnosis) throws {
+        let tasks = r.rows.map(\.task)
+        guard tasks.count <= 16, Set(tasks.map(\.id)).count == tasks.count,
+              !tasks.isEmpty || r.heap != nil, r.warnings.count <= 64,
+              r.cycles.count <= tasks.count, r.warnings.allSatisfy({ $0.utf8.count <= 8192 }),
+              (r.heapError?.utf8.count ?? 0) <= 8192, (r.experiment?.mode ?? 0) <= 2 else { throw invalid }
+        for row in r.rows {
+            guard DebugWatch.valid(row.id), row.task.priority < 256,
+                  [row.task.name,row.task.detail,row.reason,row.resource].allSatisfy({ $0.utf8.count <= 4096 }),
+                  row.address.map({ DebugWatch.valid($0) }) ?? true else { throw invalid }
+            if let owner = row.owner {
+                guard tasks.contains(owner),row.address != nil,row.task.state == .blocked else { throw invalid }
+            }
+        }
+        guard RTOSDiagnosis.findCycles(r.rows) == r.cycles else { throw invalid }
+        if let heap = r.heap {
+            guard let first = heap.blocks.first, first.id % 8 == 0,
+                  FlashComparison.validBuffer(first.id,count: heap.capacity),
+                  (0...heap.capacity).contains(heap.free), (0...heap.free).contains(heap.minimumFree),
+                  heap.blocks.count <= heap.capacity/16 else { throw invalid }
+            var offset = 0, free = 0, lastFree = false
+            for b in heap.blocks {
+                guard b.id == first.id+UInt32(offset), b.size >= 16, b.size % 8 == 0,
+                      b.size <= heap.capacity-offset, !(lastFree && b.free) else { throw invalid }
+                offset += b.size
+                if b.free { free += b.size }
+                lastFree = b.free
+            }
+            guard free == heap.free, offset == heap.capacity else { throw invalid }
+        }
     }
 }

@@ -185,6 +185,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(ImageRenderer(content: historyView.frame(width: 805,height: 440)).cgImage != nil,
               "FreeRTOS 诊断历史 · " + mode.rawValue)
     }
+    let playback = RTOSPlaybackView(history: .renderingFixture,selection: .constant(nil))
+    check(ImageRenderer(content: playback.frame(width: 805,height: 540)).cgImage != nil,
+          "FreeRTOS 离线回看与单条导出窗口")
     print("UI_CHECK_OK")
     exit(0)
 }

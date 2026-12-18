@@ -656,3 +656,52 @@ extension RTOSTests {
         XCTAssertEqual(RTOSHistory.compare(b,c).changes.first?.name,"地址复用或更名")
     }
 }
+
+extension RTOSTests {
+    func testOfflineHistoryRoundTripAndInvalidFiles() throws {
+        let original = RTOSHistory.renderingFixture
+        let data = try original.json()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".json")
+        try data.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let copy = try RTOSHistory.open(file)
+        XCTAssertEqual(copy.entries.map(\.report),original.entries.map(\.report))
+        XCTAssertThrowsError(try RTOSHistory.restore(Data(data.dropLast())))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:Any])
+        object["format"] = "unknown"
+        XCTAssertThrowsError(try RTOSHistory.restore(JSONSerialization.data(withJSONObject: object)))
+        object["format"] = original.format
+        object["discarded"] = 50
+        XCTAssertThrowsError(try RTOSHistory.restore(JSONSerialization.data(withJSONObject: object)))
+        object["discarded"] = 0
+        object["entries"] = []
+        XCTAssertThrowsError(try RTOSHistory.restore(JSONSerialization.data(withJSONObject: object)))
+    }
+
+    func testOfflineRejectsBadHeapAndForgedCycles() throws {
+        let data = try RTOSHistory.renderingFixture.json()
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:Any])
+        var entries = try XCTUnwrap(root["entries"] as? [[String:Any]])
+        var report = try XCTUnwrap(entries[1]["report"] as? [String:Any])
+        var heap = try XCTUnwrap(report["heap"] as? [String:Any])
+        func rejects(_ modified: [String:Any]) throws {
+            entries[1]["report"] = modified
+            root["entries"] = entries
+            let altered = try JSONSerialization.data(withJSONObject: root)
+            XCTAssertThrowsError(try RTOSHistory.restore(altered))
+        }
+        let original = report
+        heap["capacity"] = -1
+        report["heap"] = heap
+        try rejects(report)
+        report = original
+        report["cycles"] = [["edges":[]]]
+        try rejects(report)
+        report["cycles"] = []
+        try rejects(report)
+        report = original
+        let rows = try XCTUnwrap(report["rows"] as? [[String:Any]])
+        report["rows"] = [rows[0],rows[0]]
+        try rejects(report)
+    }
+}

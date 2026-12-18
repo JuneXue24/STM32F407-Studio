@@ -1,8 +1,8 @@
 import Foundation
 
 /// Single contiguous Cortex-M heap_4. Never dereference a link supplied by the target.
-public struct RTOSHeap: Sendable, Equatable, Encodable {
-    public struct Block: Identifiable, Sendable, Equatable, Encodable {
+public struct RTOSHeap: Sendable, Equatable, Codable {
+    public struct Block: Identifiable, Sendable, Equatable, Codable {
         public let id: UInt32
         public let size: Int
         public let free: Bool

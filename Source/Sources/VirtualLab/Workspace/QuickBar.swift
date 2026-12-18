@@ -101,6 +101,7 @@ struct QuickBar: View {
                 Divider()
                 Toggle("板卡探针", isOn: $model.boardProbeMode)
                 Button("FreeRTOS 任务调度") { openWindow(id: "rtos-window") }
+                Button("FreeRTOS 诊断历史…") { openWindow(id: "rtos-archive") }
                 Button("串口 DMA 与 IDLE") { openWindow(id: "rx-dma-window") }
                 Button("AT24C02 页面与 I²C 应答") { openWindow(id: "eeprom-window") }
                 Button("W25Q64 页面与 SPI 事务") { openWindow(id: "nor-window") }
