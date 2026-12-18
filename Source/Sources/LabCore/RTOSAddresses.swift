@@ -36,11 +36,16 @@ public struct RTOSAddresses: Sendable {
 
     public func csv() -> String {
         var lines = ["snapshot_tick,kernel_count,tcb,is_current,sample_end_tick,total_points,hits,first_us,last_us"]
+        let snapshot = tick.map { String($0) } ?? ""
+        let count = kernelCount.map { String($0) } ?? ""
+        let sampled = sampleTick.map { String($0) } ?? ""
         for row in rows {
-            let fields = [tick.map { String($0) } ?? "", kernelCount.map { String($0) } ?? "",
-                          hex(row.id), row.current ? "1" : "0", sampleTick.map { String($0) } ?? "",
-                          String(sampleCount), String(row.hits), row.firstUS.map { String($0) } ?? "",
-                          row.lastUS.map { String($0) } ?? ""]
+            let first = row.firstUS.map { String($0) } ?? ""
+            let last = row.lastUS.map { String($0) } ?? ""
+            let fields: [String] = [
+                snapshot, count, hex(row.id), row.current ? "1" : "0",
+                sampled, String(sampleCount), String(row.hits), first, last
+            ]
             lines.append(fields.joined(separator: ","))
         }
         return lines.joined(separator: "\r\n") + "\r\n"
