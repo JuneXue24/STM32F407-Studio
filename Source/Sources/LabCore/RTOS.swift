@@ -80,6 +80,7 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
+    public fileprivate(set) var diagnosis: RTOSDiagnosis?
     public fileprivate(set) var syncReport: RTOSSyncReport?
     public fileprivate(set) var syncError: String?
     public fileprivate(set) var automatic = false
@@ -178,7 +179,8 @@ public struct RTOSSnapshot: Sendable {
 
 public extension LabSession {
     func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false,
-                      includeQueues: Bool = false, includeSync: Bool = false) throws -> RTOSSnapshot {
+                      includeQueues: Bool = false, includeSync: Bool = false,
+                      includeDiagnosis: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -210,7 +212,7 @@ public extension LabSession {
                     if includeStacks {
                         result.pointers = (try? info.stackPointers(table, read: readWords)) ?? []
                     }
-                    if includeQueues {
+                    if includeQueues || (includeDiagnosis && !info.handles.isEmpty) {
                         do {
                             let layout = try info.queueLayout(directory: directory, read: readWords)
                             result.queues = try layout.capture(table, read: readWords, bytes: pausedRAM)
@@ -224,7 +226,7 @@ public extension LabSession {
         if let address = map.directory, result.current != nil {
             let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
             try result.attachDirectory(words, read: readWords)
-            if includeQueues, let base = map.queues, let table = result.table {
+            if includeQueues || includeDiagnosis, let base = map.queues, let table = result.table {
                 do {
                     let data = try pausedRAM(base, count: RTOSQueueLayout.wordCount * 4)
                     let layout = try RTOSQueueLayout(RTOSQueueLayout.unpack(data), directory: words)
@@ -258,10 +260,22 @@ public extension LabSession {
                 }
             }
         }
-        if includeSync, let table = result.table {
+        if includeSync || includeDiagnosis, let table = result.table {
             do {
                 result.syncReport = try rtosDebug.get().synchronization(table, bytes: pausedRAM)
             } catch { result.syncError = error.localizedDescription }
+        }
+        if includeDiagnosis {
+            var heap: RTOSHeap?, heapError: String?
+            var experiment: RTOSDiagnosis.Experiment?
+            do {
+                let info = try rtosDebug.get()
+                experiment = try info.experiment(read: readWords)
+                heap = try info.heap(read: readWords,bytes: pausedRAM)
+            } catch { heapError = error.localizedDescription }
+            let issues = [result.tableError,result.syncError,result.queueError].compactMap { $0 }
+            result.diagnosis = RTOSDiagnosis(table: result.table,sync: result.syncReport,queues: result.queues,
+                                             issues: issues,heap: heap,heapError: heapError,experiment: experiment,tick: tick)
         }
         return result
     }

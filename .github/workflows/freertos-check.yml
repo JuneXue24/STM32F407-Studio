@@ -49,6 +49,7 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis
       - name: Compile the workspace target with SwiftPM package visibility
         run: |
           set -euo pipefail

@@ -316,3 +316,49 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try lab.advance(milliseconds: 120)
     try check(try object(sample(),"busLock").holder?.name == "Low", "Low 再次持锁，可重复实验")
 }
+
+func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    func sample(_ key: Int? = nil, advance: Int = 0) throws -> RTOSDiagnosis {
+        if let key { try lab.pulse(Board.keys[key-1], milliseconds: 8) }
+        if advance > 0 { try lab.advance(milliseconds: advance) }
+        for _ in 0..<5 {
+            do {
+                let snap = try lab.rtosSnapshot(includeDiagnosis: true)
+                guard let r = snap.diagnosis, let x = r.experiment else { throw LabFailure("缺少诊断符号") }
+                print("DIAG",r.csv(),r.warnings,r.heapError ?? "")
+                if let h = r.heap, r.warnings.isEmpty {
+                    print("BENCH mode=\(x.mode) binary=\(x.binaryTicks) mutex=\(x.mutexTicks) heap=\(h.free) min=\(h.minimumFree) blocks=\(h.freeCount) largest=\(h.largest)")
+                    return r
+                }
+            } catch RTOSCaptureError.switching {}
+            try lab.advance(milliseconds: 1)
+        }
+        throw LabFailure("未读到完整诊断快照")
+    }
+    let initial = try sample(advance: 25)
+    guard let baseline = initial.heap else { throw LabFailure("缺少堆") }
+    try check(initial.rows.count == 7 && initial.cycles.isEmpty && baseline.freeCount == 1, "七个任务，初始空闲区连续")
+    let first = try sample(1)
+    let gate = first.rows.first { $0.task.name == "High" }
+    try check(gate?.resource == "guardBinary" && gate?.owner == nil && first.cycles.isEmpty,
+              "二值信号量只标注等待者，不推断持有者")
+    let binary = try sample(advance: 130)
+    let second = try sample(2)
+    let lock = second.rows.first { $0.task.name == "High" }
+    try check(lock?.owner?.name == "Low" && lock?.owner?.priority == 4, "互斥锁依赖和持有者优先级")
+    let comparison = try sample(advance: 130)
+    guard let a = binary.experiment, let b = comparison.experiment else { throw LabFailure("缺少测量") }
+    try check(a.binaryTicks > b.mutexTicks + 50 && b.mutexTicks >= 30 && b.mode == 0, "优先级继承缩短 High 的等待时间")
+    let deadlock = try sample(3)
+    try check(deadlock.cycles.count == 1 && deadlock.cycles.first?.timed == false &&
+              Set(deadlock.cycles[0].edges.map { $0.resource }) == ["lockA","lockB"], "双锁循环等待")
+    let fragmented = try sample(4)
+    guard let h = fragmented.heap else { throw LabFailure("缺少堆块") }
+    try check(h.freeCount == 2 && h.free < baseline.free && h.largest < h.free &&
+              h.minimumFree < h.free && fragmented.cycles.count == 1, "死锁后按键仍能产生两个空闲块")
+    let recovered = try sample(4)
+    try check(recovered.heap?.free == baseline.free && recovered.heap?.freeCount == 1 &&
+              recovered.heap?.minimumFree == h.minimumFree && recovered.csv().contains("indefinite"),
+              "回收后空闲块合并，保留历史低水位与循环等待")
+}

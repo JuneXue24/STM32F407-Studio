@@ -581,3 +581,39 @@ extension RTOSTests {
         XCTAssertThrowsError(try info.synchronization(table) { _,_ in Data() })
     }
 }
+
+extension RTOSTests {
+    func testCircularWaitFiltersTailsAmbiguityAndTimeouts() {
+        typealias E = RTOSDiagnosis.Edge
+        func task(_ id: UInt32, _ timed: Bool = false) -> RTOSTask {
+            RTOSTask(tcb: id,name: "T",priority: 1,state: .blocked,detail: "",
+                     wake: timed ? 0 : nil,remaining: timed ? 2 : nil)
+        }
+        func edge(_ a: UInt32, _ b: UInt32, timed: Bool = false) -> E {
+            E(task: task(a,timed),reason: "锁",resource: "M",address: 256,owner: task(b))
+        }
+        let path = [edge(1,2),edge(2,3),edge(3,2,timed: true)]
+        let cycles = RTOSDiagnosis.findCycles(path + [edge(4,4)])
+        XCTAssertEqual(cycles.count,2)
+        XCTAssertEqual(cycles.first?.edges.map(\.id),[2,3])
+        XCTAssertTrue(cycles.first?.timed == true)
+        XCTAssertFalse(cycles.last?.timed == true)
+        XCTAssertTrue(RTOSDiagnosis.findCycles(path + [edge(2,5)]).isEmpty)
+        XCTAssertTrue(RTOSDiagnosis.findCycles([edge(1,2),edge(2,3)]).isEmpty)
+    }
+
+    func testHeapValidatesLinksSizesAndAccounting() throws {
+        let base: UInt32 = 0x20000100
+        func decode(_ next: UInt32, _ size: UInt32, _ total: UInt32) throws -> RTOSHeap {
+            let words: [UInt32] = [0,0x80000010,0,0,next,size,0,0,0,0]
+            let data = words.withUnsafeBytes { Data($0) }
+            return try RTOSHeap.decode(base: base,data: data,end: base+32,first: base+16,
+                                       available: total,minimum: 0)
+        }
+        XCTAssertEqual(try decode(base+32,16,16).used,16)
+        XCTAssertThrowsError(try decode(base+16,16,16))
+        XCTAssertThrowsError(try decode(0x40000000,16,16))
+        XCTAssertThrowsError(try decode(base+32,0x7ffffff8,16))
+        XCTAssertThrowsError(try decode(base+32,16,15))
+    }
+}

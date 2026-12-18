@@ -97,8 +97,8 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
-guard (2...3).contains(args.count), args.count == 2 || ["--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+guard (2...3).contains(args.count), args.count == 2 || ["--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
@@ -106,6 +106,7 @@ do {
     let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
     if args.last == "--flow" { try checkFlow(install: install, firmware: firmware) }
     else if args.last == "--freertos" { try checkRTOS(install: install, firmware: firmware) }
+    else if args.last == "--diagnosis" { try checkDiagnosis(install: install, firmware: firmware) }
     else if args.last == "--sync-rtos" { try checkSyncRTOS(install: install, firmware: firmware) }
     else if args.last == "--plain-rtos" { try checkPlainRTOS(install: install, firmware: firmware) }
     else if args.last == "--tx-gate" { try checkTransmitGate(install: install, firmware: firmware) }
