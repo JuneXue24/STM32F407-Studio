@@ -16,6 +16,9 @@ struct RTOSWindow: View {
     @State private var threshold = 25
     @State private var filter: RTOSTaskState?
     @State private var query = ""
+    @State private var diagnosisPanel = DiagnosisPanel.live
+    @State private var historyStart: UInt64?
+    @State private var historyEnd: UInt64?
     @State private var diagnosisDemo = false
     @State private var syncDemo = false
     @State private var demo = false
@@ -47,6 +50,7 @@ struct RTOSWindow: View {
                              timeout: { model.advanceFirmware(milliseconds: 350) },
                              probeAction: { model.sampleRTOS(sample.table?.tasks ?? []) },
                              syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) },
+                             diagnosisPanel: $diagnosisPanel, historyStart: $historyStart, historyEnd: $historyEnd,
                              diagnosisDemo: diagnosisDemo, finish: { model.advanceFirmware(milliseconds: 130) })
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
@@ -78,7 +82,14 @@ struct RTOSWindow: View {
             sample = nil
             notice = ""
             selection = nil
-            guard model.available else { previous = nil; runtimeStart = nil; return }
+            guard model.available else {
+                previous = nil
+                runtimeStart = nil
+                historyStart = nil
+                historyEnd = nil
+                diagnosisPanel = .live
+                return
+            }
             guard !model.busy, !model.isRunning else { return }
             do {
                 let includeStacks = page == .stacks
@@ -153,7 +164,7 @@ struct RTOSWindow: View {
     private var exportTitle: String {
         if usesProbe { return "导出采样…" }
         switch page {
-        case .diagnosis: return "导出诊断…"
+        case .diagnosis: return "当前诊断 CSV…"
         case .sync: return "导出同步…"
         case .tasks: return "导出任务…"
         case .stacks: return "导出栈…"
@@ -235,6 +246,9 @@ private struct RTOSOverview: View {
     let probeAction: () -> Void
     let syncDemo: Bool
     let rearm: () -> Void
+    @Binding var diagnosisPanel: DiagnosisPanel
+    @Binding var historyStart: UInt64?
+    @Binding var historyEnd: UInt64?
     let diagnosisDemo: Bool
     let finish: () -> Void
 
@@ -276,7 +290,7 @@ private struct RTOSOverview: View {
                     }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 644)
                 Spacer()
-                Text(page == .diagnosis ? "暂停快照" : page == .sync ? "暂停快照 · 同步对象" : sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
+                Text(page == .diagnosis ? (diagnosisPanel == .live ? "暂停快照" : "历史记录") : page == .sync ? "暂停快照 · 同步对象" : sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
                      page == .timeline ? "切入记录 · 最新在上" : "暂停快照 · 按优先级降序")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -285,8 +299,12 @@ private struct RTOSOverview: View {
                     .disabled(stale)
             } else if page == .diagnosis {
                 if let report = sample.diagnosis, sample.current != nil {
-                    RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish)
+                    RTOSHistoryView(history: sample.history, panel: $diagnosisPanel, start: $historyStart, end: $historyEnd)
                         .disabled(stale)
+                    if diagnosisPanel == .live {
+                        RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish)
+                            .disabled(stale)
+                    }
                 } else {
                     ContentUnavailableView("等待调度器启动", systemImage: "clock",
                         description: Text("载入后请推进 25 ms。"))

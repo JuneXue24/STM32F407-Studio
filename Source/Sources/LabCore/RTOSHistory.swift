@@ -82,3 +82,14 @@ public struct RTOSHistory: Sendable, Encodable {
                           cycleDelta: new.cycles.count-old.cycles.count,elapsed: elapsed)
     }
 }
+
+extension RTOSHistory {
+    package static var renderingFixture: Self {
+        var history = Self()
+        let current = RTOSDiagnosis.renderingFixture
+        history.record(RTOSDiagnosis(table: .renderingFixture,sync: nil,queues: nil,issues: [],
+                                     heap: current.heap,heapError: nil,experiment: nil,tick: 3))
+        history.record(current)
+        return history
+    }
+}

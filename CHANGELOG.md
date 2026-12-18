@@ -6,8 +6,10 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 53](https://github.com/JuneXue24/STM32F407-Studio/commit/abbe8f6b506820e000b3effb9ea2165e673c730d)　新增[诊断历史](使用说明.md#rtos-history)，可比较暂停快照、浏览堆块并导出 JSON。
 - [Build 52](https://github.com/JuneXue24/STM32F407-Studio/commit/aa7ba2ed569117d9a8415353c0f5c0e0fea5ff94)　新增[任务诊断实验](使用说明.md#rtos-diagnosis)，比较优先级反转、双锁等待和堆碎片。
   - [依赖分析与堆校验](https://github.com/JuneXue24/STM32F407-Studio/commit/16f4ad803b94bcd9a4eb64b9796530ba59ea0d81)　区分带超时的等待环与无限期等待，按地址检查 heap_4 空闲块。
+  - [诊断页与实验控制](https://github.com/JuneXue24/STM32F407-Studio/commit/a85b7edcfc306e1159cd37846e106654757ced05)　查看等待任务和锁持有者、两种等待时长与堆分布，导出诊断 CSV。
 - [Build 51](https://github.com/JuneXue24/STM32F407-Studio/commit/cdd66641dd7ab91a5b41e17718a2fbd517ef70bd)　新增[同步与优先级继承](使用说明.md#rtos-sync)实验，用 K1 至 K4 对照锁持有者、等待任务、信号量计数、事件位和通知槽。支持同步快照 CSV。
   - [同步对象解析与按键回归](https://github.com/JuneXue24/STM32F407-Studio/commit/c3b39fb32abfc238f39e46edf6d96d117c2e1d00)　通过 DWARF 和暂停内存核对持锁者、事件条件和通知状态。
   - [同步窗口和通知数组修复](https://github.com/JuneXue24/STM32F407-Studio/commit/5d108b3933b13238e6ca5f9560c531e726508075)　识别 volatile 修饰的通知数组，展示事件位与优先级继承。

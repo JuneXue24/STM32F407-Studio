@@ -179,6 +179,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let diagnosis = RTOSDiagnosisView(report: .renderingFixture, demo: true, key: { _ in }, finish: {})
     check(ImageRenderer(content: diagnosis.frame(width: 805, height: 465)).cgImage != nil,
           "FreeRTOS 等待依赖、循环检测与堆分布")
+    for mode in [DiagnosisPanel.compare,.heap] {
+        let historyView = RTOSHistoryView(history: .renderingFixture,panel: .constant(mode),
+                                          start: .constant(nil),end: .constant(nil))
+        check(ImageRenderer(content: historyView.frame(width: 805,height: 440)).cgImage != nil,
+              "FreeRTOS 诊断历史 · " + mode.rawValue)
+    }
     print("UI_CHECK_OK")
     exit(0)
 }

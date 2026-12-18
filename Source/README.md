@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 52 · 开发预览
+# STM32F407 Studio 0.11.0 Build 53 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -184,3 +184,7 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 [独立固件](Firmware/Diagnosis/main.c) 使用单核 V10.5.1。运行 stm32-lab-check 时传入 Renode.app、Firmware/diagnosis-demo.elf 和 --diagnosis。[实验操作](../使用说明.md#rtos-diagnosis)覆盖等待时间、循环和堆回收。
 
 [等待分析](Sources/LabCore/RTOSDiagnosis.swift)按 TCB 地址合并快照。每个任务至多等待一个对象，冲突关系被排除。从访问路径中截取重复节点以后的环，排除入环路径。[堆分析](Sources/LabCore/RTOSHeap.swift)在 ucHeap 的快照副本里顺序解码物理块，核对空闲链、总量和最低空闲值。只支持 8 字节对齐、8 字节块头且未编码指针的 heap_4。
+
+## Build 53 · 诊断历史
+
+[RTOSHistory](Sources/LabCore/RTOSHistory.swift) 由 LabSession 持有。只在请求诊断时追加可用快照，根据完整记录去重，以递增编号排序。JSON 格式标识为 STM32F407-Studio/rtos-diagnosis/1。字段 discarded 表示已覆盖数量，entries 保存编号和报告。堆块元数据包含首地址、大小与空闲标记。对照忽略剩余 Tick 的自然递减，保留到期 Tick、优先级、状态和依赖变化。见[操作步骤](../使用说明.md#rtos-history)。
