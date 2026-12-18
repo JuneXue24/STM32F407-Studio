@@ -9,11 +9,11 @@ struct TransmitPanel: View {
 
     private var phase: String {
         switch state.phase {
-        case .none: return "尚无发送记录"
+        case .none: return state.unconfigured ? "未配置发送 DMA" : "尚无发送记录"
         case .active: return state.dmat && state.cr1 & 0x2008 == 0x2008 && timing?.baud != nil ? "传输中" : "等待串口就绪"
         case .done: return "搬运完成"
         case .stopped: return "已中止"
-        case .error: return "传输错误"
+        case .error: return state.compatibilityIssue == nil ? "传输错误" : "仿真兼容性异常"
         }
     }
 
@@ -33,7 +33,7 @@ struct TransmitPanel: View {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("当前寄存器").font(.headline)
                         Group {
-                            Text(String(format: "SxCR  0x%08X   CH%u   EN %u", state.control, state.channel, state.control & 1))
+                            Text(String(format: "SxCR  0x%08X   CH%u  PL%u  EN %u", state.control, state.channel, state.priority, state.control & 1))
                             Text(String(format: "M0AR  0x%08X", state.memory))
                             Text(String(format: "PAR   0x%08X", state.peripheral))
                             Text("NDTR  \(state.remaining)    DMAT \(state.dmat ? 1 : 0)")
@@ -41,13 +41,16 @@ struct TransmitPanel: View {
                                         state.flags >> 5 & 1, state.flags >> 3 & 1))
                         }.font(.callout.monospaced())
                         Divider()
-                        if timing?.baud == nil {
+                        if state.unconfigured {
+                            Label("当前未配置发送 DMA。CPU 直接写 DR 的数据可在串口助手查看。",systemImage: "info.circle")
+                                .foregroundStyle(.secondary)
+                        } else if timing?.baud == nil {
                             Label("尚未取得有效波特率，请检查 BRR。", systemImage: "exclamationmark.triangle")
                         }
                         ForEach(state.issues, id: \.self) { issue in
                             Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                         }
-                        if state.issues.isEmpty && timing?.baud != nil {
+                        if !state.unconfigured && state.issues.isEmpty && timing?.baud != nil {
                             Label("基本配置符合发送模型", systemImage: "checkmark.circle").foregroundStyle(Studio.accent)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)

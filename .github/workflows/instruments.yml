@@ -61,6 +61,8 @@ jobs:
           renode="$RUNNER_TEMP/renode/Renode.app"
           helper="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Helpers/stm32-lab-check"
           "$helper" --self-test Source/Firmware/board-fixture.elf
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/spl-tx.elf" Source/Tests/Fixtures/spl-tx.S
+          "$helper" "$renode" "$RUNNER_TEMP/spl-tx.elf" --spl-dual
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/freertos-demo.elf" --freertos
           "$helper" "$renode" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/sync-demo.elf" --sync-rtos

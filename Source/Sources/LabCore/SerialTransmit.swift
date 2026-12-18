@@ -50,7 +50,25 @@ public struct SerialTransmit: Sendable {
         bytes = preview
     }
 
+    public var priority: UInt32 { (control >> 16) & 3 }
+    public var unconfigured: Bool {
+        phase == .none && !dmat && control == 0 && remaining == 0 && peripheral == 0 && memory == 0 && flags == 0
+    }
+
+    // Only compare live state with an in-flight transfer. After TC, firmware
+    // can legitimately clear the flags or reconfigure the stream.
+    public var compatibilityIssue: String? {
+        if phase == .active && (!enabled || control != initialControl || remaining + moved != total) {
+            return "仿真状态异常：正在发送的配置或计数与启动记录不一致，请保留发送历史和固件版本。"
+        }
+        if control & 0x47b00 != 0 {
+            return "仿真兼容性限制：串口发送模型仅支持字节宽度、固定外设地址、普通单缓冲模式。"
+        }
+        return nil
+    }
+
     public var issues: [String] {
+        if unconfigured { return [] }
         var result: [String] = []
         if cr1 & 0x2000 == 0 { result.append("CR1.UE 未开启串口。") }
         if cr1 & 8 == 0 { result.append("CR1.TE 未开启发送器。") }
@@ -60,17 +78,24 @@ public struct SerialTransmit: Sendable {
         }
         if channel != 4 { result.append("CHSEL 应选择通道 4。") }
         if control & 0xc0 != 0x40 { result.append("DIR 应设为内存到外设。") }
-        if control & 0x7a00 != 0 { result.append("当前发送模型要求字节宽度且 PINC 关闭。") }
-        if control & 0x40100 != 0 { result.append("发送模型只支持普通模式，请检查 CIRC、DBM。") }
+        if let compatibilityIssue { result.append(compatibilityIssue) }
         let increment = control & 0x400 != 0
         if !increment && remaining > 1 { result.append("MINC 关闭，将重复读取同一地址。") }
         let span = increment ? max(1, remaining) : 1
         if !Board.sram.contains(memory) || span > Int(Board.sram.upperBound - memory) {
             result.append("M0AR 或发送范围超出 DMA 可访问的 128 KiB SRAM。")
         }
-        if !enabled && phase != .done { result.append("数据流 EN 为 0。") }
+        if !enabled && phase != .done && phase != .error { result.append("数据流 EN 为 0。") }
         if remaining == 0 && phase != .done { result.append("NDTR 为 0，请检查装载长度。") }
-        if flags & 8 != 0 { result.append("TEIF 已置位，请核对传输配置和地址。") }
+        if flags & 8 != 0 {
+            if phase == .error && (initialControl >> 25) & 7 != 4 {
+                result.append("TEIF：启动时选择了 CH\((initialControl >> 25) & 7)，发送需要 CH4。")
+            } else if compatibilityIssue != nil {
+                result.append("TEIF：仿真模型拒绝了本次传输。")
+            } else {
+                result.append("TEIF 已置位，请核对传输配置和地址。")
+            }
+        }
         return result
     }
 }

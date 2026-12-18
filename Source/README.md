@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 58 · 开发预览
+# STM32F407 Studio 0.11.0 Build 59 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -211,3 +211,15 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 ## Build 58 · 只有内核符号时的任务地址
 
 [地址汇总](Sources/LabCore/RTOSAddresses.swift) 仅用于普通固件已定位当前任务但无法取得任务表时。暂停地址与上次采样分开处理，按地址汇总命中和偏移，保留两个 Tick。检查器对 plain.axf 的临时副本隐藏 .debug_info 段名，保留内核符号和程序段，验证只读刷新、地址集合和 80 个采样点。详见[地址模式](../使用说明.md#rtos-address)。
+
+## Build 59 · SPL 串口 DMA 回归
+
+在 Source 目录运行下列命令。前两行生成和测试独立双串口固件。最后一行可用本地 Keil 工程的原始 AXF 验证 USART1 单次发送，不要求把工程复制进仓库。
+
+```bash
+python3 Scripts/build-fixture.py /tmp/spl-tx.elf Tests/Fixtures/spl-tx.S
+swift run -c release stm32-lab-check /Applications/Renode.app /tmp/spl-tx.elf --spl-dual
+swift run -c release stm32-lab-check /Applications/Renode.app "$KEIL_AXF" --spl-tx
+```
+
+将 KEIL_AXF 设为 12_STM32F407_DEMO_DMA 工程中 project/Objects/stm32f407.axf 的路径。[检查器](Sources/LabCheck/TransmitChecks.swift) 比较 2 ms 时的寄存器、DMA 预览、串口输出和时间轴。双串口测试另核对 USART2 的半字 CR3 读改写、SR/DR 清标志和单次 IDLE 帧。详见[使用说明](../使用说明.md#spl-dma)。

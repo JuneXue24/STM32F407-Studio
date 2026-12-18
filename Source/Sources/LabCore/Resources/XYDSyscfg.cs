@@ -210,17 +210,28 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             machine.SystemBus.SetHookBeforePeripheralWrite<uint>(dma, BeforeWrite);
             machine.SystemBus.SetHookAfterPeripheralRead<uint>(dma, AfterRead);
-            machine.SystemBus.SetHookBeforePeripheralWrite<uint>(uart,(value,offset) => {
-                if(offset==20) dmat=value & 128;
-                return value;
-            });
-            // Observe firmware reads only. The monitor never polls USART_SR or USART_DR.
+            // STM32F4 SPL uses volatile uint16_t USART registers. Bus hooks
+            // are width-specific, including reads used by the SR/DR sequence.
+            machine.SystemBus.SetHookBeforePeripheralWrite<uint>(uart, ObserveWrite);
+            machine.SystemBus.SetHookBeforePeripheralWrite<ushort>(uart,
+                (value,offset) => (ushort)ObserveWrite(value,offset));
             machine.SystemBus.SetHookAfterPeripheralRead<uint>(uart, ObserveRead);
+            machine.SystemBus.SetHookAfterPeripheralRead<ushort>(uart,
+                (value,offset) => (ushort)ObserveRead(value,offset));
+        }
+
+        private uint ObserveWrite(uint value, long offset)
+        {
+            // DMAT is a tag in STM32_UART. DMAR and the other fields are native.
+            if(offset!=20) return value;
+            dmat=value & 128;
+            return value & ~128u;
         }
 
         private static long Base(int id) => 16 + 24 * id;
         private const uint DBM = 1u<<18, CT = 1u<<19;
-        private const uint Extra = (7u<<25) | DBM | CT | 0x10c;
+        private const uint Route = (7u<<25) | (3u<<16); // CHSEL, PL
+        private const uint Extra = Route | DBM | CT | 0x10c;
         private readonly uint[] other = new uint[8], flags = new uint[8], managed = new uint[8];
         private readonly bool[] native = new bool[8];
         private readonly LimitTimer[] timers = new LimitTimer[8];
@@ -261,8 +272,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(txState=="active") { txState="stopped"; txEnd=trace.MediaTime(); }
             }
             managed[s]=0;
-            tags[s]=0;
-            if(!send && !copy && !rx) return value;
+            // DMA_Init writes CR before PAR. Retain the actual fields even
+            // while the destination is unknown, for DMA_Cmd's read/modify/write.
+            // Replace, never accumulate, so CH0 and low priority clear old bits.
+            tags[s]=value & Route;
+            if(!send && !copy && !rx) return value & ~Route;
             tags[s]=value & Extra;
             if(rx) {
                 if((value & DBM)!=0) tags[s]|=256;
@@ -464,6 +478,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             idleSeen = true;
             lock(gate)
             {
+                // CPU-only RX also clears IDLE via SR/DR. Keep genuine pending
+                // DMA bytes even if a handler has turned DMAR off already.
+                if(pending==0 && rejected==rejectedAtIdle && (uart.ReadDoubleWord(20)&64)==0) return value;
                 int id = Selected();
                 long stamp = trace.MediaTime();
                 if(frames.Count == 32) frames.Dequeue();
@@ -622,7 +639,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if((Control(id)&DBM)!=0 && Valid(other[id],count) && dma.ReadDoubleWord(b+8)==dr)
                     data1 = Convert.ToHexString(machine.SystemBus.ReadBytes(other[id]+first,(int)Math.Min(64u,count-first)));
                 return "RXDMA_"+id+" "+Control(id)+" "+count+" "+left+" "+dma.ReadDoubleWord(b+8)+" "+mem
-                    +" "+dma.ReadDoubleWord(b+20)+" "+uart.ReadDoubleWord(12)+" "+uart.ReadDoubleWord(20)
+                    +" "+dma.ReadDoubleWord(b+20)+" "+uart.ReadDoubleWord(12)+" "+(uart.ReadDoubleWord(20) | dmat)
                     +" "+moved[id]+" "+wraps[id]+" "+rejected+" "+pending+" "+first+" "+data+" "+other[id]+" "+data1
                     +(frames.Count==0 ? "" : "|"+string.Join("|",frames));
             }

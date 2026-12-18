@@ -109,7 +109,13 @@ public struct SerialDMAState: Sendable {
         guard capacity > 0, remaining > 0, remaining <= capacity, enabled, !bytes.isEmpty else { return nil }
         return capacity - remaining
     }
+    public var priority: UInt32 { (control >> 16) & 3 }
+    public var unconfigured: Bool {
+        cr3 & 64 == 0 && control == 0 && peripheral == 0 && memory == 0 && secondMemory == 0 &&
+        capacity == 0 && remaining == 0 && received == 0 && pending == 0 && rejected == 0
+    }
     public var warnings: [String] {
+        if unconfigured { return [] }
         var issues: [String] = []
         if cr1 & 0x2004 != 0x2004 { issues.append("请开启 USART 和接收器（UE、RE）。") }
         if cr3 & 64 == 0 { issues.append("CR3.DMAR 未开启，接收请求不会送到 DMA。") }
@@ -117,7 +123,7 @@ public struct SerialDMAState: Sendable {
         if !enabled { issues.append(!circular && capacity > 0 && remaining == 0 ? "普通模式接收完成，请重新装载。" : "DMA 数据流未使能。") }
         if channel != 4 { issues.append("USART\(uart) RX 应选 CH4。") }
         if peripheral != (uart == 1 ? 0x40011004 : 0x40004404) { issues.append("PAR 未指向 USART\(uart)_DR。") }
-        if control & 0x7ec0 != 0x400 || fifo & 4 != 0 { issues.append("仅支持外设到内存、字节宽度、MINC、直接模式。") }
+        if control & 0x7ec0 != 0x400 || fifo & 4 != 0 { issues.append("仿真兼容性限制：接收模型仅支持外设到内存、字节宽度、MINC、直接模式。") }
         if capacity == 0 || remaining > capacity { issues.append("请检查 NDTR 初始长度。") }
         if !Board.sram.contains(memory) || capacity > Int(Board.sram.upperBound - memory) {
             issues.append("缓冲区超出 SRAM，DMA 无法访问 CCM。已阻止该接收请求。")

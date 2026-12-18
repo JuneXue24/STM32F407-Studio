@@ -62,3 +62,36 @@ func checkTransmitGate(install: RenodeInstallation, firmware: Firmware) throws {
               isolated.csv() == control.csv(),
               "连续重试 34 次启动，按串口只保留最近 32 次，另一端历史保持原样")
 }
+
+// --spl-tx accepts the original Keil DMA demo. --spl-dual uses an independent
+// assembly fixture that also exercises USART2 without publishing a user AXF.
+func checkSPLTransmit(install: RenodeInstallation, firmware: Firmware, dual: Bool) throws {
+    let lab = try LabSession(install: install,firmware: firmware)
+    try lab.advance(milliseconds: 2)
+    let expected = Data([0x48,0x65,0x6c,0x6c,0x6f,0x21,0])
+    let output = try lab.snapshot()
+    let flow = try lab.dmaFlow()
+    for port in 1...(dual ? 2 : 1) {
+        let tx = try lab.serialTransmit(port)
+        let cr: UInt32 = port == 1 ? 0x08020441 : 0x08010441
+        try check(tx.initialControl == cr && tx.control == (cr & ~1) && tx.dmat &&
+                  tx.channel == 4 && tx.priority == (port == 1 ? 2 : 1),
+                  "SPL USART\(port) 配置 CR 后再写 PAR，读改写 EN 保留 CH4、PL 和半字 DMAT")
+        try check(tx.phase == .done && tx.total == 7 && tx.moved == 7 && tx.remaining == 0 &&
+                  tx.flags & 0x28 == 0x20 && tx.bytes == expected && tx.issues.isEmpty &&
+                  output.uart[port-1] == expected, "SPL USART\(port) 写 DR 与串口独立回读均为 48656C6C6F2100")
+        let events = flow.events.filter { $0.stream == tx.stream && $0.mode == "TX" }
+        try check(events.map(\.action) == ["ARM","REQUEST","HT","TC"] &&
+                  events.map(\.remaining) == [7,7,3,0], "SPL USART\(port) 发送事件与 NDTR")
+    }
+    let rx = try lab.serialDMA(1)
+    try check(rx.unconfigured && rx.warnings.isEmpty,"USART1 仅使用发送 DMA 时接收页无配置告警")
+    if dual {
+        try lab.send(Data("ABC".utf8),uart: 2)
+        try lab.advance(milliseconds: 3)
+        let received = try lab.serialDMA(2)
+        try check(received.cr3 & 0xc0 == 0xc0 && received.priority == 3 && received.channel == 4 && received.remaining == 5 &&
+                  received.frames.count == 1 && received.frames.first?.bytes == Data("ABC".utf8),
+                  "USART2 同时保留 DMAR 与 DMAT，半字 SR/DR 只记录一次 IDLE")
+    }
+}

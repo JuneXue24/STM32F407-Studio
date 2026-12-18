@@ -139,6 +139,13 @@ struct SerialDMAWindow: View {
     static func checkRendering() -> Bool {
         let sample = "2 134219009 16 8 1073811460 536871168 0 8212 64 8 0 0 0 0 010300000002C40B0000000000000000|1 1010000 2 8 8 1 010300000002C40B 920000 0 0 2 536871168,0,16,0"
         guard let state = try? SerialDMAState(uart: 1, report: sample) else { return false }
+        guard let off = try? SerialDMAState(uart: 1, report: "2 0 0 0 0 0 0 8252 128 0 0 0 0 0 - 0 -"),
+              let limited = try? SerialTransmit(uart: 1, report: "134350144 7 1073811460 536872776 8252 128 8 error 7 0 536872776 134350145 -")
+        else { return false }
+        let offView = ReceiverPanel(state: off,worker: SessionScheduler(),fields: SerialFields()).frame(width: 900,height: 430)
+        let limitedView = TransmitPanel(state: limited,worker: SessionScheduler(),timing: nil).frame(width: 810,height: 420)
+        guard ImageRenderer(content: offView).cgImage != nil,
+              ImageRenderer(content: limitedView).cgImage != nil else { return false }
         let txSample = "134218840 0 1073811460 536871424 8220 128 0 done 4 4 536871424 134218841 41424344"
         guard let tx = try? SerialTransmit(uart: 1, report: txSample) else { return false }
         let txView = TransmitPanel(state: tx, worker: SessionScheduler(), timing: nil).frame(width: 810, height: 420)
@@ -241,10 +248,14 @@ private struct ReceiverPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(state.stream.name + " · CH\(state.channel)").font(.headline)
+                        Text(state.unconfigured ? "未配置接收 DMA" : state.stream.name + " · CH\(state.channel) · PL\(state.priority)").font(.headline)
                         Spacer()
                         Text(state.isDouble ? "双缓冲 · CT = \(state.bank)" : state.circular ? "循环" : "普通")
                         Text(state.enabled ? "已使能" : "未使能").foregroundStyle(Studio.accent)
+                    }
+                    if state.unconfigured {
+                        Label("固件可以通过中断或轮询接收串口数据。只用 DMA 发送时，请查看「发送检查」。",
+                              systemImage: "info.circle").foregroundStyle(.secondary)
                     }
                     HStack(alignment: .firstTextBaseline) {
                         Text("NDTR").foregroundStyle(.secondary)
@@ -300,7 +311,10 @@ private struct ReceiverPanel: View {
                     Button("导出帧 CSV…", action: exportFrames).disabled(visible.isEmpty)
                         .help("按接收顺序导出此串口当前筛选的 IDLE 帧。CRC 列按 Modbus RTU 计算。")
                 }.controlSize(.small)
-                if state.frames.isEmpty {
+                if state.frames.isEmpty && state.unconfigured {
+                    ContentUnavailableView("当前没有 DMA 接收缓冲区",systemImage: "tray",
+                        description: Text("开启 IDLE 中断不会自动启用 DMA。普通接收请使用串口助手。"))
+                } else if state.frames.isEmpty {
                     ContentUnavailableView("等待固件读取 IDLE", systemImage: "waveform",
                         description: Text("请先发送数据。程序须在中断或轮询中读取 SR，随后读取 DR 清除标志。"))
                 } else if visible.isEmpty {
