@@ -176,6 +176,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let syncView = RTOSSyncView(report: .renderingFixture, demo: true, key: { _ in }, rearm: {})
     check(ImageRenderer(content: syncView.frame(width: 805, height: 465)).cgImage != nil,
           "FreeRTOS 同步对象、优先级继承、事件位与通知")
+    let diagnosis = RTOSDiagnosisView(report: .renderingFixture, demo: true, key: { _ in }, finish: {})
+    check(ImageRenderer(content: diagnosis.frame(width: 805, height: 465)).cgImage != nil,
+          "FreeRTOS 等待依赖、循环检测与堆分布")
     print("UI_CHECK_OK")
     exit(0)
 }

@@ -240,3 +240,9 @@ Swift 端按编译器提供的布局读取对齐的任务字段，支持运行�
 - [独立固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50224008290) 使用原版 FreeRTOS-Kernel V10.5.1。sync-demo.elf SHA-256 为 c483183b913a08af962feabe2861805f2a3814a62bde76e8ef0b8346668e6850。
 - 新建实验与原抢占实验分开。任务调度窗口按固件摘要决定是否启用按键。全局同步对象根据句柄类型定位，内存范围、等待人数和锁持有者通过校验后才显示。同步 CSV 独立导出。
 - 首次 Renode 验证中可见 Low 从优先级 1 升到 4、inputs 从 4 清零、tokens 变为 1，但通知为空。GCC 对两个通知数组都生成了 DW_TAG_volatile_type，修改为有限追踪类型修饰并补充数组长度断言。回归需要覆盖计数上限、清空通知、恢复优先级和下一轮持锁。
+
+## v0.11.0 Build 52 · 任务诊断
+
+- [独立固件](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50229160224) 的 SHA-256 为 b2d53f4d6ea870ffc63da2240ef4b75fc17104670fb44e5c581c32f000b83399。
+- [Renode 测试](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50229470729) 中，High 在二值信号量和互斥锁上等待 107 和 32 Tick。Alpha、Beta 的环不会影响 Keys。堆空闲 8488 B，构造碎片后 7432 B，最大连续块 6904 B。回收后空闲恢复至 8488 B，最低记录保留 6904 B。
+- 诊断仅按需读取，依赖图由任务、资源和已知持有者组成。单元测试包含自环、入环路径、有限等待、重复归属、越界或回退的空闲链指针以及计数不一致。

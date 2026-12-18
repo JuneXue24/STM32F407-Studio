@@ -118,3 +118,23 @@ extension RTOSDebugInfo {
         return .init(mode: data[0],binaryTicks: data[1],mutexTicks: data[2])
     }
 }
+
+extension RTOSDiagnosis {
+    package static var renderingFixture: Self {
+        let tasks = ["Alpha","Beta"].enumerated().map { i, name in
+            RTOSTask(tcb: 0x20001000 + UInt32(256*i),name: name,priority: 5,state: .blocked,
+                     detail: "无限期等待事件",wake: nil,remaining: nil)
+        }
+        let objects = tasks.indices.map { i in
+            RTOSSyncReport.Object(id: 0x20002000 + UInt32(128*i),name: i == 0 ? "lockA" : "lockB",
+                                  kind: "互斥锁",value: 0,capacity: 1,holder: tasks[i],basePriority: 5,
+                                  waits: [.init(task: tasks[1-i])])
+        }
+        let heap = RTOSHeap(blocks: [.init(id: 0x20004000,size: 8192,free: false),
+                                    .init(id: 0x20006000,size: 4096,free: true)],
+                            capacity: 12288,free: 4096,minimumFree: 3000)
+        return Self(table: RTOSTaskTable(tasks: tasks,tick: 128,kernelCount: 2),
+                    sync: RTOSSyncReport(tick: 128,objects: objects,notifications: [],warnings: []),queues: nil,
+                    issues: [],heap: heap,heapError: nil,experiment: .init(mode: 0,binaryTicks: 107,mutexTicks: 32),tick: 128)
+    }
+}

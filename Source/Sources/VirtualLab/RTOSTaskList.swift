@@ -7,6 +7,7 @@ enum RTOSPage: String, CaseIterable {
     case runtime = "CPU 统计"
     case queues = "消息队列"
     case sync = "同步与通知"
+    case diagnosis = "任务诊断"
     case timeline = "切换时间轴"
 }
 

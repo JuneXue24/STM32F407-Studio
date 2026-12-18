@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case diagnosis = "FreeRTOS · 反转、死锁与堆"
     case syncLab = "FreeRTOS · 同步与优先级继承"
     case rtos = "FreeRTOS · 任务抢占与延时"
     case transmit = "DMA · K1 排查串口发送"
@@ -38,6 +39,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .diagnosis: return ("diagnosis-demo", "digital-probe")
         case .syncLab: return ("sync-demo", "digital-probe")
         case .rtos: return ("freertos-demo", "digital-probe")
         case .transmit: return ("tx-gate-demo", "digital-probe")
@@ -252,6 +254,10 @@ extension LabModel {
             let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             if item == .rates { doc.instruments.baud = 9600 }
+            if item == .diagnosis {
+                doc.workspace.page = WorkspaceTab.debug.rawValue
+                doc.notes += "\n载入并推进 25 ms。依次按 K1、K2，每次推进 130 ms 结算 High 等待时间。K3 让 Alpha 和 Beta 互相等待，停止后重新载入可复位。K4 切换堆碎片与回收。"
+            }
             if item == .syncLab {
                 doc.workspace.page = WorkspaceTab.debug.rawValue
                 doc.notes += "\n载入并推进 25 ms，在「同步与通知」按 K1 争锁，观察 Low 的优先级。按 K3、K4 设置位 2 和 6，查看通知与计数。按 K2 释放，再推进 100 ms 重试。"
@@ -265,7 +271,7 @@ extension LabModel {
             }
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
-            if item == .rtos || item == .syncLab { rtosFocus += 1 }
+            if item == .rtos || item == .syncLab || item == .diagnosis { rtosFocus += 1 }
             if serialDMA {
                 bridgeTX = true
                 dmaPort = 1

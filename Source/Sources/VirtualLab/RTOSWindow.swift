@@ -16,6 +16,7 @@ struct RTOSWindow: View {
     @State private var threshold = 25
     @State private var filter: RTOSTaskState?
     @State private var query = ""
+    @State private var diagnosisDemo = false
     @State private var syncDemo = false
     @State private var demo = false
     @State private var exportError: String?
@@ -23,7 +24,7 @@ struct RTOSWindow: View {
     private var usesProbe: Bool { sample?.current != nil && sample?.usesProbe(on: page) == true }
 
     private var request: String {
-        "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)/\(page == .stacks)/\(page == .runtime)/\(page == .queues)/\(page == .sync)"
+        "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)/\(page.rawValue)"
     }
 
     var body: some View {
@@ -45,10 +46,11 @@ struct RTOSWindow: View {
                              queueKey: { model.pulse(Board.keys[$0], milliseconds: 8) },
                              timeout: { model.advanceFirmware(milliseconds: 350) },
                              probeAction: { model.sampleRTOS(sample.table?.tasks ?? []) },
-                             syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) })
+                             syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) },
+                             diagnosisDemo: diagnosisDemo, finish: { model.advanceFirmware(milliseconds: 130) })
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
-                    description: Text(model.errorText ?? "打开抢占或同步实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
+                    description: Text(model.errorText ?? "打开一个 FreeRTOS 实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
             } else if model.isRunning {
                 ContentUnavailableView("仿真运行中", systemImage: "pause.circle",
                     description: Text("暂停后自动读取调度快照。普通固件可在暂停后使用「采样 20 ms」。"))
@@ -64,7 +66,8 @@ struct RTOSWindow: View {
         .task(id: model.firmware?.sha256) {
             demo = model.matchesExample(.rtos)
             syncDemo = model.matchesExample(.syncLab)
-            page = syncDemo ? .sync : .tasks
+            diagnosisDemo = model.matchesExample(.diagnosis)
+            page = diagnosisDemo ? .diagnosis : syncDemo ? .sync : .tasks
             stackSelection = nil
             queueSelection = nil
             runtimeStart = nil
@@ -80,11 +83,12 @@ struct RTOSWindow: View {
             do {
                 let includeStacks = page == .stacks
                 let includeRuntime = page == .runtime
+                let includeDiagnosis = page == .diagnosis
                 let includeSync = page == .sync
                 let includeQueues = page == .queues
                 let next = try await model.worker.run(priority: .normal) { session in
                     try session?.rtosSnapshot(includeStacks: includeStacks, includeRuntime: includeRuntime,
-                                              includeQueues: includeQueues, includeSync: includeSync)
+                                              includeQueues: includeQueues, includeSync: includeSync, includeDiagnosis: includeDiagnosis)
                 }
                 guard !Task.isCancelled else { return }
                 if let next {
@@ -95,6 +99,7 @@ struct RTOSWindow: View {
                 guard !Task.isCancelled else { return }
                 notice = error.localizedDescription
                 switch page {
+                case .diagnosis: if previous?.diagnosis != nil { sample = previous }
                 case .sync: if previous?.syncReport != nil { sample = previous }
                 case .queues: if previous?.queues != nil { sample = previous }
                 case .runtime: if previous?.runtime != nil { sample = previous }
@@ -118,6 +123,7 @@ struct RTOSWindow: View {
             Text(model.state.rawValue).font(.callout).foregroundStyle(.secondary)
             Spacer()
             if !model.available {
+                Button("打开诊断实验") { model.example(.diagnosis) }
                 Button("打开同步实验") { model.example(.syncLab) }
                 Button("打开抢占实验") { model.example(.rtos) }
                 Button("载入固件") { model.load() }.disabled(model.firmware == nil)
@@ -147,6 +153,7 @@ struct RTOSWindow: View {
     private var exportTitle: String {
         if usesProbe { return "导出采样…" }
         switch page {
+        case .diagnosis: return "导出诊断…"
         case .sync: return "导出同步…"
         case .tasks: return "导出任务…"
         case .stacks: return "导出栈…"
@@ -159,6 +166,7 @@ struct RTOSWindow: View {
     private var canExport: Bool {
         if usesProbe { return sample?.probe != nil }
         switch page {
+        case .diagnosis: return sample?.diagnosis?.rows.isEmpty == false
         case .sync:
             guard let r = sample?.syncReport else { return false }
             return !r.objects.isEmpty || !r.notifications.isEmpty
@@ -178,6 +186,7 @@ struct RTOSWindow: View {
         let csv: String?
         let kind: String
         switch page {
+        case .diagnosis: csv = snapshot.diagnosis?.csv(); kind = "diagnosis"
         case .sync: csv = snapshot.syncReport?.csv(); kind = "sync"
         case .tasks: csv = snapshot.table?.csv(); kind = "tasks"
         case .stacks:
@@ -226,6 +235,8 @@ private struct RTOSOverview: View {
     let probeAction: () -> Void
     let syncDemo: Bool
     let rearm: () -> Void
+    let diagnosisDemo: Bool
+    let finish: () -> Void
 
     private var tasks: [RTOSSwitch] {
         var seen = Set<UInt32>()
@@ -263,15 +274,23 @@ private struct RTOSOverview: View {
                     ForEach(RTOSPage.allCases, id: \.self) { item in
                         Text(item.rawValue).tag(item)
                     }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 597)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 644)
                 Spacer()
-                Text(page == .sync ? "暂停快照 · 同步对象" : sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
+                Text(page == .diagnosis ? "暂停快照" : page == .sync ? "暂停快照 · 同步对象" : sample.usesProbe(on: page) ? "按固定间隔采样 · 估算" : page == .queues ? "消息按接收顺序排列" : page == .runtime ? "已结算区间 · 按运行时间降序" :
                      page == .timeline ? "切入记录 · 最新在上" : "暂停快照 · 按优先级降序")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if sample.usesProbe(on: page), sample.current != nil {
                 RTOSProbeView(probe: sample.probe, timeline: page == .timeline, sample: probeAction)
                     .disabled(stale)
+            } else if page == .diagnosis {
+                if let report = sample.diagnosis, sample.current != nil {
+                    RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish)
+                        .disabled(stale)
+                } else {
+                    ContentUnavailableView("等待调度器启动", systemImage: "clock",
+                        description: Text("载入后请推进 25 ms。"))
+                }
             } else if page == .sync {
                 if let report = sample.syncReport {
                     RTOSSyncView(report: report, demo: syncDemo, key: queueKey, rearm: rearm)

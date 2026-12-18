@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 51 · 开发预览
+# STM32F407 Studio 0.11.0 Build 52 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -178,3 +178,9 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 [独立示例](Firmware/SyncRTOS/main.c) 和 [构建工作流](../.github/workflows/sync-rtos.yml) 使用 V10.5.1、GCC、DWARF 3。示例开启 configUSE_TRACE_FACILITY 保留队列类别，不依赖 Studio 钩子。运行 stm32-lab-check 时传入 Renode.app、Firmware/sync-demo.elf 和 --sync-rtos。[按键与状态对照表](../使用说明.md#rtos-sync)列出可重复的验证过程。
 
 [同步快照](Sources/LabCore/RTOSSync.swift) 仅在请求同步页时读取。通过具名全局句柄和 DWARF 布局识别对象，验证 SRAM 或 CCM 边界，按 TCB 的 xEventListItem 容器匹配等待者并核对人数。互斥锁检查持有者与可用计数，比较持有者的 uxBasePriority 和 uxPriority。事件组读取低 24 位及等待者的控制位，通知按任务和槽位展示。不能从一次暂停确定完整历史，也不能仅凭升优先级判断是哪一把锁触发了继承。内核布局或等待人数不一致时显示提示。
+
+## Build 52 · 任务诊断
+
+[独立固件](Firmware/Diagnosis/main.c) 使用单核 V10.5.1。运行 stm32-lab-check 时传入 Renode.app、Firmware/diagnosis-demo.elf 和 --diagnosis。[实验操作](../使用说明.md#rtos-diagnosis)覆盖等待时间、循环和堆回收。
+
+[等待分析](Sources/LabCore/RTOSDiagnosis.swift)按 TCB 地址合并快照。每个任务至多等待一个对象，冲突关系被排除。从访问路径中截取重复节点以后的环，排除入环路径。[堆分析](Sources/LabCore/RTOSHeap.swift)在 ucHeap 的快照副本里顺序解码物理块，核对空闲链、总量和最低空闲值。只支持 8 字节对齐、8 字节块头且未编码指针的 heap_4。
