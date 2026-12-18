@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 56 · 开发预览
+# STM32F407 Studio 0.11.0 Build 57 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -200,3 +200,10 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 ## Build 56 · 固件检查
 
 [RTOSInspection](Sources/LabCore/RTOSInspection.swift) 仅分析已导入文件，复用实际采集路径的 RTOSSymbols 和 automaticLayout()，不创建 Renode 会话。检查结果描述静态前提，内核状态和链表仍须暂停后验证。测试覆盖无内核符号、仅地址采样、普通 DWARF、诊断实验和带记录的示例。见[检查说明](../使用说明.md#rtos-check)。
+
+<a id="rtos-example-build"></a>
+## Build 57 · 采集离线示例
+
+在 Source 目录用 `STUDIO_DIAG_RENODE=/Applications/Renode.app bash Scripts/package-app.sh` 构建到空目录。脚本运行已签名的 stm32-lab-check 与同包 diagnosis-demo.elf，按八个检查点采集，在应用签名前将 FreeRTOS-Diagnosis.json 写入 Resources。未指定 STUDIO_DIAG_RENODE 时不会运行仿真，应用隐藏「内置示例」按钮。
+
+用 `STUDIO_DIAG_EXPORT=/tmp/new-diagnosis.json` 配合检查器的 `--diagnosis` 可单独保存示例，目标文件必须尚不存在。写入后按普通历史文件的方式读回并比较八个报告。包内示例另在浅色和深色模式逐页渲染。见[操作说明](../使用说明.md#rtos-sample)。

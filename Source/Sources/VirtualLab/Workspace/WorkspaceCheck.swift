@@ -188,6 +188,16 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let playback = RTOSPlaybackView(history: .renderingFixture,selection: .constant(nil))
     check(ImageRenderer(content: playback.frame(width: 805,height: 540)).cgImage != nil,
           "FreeRTOS 离线回看与单条导出窗口")
+    if let url = RTOSArchiveWindow.example {
+        if let history = try? RTOSHistory.open(url) {
+            check(history.entries.count == RTOSPlaybackView.steps.count, "离线示例与讲解步数一致")
+            for entry in history.entries {
+                let page = RTOSPlaybackView(history: history,selection: .constant(entry.id),guided: true)
+                check(ImageRenderer(content: page.frame(width: 805,height: 430)).cgImage != nil,
+                      "FreeRTOS 内置示例 " + entry.label)
+            }
+        } else { check(false,"内置诊断记录不可读") }
+    }
     let scan = RTOSScanView(rule: .constant(.split),threshold: .constant("7168"),result: nil,run: {})
     check(ImageRenderer(content: scan.frame(width: 804,height: 110)).cgImage != nil,"FreeRTOS 条件暂停控件")
     if let url = Bundle.main.url(forResource: "diagnosis-demo",withExtension: "elf"),

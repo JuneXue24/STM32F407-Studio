@@ -94,7 +94,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>56</string>
+<key>CFBundleVersion</key><string>57</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>
@@ -118,6 +118,14 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 PLIST
 
 codesign --force --sign - "$bundle/Contents/Helpers/stm32-lab-check"
+# The offline lesson is captured from the same ELF that ships in this app.
+# No emulator is required for ordinary local builds.
+if [[ -n "${STUDIO_DIAG_RENODE:-}" ]]; then
+    sample="$bundle/Contents/Resources/FreeRTOS-Diagnosis.json"
+    STUDIO_DIAG_EXPORT="$sample" "$bundle/Contents/Helpers/stm32-lab-check" \
+      "$STUDIO_DIAG_RENODE" "$bundle/Contents/Resources/diagnosis-demo.elf" --diagnosis
+    test -s "$sample"
+fi
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
 if [[ -e "$destination/STM32F407 Studio.app" ]]; then

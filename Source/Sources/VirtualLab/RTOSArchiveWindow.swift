@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 struct RTOSArchiveWindow: View {
     @State private var history: RTOSHistory?
     @State private var name = ""
+    @State private var guided = false
+    static var example: URL? {
+        Bundle.main.url(forResource: "FreeRTOS-Diagnosis",withExtension: "json")
+    }
     @State private var loading = false
     @State private var problem: String?
     @State private var panel = DiagnosisPanel.live
@@ -19,6 +23,10 @@ struct RTOSArchiveWindow: View {
                 Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
+                if let example = Self.example {
+                    Button("内置示例",systemImage: "book") { load(example,asLesson: true) }
+                        .help("从第一步回看优先级反转、循环等待和堆碎片")
+                }
                 Button("打开历史 JSON…",action: choose).buttonStyle(.borderedProminent)
                 if history != nil {
                     Button("关闭记录") { history = nil; name = "" }
@@ -28,7 +36,7 @@ struct RTOSArchiveWindow: View {
             if let history {
                 RTOSHistoryView(history: history,panel: $panel,start: $start,end: $end)
                 if panel == .live {
-                    RTOSPlaybackView(history: history,selection: $end)
+                    RTOSPlaybackView(history: history,selection: $end,guided: guided)
                 }
             } else {
                 ContentUnavailableView("回看 FreeRTOS 任务诊断",systemImage: "doc.text.magnifyingglass",
@@ -46,6 +54,10 @@ struct RTOSArchiveWindow: View {
         picker.allowedContentTypes = [.json]
         picker.allowsMultipleSelection = false
         guard picker.runModal() == .OK, let url = picker.url else { return }
+        load(url,asLesson: false)
+    }
+
+    private func load(_ url: URL, asLesson: Bool) {
         loading = true
         Task { @MainActor in
             defer { loading = false }
@@ -54,9 +66,10 @@ struct RTOSArchiveWindow: View {
                     try RTOSHistory.open(url)
                 }.value
                 start = nil
-                end = nil
+                end = asLesson ? loaded.entries.first?.id : nil
                 panel = .live
-                name = url.lastPathComponent
+                guided = asLesson
+                name = asLesson ? "反转、死锁与堆" : url.lastPathComponent
                 history = loaded
             } catch { problem = error.localizedDescription }
         }
@@ -66,6 +79,19 @@ struct RTOSArchiveWindow: View {
 struct RTOSPlaybackView: View {
     let history: RTOSHistory
     @Binding var selection: UInt64?
+    var guided = false
+
+    // Only the signed, built-in capture has this known sequence.
+    static let steps = [
+        "起点 · 调度器已启动，先记下空闲堆大小。点「下一条」观察按下 K1 后 High 在等待什么。",
+        "K1 · High 在等待二值信号量。二值信号量不支持优先级继承，Medium 可以先于 Low 执行。",
+        "推进 130 ms · 记下 High 等待的 Tick 数。下一轮保持工作量不变，换成互斥锁。",
+        "K2 · High 正在等 Low 持有的锁。看 Low 的当前优先级，它已从 1 临时提升至 4。",
+        "推进 130 ms · 比较两次等待。Low 继承优先级后能更早释放锁，High 的等待缩短了。",
+        "K3 · 顺着红色路径读一圈。Alpha 和 Beta 都在等对方释放锁，其他任务仍可运行。",
+        "K4 分配 · 切到「堆块明细」筛选空闲块。两块加起来超过 7168 B，单块却放不下。",
+        "K4 回收 · 两块空闲区已合并，历史最低值仍然保留。切到「历史对照」比较第 7、8 条。"
+    ]
     @State private var problem: String?
 
     var body: some View {
@@ -87,6 +113,11 @@ struct RTOSPlaybackView: View {
                     Spacer()
                     Text("\(position+1) / \(items.count)").monospacedDigit()
                     Button("本条 CSV…") { save(point) }.disabled(point.report.rows.isEmpty)
+                }
+                if guided && Self.steps.indices.contains(position) {
+                    Label(Self.steps[position],systemImage: "book")
+                        .font(.callout).fixedSize(horizontal: false,vertical: true)
+                        .frame(maxWidth: .infinity,alignment: .leading)
                 }
                 if let x = point.report.experiment {
                     HStack {

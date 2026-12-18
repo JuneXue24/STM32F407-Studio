@@ -375,6 +375,16 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     let offline = try RTOSHistory.restore(history.json())
     try check(offline.entries.map(\.report) == history.entries.map(\.report),
               "真实诊断历史离线往返保留依赖、等待环、对照测量和堆块")
+    if let output = ProcessInfo.processInfo.environment["STUDIO_DIAG_EXPORT"] {
+        try check(h.free > 7168 && h.largest < 7168 &&
+                  initial.rows.contains { $0.task.name == "Low" && $0.task.priority == 1 },
+                  "内置示例的初始优先级与 7168 B 碎片对照符合讲解")
+        let file = URL(fileURLWithPath: output)
+        try history.json().write(to: file,options: .withoutOverwriting)
+        let saved = try RTOSHistory.open(file)
+        try check(saved.entries.map(\.report) == [initial, first, binary, second, comparison, deadlock, fragmented, recovered],
+                  "离线示例读回后八步顺序与 Renode 采集结果一致")
+    }
     let immediate = try lab.scanRTOS(.circular)
     try check(immediate.matched && immediate.elapsedMS == 0 && immediate.tick == recovered.tick,
               "已存在等待环时条件暂停不推进仿真")

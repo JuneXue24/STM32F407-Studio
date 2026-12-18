@@ -24,15 +24,26 @@ jobs:
           test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
           xcodebuild -version
           test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 27
+      - name: Mount Renode 1.17.1 for the offline example and regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/renode.dmg" \
+            https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.osx-arm64-portable.dmg
+          mount="$RUNNER_TEMP/renode"
+          mkdir -p "$mount"
+          hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
       - name: Build and sign Apple Silicon app
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
+          export STUDIO_DIAG_RENODE="$RUNNER_TEMP/renode/Renode.app"
           bash Source/Scripts/package-app.sh "$RUNNER_TEMP/studio"
       - name: Verify macOS 27 deployment in metadata and Mach-O
         run: |
           app="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents"
+          test -s "$app/Resources/FreeRTOS-Diagnosis.json"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$(cat Source/VERSION)"
           test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "27.0"
           for binary in "$app/MacOS/STM32VirtualLab" "$app/Helpers/stm32-lab-check"; do
@@ -43,23 +54,16 @@ jobs:
       - name: Run Swift unit tests
         working-directory: Source
         run: swift test -c release
-      - name: Mount Renode 1.17.1 and test instrument captures
+      - name: Run firmware and instrument captures
         shell: bash
         run: |
           set -euo pipefail
-          curl -fLsS --retry 3 -o "$RUNNER_TEMP/renode.dmg" \
-            https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.osx-arm64-portable.dmg
-          mount="$RUNNER_TEMP/renode"
-          mkdir -p "$mount"
-          hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
-          trap 'hdiutil detach "$mount"' EXIT
-          renode="$mount/Renode.app"
+          renode="$RUNNER_TEMP/renode/Renode.app"
           helper="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Helpers/stm32-lab-check"
           "$helper" --self-test Source/Firmware/board-fixture.elf
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/freertos-demo.elf" --freertos
           "$helper" "$renode" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/sync-demo.elf" --sync-rtos
-          "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/diagnosis-demo.elf" --diagnosis
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/flow-demo.elf" --flow
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/idle-demo.elf" --idle
           "$helper" "$renode" "$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents/Resources/rates-demo.elf" --rates
@@ -81,6 +85,12 @@ jobs:
           "$helper" "$renode" Source/Firmware/analog-demo.elf --analog
           "$helper" "$renode" Source/Firmware/board-fixture.elf --instruments
           "$helper" "$renode" Source/Firmware/trace-bench.elf --instrument-benchmark
+      - name: Detach Renode
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/renode/Renode.app" ]]; then
+            hdiutil detach "$RUNNER_TEMP/renode"
+          fi
       - name: Assemble and verify distribution
         shell: bash
         run: |
@@ -114,6 +124,8 @@ jobs:
           mkdir verified
           ditto -x -k $name.zip verified
           codesign --verify --deep --strict "verified/studio/STM32F407 Studio.app"
+          cmp "studio/STM32F407 Studio.app/Contents/Resources/FreeRTOS-Diagnosis.json" \
+              "verified/studio/STM32F407 Studio.app/Contents/Resources/FreeRTOS-Diagnosis.json"
           version=$(cat "$GITHUB_WORKSPACE/Source/VERSION")
           for file in Source/VERSION README.md CHANGELOG.md 使用说明.md "docs/releases/v$version.md"; do
             cmp "$GITHUB_WORKSPACE/$file" "verified/studio/$file"
