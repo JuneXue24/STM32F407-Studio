@@ -251,7 +251,7 @@ private struct RTOSOverview: View {
     let syncDemo: Bool
     let rearm: () -> Void
     @Binding var scanRule: RTOSScanRule
-    @Binding var scanThreshold: Int
+    @Binding var scanThreshold: String
     let scanAction: () -> Void
     @Binding var diagnosisPanel: DiagnosisPanel
     @Binding var historyStart: UInt64?
