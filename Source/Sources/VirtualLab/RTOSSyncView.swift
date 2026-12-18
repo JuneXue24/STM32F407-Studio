@@ -1,0 +1,138 @@
+import LabCore
+import SwiftUI
+
+struct RTOSSyncView: View {
+    let report: RTOSSyncReport
+    let demo: Bool
+    let key: (Int) -> Void
+    let rearm: () -> Void
+
+    private var locks: [RTOSSyncReport.Object] { report.objects.filter { $0.kind.contains("互斥锁") } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if demo {
+                HStack {
+                    Button("K1 争锁") { key(0) }.buttonStyle(.borderedProminent)
+                        .disabled(locks.first?.holder == nil || locks.first?.inherited == true)
+                    Button("K2 释放并清空") { key(1) }.disabled(locks.first?.holder == nil)
+                    Button("K3 置位 2") { key(2) }
+                    Button("K4 置位 6") { key(3) }
+                    Spacer()
+                    Button("推进 100 ms",action: rearm)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(report.warnings.enumerated()),id: \.offset) { _, text in
+                        Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    ForEach(locks) { lock in lockRow(lock) }
+                    ForEach(report.objects.filter { $0.capacity == nil }) { group in eventRow(group) }
+                    ForEach(report.objects.filter { $0.kind.contains("信号量") }) { sem in
+                        HStack {
+                            Text(sem.kind).foregroundStyle(.secondary)
+                            Text(sem.name).bold().lineLimit(1).help(hex(sem.id))
+                            ProgressView(value: Double(sem.value),total: Double(sem.capacity ?? 1))
+                                .frame(maxWidth: 130)
+                            Text("\(sem.value) / \(sem.capacity ?? 1)").monospacedDigit()
+                            Spacer()
+                            Text(waitText(sem))
+                        }.padding(10).studioGlass()
+                    }
+                    if report.objects.isEmpty {
+                        Text("未识别到同步对象。请确认对象已创建，并保留全局 SemaphoreHandle_t、EventGroupHandle_t 及内核的调试类型。")
+                            .foregroundStyle(.secondary)
+                    }
+                    if !report.notifications.isEmpty {
+                        Text("任务通知").font(.headline)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 225))],alignment: .leading) {
+                            ForEach(report.notifications) { note in
+                                HStack {
+                                    Text("\(note.task.name) [\(note.slot)]").lineLimit(1).bold()
+                                    Spacer()
+                                    Text(note.state).foregroundStyle(note.state == "已收到" ? Color.green : Color.secondary)
+                                    Text(String(note.value)).monospacedDigit().help(hex(note.value))
+                                }.padding(9).studioGlass()
+                            }
+                        }
+                    } else {
+                        Text("未识别到任务通知数组。").foregroundStyle(.secondary)
+                    }
+                }.padding(.trailing, 6).padding(.vertical, 3)
+            }
+        }
+    }
+
+    private func waitText(_ object: RTOSSyncReport.Object) -> String {
+        object.waits.isEmpty ? "无人等待" : "等待获取  " + object.waits.map { $0.task.name }.joined(separator: "、")
+    }
+
+    private func lockRow(_ lock: RTOSSyncReport.Object) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(lock.name,systemImage: lock.holder == nil ? "lock.open" : "lock.fill").bold()
+                Text(lock.kind).foregroundStyle(.secondary)
+                Text(hex(lock.id)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                if lock.inherited {
+                    Label("优先级继承",systemImage: "arrow.up.circle.fill").foregroundStyle(.orange)
+                }
+            }
+            HStack {
+                if let owner = lock.holder {
+                    Text("持有者  \(owner.name)").bold()
+                    Text("基础优先级 \(lock.basePriority.map { String($0) } ?? "—")  →  当前 \(owner.priority)")
+                    Text(owner.state.rawValue).foregroundStyle(.secondary)
+                } else { Text("已释放") }
+                Spacer()
+                Text(waitText(lock))
+            }
+            if demo && lock.inherited {
+                Text("High 正在等锁。Low 已提升到优先级 4，仍要等 K2 唤醒才能释放锁。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }.padding(12).studioGlass()
+    }
+
+    private func eventRow(_ group: RTOSSyncReport.Object) -> some View {
+        let mask = group.waits.reduce(UInt32(0)) { $0 | $1.mask }
+        return VStack(alignment: .leading,spacing: 7) {
+            HStack {
+                Label(group.name,systemImage: "rectangle.split.3x1").bold().help(hex(group.id))
+                Text("事件组").foregroundStyle(.secondary)
+                Text(hex(group.value)).font(.body.monospaced())
+                Spacer()
+                Text("蓝色已置位 · 橙框为等待位").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 4) {
+                ForEach((0..<24).reversed(), id: \.self) { index in
+                    bit(index, value: group.value, mask: mask)
+                }
+            }
+            ForEach(group.waits) { wait in
+                HStack {
+                    Text(wait.task.name).bold()
+                    Text("等待 \(hex(wait.mask))").monospacedDigit()
+                    Text(wait.all ? "全部满足" : "任一满足")
+                    Text(wait.clear ? "满足后清位" : "保留事件位")
+                    Spacer()
+                    Text("缺少 \(hex(wait.mask & ~group.value))").foregroundStyle(.secondary)
+                }
+            }
+            if group.waits.isEmpty { Text("无人等待").foregroundStyle(.secondary) }
+        }.padding(12).studioGlass()
+    }
+
+    private func bit(_ index: Int, value: UInt32, mask: UInt32) -> some View {
+        let flag = UInt32(1) << index
+        let set = value & flag != 0
+        let active = mask & flag != 0
+        return Text(String(index)).font(.caption.monospacedDigit().bold())
+            .frame(maxWidth: .infinity, minHeight: 25)
+            .foregroundStyle(set ? Color.white : Color.primary)
+            .background(set ? Color.blue : Color.secondary.opacity(0.10),in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Color.orange : Color.clear,lineWidth: 2))
+            .accessibilityLabel("事件位 \(index)，\(set ? "已置位" : "未置位")\(active ? "，有任务等待" : "")")
+    }
+}

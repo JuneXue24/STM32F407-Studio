@@ -179,3 +179,17 @@ extension RTOSDebugInfo {
         return Report(tick: table.tick,objects: objects,notifications: notes,warnings: warnings)
     }
 }
+
+extension RTOSSyncReport {
+    package static var renderingFixture: Self {
+        let tasks = RTOSTaskTable.renderingFixture.tasks
+        let lock = Object(id: 0x20000100, name: "busLock", kind: "互斥锁", value: 0, capacity: 1,
+                          holder: tasks[0], basePriority: 1, waits: [Wait(task: tasks[1])])
+        let group = Object(id: 0x20000200, name: "inputs", kind: "事件组", value: 4, capacity: nil,
+                           holder: nil, basePriority: nil, waits: [Wait(task: tasks[2],flags: 0x85000044)])
+        let token = Object(id: 0x20000300, name: "tokens", kind: "计数信号量", value: 2, capacity: 3,
+                           holder: nil, basePriority: nil, waits: [])
+        return Self(tick: 23,objects: [lock,group,token],
+                    notifications: [.init(task: tasks[0],slot: 0,value: 2,state: "已收到")],warnings: [])
+    }
+}

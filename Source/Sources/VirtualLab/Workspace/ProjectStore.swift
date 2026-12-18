@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case syncLab = "FreeRTOS · 同步与优先级继承"
     case rtos = "FreeRTOS · 任务抢占与延时"
     case transmit = "DMA · K1 排查串口发送"
     case flow = "DMA · 发送、双缓冲与内存复制"
@@ -37,6 +38,7 @@ enum Example: String, CaseIterable {
         case .gpio: return ("board-fixture", "digital-probe")
         case .exti, .serial: return ("board-fixture", "input-demo")
         case .ranging, .pwm: return ("lesson-demo", "lesson-demo")
+        case .syncLab: return ("sync-demo", "digital-probe")
         case .rtos: return ("freertos-demo", "digital-probe")
         case .transmit: return ("tx-gate-demo", "digital-probe")
         case .flow: return ("flow-demo", "digital-probe")
@@ -250,6 +252,10 @@ extension LabModel {
             let url = folder.appendingPathComponent(item.rawValue.replacingOccurrences(of: "/", with: "-") + "-" + String(UUID().uuidString.prefix(8)) + ".stm32lab")
             doc.instruments = try AnalysisPreset.example(item).settings(for: doc.modules, current: doc.instruments)
             if item == .rates { doc.instruments.baud = 9600 }
+            if item == .syncLab {
+                doc.workspace.page = WorkspaceTab.debug.rawValue
+                doc.notes += "\n载入并推进 25 ms，在「同步与通知」按 K1 争锁，观察 Low 的优先级。按 K3、K4 设置位 2 和 6，查看通知与计数。按 K2 释放，再推进 100 ms 重试。"
+            }
             if item == .rtos {
                 doc.workspace.page = WorkspaceTab.debug.rawValue
                 doc.notes += "\n载入后推进 25 ms，查看四个任务的状态。按 K1 唤醒 Beacon，观察 LED3 和剩余 Tick，再推进 50 ms。切到「任务栈」后逐轮按 K1，对比 1、3、5、7 层递归。在「CPU 统计」设为起点、推进 200 ms，按 K2 切换 Logger 负载后重复测量。进入「消息队列」，按 K3 发送、K4 接收，观察队列满与队列空时任务如何等待。"
@@ -259,7 +265,7 @@ extension LabModel {
             }
             try doc.write(to: url, embed: true)
             apply(doc, at: url)
-            if item == .rtos { rtosFocus += 1 }
+            if item == .rtos || item == .syncLab { rtosFocus += 1 }
             if serialDMA {
                 bridgeTX = true
                 dmaPort = 1

@@ -234,3 +234,9 @@ Swift 端按编译器提供的布局读取对齐的任务字段，支持运行�
 - [独立构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50217842899) 使用 GCC、DWARF 3、V10.5.1，无 Studio 钩子。plain.axf SHA-256 为 9d0d1d1c798e23f58a17b17229418fafc1b2b92776dc9bee02ec6b4c4f2e73d6。
 - [Renode 核心回归](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50218350227) 读取到 Task1、Task2、IDLE，优先级 3、2、0，xQueue1 容量 5、首项 407。80 个样本覆盖 3 个地址。本次测试没有使用截图对应的 Keil AXF。
 - 任务调度窗口默认显示任务表，区分调试类型、内核符号与 Studio 记录。采样要显式点击，保留上次采样结束 Tick。验证两个外观下的保存 SP、CPU 采样及采样时间轴。
+
+## v0.11.0 Build 51 · 同步与通知
+
+- [独立固件构建](https://github.com/JuneXue24/STM32F407-Studio/actions/runs/50224008290) 使用原版 FreeRTOS-Kernel V10.5.1。sync-demo.elf SHA-256 为 c483183b913a08af962feabe2861805f2a3814a62bde76e8ef0b8346668e6850。
+- 新建实验与原抢占实验分开。任务调度窗口按固件摘要决定是否启用按键。全局同步对象根据句柄类型定位，内存范围、等待人数和锁持有者通过校验后才显示。同步 CSV 独立导出。
+- 首次 Renode 验证中可见 Low 从优先级 1 升到 4、inputs 从 4 清零、tokens 变为 1，但通知为空。GCC 对两个通知数组都生成了 DW_TAG_volatile_type，修改为有限追踪类型修饰并补充数组长度断言。回归需要覆盖计数上限、清空通知、恢复优先级和下一轮持锁。

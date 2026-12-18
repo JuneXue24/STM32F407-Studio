@@ -543,10 +543,23 @@ extension RTOSTests {
         return try RTOSDebugInfo(Firmware(url: root.appendingPathComponent("Firmware/sync-demo.elf")))
     }
 
+    func testSyncCSVAndInheritedPriority() {
+        let r = RTOSSyncReport.renderingFixture
+        XCTAssertTrue(r.objects[0].inherited)
+        XCTAssertFalse(r.objects[1].inherited)
+        let lines = r.csv().components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        XCTAssertEqual(lines.count, 5)
+        XCTAssertTrue(lines.allSatisfy { $0.components(separatedBy: ",").count == 15 })
+        XCTAssertTrue(r.csv().contains("0x00000044,true,true"))
+    }
+
     func testSyncFieldsAndWaitFlags() throws {
         let info = try syncImage()
         XCTAssertEqual(info.semaphoreHandles, ["startHigh","releaseLow","busLock","tokens"])
         XCTAssertEqual(info.eventHandles, ["inputs"])
+        let tcb = try info.record("tskTaskControlBlock")
+        XCTAssertEqual(tcb.lengths["ucNotifyState"], 1)
+        XCTAssertEqual(tcb.lengths["ulNotifiedValue"], 1)
         let task = RTOSTaskTable.renderingFixture.tasks[0]
         let w = RTOSSyncReport.Wait(task: task, flags: 0x85000044)
         XCTAssertTrue(w.clear && w.all)

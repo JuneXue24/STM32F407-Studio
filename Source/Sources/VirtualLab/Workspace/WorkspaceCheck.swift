@@ -172,6 +172,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(ImageRenderer(content: probeView.frame(width: 815, height: 470)).cgImage != nil,
               timeline ? "FreeRTOS 普通固件采样时间轴" : "FreeRTOS 普通固件 CPU 采样")
     }
+    check(Bundle.main.url(forResource: "sync-demo", withExtension: "elf") != nil, "同步实验固件")
+    let syncView = RTOSSyncView(report: .renderingFixture, demo: true, key: { _ in }, rearm: {})
+    check(ImageRenderer(content: syncView.frame(width: 805, height: 465)).cgImage != nil,
+          "FreeRTOS 同步对象、优先级继承、事件位与通知")
     print("UI_CHECK_OK")
     exit(0)
 }

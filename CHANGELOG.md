@@ -6,8 +6,11 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 51](https://github.com/JuneXue24/STM32F407-Studio/commit/cdd66641dd7ab91a5b41e17718a2fbd517ef70bd)　新增[同步与优先级继承](使用说明.md#rtos-sync)实验，用 K1 至 K4 对照锁持有者、等待任务、信号量计数、事件位和通知槽。支持同步快照 CSV。
+  - [同步对象解析与按键回归](https://github.com/JuneXue24/STM32F407-Studio/commit/c3b39fb32abfc238f39e46edf6d96d117c2e1d00)　通过 DWARF 和暂停内存核对持锁者、事件条件和通知状态。
 - [Build 50.1](https://github.com/JuneXue24/STM32F407-Studio/commit/8a4d306e217a8e85289b8d118851330343c2966d)　支持[直接导入普通 FreeRTOS 固件](使用说明.md#rtos-auto)，读取任务、保存的栈指针和全局消息队列，手动采样 CPU 与调度时间轴。
   - [自动解析与回归](https://github.com/JuneXue24/STM32F407-Studio/commit/8473451830f975dd7ad4fc53389203776bfd0756)　从调试信息取得字段偏移，以无钩子的 V10.5.1 固件核对暂停快照和离散采样。
+  - [普通固件窗口和导出](https://github.com/JuneXue24/STM32F407-Studio/commit/bd65889d9bbffd25b88bf64bece3b4f7e886a995)　区分保存的栈指针和高水位，分开显示离散采样与真实切入。
 - [Build 50](https://github.com/JuneXue24/STM32F407-Studio/commit/eaf2a719898eb26aef0363674a3aaea642d014c5)　新增 [FreeRTOS 消息队列](使用说明.md#rtos-queues)。按 K3、K4 观察生产者和消费者、FIFO 内容、环形槽位、阻塞与超时，导出独立 CSV。
   - [队列窗口与验收](https://github.com/JuneXue24/STM32F407-Studio/commit/4094936299daf9168725725e6f51d0b445a15284)　按接收顺序读取环形消息区，关联事件等待列表，增加 K3、K4 收发及异常输入回归。
   - [验收修复](https://github.com/JuneXue24/STM32F407-Studio/commit/611b2c28567bcde1247f98573d5640cfa052e7a5)　区分队列恢复与调度器恢复，校正收发测试。

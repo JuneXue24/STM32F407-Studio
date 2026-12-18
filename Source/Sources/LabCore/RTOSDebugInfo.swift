@@ -211,7 +211,14 @@ struct RTOSDebugInfo {
             }
             guard d.tag == 13, let loc = d.location, loc < 4096, layouts[d.parent] != nil else { continue }
             layouts[d.parent]?.offsets[d.name] = loc
-            layouts[d.parent]?.lengths[d.name] = arrays[d.type]
+            // GCC wraps volatile TCB arrays in qualifier DIEs. Follow only
+            // typedef / const / volatile, never pointers or arbitrary references.
+            var index = d.type
+            for _ in 0..<8 {
+                guard let type = dies[index], [0x16, 0x26, 0x35].contains(type.tag) else { break }
+                index = type.type
+            }
+            layouts[d.parent]?.lengths[d.name] = arrays[index]
         }
         for (key,r) in layouts {
             guard let name = dies[key]?.name, !name.isEmpty else { continue }

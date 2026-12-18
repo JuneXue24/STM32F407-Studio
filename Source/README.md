@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 50.1 · 开发预览
+# STM32F407 Studio 0.11.0 Build 51 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -172,3 +172,9 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 只有手动采样会推进 80 × 250 µs。没有 xIdleTaskHandle 或单元素 xIdleTaskHandles 时仅展示各地址样本比例。采样与真实事件分别导出。结构信息无法确认时保留基础快照，避免猜测偏移。
 
 [回归固件源码](Firmware/PlainRTOS/main.c) 使用 FreeRTOS-Kernel V10.5.1，构建脚本和内核提交见[独立工作流](../.github/workflows/plain-rtos.yml)。在 Source 下执行 swift test -c release，并将 Firmware/PlainRTOS/plain.axf 与 --plain-rtos 传给 LabCheck，检查任务、队列消息 407、保存的 SP、只读刷新和离散采样。该固件由 GCC 生成，不能代表所有 Keil 编译器配置。
+
+## Build 51 · FreeRTOS 同步对象
+
+[独立示例](Firmware/SyncRTOS/main.c) 和 [构建工作流](../.github/workflows/sync-rtos.yml) 使用 V10.5.1、GCC、DWARF 3。示例开启 configUSE_TRACE_FACILITY 保留队列类别，不依赖 Studio 钩子。运行 stm32-lab-check 时传入 Renode.app、Firmware/sync-demo.elf 和 --sync-rtos。[按键与状态对照表](../使用说明.md#rtos-sync)列出可重复的验证过程。
+
+[同步快照](Sources/LabCore/RTOSSync.swift) 仅在请求同步页时读取。通过具名全局句柄和 DWARF 布局识别对象，验证 SRAM 或 CCM 边界，按 TCB 的 xEventListItem 容器匹配等待者并核对人数。互斥锁检查持有者与可用计数，比较持有者的 uxBasePriority 和 uxPriority。事件组读取低 24 位及等待者的控制位，通知按任务和槽位展示。不能从一次暂停确定完整历史，也不能仅凭升优先级判断是哪一把锁触发了继承。内核布局或等待人数不一致时显示提示。
