@@ -16,6 +16,8 @@ struct RTOSWindow: View {
     @State private var threshold = 25
     @State private var filter: RTOSTaskState?
     @State private var query = ""
+    @State private var scanRule = RTOSScanRule.resolved
+    @State private var scanThreshold = "7168"
     @State private var diagnosisPanel = DiagnosisPanel.live
     @State private var historyStart: UInt64?
     @State private var historyEnd: UInt64?
@@ -50,6 +52,8 @@ struct RTOSWindow: View {
                              timeout: { model.advanceFirmware(milliseconds: 350) },
                              probeAction: { model.sampleRTOS(sample.table?.tasks ?? []) },
                              syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) },
+                             scanRule: $scanRule, scanThreshold: $scanThreshold,
+                             scanAction: { model.scanRTOS(scanRule,threshold: Int(scanThreshold) ?? 0) },
                              diagnosisPanel: $diagnosisPanel, historyStart: $historyStart, historyEnd: $historyEnd,
                              diagnosisDemo: diagnosisDemo, finish: { model.advanceFirmware(milliseconds: 130) })
             } else if !model.available {
@@ -246,6 +250,9 @@ private struct RTOSOverview: View {
     let probeAction: () -> Void
     let syncDemo: Bool
     let rearm: () -> Void
+    @Binding var scanRule: RTOSScanRule
+    @Binding var scanThreshold: Int
+    let scanAction: () -> Void
     @Binding var diagnosisPanel: DiagnosisPanel
     @Binding var historyStart: UInt64?
     @Binding var historyEnd: UInt64?
@@ -302,6 +309,8 @@ private struct RTOSOverview: View {
                     RTOSHistoryView(history: sample.history, panel: $diagnosisPanel, start: $historyStart, end: $historyEnd)
                         .disabled(stale)
                     if diagnosisPanel == .live {
+                        RTOSScanView(rule: $scanRule,threshold: $scanThreshold,result: sample.lastScan,run: scanAction)
+                            .disabled(stale)
                         RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish)
                             .disabled(stale)
                     }

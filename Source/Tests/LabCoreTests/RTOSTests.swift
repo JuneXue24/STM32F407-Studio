@@ -705,3 +705,19 @@ extension RTOSTests {
         try rejects(report)
     }
 }
+
+extension RTOSTests {
+    func testScanRulesRequireEvidence() {
+        let r = RTOSDiagnosis.renderingFixture
+        let ids = Set(r.rows.compactMap(\.address))
+        XCTAssertNil(RTOSScanRule.contention.matches(r,threshold: 0,locks: []))
+        XCTAssertEqual(RTOSScanRule.contention.matches(r,threshold: 0,locks: ids),true)
+        XCTAssertEqual(RTOSScanRule.resolved.matches(r,threshold: 0,locks: ids),false)
+        XCTAssertEqual(RTOSScanRule.circular.matches(r,threshold: 0,locks: ids),true)
+        XCTAssertNil(RTOSScanRule.split.matches(r,threshold: 0,locks: ids))
+        XCTAssertEqual(RTOSScanRule.lowFree.matches(r,threshold: 4096,locks: []),true)
+        XCTAssertEqual(RTOSScanRule.lowFree.matches(r,threshold: 4095,locks: []),false)
+        XCTAssertEqual(RTOSScanRule.split.matches(r,threshold: 4096,locks: []),false)
+        XCTAssertNil(RTOSScanRule.lowFree.matches(historySample(0),threshold: 4096,locks: []))
+    }
+}

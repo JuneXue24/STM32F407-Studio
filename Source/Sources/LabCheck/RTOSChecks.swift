@@ -375,4 +375,25 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     let offline = try RTOSHistory.restore(history.json())
     try check(offline.entries.map(\.report) == history.entries.map(\.report),
               "真实诊断历史离线往返保留依赖、等待环、对照测量和堆块")
+    let immediate = try lab.scanRTOS(.circular)
+    try check(immediate.matched && immediate.elapsedMS == 0 && immediate.tick == recovered.tick,
+              "已存在等待环时条件暂停不推进仿真")
+    _ = try sample(4)
+    let split = try lab.scanRTOS(.split,threshold: 7168)
+    try check(split.matched && split.elapsedMS == 0,"总空闲足够但连续空间不足时立即命中")
+    let limit = try lab.scanRTOS(.lowFree,threshold: 1)
+    try check(!limit.matched && limit.elapsedMS == 120,"未命中堆阈值时有界停止")
+    let again = try lab.scanRTOS(.contention)
+    try check(again.matched && again.elapsedMS == 0,"当前存在锁争用")
+    let fresh = try LabSession(install: install,firmware: firmware)
+    try fresh.advance(milliseconds: 25)
+    try fresh.pulse(Board.keys[1],milliseconds: 8)
+    let resolved = try fresh.scanRTOS(.resolved)
+    try check(resolved.matched && resolved.elapsedMS > 0 && resolved.elapsedMS < 120,
+              "K2 争用解除后提前暂停")
+    print("SCAN elapsed=\(resolved.elapsedMS) skipped=\(resolved.skipped)")
+    let last = try fresh.rtosSnapshot(includeDiagnosis: true)
+    try check(last.lastScan?.matched == true && last.history.entries.count > 1 &&
+              last.history.entries.count < 24 && last.diagnosis?.cycles.isEmpty == true,
+              "新会话清空旧等待环并保留检查轨迹")
 }

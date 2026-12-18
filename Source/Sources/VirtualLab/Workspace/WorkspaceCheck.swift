@@ -188,6 +188,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let playback = RTOSPlaybackView(history: .renderingFixture,selection: .constant(nil))
     check(ImageRenderer(content: playback.frame(width: 805,height: 540)).cgImage != nil,
           "FreeRTOS 离线回看与单条导出窗口")
+    let scan = RTOSScanView(rule: .constant(.split),threshold: .constant("7168"),result: nil,run: {})
+    check(ImageRenderer(content: scan.frame(width: 804,height: 110)).cgImage != nil,"FreeRTOS 条件暂停控件")
     print("UI_CHECK_OK")
     exit(0)
 }

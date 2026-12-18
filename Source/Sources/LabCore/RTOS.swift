@@ -80,6 +80,7 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
+    public fileprivate(set) var lastScan: RTOSScanResult?
     public fileprivate(set) var history = RTOSHistory()
     public fileprivate(set) var diagnosis: RTOSDiagnosis?
     public fileprivate(set) var syncReport: RTOSSyncReport?
@@ -281,6 +282,7 @@ public extension LabSession {
         if let report = result.diagnosis, result.current != nil {
             diagnosisHistory.record(report)
             result.history = diagnosisHistory
+            result.lastScan = lastRTOSScan
         }
         return result
     }

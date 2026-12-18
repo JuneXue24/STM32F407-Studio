@@ -447,6 +447,14 @@ final class LabModel: ObservableObject {
         perform(onSuccess: nil, capture: group) { _ in nil }
     }
 
+    func scanRTOS(_ rule: RTOSScanRule, threshold: Int) {
+        guard !isRunning else { return }
+        perform { session in
+            try session.scanRTOS(rule,threshold: threshold)
+            return .paused
+        }
+    }
+
     func sampleRTOS(_ tasks: [RTOSTask]) {
         guard !isRunning else { return }
         perform { session in
