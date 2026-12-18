@@ -53,6 +53,7 @@ public final class LabSession {
     let settings: BoardOptions
     let rtosSessionID = UUID()
     private let rtosImage: Firmware
+    var diagnosisHistory = RTOSHistory()
     var rtosProbe: RTOSProbe?
     lazy var rtosDebug = Result { try RTOSDebugInfo(self.rtosImage) }
     lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }

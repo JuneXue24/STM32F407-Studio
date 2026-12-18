@@ -80,6 +80,7 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
+    public fileprivate(set) var history = RTOSHistory()
     public fileprivate(set) var diagnosis: RTOSDiagnosis?
     public fileprivate(set) var syncReport: RTOSSyncReport?
     public fileprivate(set) var syncError: String?
@@ -276,6 +277,10 @@ public extension LabSession {
             let issues = [result.tableError,result.syncError,result.queueError].compactMap { $0 }
             result.diagnosis = RTOSDiagnosis(table: result.table,sync: result.syncReport,queues: result.queues,
                                              issues: issues,heap: heap,heapError: heapError,experiment: experiment,tick: tick)
+        }
+        if let report = result.diagnosis, result.current != nil {
+            diagnosisHistory.record(report)
+            result.history = diagnosisHistory
         }
         return result
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum RTOSTaskState: String, CaseIterable, Sendable {
+public enum RTOSTaskState: String, CaseIterable, Sendable, Encodable {
     case running = "运行"
     case ready = "就绪"
     case blocked = "阻塞"
@@ -8,7 +8,7 @@ public enum RTOSTaskState: String, CaseIterable, Sendable {
     case unknown = "未确定"
 }
 
-public struct RTOSTask: Identifiable, Sendable {
+public struct RTOSTask: Identifiable, Sendable, Equatable, Encodable {
     public let tcb: UInt32
     public var id: UInt32 { tcb }
     public let name: String

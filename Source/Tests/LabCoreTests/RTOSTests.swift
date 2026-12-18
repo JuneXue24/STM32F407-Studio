@@ -617,3 +617,42 @@ extension RTOSTests {
         XCTAssertThrowsError(try decode(base+32,16,15))
     }
 }
+
+extension RTOSTests {
+    private func historySample(_ tick: UInt32, _ name: String = "Low") -> RTOSDiagnosis {
+        let task = RTOSTask(tcb: 0x20000200,name: name,priority: 1,state: .blocked,detail: "定时等待",
+                            wake: 100,remaining: 100 &- tick)
+        return RTOSDiagnosis(table: .init(tasks: [task],tick: tick,kernelCount: 1),sync: nil,
+                             queues: nil,issues: [],heap: nil,heapError: nil,experiment: nil,tick: tick)
+    }
+
+    func testDiagnosisHistoryOrderAndBound() throws {
+        var history = RTOSHistory()
+        for i in 0..<40 {
+            let point = historySample(UInt32(i))
+            history.record(point)
+            history.record(point)
+        }
+        XCTAssertEqual(history.entries.count,32)
+        XCTAssertEqual(history.discarded,8)
+        XCTAssertEqual(history.entries.first?.id,9)
+        XCTAssertEqual(history.entries.last?.id,40)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: history.json()) as? [String:Any])
+        XCTAssertEqual((root["entries"] as? [Any])?.count,32)
+        XCTAssertEqual(root["format"] as? String,history.format)
+    }
+
+    func testDiagnosisHistoryWrapAndSameTickChange() {
+        var history = RTOSHistory()
+        let a = historySample(.max), b = historySample(2), c = historySample(2,"Other")
+        history.record(a)
+        history.record(b)
+        history.record(c)
+        XCTAssertEqual(history.entries.count,3)
+        let diff = RTOSHistory.compare(a,b)
+        XCTAssertEqual(diff.elapsed,3)
+        XCTAssertNil(diff.freeDelta)
+        XCTAssertTrue(diff.changes.isEmpty)
+        XCTAssertEqual(RTOSHistory.compare(b,c).changes.first?.name,"地址复用或更名")
+    }
+}

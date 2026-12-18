@@ -361,4 +361,15 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     try check(recovered.heap?.free == baseline.free && recovered.heap?.freeCount == 1 &&
               recovered.heap?.minimumFree == h.minimumFree && recovered.csv().contains("indefinite"),
               "回收后空闲块合并，保留历史低水位与循环等待")
+    let history = try lab.rtosSnapshot(includeDiagnosis: true).history
+    try check(history.entries.count == 8 && history.entries.first?.report == initial &&
+              history.entries.last?.report == recovered, "诊断历史按暂停顺序保留八次采集，重复刷新不增加记录")
+    let diff = RTOSHistory.compare(fragmented,recovered)
+    try check(diff.freeDelta == baseline.free-h.free && diff.largestDelta == baseline.largest-h.largest &&
+              diff.cycleDelta == 0, "对照堆回收前后的空闲量与最大连续块")
+    let graph = RTOSHistory.compare(comparison,deadlock)
+    try check(graph.cycleDelta == 1 && graph.changes.contains { $0.name == "Alpha" } &&
+              graph.changes.contains { $0.name == "Beta" }, "诊断对照定位新等待环与两个变化任务")
+    let json = try JSONSerialization.jsonObject(with: history.json()) as? [String:Any]
+    try check((json?["entries"] as? [Any])?.count == 8, "完整导出历史 JSON")
 }
