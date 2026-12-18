@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct RTOSWindow: View {
     @ObservedObject var model: LabModel
+    @State private var inspection: RTOSInspection?
+    @State private var showInspection = false
     @State private var sample: RTOSSnapshot?
     @State private var previous: RTOSSnapshot?
     @State private var notice = ""
@@ -56,6 +58,11 @@ struct RTOSWindow: View {
                              scanAction: { model.scanRTOS(scanRule,threshold: Int(scanThreshold) ?? 0) },
                              diagnosisPanel: $diagnosisPanel, historyStart: $historyStart, historyEnd: $historyEnd,
                              diagnosisDemo: diagnosisDemo, finish: { model.advanceFirmware(milliseconds: 130) })
+            } else if !model.available, let inspection {
+                if let message = model.errorText {
+                    Label(message,systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                RTOSInspectionView(report: inspection)
             } else if !model.available {
                 ContentUnavailableView("观察 FreeRTOS 任务调度", systemImage: "clock.arrow.2.circlepath",
                     description: Text(model.errorText ?? "打开一个 FreeRTOS 实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
@@ -72,6 +79,8 @@ struct RTOSWindow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(18).background { StudioBackdrop() }
         .task(id: model.firmware?.sha256) {
+            inspection = nil
+            showInspection = false
             demo = model.matchesExample(.rtos)
             syncDemo = model.matchesExample(.syncLab)
             diagnosisDemo = model.matchesExample(.diagnosis)
@@ -81,6 +90,19 @@ struct RTOSWindow: View {
             runtimeStart = nil
             query = ""
             filter = nil
+            if let image = model.firmware {
+                let report = await Task.detached(priority: .userInitiated) { RTOSInspection(image) }.value
+                if !Task.isCancelled { inspection = report }
+            }
+        }
+        .sheet(isPresented: $showInspection) {
+            VStack(alignment: .leading,spacing: 12) {
+                if let inspection { RTOSInspectionView(report: inspection) }
+                HStack {
+                    Spacer()
+                    Button("完成") { showInspection = false }.keyboardShortcut(.defaultAction)
+                }
+            }.padding(20).frame(width: 750,height: 570)
         }
         .task(id: request) {
             sample = nil
@@ -144,6 +166,9 @@ struct RTOSWindow: View {
                 Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                     .buttonStyle(.borderedProminent)
             } else {
+                Button { showInspection = true } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                }.help("检查固件符号与调试类型").accessibilityLabel("固件检查").disabled(inspection == nil)
                 if model.isRunning {
                     Button("暂停并采集") { model.pause() }.buttonStyle(.borderedProminent)
                 } else {

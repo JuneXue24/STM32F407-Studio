@@ -190,6 +190,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
           "FreeRTOS 离线回看与单条导出窗口")
     let scan = RTOSScanView(rule: .constant(.split),threshold: .constant("7168"),result: nil,run: {})
     check(ImageRenderer(content: scan.frame(width: 804,height: 110)).cgImage != nil,"FreeRTOS 条件暂停控件")
+    if let url = Bundle.main.url(forResource: "diagnosis-demo",withExtension: "elf"),
+       let image = try? Firmware(url: url) {
+        let inspection = RTOSInspectionView(report: RTOSInspection(image))
+        check(ImageRenderer(content: inspection.frame(width: 710,height: 490)).cgImage != nil,
+              "FreeRTOS 固件符号与调试类型检查")
+    } else { check(false,"诊断固件不可读") }
     print("UI_CHECK_OK")
     exit(0)
 }

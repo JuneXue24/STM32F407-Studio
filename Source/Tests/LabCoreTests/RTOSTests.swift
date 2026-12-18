@@ -721,3 +721,40 @@ extension RTOSTests {
         XCTAssertNil(RTOSScanRule.lowFree.matches(historySample(0),threshold: 4096,locks: []))
     }
 }
+
+extension RTOSTests {
+    func testFirmwareInspectionModesBeforeRunning() throws {
+        let plain = try stockImage()
+        func status(_ image: Firmware, _ name: String) -> String? {
+            RTOSInspection(image).items.first { $0.name == name }?.status
+        }
+        XCTAssertEqual(status(plain,"任务管理器"),"自动识别")
+        XCTAssertEqual(status(plain,"任务栈"),"保存的 SP")
+        XCTAssertEqual(status(plain,"CPU 统计"),"手动采样")
+        let root = plain.url.deletingLastPathComponent().deletingLastPathComponent()
+        let demo = try Firmware(url: root.appendingPathComponent("freertos-demo.elf"))
+        XCTAssertEqual(status(demo,"任务管理器"),"StudioTasks")
+        XCTAssertEqual(status(demo,"切换时间轴"),"切入记录")
+        XCTAssertEqual(status(demo,"CPU 统计"),"内核计数")
+        let diagnosis = try Firmware(url: root.appendingPathComponent("diagnosis-demo.elf"))
+        XCTAssertEqual(status(diagnosis,"堆块诊断"),"heap_4 候选")
+        XCTAssertEqual(status(diagnosis,"同步与通知"),"候选信息")
+        XCTAssertFalse(RTOSInspection(diagnosis).text.contains(root.path))
+    }
+
+    func testInspectionWhenDebugTypesOrSchedulerAreMissing() throws {
+        let image = try stockImage()
+        var bytes = image.data
+        let debug = try XCTUnwrap(bytes.range(of: Data(".debug_info".utf8)))
+        bytes[debug.lowerBound] = 95
+        let stripped = RTOSInspection(try Firmware(data: bytes,url: image.url))
+        XCTAssertTrue(stripped.summary.contains("按任务地址采样"))
+        XCTAssertTrue(stripped.guidance.contains("Debug Information"))
+        let root = image.url.deletingLastPathComponent().deletingLastPathComponent()
+        let bare = try Firmware(url: root.appendingPathComponent("board-fixture.elf"))
+        let report = RTOSInspection(bare)
+        XCTAssertEqual(report.items.count,1)
+        XCTAssertFalse(report.items[0].found)
+        XCTAssertTrue(report.text.contains("pxCurrentTCB"))
+    }
+}

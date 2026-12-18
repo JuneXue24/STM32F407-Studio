@@ -3,7 +3,13 @@ import Foundation
 /// Adapt compiler metadata to the same bounded directory decoder as FTM1.
 /// No writes to the target and no dependence on a particular TCB byte layout.
 extension RTOSDebugInfo {
-    func directory(current: UInt32, read: ([UInt32]) throws -> [UInt32]) throws -> [UInt32] {
+    struct Layout {
+        let words: [UInt32]
+        let heads: [UInt32]
+        let state, container, owner, next, count, end, link: UInt32
+    }
+
+    func automaticLayout() throws -> Layout {
         let t = try record("tskTaskControlBlock"), item = try record("xLIST_ITEM")
         let list = try record("xLIST")
         let mini = (try? record("xMINI_LIST_ITEM")) ?? item
@@ -49,18 +55,27 @@ extension RTOSDebugInfo {
         _ = try RTOSDirectory(d)
         var heads = (0..<levels).map { ready.address + UInt32($0 * list.size) }
         heads += d[15...17].filter { $0 != 0 }
-        let counts = try read(heads.map { $0+count })
+        return Layout(words: d,heads: heads,state: state,container: container,owner: owner,
+                      next: next,count: count,end: end,link: link)
+    }
+
+    func directory(current: UInt32, read: ([UInt32]) throws -> [UInt32]) throws -> [UInt32] {
+        let layout = try automaticLayout()
+        var d = layout.words
+        let heads = layout.heads, state = layout.state, levels = Int(d[14])
+        let invalid = LabFailure("任务链表指针无效，无法确认所属任务。")
+        let counts = try read(heads.map { $0+layout.count })
         guard counts.count == heads.count, counts.reduce(UInt64(0), { $0+UInt64($1) }) <= UInt64(RTOSDirectory.slots)
         else { throw LabFailure("自动任务目录最多支持 16 个任务，请检查内核列表计数。") }
         var seen = Set<UInt32>()
         for (index, head) in heads.enumerated() where counts[index] > 0 {
-            let sentinel = head + end
-            guard var node = try read([sentinel + link]).first else { throw invalid }
+            let sentinel = head + layout.end
+            guard var node = try read([sentinel + layout.link]).first else { throw invalid }
             for _ in 0..<counts[index] {
                 guard node >= state, node != sentinel, node % 4 == 0,
-                      FlashComparison.validBuffer(node-state, count: t.size) else { throw invalid }
+                      FlashComparison.validBuffer(node-state, count: Int(d[3])) else { throw invalid }
                 let tcb = node-state
-                let data = try read([node+next,node+owner,node+container,tcb+d[9]])
+                let data = try read([node+layout.next,node+layout.owner,node+layout.container,tcb+d[9]])
                 guard data.count == 4, data[1] == tcb, data[2] == head,
                       index >= levels || data[3] == UInt32(index),
                       seen.insert(tcb).inserted else { throw RTOSCaptureError.switching }

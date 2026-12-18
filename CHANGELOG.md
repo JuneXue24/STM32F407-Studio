@@ -6,7 +6,9 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
+- [Build 56](使用说明.md#rtos-check)　载入前检查 AXF / ELF 的内核对象、调试类型、采样与监测能力。支持复制检查报告。
 - [Build 55](https://github.com/JuneXue24/STM32F407-Studio/commit/83cbad94c23ca24d091b52e736b3b23a7e60c451)　新增[有界条件暂停](使用说明.md#rtos-scan)，支持锁争用出现与解除、无限期等待环、低空闲量和连续空间不足。
+  - [阈值输入修正](https://github.com/JuneXue24/STM32F407-Studio/commit/f8639ad158c61142a8363665a3c1ef76218c3d19)　统一窗口绑定类型，输入无效时禁用堆检查。
 - [Build 54](https://github.com/JuneXue24/STM32F407-Studio/commit/91e83a42685dd06ad48226e3be593506830ae325)　独立窗口离线打开诊断 JSON，校验记录后逐条查看、对照并导出选中快照。
 - [Build 53](https://github.com/JuneXue24/STM32F407-Studio/commit/abbe8f6b506820e000b3effb9ea2165e673c730d)　新增[诊断历史](使用说明.md#rtos-history)，可比较暂停快照、浏览堆块并导出 JSON。
   - [历史对照窗口](https://github.com/JuneXue24/STM32F407-Studio/commit/2b627fd43c94713e6739b3a8e07d4dbfc4ab1dd4)　选择快照起点和终点，查看空闲趋势和堆块地址范围。

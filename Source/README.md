@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 55 · 开发预览
+# STM32F407 Studio 0.11.0 Build 56 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -196,3 +196,7 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 ## Build 55 · 条件暂停
 
 [RTOSScan](Sources/LabCore/RTOSScan.swift) 在同一 LabSession 中先读起点，再按 5 ms 步长推进至多 24 次。条件与资源可见性分开判断，缺失证据不能说明争用已解除。每次可用采集都通过现有诊断历史保存。锁集合变化或必要字段缺失时中止。参见[条件暂停实验](../使用说明.md#rtos-scan)。
+
+## Build 56 · 固件检查
+
+[RTOSInspection](Sources/LabCore/RTOSInspection.swift) 仅分析已导入文件，复用实际采集路径的 RTOSSymbols 和 automaticLayout()，不创建 Renode 会话。检查结果描述静态前提，内核状态和链表仍须暂停后验证。测试覆盖无内核符号、仅地址采样、普通 DWARF、诊断实验和带记录的示例。见[检查说明](../使用说明.md#rtos-check)。
