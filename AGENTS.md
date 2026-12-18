@@ -215,3 +215,7 @@ RUS1 与 FTM1 同槽。仅在内核完成切换记账后读取 64 位 ulRunTimeC
 ## v0.11.0 Build 50 · FreeRTOS 消息队列
 
 StudioQueues.h 在 FreeRTOS-Kernel V11.1.0 的 queue.c 中展开，FQU1 发布真实字段偏移、四个登记槽和最近 16 条任务上下文事件。仅对已验证的 RAM 读取，按 pcReadFrom 的下一槽重排 FIFO，通过 TCB 事件列表地址关联等待方。不要读空槽充当消息。K3、K4 第一次触发时才创建 Producer 和 Consumer。先验证四任务、栈和 CPU 实验，再检查空等、满等、回绕、超时和恢复，并与内核消息数和剩余槽数核对。
+
+## v0.11.0 Build 50.1 · 普通固件
+
+优先使用已有 Studio 记录。普通 AXF 或 ELF 只读分析须从调试类型取得实际字段偏移，校验 RAM 边界、链表和任务归属。没有证据时保留基础快照，避免将采样当作真实切换。PlainRTOS 是不含 Studio 钩子的 FreeRTOS-Kernel V10.5.1 回归固件，保持其独立，保留 Build 50 全套实验。
