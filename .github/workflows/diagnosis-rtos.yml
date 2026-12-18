@@ -1,0 +1,31 @@
+name: Build FreeRTOS diagnostics lab
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/v0.11.0-freertos']
+    paths: ['Source/Firmware/Diagnosis/**', '.github/workflows/diagnosis-rtos.yml']
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: def7d2df2b0506d3d249334974f51e427c17a41c
+          path: kernel
+          persist-credentials: false
+      - name: Build and inspect Cortex-M4 image
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+          bash Source/Firmware/Diagnosis/build.sh "$PWD/kernel"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnosis-rtos
+          path: Source/Firmware/Diagnosis/diagnosis-demo.elf
