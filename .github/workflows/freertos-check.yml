@@ -47,6 +47,7 @@ jobs:
           hdiutil attach "$RUNNER_TEMP/renode.dmg" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
       - name: Compile the workspace target with SwiftPM package visibility
         run: |
           set -euo pipefail

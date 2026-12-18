@@ -8,11 +8,11 @@ public enum RTOSCaptureError: LocalizedError {
     }
 }
 
-/// Single-core FreeRTOS. Only FTM1 enables bounded reads of registered task fields.
+/// Single-core FreeRTOS. FTM1 and validated debug layouts share the bounded decoder.
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
-    static let sizes = ["pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
+    static let sizes = ["xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
@@ -29,6 +29,7 @@ struct RTOSSymbols {
     let runtime: UInt32?
     let work: UInt32?
     let queues: UInt32?
+    let idle: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
         func unique(_ name: String) throws -> UInt32? {
@@ -50,6 +51,7 @@ struct RTOSSymbols {
         runtime = try? unique("studioRuntime")
         work = try? unique("studioLoggerWork")
         queues = try? unique("studioQueues")
+        idle = try? unique("xIdleTaskHandle") ?? unique("xIdleTaskHandles")
     }
 }
 
@@ -71,13 +73,17 @@ public struct RTOSSnapshot: Sendable {
     public let total: UInt32?
     public let events: [RTOSSwitch]
     public private(set) var table: RTOSTaskTable?
-    public private(set) var tableError: String?
+    public fileprivate(set) var tableError: String?
     public fileprivate(set) var stacks: RTOSStackReport?
     public fileprivate(set) var stackError: String?
     public fileprivate(set) var runtime: RTOSRuntime?
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
+    public fileprivate(set) var automatic = false
+    public fileprivate(set) var pointers: [RTOSStackPointer] = []
+    public fileprivate(set) var probe: RTOSProbe?
+    public var currentName: String? { table?.tasks.first { $0.id == current }?.name ?? currentTask?.name }
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
 
@@ -191,6 +197,27 @@ public extension LabSession {
             trace = header + (try read(4, length * RTOSSymbols.recordWords))
         }
         var result = try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
+        result.probe = rtosProbe
+        result.automatic = map.directory == nil
+        if map.directory == nil, let current = result.current {
+            do {
+                let info = try rtosDebug.get()
+                let directory = try info.directory(current: current, read: readWords)
+                try result.attachDirectory(directory, read: readWords)
+                if let table = result.table {
+                    if includeStacks {
+                        result.pointers = (try? info.stackPointers(table, read: readWords)) ?? []
+                    }
+                    if includeQueues {
+                        do {
+                            let layout = try info.queueLayout(directory: directory, read: readWords)
+                            result.queues = try layout.capture(table, read: readWords, bytes: pausedRAM)
+                        } catch { result.queueError = error.localizedDescription }
+                    }
+                }
+            } catch let error as RTOSCaptureError { throw error }
+            catch { result.tableError = error.localizedDescription }
+        }
         if let address = map.directory, result.current != nil {
             let words = try readWords((0..<RTOSDirectory.wordCount).map { address + UInt32($0 * 4) })
             try result.attachDirectory(words, read: readWords)

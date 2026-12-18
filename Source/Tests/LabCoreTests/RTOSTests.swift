@@ -475,3 +475,51 @@ extension RTOSTests {
         XCTAssertThrowsError(try queueReport(h))
     }
 }
+
+extension RTOSTests {
+    private func stockImage() throws -> Firmware {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        return try Firmware(url: root.appendingPathComponent("Firmware/PlainRTOS/plain.axf"))
+    }
+
+    func testStockImageTypesAndSymbols() throws {
+        let image = try stockImage()
+        let map = try RTOSSymbols(DebugWatch.ramObjects(image, sizes: RTOSSymbols.sizes))
+        XCTAssertNil(map.trace)
+        XCTAssertNil(map.directory)
+        XCTAssertNotNil(map.idle)
+        let info = try RTOSDebugInfo(image)
+        let tcb = try info.record("tskTaskControlBlock")
+        XCTAssertEqual(tcb.lengths["pcTaskName"], 16)
+        XCTAssertTrue(info.handles.contains("xQueue1"))
+        XCTAssertEqual(info.object("pxReadyTasksLists")?.size, try info.record("xLIST").size * 8)
+        XCTAssertNotNil(try info.record("QueueDefinition").offsets["uxItemSize"])
+    }
+
+    func testStockImageRejectsInvalidNodeBeforeReading() throws {
+        let info = try RTOSDebugInfo(stockImage())
+        var calls = 0
+        XCTAssertThrowsError(try info.directory(current: pointer) { addresses in
+            calls += 1
+            if calls == 1 { return [1] + Array(repeating: 0, count: addresses.count-1) }
+            return [0x40000000]
+        })
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testStockImageRejectsBrokenStringTable() throws {
+        let image = try stockImage()
+        var bytes = image.data
+        bytes[50] = 255; bytes[51] = 255
+        let broken = try Firmware(data: bytes, url: image.url)
+        XCTAssertThrowsError(try RTOSDebugInfo(broken))
+    }
+
+    func testProbeWithoutIdleNeverReportsLoad() {
+        let data = RTOSProbe(samples: [pointer, pointer+128], idle: nil, tick: 42)
+        XCTAssertNil(data.busy)
+        XCTAssertTrue(data.csv().contains("500,0x20001080,"))
+        XCTAssertEqual(RTOSProbe(samples: data.samples, idle: pointer, tick: 42).busy, 0.5)
+    }
+}

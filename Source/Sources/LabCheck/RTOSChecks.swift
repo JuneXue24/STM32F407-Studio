@@ -231,3 +231,38 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               final.queues?.csv().contains("message,0,2,6A 00 00 00") == true,
               "队列工作任务已登记，独立 CSV 包含消息和物理槽位")
 }
+
+func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    func capture() throws -> RTOSSnapshot {
+        for _ in 0..<5 {
+            do { return try lab.rtosSnapshot(includeStacks: true, includeQueues: true) }
+            catch RTOSCaptureError.switching { try lab.advance(milliseconds: 1) }
+        }
+        throw LabFailure("普通固件没有稳定的调度快照")
+    }
+    try lab.advance(milliseconds: 23)
+    let sample = try capture()
+    guard sample.automatic, let table = sample.table else { throw LabFailure(sample.tableError ?? "任务解析失败") }
+    print("PLAIN tasks", table.csv())
+    try check(table.tasks.map(\.name) == ["Task1","Task2","IDLE"] && table.tasks.map(\.priority) == [3,2,0],
+              "无钩子 V10.5.1 解析任务名称和优先级")
+    try check(table.tasks.contains { $0.state == .blocked && $0.remaining != nil } &&
+        table.tasks.first(where: { $0.state == .running })?.id == sample.current,
+        "就绪与延时链表对应当前任务")
+    try check(sample.pointers.count == 3 && sample.pointers.allSatisfy { $0.saved != nil } &&
+              sample.stacks == nil, "仅报告可验证的栈指针")
+    guard let q = sample.queues?.queues.first else { throw LabFailure(sample.queueError ?? "无队列") }
+    try check(q.name == "xQueue1" && q.capacity == 5 && q.messages.first?.value == 407 &&
+              q.events.isEmpty, "直接解析全局队列句柄和内容")
+    let before = try lab.readRAMWord(lab.symbol("xTickCount"))
+    _ = try capture()
+    try check(try lab.readRAMWord(lab.symbol("xTickCount")) == before, "普通刷新不推进时间")
+    try lab.sampleRTOS()
+    let after = try capture()
+    guard let probe = after.probe, let busy = probe.busy else { throw LabFailure("采样缺少空闲任务句柄") }
+    print("PLAIN samples=\(probe.samples.count) unique=\(Set(probe.samples).count) busy=\(busy)")
+    try check(probe.samples.count == 80 && Set(probe.samples) == Set(table.tasks.map(\.id)) &&
+              busy > 0 && busy < 1 && after.events.isEmpty && after.total == nil,
+              "20 ms 采样覆盖应用任务与空闲任务，不混入内核事件")
+}
