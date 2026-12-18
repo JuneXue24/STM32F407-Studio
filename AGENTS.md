@@ -219,3 +219,7 @@ StudioQueues.h 在 FreeRTOS-Kernel V11.1.0 的 queue.c 中展开，FQU1 发布�
 ## v0.11.0 Build 50.1 · 普通固件
 
 优先使用已有 Studio 记录。普通 AXF 或 ELF 只读分析须从调试类型取得实际字段偏移，校验 RAM 边界、链表和任务归属。没有证据时保留基础快照，避免将采样当作真实切换。PlainRTOS 是不含 Studio 钩子的 FreeRTOS-Kernel V10.5.1 回归固件，保持其独立，保留 Build 50 全套实验。
+
+## v0.11.0 Build 51 · 同步与优先级继承
+
+SyncRTOS 使用 V10.5.1、DWARF 3 与真实内核对象。保留 PlainRTOS 和原有抢占示例。同步页只读暂停状态，先核对句柄、结构体偏移和等待链表，再报告持有者、等待条件及任务通知。K1 争用总线，K2 释放，K3 和 K4 组成双位事件。测试中核对优先级恢复、自动清位和计数上限。
