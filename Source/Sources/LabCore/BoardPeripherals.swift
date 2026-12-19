@@ -46,6 +46,7 @@ public struct BoardOptions: Sendable {
     public var virtualSwitches: [VirtualSwitchAttachment] = []
     public var networkAssistants: [NetworkAssistantAttachment] = []
     public var mqttLabs: [MQTTAttachment] = []
+    public var modbusTCPServers: [ModbusTCPAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -224,6 +225,7 @@ public extension LabSession {
         try mountVirtualSwitches()
         try mountNetworkAssistants()
         try mountMQTTLabs()
+        try mountModbusTCPServers()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1811,6 +1813,110 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 MQTT 实验环境。")
         }
         try command("sysbus.\(lab.device) Reset")
+    }
+    internal func mountModbusTCPServers() throws {
+        guard !settings.modbusTCPServers.isEmpty else { return }
+        var definitions = [String]()
+        for srv in settings.modbusTCPServers {
+            _ = try srv.config.checked()
+            definitions.append("\(srv.device): Lab.XYDModbusTCPServer @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("modbus-tcp.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @modbus-tcp.repl")
+        for srv in settings.modbusTCPServers {
+            let cfg = try srv.config.checked()
+            try command("sysbus.\(srv.device) ConfigureDefaults \"\(cfg.serverName)\" \"\(cfg.listenIP)\" \(cfg.listenPort) \(cfg.unitId) \(cfg.autoStart ? "true" : "false") \"\(cfg.faultMode.rawValue)\"")
+            for (addr, val) in cfg.initialCoils.sorted(by: { $0.key < $1.key }) {
+                try command("sysbus.\(srv.device) ConfigureInitialCoil \(addr) \(val ? "true" : "false")")
+            }
+            for (addr, val) in cfg.initialHoldingRegisters.sorted(by: { $0.key < $1.key }) {
+                try command("sysbus.\(srv.device) ConfigureInitialHoldingRegister \(addr) \(val)")
+            }
+        }
+    }
+    func modbusTCPSnapshot(_ id: UUID) throws -> ModbusTCPSnapshot {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        let raw = try tagged("sysbus.\(srv.device) Snapshot", "MBTCP_")
+        return try ModbusTCPSnapshot.parse(raw)
+    }
+    func modbusTCPStart(_ id: UUID) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        let res = try tagged("sysbus.\(srv.device) StartServer", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("启动 Modbus TCP 服务失败（\(res)）。") }
+    }
+    func modbusTCPStop(_ id: UUID) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        let res = try tagged("sysbus.\(srv.device) StopServer", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("停止 Modbus TCP 服务失败（\(res)）。") }
+    }
+    func modbusTCPExecuteFrame(_ id: UUID, request: Data, clientEndpoint: String = "192.168.1.100:50200") throws -> Data {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        guard request.count >= 7, request.count <= 260 else {
+            throw LabFailure("Modbus TCP MBAP 帧长度须在 7–260 字节之间。")
+        }
+        let hex = request.map { String(format: "%02X", $0) }.joined()
+        let raw = try tagged("sysbus.\(srv.device) ExecuteMBAPHex \"\(hex)\" \"\(clientEndpoint)\"", "MBTCP_RES_")
+        if raw == "DROP" || raw == "-" { return Data() }
+        return try LineEnding.none.decodeHex(raw, maximum: 260)
+    }
+    func modbusTCPSetCoil(_ id: UUID, address: Int, value: Bool) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        guard (0..<32).contains(address) else { throw LabFailure("线圈地址须在 0–31 之间。") }
+        let res = try tagged("sysbus.\(srv.device) SetCoil \(address) \(value ? "true" : "false")", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("设置线圈失败（\(res)）。") }
+    }
+    func modbusTCPSetDiscreteInput(_ id: UUID, address: Int, value: Bool) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        guard (0..<32).contains(address) else { throw LabFailure("离散输入地址须在 0–31 之间。") }
+        let res = try tagged("sysbus.\(srv.device) SetDiscreteInput \(address) \(value ? "true" : "false")", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("设置离散输入失败（\(res)）。") }
+    }
+    func modbusTCPSetHoldingRegister(_ id: UUID, address: Int, value: UInt16) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        guard (0..<32).contains(address) else { throw LabFailure("保持寄存器地址须在 0–31 之间。") }
+        let res = try tagged("sysbus.\(srv.device) SetHoldingRegister \(address) \(value)", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("设置保持寄存器失败（\(res)）。") }
+    }
+    func modbusTCPSetInputRegister(_ id: UUID, address: Int, value: UInt16) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        guard (0..<32).contains(address) else { throw LabFailure("输入寄存器地址须在 0–31 之间。") }
+        let res = try tagged("sysbus.\(srv.device) SetInputRegister \(address) \(value)", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("设置输入寄存器失败（\(res)）。") }
+    }
+    func modbusTCPSetFaultMode(_ id: UUID, mode: ModbusTCPFaultMode) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        let res = try tagged("sysbus.\(srv.device) SetFaultMode \"\(mode.rawValue)\"", "MBTCPACT_")
+        guard res == "OK" else { throw LabFailure("设置故障模式失败（\(res)）。") }
+    }
+    func modbusTCPClearLog(_ id: UUID) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        try command("sysbus.\(srv.device) ClearLog")
+    }
+    func modbusTCPReset(_ id: UUID) throws {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        try command("sysbus.\(srv.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

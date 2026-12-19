@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "W5500 工业以太网口",
+      "kind": "w5500",
+      "enabled": true,
+      "notes": "SPI2 硬件协议栈，用于与 Modbus TCP 从站/PLC 联调",
+      "w5500": {
+        "spiBus": 2,
+        "csPin": "PB12",
+        "intPin": "PD6",
+        "rstPin": "PD3",
+        "ipAddress": "192.168.1.100",
+        "subnetMask": "255.255.255.0",
+        "gateway": "192.168.1.1",
+        "macAddress": "00:08:DC:12:34:56",
+        "linkUp": true,
+        "loopbackEcho": false
+      }
+    },
+    {
+      "name": "Modbus TCP 工业 PLC 联调台",
+      "kind": "modbusTCP",
+      "enabled": true,
+      "notes": "模拟标准 502 端口 PLC 从站（HR/IR/Coil/DI 寄存器与 MBAP 报文日志）",
+      "modbusTCP": {
+        "serverName": "PLC-ModbusTCP-0",
+        "listenIP": "192.168.1.60",
+        "listenPort": 502,
+        "unitId": 1,
+        "autoStart": true,
+        "faultMode": "none",
+        "initialHoldingRegisters": {
+          "0": 5000,
+          "1": 250,
+          "2": 1000
+        },
+        "initialCoils": {
+          "0": true
+        }
+      }
+    }
+  ]
+}

@@ -38,13 +38,14 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var virtualSwitch: VirtualSwitchConfiguration?
     public var networkAssistant: NetworkAssistantConfiguration?
     public var mqttLab: MQTTConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider,tb6612,dcMotor,motorEncoder,dcPowerSupply,motorBench,externalSRAM,usbFlashDrive,powerCut,w5500,ethernetPHY,virtualSwitch,networkAssistant,mqttLab }
+    public var modbusTCP: ModbusTCPConfiguration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider,tb6612,dcMotor,motorEncoder,dcPowerSupply,motorBench,externalSRAM,usbFlashDrive,powerCut,w5500,ethernetPHY,virtualSwitch,networkAssistant,mqttLab,modbusTCP }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
             .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪",
-            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块", .tb6612fng: "TB6612FNG 双路电机驱动", .dcGearedMotor: "GA25-370 直流减速电机", .motorEncoder: "AB 相编码器 / 霍尔传感器", .dcPowerSupply: "可调直流实验电源", .motorBench: "电机综合实验台", .externalSRAM: "IS62WV51216 外部 SRAM", .usbFlashDrive: "USB U 盘 (MSC)", .powerCutController: "可控断电装置", .w5500: "W5500 以太网控制器", .ethernetPHY: "LAN8720A 以太网 PHY", .virtualSwitch: "虚拟以太网交换机", .networkAssistant: "TCP/UDP 网络调试助手", .mqttLab: "MQTT 3.1.1 实验环境"]
+            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块", .tb6612fng: "TB6612FNG 双路电机驱动", .dcGearedMotor: "GA25-370 直流减速电机", .motorEncoder: "AB 相编码器 / 霍尔传感器", .dcPowerSupply: "可调直流实验电源", .motorBench: "电机综合实验台", .externalSRAM: "IS62WV51216 外部 SRAM", .usbFlashDrive: "USB U 盘 (MSC)", .powerCutController: "可控断电装置", .w5500: "W5500 以太网控制器", .ethernetPHY: "LAN8720A 以太网 PHY", .virtualSwitch: "虚拟以太网交换机", .networkAssistant: "TCP/UDP 网络调试助手", .mqttLab: "MQTT 3.1.1 实验环境", .modbusTCP: "Modbus TCP 工业联调"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4", .voltageDivider: "PA1", .tb6612fng: "PD12", .motorEncoder: "PB8"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
@@ -74,7 +75,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     ethernetPHY: kind == .ethernetPHY ? EthernetPHYConfiguration() : nil,
                     virtualSwitch: kind == .virtualSwitch ? VirtualSwitchConfiguration() : nil,
                     networkAssistant: kind == .networkAssistant ? NetworkAssistantConfiguration() : nil,
-                    mqttLab: kind == .mqttLab ? MQTTConfiguration() : nil)
+                    mqttLab: kind == .mqttLab ? MQTTConfiguration() : nil,
+                    modbusTCP: kind == .modbusTCP ? ModbusTCPConfiguration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -196,6 +198,9 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
         case .mqttLab:
             let cfg = mqttLab ?? MQTTConfiguration()
             return "\(cfg.brokerName) · \(cfg.brokerIP):\(cfg.brokerPort) · \(cfg.clientId) · \(cfg.subscriptions.count) 条订阅" + (cfg.autoReconnect ? " · 自动重连" : "")
+        case .modbusTCP:
+            let cfg = modbusTCP ?? ModbusTCPConfiguration()
+            return "\(cfg.serverName) · \(cfg.listenIP):\(cfg.listenPort) · Unit \(cfg.unitId) · \(cfg.faultMode.title)"
         }
     }
 }
@@ -230,6 +235,7 @@ extension ModuleSpec {
         if kind == .virtualSwitch { virtualSwitch = try c.decodeIfPresent(VirtualSwitchConfiguration.self, forKey: .virtualSwitch) ?? VirtualSwitchConfiguration() }
         if kind == .networkAssistant { networkAssistant = try c.decodeIfPresent(NetworkAssistantConfiguration.self, forKey: .networkAssistant) ?? NetworkAssistantConfiguration() }
         if kind == .mqttLab { mqttLab = try c.decodeIfPresent(MQTTConfiguration.self, forKey: .mqttLab) ?? MQTTConfiguration() }
+        if kind == .modbusTCP { modbusTCP = try c.decodeIfPresent(ModbusTCPConfiguration.self, forKey: .modbusTCP) ?? ModbusTCPConfiguration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {

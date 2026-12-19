@@ -73,6 +73,7 @@ struct TemplateBrowser:View {
         case .virtualSwitch:return "多端口 L2 虚拟以太网交换机 · 多节点局域网组网、MAC 自学习表、ARP/ICMP 自动应答与实时抓包监控"
         case .networkAssistant:return "TCP Server / TCP Client / UDP 网络调试助手 · 最多 8 路会话、连接管理、HEX/UTF-8 收发与 64 条流量日志"
         case .mqttLab:return "MQTT 3.1.1 实验环境 · 发布/订阅（+/ # 通配符）、QoS 0/1/2、Retain、遗嘱 LWT 与断线重连"
+        case .modbusTCP:return "Modbus TCP 工业联调 · 标准 MBAP (端口 502)、FC01–06/0F/10、32 路线圈与寄存器及故障注入"
         }
     }
     var body:some View{

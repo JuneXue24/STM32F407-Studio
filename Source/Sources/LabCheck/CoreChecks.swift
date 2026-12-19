@@ -20,7 +20,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDEthernet", "cs") != nil
               && Board.asset("XYDVirtualSwitch", "cs") != nil
               && Board.asset("XYDNetDebug", "cs") != nil
-              && Board.asset("XYDMQTT", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDMQTT", "cs") != nil
+              && Board.asset("XYDModbusTCP", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -723,6 +724,50 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([mqttMod1, mqttMod2])) == nil
               && mqttRT.mqttLab == mqttMod1.mqttLab,
               "MQTT 实验环境单实例约束、与 W5500/PHY/交换机/网络调试助手共存及 JSON 往返持久化")
+
+    let mbtcpCfg = try ModbusTCPConfiguration().checked()
+    var mbtcpBadIP = ModbusTCPConfiguration(); mbtcpBadIP.listenIP = "999.1.1.1"
+    var mbtcpBadPort = ModbusTCPConfiguration(); mbtcpBadPort.listenPort = 0
+    var mbtcpBadUnit = ModbusTCPConfiguration(); mbtcpBadUnit.unitId = 256
+    try check(mbtcpCfg.serverName == "PLC-ModbusTCP-0" && mbtcpCfg.listenPort == 502 && mbtcpCfg.unitId == 1
+              && (try? mbtcpBadIP.checked()) == nil
+              && (try? mbtcpBadPort.checked()) == nil
+              && (try? mbtcpBadUnit.checked()) == nil,
+              "Modbus TCP 服务器默认配置、IPv4 地址、端口号与 Unit ID 合法性校验")
+    let mbtcpReq03 = ModbusTCPCodec.buildReadHoldingRegisters(transactionId: 0x001A, unitId: 1, start: 0, count: 4)
+    let mbtcpParsed03 = try ModbusTCPCodec.parseMBAPFrame(mbtcpReq03)
+    let mbtcpReq10 = ModbusTCPCodec.buildWriteMultipleRegisters(transactionId: 0x001B, unitId: 1, start: 4, values: [0x1234, 0x5678])
+    let mbtcpResp03 = ModbusTCPCodec.buildMBAPFrame(transactionId: 0x001A, unitId: 1, pdu: Data([0x03, 0x04, 0x00, 0xFA, 0x02, 0x08]))
+    let mbtcpVals = try ModbusTCPCodec.parseRegisterResponse(try ModbusTCPCodec.parseMBAPFrame(mbtcpResp03))
+    let mbtcpExc = ModbusTCPCodec.buildMBAPFrame(transactionId: 0x001C, unitId: 1, pdu: Data([0x83, 0x02]))
+    let mbtcpExcParsed = try ModbusTCPCodec.parseMBAPFrame(mbtcpExc)
+    try check(mbtcpParsed03.transactionId == 0x001A && mbtcpParsed03.functionCode == 0x03
+              && mbtcpReq10.count == 17 && mbtcpVals == [250, 520]
+              && mbtcpExcParsed.isException && mbtcpExcParsed.exceptionCode == 0x02,
+              "Modbus TCP MBAP 7 字节帧头、FC 0x03/0x10 编解码与异常响应解析")
+    let mbtcpCoils = "10000000000000000000000000000000"
+    let mbtcpDI = "10000000000000000000000000000000"
+    let mbtcpHR = (["1388", "00FA", "03E8", "0001"] + Array(repeating: "0000", count: 28)).joined(separator: ",")
+    let mbtcpIR = (["1388", "00FA", "03E8", "0001"] + Array(repeating: "0000", count: 28)).joined(separator: ",")
+    let mbtcpRaw = "PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,5,4,1,0|\(mbtcpCoils)|\(mbtcpDI)|\(mbtcpHR)|\(mbtcpIR)|1,1,192.168.1.100:50200,1,3,0,0,000100000006010300000003,000100000009010306138800FA03E8;2,2,192.168.1.100:50200,1,3,1,2,0002000000060103001E0008,000200000003018302"
+    let mbtcpSnap = try ModbusTCPSnapshot.parse(mbtcpRaw)
+    try check(mbtcpSnap.serverName == "PLC-ModbusTCP-0" && mbtcpSnap.running && mbtcpSnap.coils[0]
+              && mbtcpSnap.holdingRegisters[0] == 5000 && mbtcpSnap.holdingRegisters[2] == 1000
+              && mbtcpSnap.logs.count == 2 && mbtcpSnap.logs[1].isException && mbtcpSnap.logs[1].exceptionCode == 0x02
+              && (try? ModbusTCPSnapshot.parse("BAD")) == nil,
+              "Modbus TCP 10 字段头部、四类寄存器区与 MBAP 事务日志快照解析")
+    let mbtcpExcLogs = ModbusTCPCodec.filterLogs(mbtcpSnap.logs, onlyExceptions: true)
+    let mbtcpFc03Logs = ModbusTCPCodec.filterLogs(mbtcpSnap.logs, functionCode: 0x03)
+    try check(mbtcpExcLogs.count == 1 && mbtcpExcLogs[0].exceptionCode == 0x02
+              && mbtcpFc03Logs.count == 2 && mbtcpFc03Logs[0].sequence == 1,
+              "Modbus TCP 事务日志按异常状态与功能码过滤")
+    let mbtcpMod1 = ModuleSpec.template(.modbusTCP)
+    var mbtcpMod2 = ModuleSpec.template(.modbusTCP); mbtcpMod2.name = "Modbus TCP 副本"
+    let mbtcpRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(mbtcpMod1))
+    try check((try? WiringValidator.validate([w5500Mod1, phyMod1, swMod1, naMod1, mqttMod1, mbtcpMod1]))?.count == 6
+              && (try? WiringValidator.validate([mbtcpMod1, mbtcpMod2])) == nil
+              && mbtcpRT.modbusTCP == mbtcpMod1.modbusTCP,
+              "Modbus TCP 单实例约束、与第五阶段全套以太网/物联网模块共存及 JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

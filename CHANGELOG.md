@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.18.2 · 开发中 · [发布说明](docs/releases/v0.18.2.md)
+
+- **Build 89**　新增 **Modbus TCP（工业网络设备联调）**，完成第五阶段「以太网与物联网」（`v0.17.0`–`v0.18.2`）全部里程碑：在实验台内提供完整的 Modbus TCP 工业从站/PLC 服务器联调环境（默认 `PLC-ModbusTCP-0`、`192.168.1.60:502`、`Unit ID = 1`，内置 `HR[0]=5000` / `HR[1]=250` / `HR[2]=1000` 与 `Coil[0]=ON` 预设）；Renode 端新增 `XYDModbusTCP.cs`（`Lab.XYDModbusTCPServer : IPeripheral`），完整实现 7 字节 MBAP 帧头（Transaction ID / Protocol ID `0x0000` / Length / Unit ID）+ PDU 与 8 种工业功能码（`FC 0x01/0x02/0x03/0x04/0x05/0x06/0x0F/0x10`）、四类 32 点位寄存器映射区（Coils / Discrete Inputs / Holding Registers / Input Registers）、标准异常码（`0x01/0x02/0x03/0x06`）、4 种故障注入模式（`none` / `busy` / `drop` / `bad_protocol`）、64 条环形 MBAP 事务日志及 `MBTCP_` 快照/`MBTCPACT_`/`MBTCP_RES_` 回执；零额外 GPIO 占用，单实验台最多启用 1 台且可与 W5500、原生 ETH PHY、虚拟交换机、网络调试助手及 MQTT 实验环境零冲突共存；新增纯 Swift `ModbusTCPCodec`（MBAP 帧编解码、功能码构造、寄存器解析与日志过滤）、`ModbusTCPSnapshot` 解析器、`ModbusTCPCard` 交互面板、`Modules/modbus-tcp-industrial.json`、`ModbusTCPTests` 与 `stm32-lab-check --modbus-tcp`。
+
 ## v0.18.1 · 开发中 · [发布说明](docs/releases/v0.18.1.md)
 
 - **Build 88**　新增 **MQTT 实验环境（发布、订阅、断线重连）**：在实验台内提供完整的本地 MQTT 3.1.1 Broker 与 STM32 客户端会话仿真（默认 `MQTT-Lab-0`、`192.168.1.50:1883`、`stm32f407-node-01`，内置 `stm32/cmd/#` 与 `stm32/telemetry/+` 默认订阅）；Renode 端新增 `XYDMQTT.cs`（`Lab.XYDMQTTBroker : IPeripheral`），完整实现连接状态机（`disconnected` / `connecting` / `connected` / `reconnecting`）、最多 16 条通配符订阅（MQTT 3.1.1 Section 4.7 `+` 单级与 `#` 多级匹配）、QoS 0/1/2 降级派发、最多 16 条 Retained 保留消息缓存（新订阅及重连后自动派发）、遗嘱消息 LWT（模拟异常断线时自动触发发布并按策略进入断线重连）、KeepAlive 心跳（`PINGREQ` / `PINGRESP`）、64 条环形事件日志与 `MQTT_` 快照/`MQTTACT_` 回执；零额外 GPIO 占用，单实验台最多启用 1 台且可与 W5500、原生 ETH PHY、虚拟交换机、网络调试助手零冲突共存；新增纯 Swift `MQTTTopicMatcher`（通配符验证/匹配、变长 Remaining Length 编解码、标准 `CONNECT`/`PUBLISH` 报文构造与日志过滤）、`MQTTSnapshot` 解析器、`MQTTCard` 交互面板、`Modules/mqtt-iot-lab.json`、`MQTTTests` 与 `stm32-lab-check --mqtt`。

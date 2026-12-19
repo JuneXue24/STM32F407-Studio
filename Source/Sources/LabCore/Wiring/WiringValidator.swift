@@ -116,6 +116,9 @@ public enum WiringValidator {
             } else if m.kind == .mqttLab {
                 let checked = try (m.mqttLab ?? MQTTConfiguration()).checked()
                 m.mqttLab = checked
+            } else if m.kind == .modbusTCP {
+                let checked = try (m.modbusTCP ?? ModbusTCPConfiguration()).checked()
+                m.modbusTCP = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -296,6 +299,13 @@ public enum WiringValidator {
                 throw LabFailure("实验台已接入 MQTT 实验环境（\(existing)），请勿重复接入多个实例。")
             }
             activeMQTTLab = m.name
+        }
+        var activeModbusTCP: String?
+        for m in result where m.enabled && m.kind == .modbusTCP {
+            if let existing = activeModbusTCP {
+                throw LabFailure("实验台已接入 Modbus TCP 工业联调设备（\(existing)），请勿重复接入多个实例。")
+            }
+            activeModbusTCP = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

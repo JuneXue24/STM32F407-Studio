@@ -229,3 +229,51 @@ func checkMQTT(install: RenodeInstallation, firmware: Firmware) throws {
               && reconnSnap.subscriptions.count == 2 && reconnSnap.pingCount == 1,
               "断线重连恢复持久会话订阅列表并完成 KeepAlive PINGRESP 心跳验证")
 }
+
+func checkModbusTCP(install: RenodeInstallation, firmware: Firmware) throws {
+    let mbId = UUID()
+    var options = BoardOptions()
+    options.modbusTCPServers = [
+        ModbusTCPAttachment(
+            id: mbId,
+            name: "Modbus TCP 工业联调",
+            config: ModbusTCPConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.modbusTCPSnapshot(mbId)
+    try check(initSnap.serverName == "PLC-ModbusTCP-0" && initSnap.running && initSnap.listenPort == 502 && initSnap.unitId == 1,
+              "Modbus TCP 工业服务器挂载成功并在 :502 (Unit 1) 自动监听就绪")
+
+    // FC 0x03 Read Holding Registers [0..2]
+    let req03 = ModbusTCPCodec.buildReadHoldingRegisters(transactionId: 1, unitId: 1, start: 0, count: 3)
+    let resp03 = try lab.modbusTCPExecuteFrame(mbId, request: req03)
+    let parsed03 = try ModbusTCPCodec.parseMBAPFrame(resp03)
+    let regs03 = try ModbusTCPCodec.parseRegisterResponse(parsed03)
+    try check(parsed03.transactionId == 1 && !parsed03.isException && regs03 == [5000, 250, 1000],
+              "FC 0x03 读取 3 个工业保持寄存器返回预设值 [5000, 250, 1000]")
+
+    // FC 0x06 Write Single Register HR[2] = 1500 & FC 0x05 Write Single Coil Coil[1] = ON
+    let req06 = ModbusTCPCodec.buildWriteSingleRegister(transactionId: 2, unitId: 1, address: 2, value: 1500)
+    let resp06 = try lab.modbusTCPExecuteFrame(mbId, request: req06)
+    let parsed06 = try ModbusTCPCodec.parseMBAPFrame(resp06)
+    let req05 = ModbusTCPCodec.buildWriteSingleCoil(transactionId: 3, unitId: 1, address: 1, value: true)
+    _ = try lab.modbusTCPExecuteFrame(mbId, request: req05)
+    let writeSnap = try lab.modbusTCPSnapshot(mbId)
+    try check(!parsed06.isException && writeSnap.holdingRegisters[2] == 1500 && writeSnap.coils[1],
+              "FC 0x06 写入保持寄存器 HR[2]=1500 且 FC 0x05 置位线圈 Coil[1]=ON")
+
+    // Out-of-range address -> Exception 0x02 (Illegal Data Address)
+    let reqErr = ModbusTCPCodec.buildReadHoldingRegisters(transactionId: 4, unitId: 1, start: 30, count: 8)
+    let respErr = try lab.modbusTCPExecuteFrame(mbId, request: reqErr)
+    let parsedErr = try ModbusTCPCodec.parseMBAPFrame(respErr)
+    try check(parsedErr.isException && parsedErr.exceptionCode == 0x02,
+              "越界寄存器访问返回标准 Modbus 异常码 0x02 (Illegal Data Address)")
+
+    // Fault mode busy -> Exception 0x06
+    try lab.modbusTCPSetFaultMode(mbId, mode: .busy)
+    let respBusy = try lab.modbusTCPExecuteFrame(mbId, request: req03)
+    let parsedBusy = try ModbusTCPCodec.parseMBAPFrame(respBusy)
+    try check(parsedBusy.isException && parsedBusy.exceptionCode == 0x06,
+              "故障注入模式 busy 返回标准 Modbus 异常码 0x06 (Server Device Busy)")
+}
