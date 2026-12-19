@@ -66,6 +66,7 @@ struct TemplateBrowser:View {
         case .dcPowerSupply:return "0–30V 可调稳压 · CV/CC 限流降压、OCP 保护与功耗累计"
         case .motorBench:return "PID 闭环调速 · 过流/过温联锁保护 · 温升/电流/振动传感器联动"
         case .externalSRAM:return "FSMC Bank1 外部 SRAM · 1 MiB (NE3 0x68000000) · 8/16/32 位读写与 BCR 时序监控"
+        case .usbFlashDrive:return "USB Host MSC U 盘 · J7 OTG_FS (PA11/PA12) · BOT/SCSI 透明命令与 FAT16/FAT32 镜像"
         }
     }
     var body:some View{

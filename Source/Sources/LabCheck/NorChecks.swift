@@ -214,3 +214,37 @@ func checkMicroSD(install: RenodeInstallation, firmware: Firmware) throws {
     try check(report.isValid && report.fsType == .fat32 && report.fatCopiesConsistent && report.fsInfoValid && report.totalClusters > 65525,
               "4 GiB SDHC 镜像通过 FatFs FAT32 完整性校验")
 }
+
+func checkUSBMSC(install: RenodeInstallation, firmware: Firmware) throws {
+    let driveId = UUID()
+    var options = BoardOptions()
+    options.usbFlashDrives = [
+        USBFlashDriveAttachment(
+            id: driveId,
+            config: USBFlashDriveConfiguration(capacity: .mb128, volumeLabel: "STM32USB", initialAttached: true, writeProtect: false, autoEnumerate: true)
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let snap = try lab.usbFlashDriveSnapshot(driveId)
+    try check(snap.attached && snap.hostState == .mscReady && snap.usbAddress == 1 && snap.capacityBytes == 128 * 1024 * 1024,
+              "USB U 盘 (128 MiB FAT32) 自动枚举进入 MSC 就绪状态")
+    let inqRes = try lab.usbFlashDriveSubmitCBW(driveId, cbw: try USBMSCBOT.inquiryCBW(tag: 1))
+    let inq = try USBMSCBOT.parseInquiry(inqRes.dataIn)
+    try check(inqRes.csw.status == .passed && inq.vendor == "XYDLAB" && inq.product == "STM32F4-MSC" && inq.removable,
+              "SCSI INQUIRY (0x12) 返回可移动块设备与厂商/产品标识")
+    let capRes = try lab.usbFlashDriveSubmitCBW(driveId, cbw: try USBMSCBOT.readCapacity10CBW(tag: 2))
+    let cap = try USBMSCBOT.parseReadCapacity10(capRes.dataIn)
+    try check(capRes.csw.status == .passed && cap.blockSize == 512 && cap.totalBytes == 128 * 1024 * 1024,
+              "SCSI READ CAPACITY(10) (0x25) 返回 128 MiB 扇区几何")
+    let rdRes = try lab.usbFlashDriveSubmitCBW(driveId, cbw: try USBMSCBOT.read10CBW(tag: 3, lba: 0, blocks: 1))
+    try check(rdRes.csw.status == .passed && rdRes.dataIn.count == 512 && rdRes.dataIn[510] == 0x55 && rdRes.dataIn[511] == 0xAA,
+              "SCSI READ(10) (0x28) 成功读取 LBA 0 FAT32 引导扇区")
+    try lab.usbFlashDriveSetWriteProtect(driveId, enabled: true)
+    let wpRes = try lab.usbFlashDriveSubmitCBW(driveId, cbw: try USBMSCBOT.write10CBW(tag: 4, lba: 200, blocks: 1), dataOut: Data(repeating: 0xAA, count: 512))
+    let wpSnap = try lab.usbFlashDriveSnapshot(driveId)
+    try check(wpRes.csw.status == .failed && wpSnap.senseKey == 0x07 && wpSnap.asc == 0x27,
+              "写保护模式下 SCSI WRITE(10) (0x2A) 返回 CSW 失败与 Sense 07/27")
+    let fatReport = try lab.usbFlashDriveInspectFatFs(driveId)
+    try check(fatReport.isValid && fatReport.fsType == .fat32 && fatReport.fatCopiesConsistent,
+              "USB U 盘底层镜像通过 FatFs FAT32 完整性校验")
+}

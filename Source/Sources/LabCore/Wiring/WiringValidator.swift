@@ -92,6 +92,9 @@ public enum WiringValidator {
             } else if m.kind == .externalSRAM {
                 let checked = try (m.externalSRAM ?? ExternalSRAMConfiguration()).checked()
                 m.externalSRAM = checked
+            } else if m.kind == .usbFlashDrive {
+                let checked = try (m.usbFlashDrive ?? USBFlashDriveConfiguration()).checked()
+                m.usbFlashDrive = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -223,6 +226,13 @@ public enum WiringValidator {
                 throw LabFailure("FSMC Bank1 \(bank.shortLabel) (\(bank.baseAddressHex)) 已挂载外部 SRAM（\(existing)），请更换片选区间或先断开其中一个。")
             }
             fsmcSubbanks[bank] = m.name
+        }
+        var activeUSBFlashDrive: String?
+        for m in result where m.enabled && m.kind == .usbFlashDrive {
+            if let existing = activeUSBFlashDrive {
+                throw LabFailure("板载 USB OTG_FS (J7) 已接入 USB U 盘（\(existing)），请勿同时接入多个 U 盘。")
+            }
+            activeUSBFlashDrive = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

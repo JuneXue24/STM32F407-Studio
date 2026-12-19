@@ -39,6 +39,7 @@ public struct BoardOptions: Sendable {
     public var dcPowerSupplies: [DCPowerSupplyAttachment] = []
     public var motorBenches: [MotorBenchAttachment] = []
     public var externalSRAMs: [ExternalSRAMAttachment] = []
+    public var usbFlashDrives: [USBFlashDriveAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -77,6 +78,20 @@ public struct BoardOptions: Sendable {
             let size = UInt64(max(0, rawSize))
             guard count==0 ? (size>=MicroSDCapacity.minCustomImageBytes && size<=MicroSDCapacity.maxCustomImageBytes && size%512==0) : rawSize==count else { throw LabFailure("介质 \(name) 的大小不符合要求。") }
             if storage != nil { try fm.createSymbolicLink(at:session.appendingPathComponent(name),withDestinationURL:file) }
+        }
+        for drive in usbFlashDrives {
+            let cfg = try drive.config.checked()
+            let name = cfg.capacity.imageFilename
+            let file = media.appendingPathComponent(name)
+            if !fm.fileExists(atPath: file.path) {
+                try FatFsImageBuilder.createImage(at: file, capacity: cfg.capacity.microSDCapacity, volumeLabel: cfg.volumeLabel)
+            }
+            if storage != nil {
+                let link = session.appendingPathComponent(name)
+                if !fm.fileExists(atPath: link.path) {
+                    try fm.createSymbolicLink(at: link, withDestinationURL: file)
+                }
+            }
         }
         if boot == .rom {
             guard let rom else { throw LabFailure("系统 ROM 启动需要导入本型号的启动 ROM 镜像。") }
@@ -196,6 +211,7 @@ public extension LabSession {
         try mountSensors()
         try mountMotors()
         try mountExternalSRAM()
+        try mountUSBFlashDrives()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1102,6 +1118,91 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
         }
         try command("sysbus.\(sram.device) Reset")
+    }
+    internal func mountUSBFlashDrives() throws {
+        guard !settings.usbFlashDrives.isEmpty else { return }
+        var definitions = [String]()
+        for drive in settings.usbFlashDrives {
+            let cfg = try drive.config.checked()
+            definitions += [
+                "\(drive.device): Lab.XYDUSBFlashDrive @ sysbus",
+                "    vendor: \"\(cfg.vendor)\"",
+                "    product: \"\(cfg.product)\"",
+                "    serial: \"\(cfg.serialNumber)\"",
+                "    vid: \(cfg.vid)",
+                "    pid: \(cfg.pid)",
+                "    initialAttached: \(cfg.initialAttached ? "true" : "false")",
+                "    writeProtect: \(cfg.writeProtect ? "true" : "false")"
+            ]
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("usb-msc.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @usb-msc.repl")
+        for drive in settings.usbFlashDrives {
+            let cfg = try drive.config.checked()
+            let imgName = cfg.capacity.imageFilename
+            let imgPath = directory.appendingPathComponent(imgName).resolvingSymlinksInPath().path
+            try command("sysbus.\(drive.device) UseFile \"\(imgPath)\" \(cfg.capacity.capacityBytes)")
+            if cfg.initialAttached && cfg.autoEnumerate {
+                try command("sysbus.\(drive.device) Enumerate")
+            }
+        }
+    }
+    func usbFlashDriveSnapshot(_ id: UUID) throws -> USBFlashDriveSnapshot {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        let raw = try tagged("sysbus.\(drive.device) Snapshot", "USBMSC_")
+        return try USBFlashDriveSnapshot.parse(raw)
+    }
+    func usbFlashDriveSetAttached(_ id: UUID, attached: Bool) throws {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        try command("sysbus.\(drive.device) SetAttached \(attached ? "true" : "false")")
+    }
+    func usbFlashDriveSetWriteProtect(_ id: UUID, enabled: Bool) throws {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        try command("sysbus.\(drive.device) SetWriteProtect \(enabled ? "true" : "false")")
+    }
+    func usbFlashDriveEnumerate(_ id: UUID) throws -> USBFlashDriveSnapshot {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        let raw = try tagged("sysbus.\(drive.device) Enumerate", "USBMSC_")
+        return try USBFlashDriveSnapshot.parse(raw)
+    }
+    func usbFlashDriveSubmitCBW(_ id: UUID, cbw: Data, dataOut: Data = Data()) throws -> USBMSCTransferResult {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        guard cbw.count == 31 else { throw LabFailure("USB MSC CBW 长度须为 31 字节。") }
+        let cbwHex = cbw.map { String(format: "%02X", $0) }.joined()
+        let outHex = dataOut.isEmpty ? "-" : dataOut.map { String(format: "%02X", $0) }.joined()
+        let raw = try tagged("sysbus.\(drive.device) SubmitCBW \"\(cbwHex)\" \"\(outHex)\"", "USBMSC_RES_")
+        return try USBMSCTransferResult.parse(raw)
+    }
+    func usbFlashDriveInspectFatFs(_ id: UUID) throws -> FatFsReport {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        let url = directory.appendingPathComponent(drive.config.capacity.imageFilename).resolvingSymlinksInPath()
+        return try FatFsValidator.inspect(url: url)
+    }
+    func usbFlashDriveWriteTestFile(_ id: UUID, name: String, content: Data) throws -> FatFsReport {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        let url = directory.appendingPathComponent(drive.config.capacity.imageFilename).resolvingSymlinksInPath()
+        try FatFsValidator.writeTestFile(url: url, name: name, content: content)
+        return try FatFsValidator.inspect(url: url)
+    }
+    func usbFlashDriveReset(_ id: UUID) throws {
+        guard let drive = settings.usbFlashDrives.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
+        }
+        try command("sysbus.\(drive.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

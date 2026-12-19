@@ -13,7 +13,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDCAN", "cs") != nil
               && Board.asset("XYDSensors", "cs") != nil
               && Board.asset("XYDMotor", "cs") != nil
-              && Board.asset("XYDExternalSRAM", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDExternalSRAM", "cs") != nil
+              && Board.asset("XYDUSBMSC", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -452,6 +453,40 @@ func checkCore(fixture: URL) throws {
     let sdManifestRT = try JSONDecoder().decode(ProjectManifest.self, from: try JSONEncoder().encode(sdManifest))
     try check(legacyManifest.sdCapacity == .mb32 && sdManifestRT.sdCapacity == .gb16,
               "ProjectManifest 持久化 microSD 容量并向后兼容旧工程（默认 32 MiB）")
+
+    try check(USBFlashDriveCapacity.mb32.fileSystemLabel == "FAT16" && USBFlashDriveCapacity.mb32.imageFilename == "usb-32m.img"
+              && USBFlashDriveCapacity.mb128.capacityBytes == 128 * 1024 * 1024 && USBFlashDriveCapacity.mb128.fileSystemLabel == "FAT32"
+              && USBFlashDriveCapacity.gb4.sectorCount == 8_388_608,
+              "USB U 盘 32 MiB–4 GiB 容量几何、FAT16/FAT32 映射与独立镜像命名")
+    let cbwInq = try USBMSCBOT.inquiryCBW(tag: 0x1122_3344)
+    let cbwRd = try USBMSCBOT.read10CBW(tag: 0x5566_7788, lba: 0x0001_0002, blocks: 4)
+    let cswRaw = Data([0x55, 0x53, 0x42, 0x53, 0x44, 0x33, 0x22, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00])
+    let cswParsed = try USBMSCBOT.parseCSW(cswRaw)
+    let capBytes = Data([0x00, 0x03, 0xFF, 0xFF, 0x00, 0x00, 0x02, 0x00])
+    let capParsed = try USBMSCBOT.parseReadCapacity10(capBytes)
+    try check(cbwInq.count == 31 && cbwInq[0] == 0x55 && cbwInq[1] == 0x53 && cbwInq[15] == 0x12
+              && cbwRd[15] == 0x28 && cbwRd[18] == 0x01 && cbwRd[20] == 0x02 && cbwRd[23] == 0x04
+              && cswParsed.tag == 0x1122_3344 && cswParsed.status == .passed
+              && capParsed.totalBlocks == 262_144 && capParsed.blockSize == 512,
+              "USB MSC Bulk-Only Transport 31B CBW 构造、13B CSW 解析与 SCSI READ CAPACITY(10) 编解码")
+    try check((try? USBFlashDriveConfiguration(vid: 0).checked()) == nil
+              && (try? USBFlashDriveConfiguration(vendor: "TOO_LONG_VENDOR").checked()) == nil
+              && (try? USBFlashDriveConfiguration(volumeLabel: "MYUSB").checked())?.volumeLabel == "MYUSB",
+              "USB U 盘 VID/PID、厂商/产品标识与卷标参数合法性校验")
+    let usbSnapMsc = try USBFlashDriveSnapshot.parse("1 mscReady 1 1 0483 5720 134217728 262144 0 16 4 22 0 28 32 00 00 1")
+    let mscRes = try USBMSCTransferResult.parse("55534253010000000000000000|0003FFFF00000200")
+    try check(usbSnapMsc.attached && usbSnapMsc.hostState == .mscReady && usbSnapMsc.vidPidText == "0483:5720"
+              && usbSnapMsc.readSectors == 16 && usbSnapMsc.writeSectors == 4 && usbSnapMsc.lastLBA == 32
+              && mscRes.csw.tag == 1 && mscRes.csw.status == .passed && mscRes.dataIn.count == 8
+              && (try? USBFlashDriveSnapshot.parse("BAD")) == nil,
+              "USB U 盘 18 字段状态快照与 CBW/CSW 事务响应解析")
+    let usbDrive1 = ModuleSpec.template(.usbFlashDrive)
+    var usbDrive2 = ModuleSpec.template(.usbFlashDrive); usbDrive2.name = "USB U 盘副本"
+    let usbDriveRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(usbDrive1))
+    try check((try? WiringValidator.validate([usbDrive1]))?.count == 1
+              && (try? WiringValidator.validate([usbDrive1, usbDrive2])) == nil
+              && usbDriveRT.usbFlashDrive == usbDrive1.usbFlashDrive,
+              "USB U 盘单口唯一挂载校验、零引脚冲突与 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

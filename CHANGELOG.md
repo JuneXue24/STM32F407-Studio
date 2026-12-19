@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.16.3 · 开发中 · [发布说明](docs/releases/v0.16.3.md)
+
+- **Build 82**　新增 **USB U 盘（USB Host、MSC）**：挂载于板载 `J7` OTG_FS 接口（`PA11/DM`、`PA12/DP`，同一实验台最多接入 1 枚启用 U 盘）；Renode 端新增 `XYDUSBMSC.cs`（`Lab.XYDUSBFlashDrive`），完整模拟 USB Host 枚举状态机（`detached → attached → powered → addressed → configured → ready`）、USB Mass Storage Class Bulk-Only Transport（BOT，31 字节 CBW `0x43425355` 与 13 字节 CSW `0x53425355`）及 SCSI 透明指令集（`TEST UNIT READY 0x00`、`REQUEST SENSE 0x03`、`INQUIRY 0x12`、`MODE SENSE(6) 0x1A`、`PREVENT ALLOW MEDIUM REMOVAL 0x1E`、`READ CAPACITY(10) 0x25`、`READ(10) 0x28`、`WRITE(10) 0x2A` 与 `SYNCHRONIZE CACHE 0x35`），支持 32 MiB–4 GiB 五档稀疏 FAT16/FAT32 镜像、热插拔、硬件写保护、扇区读写测试、SCSI 感测键反馈与 18 字段状态快照；配套 `USBFlashDriveCard` 实时控制卡片、`Modules/usb-flash-drive-msc.json`、`USBFlashDriveTests` 与 `stm32-lab-check --usb-msc`。
+
 ## v0.16.2 · 开发中 · [发布说明](docs/releases/v0.16.2.md)
 
 - **Build 81**　新增 **microSD（SDIO DMA、大容量镜像、FatFs 验证）**：Renode 端 `XYDSdio` 升级支持 `DMA2 Stream3 / Stream6`（Channel 4）双向突发传输与 `DMATransmit` 信号线（`STM32F407_XYD_V32.repl` 连线 `dma2@3` / `dma2@6`）、`ACMD6` 1/4 位总线切换、`CMD18`/`CMD25`/`CMD23`/`CMD12` 多块读写、SDHC/SDXC（`>2 GiB`）CSD v2.0 与块寻址，以及 18 字段 `SDIO` 状态快照（含 DMA 收发块数/字节数、最后 LBA、总线位宽与错误计数）；支持 `32 MiB (FAT16)`、`128 MiB`、`512 MiB`、`2 GiB`、`4 GiB (SDHC)` 与 `16 GiB (SDHC)` 六档容量及稀疏镜像按容量隔离（`tf.img` 保持 32 MiB 默认兼容，自定义镜像上限扩至 32 GiB），`ProjectManifest.sdCapacity` 向后兼容持久化；新增纯 Swift `FatFsImageBuilder` 与 `FatFsValidator`，支持 FAT16/FAT32 格式化、MBR/PBR 识别、FSInfo 与 FAT1/FAT2 副本一致性检验、根目录文件浏览及离线测试文件写入/簇链读回；板载存储面板接入容量选择、SDIO DMA 实时状态与 FatFs 一键验证；配套 `MicroSDTests` 与 `stm32-lab-check --microsd`。

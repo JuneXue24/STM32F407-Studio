@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "USB U 盘 (MSC 128 MiB FAT32)",
+      "kind": "usbFlashDrive",
+      "enabled": true,
+      "notes": "挂载至板载 J7 USB OTG_FS (PA11/PA12)，支持 USB Host 枚举、Bulk-Only Transport (CBW/CSW)、SCSI 透明命令集与 FAT16/FAT32 稀疏镜像 FatFs 联调",
+      "usbFlashDrive": {
+        "capacity": "128m",
+        "volumeLabel": "STM32USB",
+        "vendor": "XYDLAB",
+        "product": "STM32F4-MSC",
+        "serialNumber": "40701630",
+        "vid": 1155,
+        "pid": 22304,
+        "initialAttached": true,
+        "writeProtect": false,
+        "autoEnumerate": true
+      }
+    }
+  ]
+}

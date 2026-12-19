@@ -164,6 +164,7 @@ private struct ModuleRow: View {
                 case .dcPowerSupply: DCPowerSupplyCard(model: model, module: module)
                 case .motorBench: MotorBenchCard(model: model, module: module)
                 case .externalSRAM: ExternalSRAMCard(model: model, module: module)
+                case .usbFlashDrive: USBFlashDriveCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -245,6 +246,8 @@ private struct ModuleEditor:View {
                 MotorBenchFields(config: Binding(get: { draft.motorBench ?? MotorBenchConfiguration() }, set: { draft.motorBench = $0 }))
             }else if draft.kind == .externalSRAM{
                 ExternalSRAMFields(config: Binding(get: { draft.externalSRAM ?? ExternalSRAMConfiguration() }, set: { draft.externalSRAM = $0 }))
+            }else if draft.kind == .usbFlashDrive{
+                USBFlashDriveFields(config: Binding(get: { draft.usbFlashDrive ?? USBFlashDriveConfiguration() }, set: { draft.usbFlashDrive = $0 }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng || draft.kind == .motorEncoder {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
