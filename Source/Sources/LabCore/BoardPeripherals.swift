@@ -34,6 +34,7 @@ public struct BoardOptions: Sendable {
     public var tb6612Drivers: [TB6612Attachment] = []
     public var dcMotors: [DCMotorAttachment] = []
     public var motorEncoders: [MotorEncoderAttachment] = []
+    public var dcPowerSupplies: [DCPowerSupplyAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -827,7 +828,7 @@ public extension LabSession {
         try command("sysbus.\(divider.device) Reset")
     }
     internal func mountMotors() throws {
-        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty || !settings.motorEncoders.isEmpty else { return }
+        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty || !settings.motorEncoders.isEmpty || !settings.dcPowerSupplies.isEmpty else { return }
         var definitions = [String](), wires = [String: [String]]()
         func portIndex(_ pin: Pin) -> Int { Int((pin.gpioBase - 0x40020000) / 0x400) }
         for driver in settings.tb6612Drivers {
@@ -905,9 +906,96 @@ public extension LabSession {
                 definitions.append("    PinZ -> gpioPort\(pZ.port)@\(pZ.number)")
             }
         }
+        for psu in settings.dcPowerSupplies {
+            let cfg = try psu.config.checked()
+            definitions += [
+                "\(psu.device): Lab.XYDDCPowerSupply @ sysbus",
+                "    setVoltageMV: \(cfg.setVoltageMV)",
+                "    currentLimitMA: \(cfg.currentLimitMA)",
+                "    outputEnabled: \(cfg.outputEnabled ? "true" : "false")",
+                "    ocpEnabled: \(cfg.ocpEnabled ? "true" : "false")",
+                "    benchLoadMA: \(cfg.benchLoadMA)"
+            ]
+            if let driver = settings.tb6612Drivers.first {
+                definitions.append("    driver: \(driver.device)")
+            }
+            if let motorA = settings.dcMotors.first(where: { $0.config.channel == .channelA }) {
+                definitions.append("    motorA: \(motorA.device)")
+            }
+            if let motorB = settings.dcMotors.first(where: { $0.config.channel == .channelB }) {
+                definitions.append("    motorB: \(motorB.device)")
+            }
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("motors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @motors.repl")
+    }
+    func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        let raw = try tagged("sysbus.\(psu.device) Snapshot", "PSU_")
+        return try DCPowerSupplySnapshot.parse(raw)
+    }
+    func dcPowerSupplySetVoltage(_ id: UUID, millivolts: Int) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        guard (0...30_000).contains(millivolts) else {
+            throw LabFailure("设定电压须在 0–30.0 V (0–30000 mV) 之间。")
+        }
+        try command("sysbus.\(psu.device) SetVoltageMV \(millivolts)")
+    }
+    func dcPowerSupplySetCurrentLimit(_ id: UUID, milliamps: Int) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        guard (50...5_000).contains(milliamps) else {
+            throw LabFailure("限流阈值须在 50–5,000 mA 之间。")
+        }
+        try command("sysbus.\(psu.device) SetCurrentLimitMA \(milliamps)")
+    }
+    func dcPowerSupplySetOutput(_ id: UUID, enabled: Bool) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        try command("sysbus.\(psu.device) SetOutputEnabled \(enabled ? "true" : "false")")
+    }
+    func dcPowerSupplySetOCP(_ id: UUID, enabled: Bool) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        try command("sysbus.\(psu.device) SetOCPEnabled \(enabled ? "true" : "false")")
+    }
+    func dcPowerSupplyClearOCP(_ id: UUID) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        try command("sysbus.\(psu.device) ClearOCP")
+    }
+    func dcPowerSupplySetBenchLoad(_ id: UUID, milliamps: Int) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        guard (0...10_000).contains(milliamps) else {
+            throw LabFailure("虚拟负载电流须在 0–10,000 mA 之间。")
+        }
+        try command("sysbus.\(psu.device) SetBenchLoadMA \(milliamps)")
+    }
+    func dcPowerSupplyStep(_ id: UUID, milliseconds: Int) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        guard (1...10_000).contains(milliseconds) else {
+            throw LabFailure("电源步进时间须在 1–10,000 ms 之间。")
+        }
+        try command("sysbus.\(psu.device) StepMS \(milliseconds)")
+    }
+    func dcPowerSupplyReset(_ id: UUID) throws {
+        guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可调直流电源。")
+        }
+        try command("sysbus.\(psu.device) Reset")
     }
     func motorEncoderSnapshot(_ id: UUID) throws -> MotorEncoderSnapshot {
         guard let enc = settings.motorEncoders.first(where: { $0.id == id }) else {

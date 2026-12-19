@@ -299,6 +299,28 @@ func checkCore(fixture: URL) throws {
               && encSnap.signedCount == 1320 && encSnap.indexCount == 1 && encSnap.measuredRPM == 300.0 && encSnap.effectivePPR == 330,
               "允许双路编码器/霍尔传感器与双电机、TB6612FNG 及全部传感器零冲突共存并解析 13 字段快照")
 
+    let psuCV = DCPowerSupplyModel.evaluate(setVoltageMV: 12_000, currentLimitMA: 2_000, demandCurrentMA: 500, outputEnabled: true, ocpEnabled: false, ocpTripped: false)
+    let psuCC = DCPowerSupplyModel.evaluate(setVoltageMV: 12_000, currentLimitMA: 1_000, demandCurrentMA: 2_000, outputEnabled: true, ocpEnabled: false, ocpTripped: false)
+    let psuOCP = DCPowerSupplyModel.evaluate(setVoltageMV: 12_000, currentLimitMA: 1_000, demandCurrentMA: 2_000, outputEnabled: true, ocpEnabled: true, ocpTripped: false)
+    let psuEnergy = DCPowerSupplyModel.energyIncrementMicroWh(powerMW: 12_000, dtMS: 1_000)
+    try check(psuCV.mode == .cv && psuCV.powerMW == 6_000
+              && psuCC.mode == .cc && psuCC.actualVoltageMV == 6_000 && psuCC.actualCurrentMA == 1_000
+              && psuOCP.mode == .ocp && psuOCP.actualVoltageMV == 0
+              && abs(psuEnergy - 3_333.333) < 0.5,
+              "可调直流电源 CV 恒压、CC 限流降压、OCP 过流关断与电能积分模型")
+    try check((try? DCPowerSupplyConfiguration(setVoltageMV: 35_000).checked()) == nil
+              && (try? DCPowerSupplyConfiguration(currentLimitMA: 10).checked()) == nil,
+              "拒绝越界的可调直流电源电压 (>30 V) 或限流阈值 (<50 mA)")
+    let psuMod = ModuleSpec.template(.dcPowerSupply)
+    var psuDup = ModuleSpec.template(.dcPowerSupply); psuDup.name = "电源副本"
+    try check((try? WiringValidator.validate([psuMod, psuDup])) == nil,
+              "拒绝在同一实验台重复接入多台启用的可调直流电源")
+    let psuSnap = try DCPowerSupplySnapshot.parse("12000 6000 1000 1000 1500 500 6000 2000 12000 33 cc 1 0 5")
+    try check(psuSnap.mode == .cc && psuSnap.actualVoltageText == "6.00 V" && psuSnap.powerText == "6.00 W" && psuSnap.energyText == "3.3 mWh",
+              "可调直流电源 14 字段电压/电流/限流/功率/电能快照解析")
+    try check((try? WiringValidator.validate([psuMod, tbMod, dcMotorA, dcMotorB, encA, encB, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 12,
+              "允许可调直流电源与双路电机、编码器、TB6612FNG 及全部传感器共 12 模块零冲突共存")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

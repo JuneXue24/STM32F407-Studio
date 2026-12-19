@@ -83,6 +83,9 @@ public enum WiringValidator {
                 let checked = try (m.motorEncoder ?? MotorEncoderConfiguration()).checked()
                 m.motorEncoder = checked
                 m.pin = checked.pinA
+            } else if m.kind == .dcPowerSupply {
+                let checked = try (m.dcPowerSupply ?? DCPowerSupplyConfiguration()).checked()
+                m.dcPowerSupply = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -188,6 +191,13 @@ public enum WiringValidator {
                 throw LabFailure("\(ch.shortLabel) 直流减速电机已挂载编码器/霍尔传感器（\(existing)），请勿重复接入。")
             }
             motorEncoderChannels[ch] = m.name
+        }
+        var activePSU: String?
+        for m in result where m.enabled && m.kind == .dcPowerSupply {
+            if let existing = activePSU {
+                throw LabFailure("实验台已接入可调直流电源（\(existing)），请勿重复接入多台主电源。")
+            }
+            activePSU = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

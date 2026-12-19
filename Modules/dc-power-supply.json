@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "可调直流实验电源",
+      "kind": "dcPowerSupply",
+      "enabled": true,
+      "notes": "0–30V / 0.05–5A 可调直流电源，自动联动 TB6612FNG VM 供电与电机功耗监测",
+      "dcPowerSupply": {
+        "setVoltageMV": 12000,
+        "currentLimitMA": 2000,
+        "outputEnabled": true,
+        "ocpEnabled": false,
+        "benchLoadMA": 0
+      }
+    },
+    {
+      "name": "TB6612FNG 双路电机驱动",
+      "kind": "tb6612fng",
+      "enabled": true,
+      "notes": "通道 A 驱动 GA25-370 直流减速电机，供电由可调直流电源实时接管",
+      "tb6612": {
+        "pwmaPin": "PD12",
+        "ain1Pin": "PD3",
+        "ain2Pin": "PD6",
+        "pwmbPin": "PD13",
+        "bin1Pin": "PC2",
+        "bin2Pin": "PC3",
+        "stbyPin": "PA8",
+        "supplyMV": 12000,
+        "currentLimitMA": 1200
+      }
+    },
+    {
+      "name": "GA25-370 直流减速电机",
+      "kind": "dcGearedMotor",
+      "enabled": true,
+      "notes": "挂载于 TB6612FNG 通道 A，用于观察调压调速、限流降压与启动功耗",
+      "dcMotor": {
+        "channel": 0,
+        "ratedVoltageMV": 12000,
+        "noLoadRPM": 330,
+        "gearRatio": 30,
+        "armatureResistanceMilliOhm": 4000,
+        "noLoadCurrentMA": 80,
+        "stallTorqueMilliNm": 500,
+        "timeConstantMS": 120,
+        "loadTorqueMilliNm": 50,
+        "stalled": false
+      }
+    },
+    {
+      "name": "AB 相正交编码器",
+      "kind": "motorEncoder",
+      "enabled": true,
+      "notes": "11 PPR 霍尔磁环安装于电机转子端，实时反馈转速与转向",
+      "motorEncoder": {
+        "channel": 0,
+        "sensorKind": "abQuadrature",
+        "pinA": "PB8",
+        "pinB": "PB9",
+        "pinZ": "",
+        "pulsesPerRev": 11,
+        "mountedOnRotor": true,
+        "invertDirection": false
+      }
+    }
+  ]
+}

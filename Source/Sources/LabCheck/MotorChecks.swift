@@ -146,3 +146,47 @@ func checkMotorEncoder(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.signedCount == 0 && resetSnap.indexCount == 0 && resetSnap.direction == .stopped && resetSnap.updates == 0,
               "编码器复位后清零计数值、Z 索引圈数与电平状态")
 }
+
+/// 可调直流电源端到端检查（需真实 Renode 环境）。
+/// 验证 XYDDCPowerSupply 恒压 CV、恒流限流降压 CC 联动 TB6612FNG、过流保护 OCP 锁存与解除、电能累计及复位。
+func checkDCPowerSupply(install: RenodeInstallation, firmware: Firmware) throws {
+    let psuId = UUID()
+    let driverId = UUID()
+    let motorId = UUID()
+    var options = BoardOptions()
+    options.dcPowerSupplies = [DCPowerSupplyAttachment(id: psuId, config: DCPowerSupplyConfiguration(setVoltageMV: 12_000, currentLimitMA: 2_000))]
+    options.tb6612Drivers = [TB6612Attachment(id: driverId, config: TB6612Configuration())]
+    options.dcMotors = [DCMotorAttachment(id: motorId, config: DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA))]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.dcPowerSupplySetBenchLoad(psuId, milliamps: 500)
+    try session.dcPowerSupplyStep(psuId, milliseconds: 1000)
+    let cvSnap = try session.dcPowerSupplySnapshot(psuId)
+    try check(cvSnap.mode == .cv && cvSnap.actualVoltageMV == 12_000 && cvSnap.actualCurrentMA == 500
+              && cvSnap.powerMW == 6_000 && cvSnap.energyDeciMWh >= 16,
+              "可调直流电源恒压输出 12.0 V / 0.50 A (6.00 W) 并正确累计电能")
+
+    try session.dcPowerSupplySetCurrentLimit(psuId, milliamps: 1_000)
+    try session.dcPowerSupplySetBenchLoad(psuId, milliamps: 2_000)
+    let ccSnap = try session.dcPowerSupplySnapshot(psuId)
+    let drvCC = try session.tb6612Snapshot(driverId)
+    try check(ccSnap.mode == .cc && ccSnap.actualCurrentMA == 1_000 && ccSnap.actualVoltageMV == 6_000 && drvCC.supplyMV == 6_000,
+              "超限时进入恒流限流 CC 模式并将输出及 TB6612FNG VM 降压至 6.00 V")
+
+    try session.dcPowerSupplySetOCP(psuId, enabled: true)
+    let ocpSnap = try session.dcPowerSupplySnapshot(psuId)
+    let drvOCP = try session.tb6612Snapshot(driverId)
+    try check(ocpSnap.mode == .ocp && ocpSnap.actualVoltageMV == 0 && ocpSnap.actualCurrentMA == 0 && drvOCP.supplyMV == 0,
+              "启用 OCP 过流保护后触发锁存关断并切断 TB6612FNG 供电")
+
+    try session.dcPowerSupplySetBenchLoad(psuId, milliamps: 200)
+    try session.dcPowerSupplyClearOCP(psuId)
+    let recSnap = try session.dcPowerSupplySnapshot(psuId)
+    try check(recSnap.mode == .cv && recSnap.actualVoltageMV == 12_000 && recSnap.actualCurrentMA == 200,
+              "降低负载并解除 OCP 后恢复 12.0 V 恒压输出")
+
+    try session.dcPowerSupplyReset(psuId)
+    let resetSnap = try session.dcPowerSupplySnapshot(psuId)
+    try check(resetSnap.setVoltageMV == 12_000 && resetSnap.energyDeciMWh == 0 && resetSnap.updates == 0,
+              "可调直流电源复位后恢复默认配置并清零电能与峰值计数")
+}

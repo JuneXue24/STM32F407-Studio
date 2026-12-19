@@ -434,3 +434,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `MotorEncoderConfiguration.swift`（`MotorEncoderKind`、`MotorEncoderDirection`、`MotorEncoderModel`、`MotorEncoderConfiguration`、`MotorEncoderAttachment`、`MotorEncoderSnapshot`）、`ModuleKind.motorEncoder` 与 `ModuleSpec.motorEncoder`（保持 `ModuleFile.version = 1` 兼容）。默认 `A=PB8 / B=PB9`（可选 `Z` 留空，单路霍尔可省略 `B` 相），`PinRegistry` 分配 `.externalInputDriver` 角色，`WiringValidator` 要求同通道已挂载启用的直流减速电机且每通道最多 1 颗编码器/霍尔传感器，与双电机、TB6612FNG 及全部第二阶段传感器（共 11 个模块）零冲突共存。
 - **界面、模板与回归**：新增 `MotorEncoderCard.swift`（A/B/Z 电平指示灯、转向徽章、实测转速/脉冲频率/累计计数/Z 索引圈数、手动步进与清零）、`Modules/motor-encoder-feedback.json`、`MotorEncoderTests.swift` 与 `stm32-lab-check --motor-encoder`（`MotorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 89 项通过（含 5 项新增编码器/霍尔等效 PPR 与格雷码/M 法测速模型、PPR/引脚去重与霍尔省略 B 相校验、电机通道依赖与重复拦截、11 模块全套共存及 13 字段快照解析）与 `Modules/motor-encoder-feedback.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--motor-encoder` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.15.3 Build 77 · 可调直流电源（电压调节、限流、功耗观察）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第三阶段「电机与运动控制」开发：
+
+- **Renode 外设模型**：在 `XYDMotor.cs` 中为 `XYDTB6612FNG` 新增 `SetExternalSupplyMV`、为 `XYDDCGearedMotor` 新增 `QueryCurrentDrawMA`，并新增 `XYDDCPowerSupply : IPeripheral`。通过 10 ms 周期 `LimitTimer` 与 `StepMS` 汇总关联电机与附加台面负载电流，完整实现 `OFF`/`CV`/`CC`（恒流折返降压并同步调整 TB6612FNG `VM`）/`OCP`（过流锁存关断与手动解除）状态机，实时统计瞬时功率、峰值电流/功率与累计电能（`0.1 mWh` 分辨率）。
+- **核心模型与接线校验**：新增 `DCPowerSupplyConfiguration.swift`（`DCPowerSupplyMode`、`DCPowerSupplyPreset`、`DCPowerSupplyModel`、`DCPowerSupplyConfiguration`、`DCPowerSupplyAttachment`、`DCPowerSupplySnapshot`）、`ModuleKind.dcPowerSupply` 与 `ModuleSpec.dcPowerSupply`（保持 `ModuleFile.version = 1` 兼容）。零额外 GPIO 占用，`WiringValidator` 限制同一实验台最多启用 1 台主电源，与双电机、双编码器、TB6612FNG 及全部第二阶段传感器（共 12 模块）零冲突共存。
+- **界面、模板与回归**：新增 `DCPowerSupplyCard.swift`（`5V/7.4V/12V/24V` 快捷预设、CV/CC/OCP 徽章、电压/限流/虚拟负载滑块、峰值与电能监测、OCP 开关与解除）、`Modules/dc-power-supply.json`、`DCPowerSupplyTests.swift` 与 `stm32-lab-check --dc-psu`（`MotorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 94 项通过（含 5 项新增可调直流电源 CV/CC/OCP 与电能积分模型、越界参数拦截、重复电源拦截、14 字段快照解析及 12 模块全套共存）与 `Modules/dc-power-supply.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--dc-psu` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

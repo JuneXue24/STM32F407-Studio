@@ -248,6 +248,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal void SetExternalSupplyMV(int mv)
+        {
+            lock(gate)
+            {
+                supplyMV = Math.Max(0, Math.Min(15000, mv));
+            }
+        }
+
         public void SetStandbyOverride(int state)
         {
             lock(gate)
@@ -534,6 +542,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal int QueryCurrentDrawMA()
+        {
+            lock(gate)
+            {
+                return Math.Abs(lastCurrentMA);
+            }
+        }
+
         public void Reset()
         {
             lock(gate)
@@ -793,6 +809,219 @@ namespace Antmicro.Renode.Peripherals.Lab
                 motorRPMDeci = 0;
                 wasMoving = false;
                 updates = 0;
+            }
+        }
+    }
+
+    // Programmable Bench DC Power Supply (0-30V, 50-5000mA).
+    // Supports CV (Constant Voltage), CC (Constant Current foldback), OCP (Over-Current Protection latch),
+    // live power/peak/energy (mWh) tracking, and automatic coupling to TB6612FNG + DC Geared Motors.
+    public sealed class XYDDCPowerSupply : IPeripheral
+    {
+        public XYDDCPowerSupply(IMachine machine,
+            int setVoltageMV = 12000, int currentLimitMA = 2000,
+            bool outputEnabled = true, bool ocpEnabled = false, int benchLoadMA = 0,
+            XYDTB6612FNG driver = null, XYDDCGearedMotor motorA = null, XYDDCGearedMotor motorB = null)
+        {
+            this.initialVoltageMV = Math.Max(0, Math.Min(30000, setVoltageMV));
+            this.initialLimitMA = Math.Max(50, Math.Min(5000, currentLimitMA));
+            this.initialOutputEnabled = outputEnabled;
+            this.initialOcpEnabled = ocpEnabled;
+            this.initialBenchLoadMA = Math.Max(0, Math.Min(10000, benchLoadMA));
+            this.driver = driver;
+            this.motorA = motorA;
+            this.motorB = motorB;
+
+            timer = new LimitTimer(machine.ClockSource, 1000, this, "dc-psu-tick", 10, Direction.Ascending, true, WorkMode.Periodic, true);
+            timer.LimitReached += () => StepInternal(10.0);
+            Reset();
+        }
+
+        private readonly int initialVoltageMV, initialLimitMA, initialBenchLoadMA;
+        private readonly bool initialOutputEnabled, initialOcpEnabled;
+        private readonly XYDTB6612FNG driver;
+        private readonly XYDDCGearedMotor motorA, motorB;
+        private readonly LimitTimer timer;
+        private readonly object gate = new object();
+
+        private int setVoltageMV, actualVoltageMV, currentLimitMA, actualCurrentMA;
+        private int motorCurrentMA, benchLoadMA, powerMW, peakCurrentMA, peakPowerMW;
+        private double energyMicroWh;
+        private bool outputEnabled, ocpEnabled, ocpTripped;
+        private string mode = "cv";
+        private long updates;
+
+        private void EvaluateLocked(double dtMS)
+        {
+            int motDraw = (motorA != null ? motorA.QueryCurrentDrawMA() : 0)
+                        + (motorB != null ? motorB.QueryCurrentDrawMA() : 0);
+            motorCurrentMA = motDraw;
+
+            if(!outputEnabled)
+            {
+                mode = "off";
+                actualVoltageMV = 0;
+                actualCurrentMA = 0;
+                powerMW = 0;
+            }
+            else if(ocpTripped)
+            {
+                mode = "ocp";
+                actualVoltageMV = 0;
+                actualCurrentMA = 0;
+                powerMW = 0;
+            }
+            else
+            {
+                int demandMA = motorCurrentMA + benchLoadMA;
+                if(demandMA > currentLimitMA)
+                {
+                    if(ocpEnabled)
+                    {
+                        ocpTripped = true;
+                        mode = "ocp";
+                        actualVoltageMV = 0;
+                        actualCurrentMA = 0;
+                        powerMW = 0;
+                    }
+                    else
+                    {
+                        mode = "cc";
+                        actualCurrentMA = currentLimitMA;
+                        actualVoltageMV = (int)Math.Round((double)setVoltageMV * currentLimitMA / demandMA, MidpointRounding.AwayFromZero);
+                        powerMW = (int)Math.Round((double)actualVoltageMV * actualCurrentMA / 1000.0, MidpointRounding.AwayFromZero);
+                    }
+                }
+                else
+                {
+                    mode = "cv";
+                    actualVoltageMV = setVoltageMV;
+                    actualCurrentMA = demandMA;
+                    powerMW = (int)Math.Round((double)actualVoltageMV * actualCurrentMA / 1000.0, MidpointRounding.AwayFromZero);
+                }
+            }
+
+            if(actualCurrentMA > peakCurrentMA) peakCurrentMA = actualCurrentMA;
+            if(powerMW > peakPowerMW) peakPowerMW = powerMW;
+            if(dtMS > 0 && powerMW > 0)
+            {
+                energyMicroWh += powerMW * (dtMS / 3600.0);
+            }
+            if(driver != null)
+            {
+                driver.SetExternalSupplyMV(actualVoltageMV);
+            }
+        }
+
+        private void StepInternal(double dtMS)
+        {
+            lock(gate)
+            {
+                EvaluateLocked(dtMS);
+            }
+        }
+
+        public void SetVoltageMV(int mv)
+        {
+            lock(gate)
+            {
+                setVoltageMV = Math.Max(0, Math.Min(30000, mv));
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void SetCurrentLimitMA(int ma)
+        {
+            lock(gate)
+            {
+                currentLimitMA = Math.Max(50, Math.Min(5000, ma));
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void SetOutputEnabled(bool enabled)
+        {
+            lock(gate)
+            {
+                outputEnabled = enabled;
+                if(enabled) ocpTripped = false;
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void SetOCPEnabled(bool enabled)
+        {
+            lock(gate)
+            {
+                ocpEnabled = enabled;
+                if(!enabled) ocpTripped = false;
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void ClearOCP()
+        {
+            lock(gate)
+            {
+                ocpTripped = false;
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void SetBenchLoadMA(int ma)
+        {
+            lock(gate)
+            {
+                benchLoadMA = Math.Max(0, Math.Min(10000, ma));
+                updates++;
+                EvaluateLocked(0);
+            }
+        }
+
+        public void StepMS(int milliseconds)
+        {
+            int clamped = Math.Max(1, Math.Min(10000, milliseconds));
+            int remaining = clamped;
+            while(remaining > 0)
+            {
+                int chunk = Math.Min(10, remaining);
+                StepInternal(chunk);
+                remaining -= chunk;
+            }
+            lock(gate) { updates++; }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                EvaluateLocked(0);
+                int energyDeciMWh = (int)Math.Round(energyMicroWh / 100.0, MidpointRounding.AwayFromZero);
+                return FormattableString.Invariant(
+                    $"PSU_{setVoltageMV} {actualVoltageMV} {currentLimitMA} {actualCurrentMA} {motorCurrentMA} {benchLoadMA} {powerMW} {peakCurrentMA} {peakPowerMW} {energyDeciMWh} {mode} {(outputEnabled ? 1 : 0)} {(ocpEnabled ? 1 : 0)} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                setVoltageMV = initialVoltageMV;
+                currentLimitMA = initialLimitMA;
+                outputEnabled = initialOutputEnabled;
+                ocpEnabled = initialOcpEnabled;
+                benchLoadMA = initialBenchLoadMA;
+                ocpTripped = false;
+                peakCurrentMA = 0;
+                peakPowerMW = 0;
+                energyMicroWh = 0.0;
+                updates = 0;
+                EvaluateLocked(0);
             }
         }
     }
