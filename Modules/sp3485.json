@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "rs485",
+      "name": "SP3485 收发器（独立 DE / RE）",
+      "notes": "SP3485 独立方向控制：DE=PA4、/RE=PB5，挂接 USART2 (PA2/PA3)，可测试本地回显与高阻状态",
+      "rs485": {
+        "chip": "SP3485",
+        "uart": 2,
+        "dePin": "PA4",
+        "rePin": "PB5",
+        "terminationEnabled": true,
+        "turnaroundUS": 50
+      }
+    }
+  ]
+}

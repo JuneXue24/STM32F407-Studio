@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "kind": "rs485",
+      "name": "MAX3485 收发器",
+      "notes": "半双工 RS485，DE 与 /RE 短接至 PA4，挂接 USART2 (PA2/PA3)",
+      "rs485": {
+        "chip": "MAX3485",
+        "uart": 2,
+        "dePin": "PA4",
+        "rePin": "",
+        "terminationEnabled": true,
+        "turnaroundUS": 50
+      }
+    }
+  ]
+}

@@ -8,7 +8,18 @@ func checkCore(fixture: URL) throws {
               && Pin("PA-1") == nil, "GPIO 地址及 LQFP100 引脚约束")
     try check(Set(Register.all.map(\.address)).count == Register.all.count, "寄存器索引无重复地址")
     try check(Board.asset("STM32F407_XYD_V32", "repl") != nil
-              && Board.asset("XYDSyscfg", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDSyscfg", "cs") != nil
+              && Board.asset("XYDRS485", "cs") != nil, "虚拟平台配置和外设扩展资源")
+
+    let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
+    try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
+    var rsA = ModuleSpec.template(.rs485), rsB = ModuleSpec.template(.rs485)
+    rsB.name = "SP3485"; rsB.rs485 = RS485Configuration(chip: .sp3485, uart: 2, dePin: "PB5", rePin: "")
+    try check((try? WiringValidator.validate([rsA, rsB])) == nil, "拒绝同 USART 通道重复接入 RS485")
+    rsB.rs485?.uart = 1
+    try check((try? WiringValidator.validate([rsA, rsB]))?.count == 2, "允许 USART1/USART2 分别接入 RS485")
+    let rsSnap = try RS485Snapshot.parse("0 1 5 1 1 0 0 0 0 5253343835|1 100000 DROP_NO_DE 238")
+    try check(rsSnap.direction == .receive && rsSnap.busData == Data("RS485".utf8) && rsSnap.droppedNoDE == 1, "RS485 状态快照解析")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

@@ -48,6 +48,7 @@ struct TemplateBrowser:View {
         case .i2c:return "J11 · 可设地址"
         case .spi:return "J12 · 寄存器从机"
         case .uart:return "USART1 或 USART2"
+        case .rs485:return "MAX3485 / SP3485 · 半双工 DE/RE"
         }
     }
     var body:some View{

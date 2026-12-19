@@ -20,6 +20,10 @@ public enum WiringValidator {
                 m.lesson = cfg
             } else if m.kind == .rotaryEncoder {
                 m.encoder = try (m.encoder ?? EncoderConfiguration()).checked()
+            } else if m.kind == .rs485 {
+                let checked = try (m.rs485 ?? RS485Configuration()).checked()
+                m.rs485 = checked
+                m.uart = checked.uart
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -29,6 +33,14 @@ public enum WiringValidator {
                 throw LabFailure("仅支持 USART1 和 USART2。")
             }
             return m
+        }
+        var rs485Ports = [Int: String]()
+        for m in result where m.enabled && m.kind == .rs485 {
+            let port = m.rs485?.uart ?? m.uart
+            if let existing = rs485Ports[port] {
+                throw LabFailure("USART\(port) 已接入 RS485 收发器（\(existing)），请更换串口通道或先断开其中一个。")
+            }
+            rs485Ports[port] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

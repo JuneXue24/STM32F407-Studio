@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.12.0 · 开发中 · [发布说明](docs/releases/v0.12.0.md)
+
+- **Build 62**　新增 MAX3485 / SP3485 RS485 半双工收发器模型与模块卡片，支持 USART1/USART2 挂接、DE 与 `/RE` 短接或独立控制、无 DE 丢包、DE 提前拉低截断告警、本地回显、总线冲突与外部总线字节注入；配套 `Modules/max3485.json`、`Modules/sp3485.json`、`rs485-demo.S/.elf` 与 `stm32-lab-check --rs485`。
+
 ## v0.11.0 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [发布说明](docs/releases/v0.11.0.md)
 
 - [Build 61](https://github.com/JuneXue24/STM32F407-Studio/commit/20e1d174e2eda86492f4558e2f17c5a5d300b4c2)　[切换追踪](使用说明.md#rtos-watch)监听普通 FreeRTOS 固件在 PendSV 内写入的任务地址，支持同 Tick 多次切换、时间轴与独立 CSV，保留四档采样。

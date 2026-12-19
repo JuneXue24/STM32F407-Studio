@@ -19,6 +19,7 @@ public struct BoardOptions: Sendable {
     public var i2cAddress: Int?
     public var lessonClock:LessonClock = .course
     public var lessons: [LessonAttachment] = []
+    public var rs485: [RS485Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -165,6 +166,7 @@ public extension LabSession {
     }
     internal func mountDevices()throws{
         try mountLessons()
+        try mountRS485()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -196,6 +198,55 @@ public extension LabSession {
             try "expSPI: Lab.XYDSpiRegisters @ spi2\ngpioPortB:\n    12 -> expSPI@0\n".write(to:directory.appendingPathComponent("spi-module.repl"),atomically:true,encoding:.utf8)
             try command("machine LoadPlatformDescription @spi-module.repl")
         }
+    }
+    internal func mountRS485() throws {
+        guard !settings.rs485.isEmpty else { return }
+        var definitions = [String](), wires = [String: [String]]()
+        for mod in settings.rs485 {
+            let cfg = try mod.config.checked()
+            let uartName = cfg.uart == 1 ? "usart1" : "usart2"
+            definitions += [
+                "\(mod.device): Lab.XYDRS485Transceiver @ sysbus",
+                "    uart: \(uartName)",
+                "    trace: trace",
+                "    port: \(cfg.uart)",
+                "    sharedRe: \(cfg.sharedRe ? "true" : "false")",
+                "    turnaroundUS: \(cfg.turnaroundUS)",
+                "    chip: \"\(cfg.chip.rawValue)\""
+            ]
+            if let de = Pin(cfg.dePin) {
+                wires["gpioPort" + de.port, default: []].append("    \(de.number) -> \(mod.device)@0")
+            }
+            if !cfg.sharedRe, let re = Pin(cfg.rePin) {
+                wires["gpioPort" + re.port, default: []].append("    \(re.number) -> \(mod.device)@1")
+            }
+        }
+        for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("rs485.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @rs485.repl")
+    }
+    func rs485Snapshot(_ id: UUID) throws -> RS485Snapshot {
+        guard let mod = settings.rs485.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 RS485 收发器。")
+        }
+        let raw = try tagged("sysbus.\(mod.device) Snapshot", "RS485_")
+        return try RS485Snapshot.parse(raw)
+    }
+    func rs485Inject(_ id: UUID, data: Data) throws {
+        guard let mod = settings.rs485.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 RS485 收发器。")
+        }
+        guard !data.isEmpty, data.count <= 4096 else {
+            throw LabFailure("RS485 注入数据长度须在 1–4,096 字节之间。")
+        }
+        let hexText = data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(mod.device) InjectBus \"\(hexText)\"")
+    }
+    func rs485Reset(_ id: UUID) throws {
+        guard let mod = settings.rs485.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 RS485 收发器。")
+        }
+        try command("sysbus.\(mod.device) Reset")
     }
     private var backupFile:URL? { settings.storage?.appendingPathComponent("backup.json") }
     internal func saveBackup()throws{

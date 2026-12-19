@@ -22,6 +22,10 @@ extension ModuleSpec {
         case .i2c: names = ["PB10", "PB11"]; signals = ["SCL", "SDA"]
         case .spi: names = ["PB12", "PB13", "PC2", "PC3"]; signals = ["CS", "SCK", "MISO", "MOSI"]
         case .uart: names = uart == 1 ? ["PA9", "PA10"] : ["PA2", "PA3"]; signals = ["TX", "RX"]
+        case .rs485:
+            let r = rs485 ?? RS485Configuration()
+            names = r.uartPins + r.controlPins
+            signals = ["DI/TX", "RO/RX"] + (r.sharedRe ? ["DE+/RE"] : ["DE", "/RE"])
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -32,6 +36,7 @@ extension ModuleSpec {
             let role: PinRole
             switch kind {
             case .digitalOutput, .uart: role = .passiveProbe
+            case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
             case .i2c, .spi: role = .busSignal
             case .rgb, .servo: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput

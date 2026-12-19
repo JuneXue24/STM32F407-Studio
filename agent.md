@@ -297,3 +297,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 ## v0.11.0 正式版 · Build 61
 
 以 [Build 61 验收提交](https://github.com/JuneXue24/STM32F407-Studio/commit/cd7e5971531fc54f48760afb2ee085352a2b4f11) 为基线，保留应用和仿真模型，更新安装说明、实验入口、发布说明和下载校验命令。正式包沿用同步实验同 Tick 切换检查。发布流程验证版本与标签，并重新下载发布附件检验 SHA-256。
+
+## v0.12.0 Build 62 · RS485 半双工收发器（开发中）
+
+从 v0.11.0 正式版切出 `feature/v0.12.0-rs485`，开启第一阶段「工业通信」开发：
+
+- **Renode 外设模型**：新增 `XYDRS485.cs`（`XYDRS485Transceiver`），由 `Renode.swift` 拷贝并在存在启用的 RS485 模块时由 `Session.swift` 按需 `include`。支持挂接 `USART1`/`USART2` 与短接 `DE+/RE` 或独立 `DE`、`/RE` 控制脚；按实际波特率与 `turnaroundUS` 保护时间实时检测 `DE=0` 发送丢弃、提前拉低 `DE` 截断、`DE=1` 且 `/RE=0` 本地回显、总线冲突与 `/RE=1` 接收屏蔽。只读快照不访问会清除标志的 USART 寄存器。
+- **核心模型与接线校验**：新增 `RS485Configuration.swift`（支持 `MAX3485` 与 `SP3485`）、`ModuleKind.rs485` 及 `ModuleSpec.rs485`（保持 `ModuleFile.version = 1` 兼容）；`PinRegistry` 与 `WiringValidator` 校验 `DE`/`/RE` 引脚独占并阻止同一 USART 通道重复挂载收发器。新增 `Modules/max3485.json` 与 `Modules/sp3485.json`。
+- **界面与示例固件**：新增 `RS485Card.swift`（含 `RS485Fields` 编辑器与实时方向/计数/事件/总线注入卡片），并接入 `ModuleRack.swift`、`LessonViews.swift` 与 `ModuleModel.swift`。新增 `Source/Firmware/rs485-demo.S/.elf`、`RS485Tests.swift` 与 `stm32-lab-check --rs485`（`RS485Checks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `rs485-demo.elf`（472 B）编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 15 项通过及 JSON 模板校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--rs485` 回归待 Xcode 27 + Renode 环境或 GitHub Actions Apple Silicon 节点验证。
+
