@@ -167,6 +167,7 @@ private struct ModuleRow: View {
                 case .usbFlashDrive: USBFlashDriveCard(model: model, module: module)
                 case .powerCutController: PowerCutCard(model: model, module: module)
                 case .w5500: W5500Card(model: model, module: module)
+                case .ethernetPHY: EthernetPHYCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -254,6 +255,8 @@ private struct ModuleEditor:View {
                 PowerCutFields(config: Binding(get: { draft.powerCut ?? PowerCutConfiguration() }, set: { draft.powerCut = $0 }))
             }else if draft.kind == .w5500{
                 W5500Fields(config: Binding(get: { draft.w5500 ?? W5500Configuration() }, set: { draft.w5500 = $0; draft.pin = $0.csPin }))
+            }else if draft.kind == .ethernetPHY{
+                EthernetPHYFields(config: Binding(get: { draft.ethernetPHY ?? EthernetPHYConfiguration() }, set: { draft.ethernetPHY = $0; if !$0.resetPin.isEmpty { draft.pin = $0.resetPin } }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng || draft.kind == .motorEncoder {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

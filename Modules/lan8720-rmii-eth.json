@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "A1710001-407E-4B85-8E01-000000008720",
+      "name": "LAN8720A 以太网 PHY (RMII)",
+      "kind": "ethernetPHY",
+      "pin": "PA4",
+      "activeHigh": true,
+      "address": 0,
+      "uart": 2,
+      "enabled": true,
+      "notes": "STM32F407 原生 ETH MAC (0x40028000, IRQ #61) + LAN8720A RMII PHY（地址 0，100M 全双工自动协商）",
+      "ethernetPHY": {
+        "chip": "LAN8720A",
+        "phyAddress": 0,
+        "macAddress": "02:00:40:7E:01:01",
+        "ipAddress": "192.168.1.101",
+        "speed": 100,
+        "fullDuplex": true,
+        "autoNegotiation": true,
+        "linkUp": true,
+        "loopbackEcho": true,
+        "resetPin": ""
+      }
+    }
+  ]
+}

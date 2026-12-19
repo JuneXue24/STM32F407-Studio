@@ -42,6 +42,7 @@ public struct BoardOptions: Sendable {
     public var usbFlashDrives: [USBFlashDriveAttachment] = []
     public var powerCutControllers: [PowerCutAttachment] = []
     public var w5500Modules: [W5500Attachment] = []
+    public var ethernetPHYs: [EthernetPHYAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -216,6 +217,7 @@ public extension LabSession {
         try mountUSBFlashDrives()
         try mountPowerCutControllers()
         try mountW5500()
+        try mountEthernetPHYs()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1399,6 +1401,99 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 W5500 以太网控制器。")
         }
         try command("sysbus.spi2.\(mod.device) Reset")
+    }
+    internal func mountEthernetPHYs() throws {
+        guard !settings.ethernetPHYs.isEmpty else { return }
+        var definitions = [String](), wires = [String: [String]]()
+        for phy in settings.ethernetPHYs {
+            let cfg = try phy.config.checked()
+            definitions += [
+                "\(phy.device): Lab.XYDSTM32EthMAC @ sysbus 0x40028000",
+                "    IRQ -> nvic@61"
+            ]
+            if let rst = Pin(cfg.resetPin) {
+                wires["gpioPort" + rst.port, default: []].append("    \(rst.number) -> \(phy.device)@0")
+            }
+        }
+        for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("eth-phy.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @eth-phy.repl")
+        for phy in settings.ethernetPHYs {
+            let cfg = try phy.config.checked()
+            try command("sysbus.\(phy.device) ConfigureDefaults \"\(cfg.chip.rawValue)\" \(cfg.phyAddress) \"\(cfg.macAddress)\" \"\(cfg.ipAddress)\" \(cfg.speed.rawValue) \(cfg.fullDuplex ? "true" : "false") \(cfg.linkUp ? "true" : "false") \(cfg.autoNegotiation ? "true" : "false") \(cfg.loopbackEcho ? "true" : "false")")
+        }
+    }
+    func ethernetPHYSnapshot(_ id: UUID) throws -> EthernetPHYSnapshot {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        let raw = try tagged("sysbus.\(phy.device) Snapshot", "ETHPHY_")
+        return try EthernetPHYSnapshot.parse(raw)
+    }
+    func ethernetPHYSetLink(_ id: UUID, up: Bool, speed: EthernetLinkSpeed, fullDuplex: Bool) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        try command("sysbus.\(phy.device) SetLinkState \(up ? "true" : "false") \(speed.rawValue) \(fullDuplex ? "true" : "false")")
+    }
+    func ethernetPHYSetLoopback(_ id: UUID, enabled: Bool) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        try command("sysbus.\(phy.device) SetLoopbackEcho \(enabled ? "true" : "false")")
+    }
+    func ethernetPHYMdioRead(_ id: UUID, phyAddress: Int, register: Int) throws -> UInt16 {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        guard (0...31).contains(phyAddress), (0...31).contains(register) else {
+            throw LabFailure("MDIO 地址和寄存器号须在 0–31 之间。")
+        }
+        let raw = try tagged("sysbus.\(phy.device) MdioRead \(phyAddress) \(register)", "ETHMDIO_")
+        guard let value = UInt16(raw, radix: 16) else { throw LabFailure("MDIO 读回格式无效。") }
+        return value
+    }
+    func ethernetPHYMdioWrite(_ id: UUID, phyAddress: Int, register: Int, value: UInt16) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        guard (0...31).contains(phyAddress), (0...31).contains(register) else {
+            throw LabFailure("MDIO 地址和寄存器号须在 0–31 之间。")
+        }
+        _ = try tagged("sysbus.\(phy.device) MdioWrite \(phyAddress) \(register) \(value)", "ETHMDIO_")
+    }
+    func ethernetPHYInjectFrame(_ id: UUID, frame: Data) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        guard (14...1518).contains(frame.count) else {
+            throw LabFailure("以太网 II 帧长度须在 14–1518 字节之间。")
+        }
+        let hex = frame.map { String(format: "%02X", $0) }.joined()
+        let res = try tagged("sysbus.\(phy.device) InjectFrame \"\(hex)\"", "ETHACT_")
+        guard res == "OK" else { throw LabFailure("以太网帧注入失败（\(res)）。") }
+    }
+    func ethernetPHYInjectARP(_ id: UUID, senderIP: String = "192.168.1.10", targetIP: String? = nil, senderMAC: String = "02:00:5E:00:00:10") throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        let target = targetIP ?? phy.config.ipAddress
+        let res = try tagged("sysbus.\(phy.device) InjectARPRequest \"\(senderIP)\" \"\(target)\" \"\(senderMAC)\"", "ETHACT_")
+        guard res == "OK" else { throw LabFailure("ARP 请求注入失败（\(res)）。") }
+    }
+    func ethernetPHYInjectPing(_ id: UUID, srcIP: String = "192.168.1.10", dstIP: String? = nil, srcMAC: String = "02:00:5E:00:00:10", sequence: Int = 1) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        let target = dstIP ?? phy.config.ipAddress
+        let res = try tagged("sysbus.\(phy.device) InjectICMPPing \"\(srcIP)\" \"\(target)\" \"\(srcMAC)\" \(sequence)", "ETHACT_")
+        guard res == "OK" else { throw LabFailure("ICMP Ping 注入失败（\(res)）。") }
+    }
+    func ethernetPHYReset(_ id: UUID) throws {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        try command("sysbus.\(phy.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

@@ -52,3 +52,48 @@ func checkW5500(install: RenodeInstallation, firmware: Firmware) throws {
     let rxDataResp = try lab.w5500ExecuteSPI(w5500Id, frame: W5500SPICodec.buildReadFrame(address: 0x0000, bsb: W5500SPICodec.socketRxBSB(0), length: 4))
     try check(Data(rxDataResp.suffix(4)) == payload, "通过 SPI Socket 0 RX 块成功读回接收载荷 PING")
 }
+
+func checkEthernetPHY(install: RenodeInstallation, firmware: Firmware) throws {
+    let phyId = UUID()
+    var options = BoardOptions()
+    options.ethernetPHYs = [
+        EthernetPHYAttachment(
+            id: phyId,
+            name: "LAN8720A PHY",
+            config: EthernetPHYConfiguration(
+                chip: .lan8720a,
+                phyAddress: 0,
+                macAddress: "02:00:40:7E:01:01",
+                ipAddress: "192.168.1.101",
+                speed: .mbps100,
+                fullDuplex: true,
+                autoNegotiation: true,
+                linkUp: true,
+                loopbackEcho: true,
+                resetPin: ""
+            )
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.ethernetPHYSnapshot(phyId)
+    try check(initSnap.chip == .lan8720a && initSnap.linkUp && initSnap.speedMbps == 100 && initSnap.fullDuplex,
+              "原生 ETH MAC (0x40028000) + LAN8720A RMII PHY 挂载成功且 100M 全双工连通")
+
+    let id1 = try lab.ethernetPHYMdioRead(phyId, phyAddress: 0, register: 2)
+    let id2 = try lab.ethernetPHYMdioRead(phyId, phyAddress: 0, register: 3)
+    let scsr = try lab.ethernetPHYMdioRead(phyId, phyAddress: 0, register: 0x1F)
+    let miss = try lab.ethernetPHYMdioRead(phyId, phyAddress: 5, register: 2)
+    try check(id1 == 0x0007 && id2 == 0xC0F1 && scsr == 0x1058 && miss == 0xFFFF,
+              "SMI/MDIO 正确读回 LAN8720A PHYIDR1/2、SCSR (0x1F) 及未挂载地址 0xFFFF")
+
+    try lab.ethernetPHYInjectARP(phyId, senderIP: "192.168.1.10", targetIP: "192.168.1.101")
+    try lab.ethernetPHYInjectPing(phyId, srcIP: "192.168.1.10", dstIP: "192.168.1.101", sequence: 1)
+    let rxSnap = try lab.ethernetPHYSnapshot(phyId)
+    try check(rxSnap.rxFrames == 2 && rxSnap.rxQueueCount == 2 && rxSnap.frames.count == 2,
+              "ARP 请求与 ICMP Ping 以太网 II 帧成功注入原生 ETH RX 队列并记录日志")
+
+    try lab.ethernetPHYSetLink(phyId, up: false, speed: .mbps10, fullDuplex: false)
+    let downSnap = try lab.ethernetPHYSnapshot(phyId)
+    try check(!downSnap.linkUp && (downSnap.bmsr & 0x0004) == 0,
+              "断开网线后 BMSR Link 位同步拉低")
+}

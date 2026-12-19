@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.17.1 · 开发中 · [发布说明](docs/releases/v0.17.1.md)
+
+- **Build 85**　新增 **LAN8720 等 PHY（RMII、原生 ETH）**：面向 STM32F407 原生以太网 MAC + DMA（基址 `0x40028000`，大小 `0x1400`，`ETH_IRQn -> NVIC@61`），支持 `LAN8720A`（`0x0007`/`0xC0F1`、`SCSR 0x1F`，默认）、`DP83848`（`0x2000`/`0x5C90`、`PHYSTS 0x10`）与 `KSZ8081`（`0x0022`/`0x1560`、`PHYCR1 0x1E`）三款 RMII 以太网 PHY 芯片，可选 PHY 地址（`0–31`）与可选硬件复位 `nRST` 引脚（低有效）；Renode 端新增 `XYDEthernet.cs`（`Lab.XYDSTM32EthMAC : IDoubleWordPeripheral, IKnownSize, IGPIOReceiver`），完整实现 IEEE 802.3 Clause 22 SMI/MDIO 32 寄存器组与 `ETH_MACMIIAR`/`ETH_MACMIIDR` 读写、MAC 寄存器（`MACCR`/`MACFFR`/`MACA0HR`/`MACA0LR`）及 DMA 描述符环引擎（`DMABMR`/`DMATPDR`/`DMARPDR`/`DMARDLAR`/`DMATDLAR`/`DMASR`/`DMAOMR`/`DMAIER`），支持链路通断与 10/100 Mbps 半/全双工切换、软件环回回显、ARP 请求（42B）与 IPv4/ICMP Ping 帧注入、MDIO 寄存器读写及 27 字段状态快照；单实验台最多启用 1 颗原生 PHY 且可与 W5500 共存；新增纯 Swift `EthernetFrameCodec`、`EthernetPHYSnapshot` 解析器、`EthernetPHYCard` 实时监视卡片、`Modules/lan8720-rmii-eth.json`、`EthernetPHYTests` 与 `stm32-lab-check --eth-phy`。
+
 ## v0.17.0 · 开发中 · [发布说明](docs/releases/v0.17.0.md)
 
 - **Build 84**　开启第五阶段「以太网与物联网」，新增 **W5500（SPI、Socket、网络寄存器）**：挂载于板载 `SPI2`（`PB13/SCK`、`PC2/MISO`、`PC3/MOSI`，默认 `CSn=PB12`、`INTn=PB14`、`RSTn=PB15`，同一实验台最多启用 1 颗 W5500，并与通用 SPI 从机互斥防冲突）；Renode 端新增 `XYDW5500.cs`（`Lab.XYDW5500 : ISPIPeripheral, IGPIOReceiver`），完整实现 W5500 3 字节 SPI 帧头（16 位偏移 + 5 位 BSB + RWB + VDM/FDM 控制字节）、通用寄存器块（`0x0000–0x0039`，含 `VERSIONR=0x04`、`PHYCFGR`、`GAR`/`SUBR`/`SHAR`/`SIPR`、`IR`/`IMR`/`SIR`/`SIMR`）与 8 路硬件 Socket（每路 2 KiB TX + 2 KiB RX 环形缓冲，总计 32 KiB），支持 `Sn_CR` 状态机（`OPEN`/`LISTEN`/`CONNECT`/`DISCON`/`CLOSE`/`SEND`/`RECV`）、TCP/UDP/MACRAW 协议、低有效 `CSn`/`RSTn`/`INTn` 硬件联动、环回回显、模拟远端建连、UDP 8 字节接收头自动封装注入及 SPI 帧直接调试；新增纯 Swift `W5500SPICodec`、`W5500Snapshot` 解析器、`W5500Card` 实时控制与 8 路 Socket 监视卡片、`Modules/w5500-ethernet.json`、`W5500Tests` 与 `stm32-lab-check --w5500`。

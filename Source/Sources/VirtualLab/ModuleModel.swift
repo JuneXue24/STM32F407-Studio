@@ -44,6 +44,7 @@ extension LabModel {
         v.usbFlashDrives=modules.compactMap{m in guard m.enabled,m.kind == .usbFlashDrive else{return nil};return USBFlashDriveAttachment(id:m.id,config:m.usbFlashDrive ?? USBFlashDriveConfiguration())}
         v.powerCutControllers=modules.compactMap{m in guard m.enabled,m.kind == .powerCutController else{return nil};return PowerCutAttachment(id:m.id,config:m.powerCut ?? PowerCutConfiguration())}
         v.w5500Modules=modules.compactMap{m in guard m.enabled,m.kind == .w5500 else{return nil};return W5500Attachment(id:m.id,config:m.w5500 ?? W5500Configuration())}
+        v.ethernetPHYs=modules.compactMap{m in guard m.enabled,m.kind == .ethernetPHY else{return nil};return EthernetPHYAttachment(id:m.id,name:m.name,config:m.ethernetPHY ?? EthernetPHYConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

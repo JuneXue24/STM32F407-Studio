@@ -39,6 +39,10 @@ extension ModuleSpec {
             if !cfg.intPin.isEmpty { n.append(cfg.intPin); s.append("INTn") }
             if !cfg.rstPin.isEmpty { n.append(cfg.rstPin); s.append("RSTn") }
             names = n; signals = s
+        case .ethernetPHY:
+            let cfg = ethernetPHY ?? EthernetPHYConfiguration()
+            if cfg.resetPin.isEmpty { names = []; signals = [] }
+            else { names = [cfg.resetPin]; signals = ["nRST"] }
         case .canTransceiver:
             let c = can ?? CANConfiguration()
             names = [c.txPin, c.rxPin]; signals = ["CAN\(c.controller)_TX", "CAN\(c.controller)_RX"]
@@ -93,7 +97,7 @@ extension ModuleSpec {
                 else { role = .peripheralOutput }
             case .tmp102, .adxl345, .mpu6050: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
             case .ina180, .voltageDivider: role = .analogInput
-            case .rgb, .servo, .tb6612fng: role = .peripheralOutput
+            case .rgb, .servo, .tb6612fng, .ethernetPHY: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput
             case .mq2, .photoresistor: role = signal == "AO" ? .analogInput : .externalInputDriver
             default: role = .externalInputDriver

@@ -16,7 +16,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDExternalSRAM", "cs") != nil
               && Board.asset("XYDUSBMSC", "cs") != nil
               && Board.asset("XYDPowerCut", "cs") != nil
-              && Board.asset("XYDW5500", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDW5500", "cs") != nil
+              && Board.asset("XYDEthernet", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -556,6 +557,46 @@ func checkCore(fixture: URL) throws {
     let w5500RT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(w5500Mod1))
     try check(w5500RT.w5500 == w5500Mod1.w5500 && w5500Mod1.assignments.count == 4,
               "W5500 ModuleSpec JSON 往返持久化与 SPI2 四线引脚分配")
+
+    let phyCfg = try EthernetPHYConfiguration(chip: .lan8720a, phyAddress: 0, macAddress: "02:00:40:7E:01:01", ipAddress: "192.168.1.101", resetPin: "pd3").checked()
+    try check(phyCfg.resetPin == "PD3" && phyCfg.chip == .lan8720a
+              && (try? EthernetPHYConfiguration(phyAddress: 32).checked()) == nil
+              && (try? EthernetPHYConfiguration(macAddress: "02:00:40:7E").checked()) == nil
+              && (try? EthernetPHYConfiguration(resetPin: "PZ9").checked()) == nil,
+              "LAN8720/DP83848/KSZ8081 PHY 地址 (0–31)、MAC/IPv4 与可选 nRST 引脚校验")
+    let lanStatus = EthernetFrameCodec.expectedStatusRegisters(chip: .lan8720a, linkUp: true, speed: .mbps100, fullDuplex: true, autoNegComplete: true)
+    let dpStatus = EthernetFrameCodec.expectedStatusRegisters(chip: .dp83848, linkUp: true, speed: .mbps10, fullDuplex: false, autoNegComplete: true)
+    let kszStatus = EthernetFrameCodec.expectedStatusRegisters(chip: .ksz8081, linkUp: true, speed: .mbps100, fullDuplex: true, autoNegComplete: true)
+    try check(EthernetPHYChip.lan8720a.phyID1 == 0x0007 && EthernetPHYChip.lan8720a.phyID2 == 0xC0F1
+              && EthernetPHYChip.dp83848.phyID1 == 0x2000 && EthernetPHYChip.dp83848.phyID2 == 0x5C90
+              && EthernetPHYChip.ksz8081.phyID1 == 0x0022 && EthernetPHYChip.ksz8081.phyID2 == 0x1560
+              && (lanStatus.bmsr & 0x0024) == 0x0024 && lanStatus.vendor == 0x1058
+              && dpStatus.vendor == 0x0013 && kszStatus.vendor == 0x0006,
+              "IEEE 802.3 Clause 22 三款 PHY 芯片 OUI ID 与厂商状态寄存器 (SCSR/PHYSTS/PHYCR1) 映射")
+    let arpFrame = EthernetFrameCodec.buildARPRequest(srcMAC: "02:00:5E:00:00:10", srcIP: "192.168.1.10", targetIP: "192.168.1.101")
+    let pingFrame = EthernetFrameCodec.buildICMPPing(srcMAC: "02:00:5E:00:00:10", dstMAC: "02:00:40:7E:01:01", srcIP: "192.168.1.10", dstIP: "192.168.1.101", sequence: 7)
+    let arpHdr = arpFrame.flatMap { EthernetFrameCodec.parseHeader($0) }
+    let pingHdr = pingFrame.flatMap { EthernetFrameCodec.parseHeader($0) }
+    try check(arpFrame?.count == 42 && arpHdr?.etherType == 0x0806 && arpHdr?.dstMAC == "FF:FF:FF:FF:FF:FF"
+              && pingHdr?.etherType == 0x0800
+              && pingFrame.map({ EthernetFrameCodec.internetChecksum($0.subdata(in: 14..<34)) == 0 }) == true
+              && pingFrame.map({ EthernetFrameCodec.internetChecksum($0.subdata(in: 34..<$0.count)) == 0 }) == true,
+              "RMII 以太网 II 帧编解码、42 字节 ARP 请求与 IPv4/ICMP Ping 校验和验证")
+    let phyRaw = "LAN8720A,0,02-00-40-7E-01-01,192.168.1.101,1,100,1,1,1,1,1,1,1,1,3100,782C,1058,00010040,3,5,180,320,12,4,1,0,2|RX:ARP:42:02-00-5E-00-00-10:FF-FF-FF-FF-FF-FF;RX:IPv4:56:02-00-5E-00-00-10:02-00-40-7E-01-01"
+    let phySnap = try EthernetPHYSnapshot.parse(phyRaw)
+    try check(phySnap.chip == .lan8720a && phySnap.linkUp && phySnap.speedMbps == 100
+              && phySnap.bmsr == 0x782C && phySnap.vendorStatus == 0x1058 && phySnap.dmasr == 0x00010040
+              && phySnap.mdioReads == 12 && phySnap.frames.count == 2 && phySnap.frames[0].protocolName == "ARP"
+              && (try? EthernetPHYSnapshot.parse("BAD")) == nil,
+              "原生 ETH MAC/DMA 与 PHY 27 字段状态快照及最近帧日志解析")
+    let phyMod1 = ModuleSpec.template(.ethernetPHY)
+    var phyMod2 = ModuleSpec.template(.ethernetPHY); phyMod2.name = "DP83848 备用"; phyMod2.ethernetPHY?.chip = .dp83848; phyMod2.ethernetPHY?.phyAddress = 1
+    let phyRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(phyMod1))
+    try check((try? WiringValidator.validate([phyMod1]))?.count == 1
+              && (try? WiringValidator.validate([phyMod1, phyMod2])) == nil
+              && (try? WiringValidator.validate([phyMod1, w5500Mod1]))?.count == 2
+              && phyRT.ethernetPHY == phyMod1.ethernetPHY,
+              "原生 ETH MAC 单 PHY 约束、与 W5500 共存及 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
