@@ -28,6 +28,9 @@ extension ModuleSpec {
             signals = ["DI/TX", "RO/RX"] + (r.sharedRe ? ["DE+/RE"] : ["DE", "/RE"])
         case .modbusTempHumidity, .usbRS485:
             names = []; signals = []
+        case .canTransceiver:
+            let c = can ?? CANConfiguration()
+            names = [c.txPin, c.rxPin]; signals = ["CAN\(c.controller)_TX", "CAN\(c.controller)_RX"]
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -39,7 +42,7 @@ extension ModuleSpec {
             switch kind {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
-            case .i2c, .spi: role = .busSignal
+            case .i2c, .spi, .canTransceiver: role = .busSignal
             case .rgb, .servo: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput
             case .mq2, .photoresistor: role = signal == "AO" ? .analogInput : .externalInputDriver

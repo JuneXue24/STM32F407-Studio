@@ -325,4 +325,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **界面、模板与回归**：新增 `USBRS485Card.swift`（虚拟主站发帧、多从站一键轮询、异常注入面板与总线帧监控）、`Modules/usb-rs485-network.json`（1 收发器 + 1 虚拟主站 + 2 台温湿度从站）、`USBRS485Tests.swift` 与 `stm32-lab-check --usb-rs485`（`RS485Checks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 26 项通过（含 6 项新增 USB-RS485 配置、Modbus 主站帧构造、多设备总线校验及快照解析检查）与 `Modules/usb-rs485-network.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--usb-rs485` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
 
+## v0.13.0 Build 65 · CAN 收发器（CAN1、CAN2、虚拟 CAN 总线）
+
+承接 `feature/v0.12.2-usb-rs485`，开启第一阶段「工业通信」CAN 总线子阶段：
+
+- **Renode 外设模型**：新增 `XYDCAN.cs`（`XYDCANBus` 虚拟差分总线与 `XYDBxCAN` STM32F407 bxCAN 控制器），按需在 `0x40006400`（`CAN1`，NVIC 19–22）与 `0x40006800`（`CAN2`，NVIC 63–66）挂载；实现 3 发送邮箱、双 3 级接收 FIFO、CAN1 28 组共享过滤器（32/16 位掩码与列表模式、`CAN2SB` 分界）、`LBKM`/`SILM` 模式及收发器 `normal/silent/standby` 三态门控；无 CAN 模块时零开销。
+- **核心模型与接线校验**：新增 `CANConfiguration.swift`（TJA1050 / SN65HVD230 / MCP2551、AF9 合法引脚组合与标准波特率校验、`CANFrame` 与 `CANControllerSnapshot`）、`ModuleKind.canTransceiver` 与 `ModuleSpec.can`（兼容 `ModuleFile.version = 1`）。`WiringValidator` 拒绝同控制器重复挂载，允许 CAN1/CAN2 共用同名虚拟 CAN 总线互通。
+- **界面、模板与固件**：新增 `CANCard.swift`、`Modules/can-tja1050.json`、`Modules/can-dual-bus.json`、可复现 Cortex-M4 固件 `Source/Firmware/can-demo.S/.elf`、`CANTests.swift` 与 `stm32-lab-check --can`（`CANChecks.swift`）。
+- **本地验证**：完成 `can-demo.elf` 编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 31 项通过（含 5 项 CAN 配置、非法引脚拦截、CAN1/CAN2 共总线及标准/扩展帧快照解析）与 JSON 模板校验；完整 `VirtualLab`/`XCTest`/`--can` 待 Xcode 27 + Renode 环境或 CI 节点回归。
+
 

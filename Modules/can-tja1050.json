@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "TJA1050 CAN1 收发器",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "CAN1（PA12/PA11，AF9）接入虚拟总线 CAN-Bus-1，500 kbps，120 Ω 终端电阻",
+      "can": {
+        "controller": 1,
+        "chip": "TJA1050",
+        "busName": "CAN-Bus-1",
+        "txPin": "PA12",
+        "rxPin": "PA11",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    }
+  ]
+}

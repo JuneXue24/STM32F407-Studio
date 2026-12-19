@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "TJA1050 CAN1 收发器",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "CAN1（PA12/PA11）接入共享虚拟总线 CAN-Bus-1",
+      "can": {
+        "controller": 1,
+        "chip": "TJA1050",
+        "busName": "CAN-Bus-1",
+        "txPin": "PA12",
+        "rxPin": "PA11",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "SN65HVD230 CAN2 收发器",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "CAN2（PB13/PB12）接入同一条虚拟总线 CAN-Bus-1，实现 CAN1 ↔ CAN2 双路互通",
+      "can": {
+        "controller": 2,
+        "chip": "SN65HVD230",
+        "busName": "CAN-Bus-1",
+        "txPin": "PB13",
+        "rxPin": "PB12",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    }
+  ]
+}

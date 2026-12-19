@@ -9,7 +9,8 @@ func checkCore(fixture: URL) throws {
     try check(Set(Register.all.map(\.address)).count == Register.all.count, "寄存器索引无重复地址")
     try check(Board.asset("STM32F407_XYD_V32", "repl") != nil
               && Board.asset("XYDSyscfg", "cs") != nil
-              && Board.asset("XYDRS485", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDRS485", "cs") != nil
+              && Board.asset("XYDCAN", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -44,6 +45,17 @@ func checkCore(fixture: URL) throws {
     try check((try? WiringValidator.validate([rsA, usbMaster1, mbSlave1, mbSlave2]))?.count == 4, "允许同 RS485 总线挂载 1 收发器 + 1 虚拟主站 + 多从站组网")
     let usbSnap = try USBRS485Snapshot.parse("2 2 1 1 2 noise 1 5000 255 1,2|1 100000 MASTER 1 010300000002C40B|2 650000 SLAVE 1 010304022600FA3B91")
     try check(usbSnap.activeNodes == [1, 2] && usbSnap.faultMode == .noise && usbSnap.frames.count == 2, "USB-RS485 多设备在线节点与帧日志快照解析")
+
+    let can1Cfg = try CANConfiguration(controller: 1, chip: .tja1050, busName: "CAN-Bus-1", txPin: "pa12", rxPin: "pa11", bitrateKbps: 500).checked()
+    try check(can1Cfg.txPin == "PA12" && can1Cfg.rxPin == "PA11", "CAN1 AF9 引脚与波特率配置校验")
+    try check((try? CANConfiguration(controller: 1, txPin: "PA4", rxPin: "PA5").checked()) == nil, "拒绝非法的 CAN1 引脚组合")
+    let can1Mod = ModuleSpec.template(.canTransceiver)
+    var can1Dup = ModuleSpec.template(.canTransceiver); can1Dup.name = "CAN1 副本"; can1Dup.can = CANConfiguration(controller: 1, txPin: "PB9", rxPin: "PB8")
+    try check((try? WiringValidator.validate([can1Mod, can1Dup])) == nil, "拒绝同一 CAN 控制器重复挂载收发器")
+    var can2Mod = ModuleSpec.template(.canTransceiver); can2Mod.name = "CAN2"; can2Mod.can = CANConfiguration(controller: 2, chip: .sn65hvd230, busName: "CAN-Bus-1", txPin: "PB13", rxPin: "PB12")
+    try check((try? WiringValidator.validate([can1Mod, can2Mod]))?.count == 2, "允许 CAN1 与 CAN2 接入同一虚拟 CAN 总线")
+    let canSnap = try CANControllerSnapshot.parse("1 TJA1050 normal NORMAL 0 0 500 2 1 0 0 0 0 1 0|1 250000 TX 123 0 0 4 DEADBEEF|2 400000 RX 18FF50E5 1 0 2 AABB")
+    try check(canSnap.nominalKbps == 500 && canSnap.frames.count == 2 && canSnap.frames[1].isExtended, "CAN1/CAN2 控制器状态与标准/扩展帧快照解析")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

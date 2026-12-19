@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.13.0 · 开发中 · [发布说明](docs/releases/v0.13.0.md)
+
+- **Build 65**　新增 CAN 收发器（TJA1050 / SN65HVD230 / MCP2551）、STM32F407 bxCAN（CAN1 `0x40006400` / CAN2 `0x40006800`）与虚拟 CAN 总线：支持 3 发送邮箱、双 3 级接收 FIFO、28 组共享过滤器（32/16 位掩码与列表模式）、回环/静默模式、收发器正常/静默/待机模式切换、CAN1 ↔ CAN2 同总线互通及外部报文注入；配套 `Modules/can-tja1050.json`、`Modules/can-dual-bus.json`、`can-demo.S/.elf` 与 `stm32-lab-check --can`。
+
 ## v0.12.2 · 开发中 · [发布说明](docs/releases/v0.12.2.md)
 
 - **Build 64**　新增 USB-RS485 虚拟主站、多设备组网与总线异常注入：支持从宿主机主动构造并发送标准 Modbus RTU（`0x03/0x04/0x06/0x10`）或原始 HEX 帧至 A/B 差分总线，与 MCU 及多台不同地址的 RS485 从站同总线组网通信，自动发现在线节点并记录带 CRC 校验的总线帧日志；内置 5 类异常注入（CRC 篡改、静默超时、总线噪声、总线冲突、额外延迟，支持单次触发或持续模式）；配套 `Modules/usb-rs485-network.json` 与 `stm32-lab-check --usb-rs485`。

@@ -22,6 +22,7 @@ public struct BoardOptions: Sendable {
     public var rs485: [RS485Attachment] = []
     public var modbusSlaves: [ModbusSlaveAttachment] = []
     public var usbRS485Masters: [USBRS485Attachment] = []
+    public var canTransceivers: [CANAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -169,6 +170,7 @@ public extension LabSession {
     internal func mountDevices()throws{
         try mountLessons()
         try mountRS485()
+        try mountCAN()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -303,6 +305,70 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
         }
         try command("sysbus.\(mod.device) Reset")
+    }
+    internal func mountCAN() throws {
+        guard !settings.canTransceivers.isEmpty else { return }
+        var definitions = [String]()
+        var busDeclared = Set<String>()
+        let sorted = settings.canTransceivers.sorted { $0.config.controller < $1.config.controller }
+        let hasCan1 = sorted.contains { $0.config.controller == 1 }
+        for mod in sorted {
+            let cfg = try mod.config.checked()
+            if busDeclared.insert(mod.busDevice).inserted {
+                definitions += [
+                    "\(mod.busDevice): Lab.XYDCANBus @ sysbus",
+                    "    busName: \"\(cfg.busName)\""
+                ]
+            }
+            let base = cfg.controller == 1 ? "0x40006400" : "0x40006800"
+            let irqs = cfg.controller == 1 ? (19, 20, 21, 22) : (63, 64, 65, 66)
+            definitions += [
+                "\(mod.controllerDevice): Lab.XYDBxCAN @ sysbus \(base)",
+                "    bus: \(mod.busDevice)",
+                "    controllerIndex: \(cfg.controller)",
+                "    chip: \"\(cfg.chip.rawValue)\"",
+                "    transceiverMode: \"\(cfg.mode.rawValue)\""
+            ]
+            if cfg.controller == 2 && hasCan1 {
+                definitions.append("    masterController: can1")
+            }
+            definitions += [
+                "    TxIRQ -> nvic@\(irqs.0)",
+                "    Rx0IRQ -> nvic@\(irqs.1)",
+                "    Rx1IRQ -> nvic@\(irqs.2)",
+                "    SceIRQ -> nvic@\(irqs.3)"
+            ]
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("can.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @can.repl")
+    }
+    func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        let raw = try tagged("sysbus.\(mod.controllerDevice) Snapshot", "CAN_")
+        return try CANControllerSnapshot.parse(raw)
+    }
+    func canInjectFrame(_ id: UUID, identifier: UInt32, extended: Bool, remote: Bool = false, data: Data) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        guard data.count <= 8 else { throw LabFailure("经典 CAN 2.0 报文数据长度最多 8 字节。") }
+        let maskedId = extended ? (identifier & 0x1FFFFFFF) : (identifier & 0x7FF)
+        let hexText = data.isEmpty ? "-" : data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(mod.busDevice) InjectFrame \(maskedId) \(extended ? "true" : "false") \(remote ? "true" : "false") \"\(hexText)\"")
+    }
+    func canSetMode(_ id: UUID, mode: CANTransceiverMode) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        try command("sysbus.\(mod.controllerDevice) SetTransceiverMode \"\(mode.rawValue)\"")
+    }
+    func canReset(_ id: UUID) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        try command("sysbus.\(mod.controllerDevice) Reset")
     }
     func modbusSlaveSnapshot(_ id: UUID) throws -> ModbusSlaveSnapshot {
         guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {

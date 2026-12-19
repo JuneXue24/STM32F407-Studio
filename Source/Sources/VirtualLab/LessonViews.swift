@@ -51,6 +51,7 @@ struct TemplateBrowser:View {
         case .rs485:return "MAX3485 / SP3485 · 半双工 DE/RE"
         case .modbusTempHumidity:return "Modbus RTU 从站 · 温湿度与寄存器"
         case .usbRS485:return "虚拟主站 · 多设备组网与异常注入"
+        case .canTransceiver:return "TJA1050 / SN65HVD230 · CAN1/CAN2 虚拟总线"
         }
     }
     var body:some View{
