@@ -835,3 +835,55 @@ extension RTOSTests {
         XCTAssertTrue(result.csv().contains("\"'=name\",\"new\",4294967295,19,250,80,60,40,-25.0,1"))
     }
 }
+
+extension RTOSTests {
+    func testTaskWatchRecognizesOnlySizedCode() throws {
+        let firmware = try stockImage()
+        let range = try XCTUnwrap(DebugWatch.functionRange("vTaskSwitchContext", in: firmware))
+        XCTAssertTrue(range.contains(0x080006bc))
+        XCTAssertFalse(range.contains(range.upperBound))
+        XCTAssertNil(DebugWatch.functionRange("pxCurrentTCB", in: firmware))
+        XCTAssertFalse(DebugWatch.symbols(firmware).contains { $0.name == "vTaskSwitchContext" })
+        XCTAssertTrue(RTOSInspection(firmware).text.contains("PendSV"))
+    }
+
+    func testTaskWatchOrderAndMissingTick() throws {
+        let data = """
+        TS1,0,0,0,2,100,300
+        110,4294967295,536872400,536874560,134219452
+        110,4294967295,536874560,536875184,134219452
+        200,0,536875184,536872400,134219452
+        """
+        let watch = try RTOSTaskWatch(data, routine: 0x080006b0..<0x0800070c)
+        XCTAssertEqual(watch.changes.map(\.id), [1,2,3])
+        XCTAssertEqual(watch.changes.compactMap(\.tick), [UInt32.max,UInt32.max,0])
+        XCTAssertTrue(watch.changes.allSatisfy(\.inSwitchRoutine))
+        XCTAssertEqual(watch.unchanged, 2)
+        XCTAssertTrue(watch.csv().contains("2,110,10,4294967295,0x20000E40,0x200010B0,0x080006BC,PendSV,vTaskSwitchContext,0,0,2"))
+        let minimal = try RTOSTaskWatch("TS1,1,0,0,0,0,42\n12,-1,536872400,536874560,134219452")
+        XCTAssertNil(minimal.changes.first?.tick)
+        XCTAssertTrue(minimal.csv().contains("1,12,12,,0x200005D0"))
+        XCTAssertFalse(minimal.csv().contains("vTaskSwitchContext"))
+    }
+
+    func testTaskWatchRejectsBrokenRecords() {
+        let header = "TS1,0,0,0,0,5,300\n"
+        let row = "100,3,536872400,536874560,134219452\n"
+        for body in ["", "TS1,0,1,0,0,5,300\n" + row, header + row + row,
+                     header + "4,1,536872400,536874560,134219452",
+                     header + "100,1,536872400,536872400,134219452",
+                     header + "100,1,536872400,1073741824,134219452",
+                     header + row + "90,3,536874560,536872400,134219452",
+                     header + String(repeating: row, count: 129)] {
+            XCTAssertThrowsError(try RTOSTaskWatch(body))
+        }
+    }
+
+    func testTaskWatchRingKeepsSequence() throws {
+        let pair = "100,3,536872400,536874560,134219452\n100,3,536874560,536872400,134219452\n"
+        let watch = try RTOSTaskWatch("TS1,1,23,0,0,5,300\n" + String(repeating: pair, count: 64))
+        XCTAssertEqual(watch.changes.first?.id, 24)
+        XCTAssertEqual(watch.changes.last?.id, 151)
+        XCTAssertEqual(watch.lost, 23)
+    }
+}

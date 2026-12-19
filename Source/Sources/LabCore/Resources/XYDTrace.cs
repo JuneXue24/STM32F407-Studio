@@ -20,6 +20,79 @@ namespace Antmicro.Renode.Peripherals.Lab
             Array.Fill(levels, Unknown, 128, levels.Length - 128);
         }
 
+        // Single-core Cortex-M. Only attach/detach while paused. The watchpoint
+        // owns no guest memory and is independent of IRQ and instrument hooks.
+        private readonly System.Collections.Generic.Queue<string> taskChanges =
+            new System.Collections.Generic.Queue<string>();
+        private uint taskPointer, taskTick, lastTask;
+        private long taskStart, taskEnd, taskLost, taskIgnored, taskSame;
+
+        private static bool TaskRAM(uint address)
+        {
+            return (address & 3) == 0 && ((address >= 0x20000000 && address < 0x20020000)
+                || (address >= 0x10000000 && address < 0x10010000));
+        }
+
+        public string StartTaskWatch(uint pointer, uint tick)
+        {
+            if(taskPointer != 0 || !TaskRAM(pointer) || (tick != 0 && !TaskRAM(tick)) || pointer == tick)
+                throw new InvalidOperationException("Invalid task watch");
+            var initial = machine.SystemBus.ReadDoubleWord(pointer);
+            if(!TaskRAM(initial)) throw new InvalidOperationException("No active task");
+            machine.SystemBus.AddWatchpointHook(pointer, Antmicro.Renode.Peripherals.Bus.SysbusAccessWidth.DoubleWord,
+                Antmicro.Renode.Peripherals.Bus.Access.Write, TaskWrite);
+            taskPointer = pointer;
+            taskTick = tick;
+            lastTask = initial;
+            taskStart = taskEnd = Now(false);
+            taskLost = taskIgnored = taskSame = 0;
+            taskChanges.Clear();
+            return "TASK_ON";
+        }
+
+        public string StopTaskWatch()
+        {
+            if(taskPointer != 0)
+            {
+                machine.SystemBus.RemoveWatchpointHook(taskPointer, TaskWrite);
+                taskPointer = 0;
+                taskEnd = Now(false);
+            }
+            return "TASK_OFF";
+        }
+
+        private void TaskWrite(ICpuSupportingGdb source, ulong address,
+            Antmicro.Renode.Peripherals.Bus.SysbusAccessWidth width, ulong value)
+        {
+            if(taskPointer == 0 || address != taskPointer) return;
+            uint previous = lastTask;
+            lastTask = (uint)value;
+            if(!(source is ICPU cpu) || !TaskRAM(previous) || !TaskRAM(lastTask)
+                || (machine.SystemBus.ReadDoubleWord(0xE000ED04, cpu) & 511) != 14)
+            {
+                // A non-PendSV write can change the baseline but is not a switch.
+                taskIgnored++;
+                return;
+            }
+            if(previous == lastTask) { taskSame++; return; }
+            uint pc = (uint)cpu.PC;
+            long tick = taskTick == 0 ? -1L : machine.SystemBus.ReadDoubleWord(taskTick, cpu);
+            long stamp = Now(true);
+            if(taskChanges.Count == 128) { taskChanges.Dequeue(); taskLost++; }
+            taskChanges.Enqueue(FormattableString.Invariant($"{stamp},{tick},{previous},{lastTask},{pc}"));
+        }
+
+        public string TaskSnapshot()
+        {
+            int recordingTasks = taskPointer == 0 ? 0 : 1;
+            long end = taskPointer == 0 ? taskEnd : Now(false);
+            var rows = new string[taskChanges.Count + 1];
+            rows[0] = FormattableString.Invariant($"TS1,{recordingTasks},{taskLost},{taskIgnored},{taskSame},{taskStart},{end}");
+            taskChanges.CopyTo(rows, 1);
+            File.WriteAllLines(Path.ChangeExtension(outputPath, "tasks"), rows);
+            return "TASK_OK";
+        }
+
         // On Cortex-M the generic interrupt-begin index is a CPU exception category,
         // not an NVIC vector. Match first instruction addresses with VECTACTIVE instead.
         private ICPUWithHooks irqCpu;
@@ -217,6 +290,9 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public void Reset()
         {
+            StopTaskWatch();
+            taskChanges.Clear();
+            taskStart = taskEnd = taskLost = taskIgnored = taskSame = 0;
             lock(flow) { flow.Clear(); flowLost=0; }
             lock(gate)
             {

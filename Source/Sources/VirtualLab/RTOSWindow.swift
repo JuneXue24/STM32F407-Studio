@@ -7,6 +7,7 @@ struct RTOSWindow: View {
     @State private var inspection: RTOSInspection?
     @State private var showInspection = false
     @State private var sample: RTOSSnapshot?
+    @State private var sampleTimeline = false
     @State private var probeWindow = RTOSProbeWindow.standard
     @State private var previous: RTOSSnapshot?
     @State private var notice = ""
@@ -29,7 +30,11 @@ struct RTOSWindow: View {
     @State private var demo = false
     @State private var exportError: String?
 
-    private var usesProbe: Bool { sample?.current != nil && sample?.usesProbe(on: page) == true }
+    private var watchPage: Bool {
+        page == .timeline && !sampleTimeline && sample?.total == nil && sample?.current != nil
+    }
+
+    private var usesProbe: Bool { !watchPage && sample?.current != nil && sample?.usesProbe(on: page) == true }
 
     private var request: String {
         "\(model.firmware?.sha256 ?? "")/\(model.state.rawValue)/\(model.busy)/\(refresh)/\(page.rawValue)"
@@ -38,6 +43,16 @@ struct RTOSWindow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             controls
+            if model.watchingTasks || model.taskWatchError != nil {
+                HStack {
+                    if model.watchingTasks {
+                        Label("PendSV 追踪中 · 可能降低仿真速度", systemImage: "record.circle").foregroundStyle(.orange)
+                        Spacer()
+                        Button("停止追踪") { model.watchTasks(false) }.disabled(model.busy || model.isRunning)
+                    }
+                    if let error = model.taskWatchError { Text(error).foregroundStyle(.orange) }
+                }.font(.callout)
+            }
             Divider()
             if let sample {
                 if !notice.isEmpty {
@@ -53,7 +68,8 @@ struct RTOSWindow: View {
                              queueSelection: $queueSelection,
                              queueKey: { model.pulse(Board.keys[$0], milliseconds: 8) },
                              timeout: { model.advanceFirmware(milliseconds: 350) },
-                             probeWindow: $probeWindow,
+                             sampleTimeline: $sampleTimeline, watching: model.watchingTasks,
+                             beginWatch: { model.watchTasks(true) }, probeWindow: $probeWindow,
                              probeAction: { model.sampleRTOS(sample.table?.tasks ?? [], window: probeWindow) },
                              exportComparison: { save(sample, comparison: true) },
                              syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) },
@@ -82,6 +98,7 @@ struct RTOSWindow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(18).background { StudioBackdrop() }
         .task(id: model.firmware?.sha256) {
+            sampleTimeline = false
             probeWindow = .standard
             inspection = nil
             showInspection = false
@@ -122,6 +139,7 @@ struct RTOSWindow: View {
             }
             guard !model.busy, !model.isRunning else { return }
             do {
+                let includeWatch = page == .timeline
                 let includeStacks = page == .stacks
                 let includeRuntime = page == .runtime
                 let includeDiagnosis = page == .diagnosis
@@ -129,7 +147,7 @@ struct RTOSWindow: View {
                 let includeQueues = page == .queues
                 let next = try await model.worker.run(priority: .normal) { session in
                     try session?.rtosSnapshot(includeStacks: includeStacks, includeRuntime: includeRuntime,
-                                              includeQueues: includeQueues, includeSync: includeSync, includeDiagnosis: includeDiagnosis)
+                                              includeQueues: includeQueues, includeSync: includeSync, includeDiagnosis: includeDiagnosis, includeWatch: includeWatch)
                 }
                 guard !Task.isCancelled else { return }
                 if let next {
@@ -195,6 +213,7 @@ struct RTOSWindow: View {
     }
 
     private var exportTitle: String {
+        if watchPage { return "导出追踪…" }
         if usesProbe { return "导出采样…" }
         switch page {
         case .diagnosis: return "当前诊断 CSV…"
@@ -208,6 +227,7 @@ struct RTOSWindow: View {
     }
 
     private var canExport: Bool {
+        if watchPage { return sample?.watch?.changes.isEmpty == false }
         if usesProbe { return sample?.probe != nil }
         switch page {
         case .diagnosis: return sample?.diagnosis?.rows.isEmpty == false
@@ -245,6 +265,9 @@ struct RTOSWindow: View {
         case .runtime:
             csv = try? snapshot.runtime?.report(since: runtimeStart).csv()
             kind = "cpu"
+        case .timeline where watchPage:
+            csv = snapshot.watch?.csv()
+            kind = "pendsv"
         case .timeline: csv = snapshot.csv(); kind = "switches"
         }
         guard let csv else { return }
@@ -278,6 +301,9 @@ private struct RTOSOverview: View {
     @Binding var queueSelection: UInt32?
     let queueKey: (Int) -> Void
     let timeout: () -> Void
+    @Binding var sampleTimeline: Bool
+    let watching: Bool
+    let beginWatch: () -> Void
     @Binding var probeWindow: RTOSProbeWindow
     let probeAction: () -> Void
     let exportComparison: () -> Void
@@ -302,6 +328,7 @@ private struct RTOSOverview: View {
     }
 
     private var pageDescription: String {
+        if page == .timeline && sample.total == nil && !sampleTimeline { return "PendSV · 地址变化" }
         if sample.usesProbe(on: page) { return "按地址采样 · 估算" }
         switch page {
         case .tasks where sample.addresses != nil: return "地址模式 · 当前地址在前"
@@ -347,9 +374,21 @@ private struct RTOSOverview: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if sample.usesProbe(on: page), sample.current != nil {
-                RTOSProbeView(probe: sample.probe, previous: sample.previousProbe, timeline: page == .timeline,
-                              window: $probeWindow, sample: probeAction, exportComparison: exportComparison)
-                    .disabled(stale)
+                if page == .timeline {
+                    Picker("数据来源", selection: $sampleTimeline) {
+                        Text("切换追踪").tag(false)
+                        Text("定时采样").tag(true)
+                    }.pickerStyle(.segmented).frame(width: 260)
+                }
+                if page == .timeline && !sampleTimeline {
+                    if let error = sample.watchError { Text(error).foregroundStyle(.orange) }
+                    RTOSTaskWatchView(watch: sample.watch, tasks: sample.table?.tasks ?? [],
+                                      active: watching, begin: beginWatch).disabled(stale)
+                } else {
+                    RTOSProbeView(probe: sample.probe, previous: sample.previousProbe, timeline: page == .timeline,
+                                  window: $probeWindow, sample: probeAction, exportComparison: exportComparison)
+                        .disabled(stale)
+                }
             } else if page == .diagnosis {
                 if let report = sample.diagnosis, sample.current != nil {
                     RTOSHistoryView(history: sample.history, panel: $diagnosisPanel, start: $historyStart, end: $historyEnd)
@@ -383,7 +422,7 @@ private struct RTOSOverview: View {
                 } else if let addresses = sample.addresses {
                     ScrollView {
                         RTOSAddressView(report: addresses,reason: sample.tableError,
-                                        window: $probeWindow, sample: probeAction,timeline: { page = .timeline })
+                                        window: $probeWindow, sample: probeAction,timeline: { sampleTimeline = addresses.sampleCount > 0; page = .timeline })
                             .disabled(stale)
                     }
                 } else {

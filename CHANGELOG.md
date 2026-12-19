@@ -6,7 +6,8 @@
 
 ## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
 
-- [Build 60](使用说明.md#rtos-windows)　普通固件支持四档采样。长时档错开采样时刻，CPU 与时间轴可对照最近两次同档结果，支持独立 CSV。
+- [Build 61](使用说明.md#rtos-watch)　监听普通 FreeRTOS 固件在 PendSV 内写入的任务地址，支持同 Tick 多次切换、时间轴与独立 CSV，保留四档采样。
+- [Build 60](https://github.com/JuneXue24/STM32F407-Studio/commit/d5bec630890a8c89288656ff5e93cb0f6f77d7e0)　普通固件支持四档采样。长时档错开采样时刻，CPU 与时间轴可对照最近两次同档结果，支持独立 CSV。
 - [Build 59](https://github.com/JuneXue24/STM32F407-Studio/commit/ec73551673753d559d76646a050d7f4dfd9eac88)　修复标准库初始化顺序、CHSEL 与 PL 读回及 USART 半字访问。区分未配置的收发方向和仿真模型限制。
 - [Build 58](https://github.com/JuneXue24/STM32F407-Studio/commit/02a01b7011686be52fc8856fc6b580b727b7207a)　普通固件缺少任务目录时显示当前任务地址，支持手动采样、查看时间轴和导出地址汇总。
   - [地址导出兼容性](https://github.com/JuneXue24/STM32F407-Studio/commit/7b80624d92c5538d9422cf11d4a613fb6a3f5795)　拆分可选字段的字符串转换，保持九列 CSV 格式。

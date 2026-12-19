@@ -69,6 +69,8 @@ final class LabModel: ObservableObject {
     var debugWindowVisible = false
     var eepromWindowVisible = false
     var norWindowVisible = false
+    @Published private(set) var watchingTasks = false
+    @Published private(set) var taskWatchError: String?
     @Published var rtosSessionID = UUID()
     var rtosWindowVisible = false
     @Published var rtosFocus = 0
@@ -455,6 +457,25 @@ final class LabModel: ObservableObject {
         }
     }
 
+    // A failed optional recorder must not terminate an otherwise usable session.
+    func watchTasks(_ enable: Bool) {
+        guard available, !busy, !isRunning else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await worker.run { session in
+                    guard let session else { throw LabFailure("没有有效的仿真会话。") }
+                    try session.recordTaskWatch(enable)
+                }
+                watchingTasks = enable
+                taskWatchError = nil
+            } catch {
+                taskWatchError = error.localizedDescription
+            }
+        }
+    }
+
     func sampleRTOS(_ tasks: [RTOSTask], window: RTOSProbeWindow) {
         guard !isRunning else { return }
         perform { session in
@@ -559,6 +580,8 @@ final class LabModel: ObservableObject {
     }
 
     func clearSnapshots() {
+        watchingTasks = false
+        taskWatchError = nil
         rtosSessionID = UUID()
         instruments.clear()
         snapshot = nil

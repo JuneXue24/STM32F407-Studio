@@ -10,7 +10,9 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 
 **[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
-> **v0.11.0 开发预览 · Build 60**　[普通 FreeRTOS 固件采样对照](使用说明.md#rtos-windows)，可选 4 ms、20 ms、200 ms 和 2 s，按任务地址比较两次样本占比并导出 CSV。
+> **v0.11.0 开发预览 · Build 61**　[普通固件任务切换追踪](使用说明.md#rtos-watch)。从「切换时间轴」开启，记录 PendSV 中的任务指针变化，保留最近 128 条并可导出 CSV。
+>
+> [普通 FreeRTOS 固件采样对照](使用说明.md#rtos-windows)，可选 4 ms、20 ms、200 ms 和 2 s，按任务地址比较两次样本占比并导出 CSV。
 >
 > [修复 Keil 标准库串口 DMA 发送](使用说明.md#spl-dma)，保留通道、优先级和 16 位 USART 访问。
 >

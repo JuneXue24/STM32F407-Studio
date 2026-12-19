@@ -55,6 +55,8 @@ public final class LabSession {
     private let rtosImage: Firmware
     var lastRTOSScan: RTOSScanResult?
     var diagnosisHistory = RTOSHistory()
+    var hasTaskWatch = false
+    lazy var switchRoutine = DebugWatch.functionRange("vTaskSwitchContext", in: rtosImage)
     var previousRTOSProbe: RTOSProbe?
     var rtosProbe: RTOSProbe?
     lazy var rtosDebug = Result { try RTOSDebugInfo(self.rtosImage) }

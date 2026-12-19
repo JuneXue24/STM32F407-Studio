@@ -87,6 +87,8 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var syncError: String?
     public fileprivate(set) var automatic = false
     public fileprivate(set) var pointers: [RTOSStackPointer] = []
+    public fileprivate(set) var watch: RTOSTaskWatch?
+    public fileprivate(set) var watchError: String?
     public fileprivate(set) var probe: RTOSProbe?
     public fileprivate(set) var previousProbe: RTOSProbe?
     public var comparison: RTOSProbeComparison? {
@@ -186,7 +188,7 @@ public struct RTOSSnapshot: Sendable {
 public extension LabSession {
     func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false,
                       includeQueues: Bool = false, includeSync: Bool = false,
-                      includeDiagnosis: Bool = false) throws -> RTOSSnapshot {
+                      includeDiagnosis: Bool = false, includeWatch: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -207,6 +209,10 @@ public extension LabSession {
             trace = header + (try read(4, length * RTOSSymbols.recordWords))
         }
         var result = try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
+        if includeWatch && hasTaskWatch {
+            do { result.watch = try taskWatchSnapshot() }
+            catch { result.watchError = error.localizedDescription }
+        }
         result.probe = rtosProbe
         result.previousProbe = previousRTOSProbe
         result.automatic = map.directory == nil

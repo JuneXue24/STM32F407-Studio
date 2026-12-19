@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 60 · 开发预览
+# STM32F407 Studio 0.11.0 Build 61 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -229,3 +229,11 @@ swift run -c release stm32-lab-check /Applications/Renode.app "$KEIL_AXF" --spl-
 [RTOSSampling.swift](Sources/LabCore/RTOSSampling.swift) 统一生成 80 个相对偏移。4 ms、20 ms 取各段末端。200 ms、2 s 按与 80 互质的步长 29 遍历段内相位，最后一点准确落在所选时长。LabSession 以相邻偏移差调用 advanceUS，采样完整后才替换本会话的两份结果。原始采样 CSV 保留三列。对照 CSV 的 bin_us 是每段宽度，delta_pp 是同一地址的样本占比变化，单位为百分点。
 
 在 Source 下运行 swift test -c release --filter RTOSTests，再用 stm32-lab-check /Applications/Renode.app Firmware/PlainRTOS/plain.axf --plain-rtos 检查四档偏移、实际 Tick、两个周期任务与空闲任务、前后对照和新会话隔离。
+
+## Build 61 · PendSV 写入追踪
+
+[XYDTrace](Sources/LabCore/Resources/XYDTrace.cs) 按需监听一个经 ELF 校验的 RAM 字。仅接收 VECTACTIVE 为 14、两端 TCB 均为对齐 SRAM 或 CCM 地址的变化。暂停安装或移除自己的回调，不读取串口和其他有副作用的外设。TS1 环形记录最多 128 条。可选的 xTickCount 缺失时用 -1 编码。时间为 Renode 虚拟纳秒。
+
+[RTOSTaskWatch](Sources/LabCore/RTOSTaskWatch.swift) 单独解码、校验、导出，不向 StudioTrace 或样本列表追加数据。仅当 PC 落在唯一、非空、范围有效的 vTaskSwitchContext 函数符号内时才标注。详见[操作步骤](../使用说明.md#rtos-watch)。
+
+在 Source 下运行 swift test -c release --filter RTOSTests。用 stm32-lab-check /Applications/Renode.app Firmware/PlainRTOS/plain.axf --plain-rtos 核对 PendSV 中断时间范围、重新开始、无调试类型与采样隔离。再用 Firmware/sync-demo.elf --sync-rtos 验证同 Tick 多次切换。

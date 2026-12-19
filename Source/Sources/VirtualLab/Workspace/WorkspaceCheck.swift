@@ -173,6 +173,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(ImageRenderer(content: addressView.frame(width: 805,height: 420)).cgImage != nil,
               sampled ? "FreeRTOS 采样地址列表" : "FreeRTOS 当前地址快照")
     }
+    let watchView = RTOSTaskWatchView(watch: .renderingFixture, tasks: [], active: true, begin: {})
+    check(ImageRenderer(content: watchView.frame(width: 805, height: 365)).cgImage != nil,
+          "FreeRTOS PendSV 追踪与同 Tick 切换")
     for timeline in [true, false] {
         let probeView = RTOSProbeView(probe: .renderingFixture, previous: timeline ? .renderingFixture : nil, timeline: timeline, window: .constant(.long), sample: {}, exportComparison: {})
         check(ImageRenderer(content: probeView.frame(width: 815, height: 470)).cgImage != nil,

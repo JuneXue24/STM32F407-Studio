@@ -297,6 +297,8 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
         start = try lab.readRAMWord(lab.symbol("xTickCount"))
     }
 
+    try checkTaskWatch(lab, tasks: table.tasks)
+
     // Hide only the debug section name in a temporary copy. Keep the executable
     // segments and kernel symbols identical to the three-task AXF above.
     var data = try Data(contentsOf: firmware.url)
@@ -321,6 +323,47 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               Set(report.rows.map(\.id)) == Set(table.tasks.map(\.id)) &&
               report.rows.first?.id == sampled.current && report.sampleTick == sampled.tick &&
               report.csv().contains("20000"), "无类型信息的 AXF 实采 80 点，三个地址与完整任务表一致")
+    try plain.recordTaskWatch(true)
+    try plain.advance(milliseconds: 25)
+    try plain.recordTaskWatch(false)
+    let tracked = try plain.rtosSnapshot(includeWatch: true)
+    try check(tracked.watch?.changes.isEmpty == false && tracked.events.isEmpty && tracked.table == nil &&
+              tracked.probe?.csv() == sampled.probe?.csv(),
+              "缺少调试类型时仍可按地址追踪，独立保留上次采样")
+}
+
+private func checkTaskWatch(_ lab: LabSession, tasks: [RTOSTask]) throws {
+    let before = try lab.rtosSnapshot()
+    try lab.recordIRQ(true)
+    try lab.recordTaskWatch(true)
+    let empty = try lab.taskWatchSnapshot()
+    try check(empty.recording && empty.changes.isEmpty && empty.start == empty.end,
+              "PendSV 启动不推进仿真，不补造初始事件")
+    try lab.advance(milliseconds: 25)
+    let live = try lab.taskWatchSnapshot()
+    let ids = Set(tasks.map(\.id))
+    try check(live.changes.count >= 8 && live.changes.first?.from == before.current &&
+              Set(live.changes.map(\.to)) == ids && live.changes.allSatisfy { $0.inSwitchRoutine && $0.tick != nil },
+              "普通 AXF 追踪三个任务，写入 PC 在 vTaskSwitchContext 内")
+    let irq = try lab.irqTimeline()
+    let spans = irq.events.filter { $0.vector == 14 && $0.duration != nil }
+    try check(live.changes.allSatisfy { event in
+        spans.contains { event.time >= $0.time && event.time <= $0.time + ($0.duration ?? 0) }
+    }, "逐条核对任务地址写入均落在独立 PendSV 中断记录内")
+    try lab.recordTaskWatch(false)
+    let frozen = try lab.taskWatchSnapshot()
+    try lab.advance(milliseconds: 5)
+    let later = try lab.taskWatchSnapshot()
+    try check(!later.recording && frozen.end == later.end && live.csv() == later.csv() &&
+              later.csv().contains("PendSV,vTaskSwitchContext"), "停止追踪后事件和时间边界冻结，CSV 记录来源")
+    try check(try lab.irqTimeline().events.count > irq.events.count, "停止任务追踪不影响中断记录")
+    try lab.recordIRQ(false)
+    try lab.recordTaskWatch(true)
+    let restarted = try lab.taskWatchSnapshot()
+    try check(restarted.changes.isEmpty && restarted.lost == 0, "重新追踪清空旧事件")
+    try lab.advance(milliseconds: 10)
+    try lab.recordTaskWatch(false)
+    try check(try lab.taskWatchSnapshot().changes.first?.id == 1, "重新追踪从第一条开始")
 }
 
 func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
@@ -350,7 +393,14 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let lock = try object(initial,"busLock"), gate = try object(initial,"startHigh")
     try check(lock.holder?.name == "Low" && lock.basePriority == 1 && !lock.inherited &&
               gate.kind == "二值信号量" && gate.waits.first?.task.name == "High", "Low 持锁，High 等待二值信号量")
+    try lab.recordTaskWatch(true)
     let competing = try object(sample(1),"busLock")
+    try lab.recordTaskWatch(false)
+    let watch = try lab.taskWatchSnapshot()
+    let adjacent = zip(watch.changes, watch.changes.dropFirst())
+    try check(adjacent.contains { first, second in
+        first.tick != nil && first.tick == second.tick && first.to == second.from && first.id < second.id
+    }, "同步实验同一 Tick 内的地址切换逐条保留")
     try check(competing.inherited && competing.holder?.priority == 4 &&
               competing.waits.first?.task.name == "High", "K1 争锁，Low 从 1 继承到 4")
     let partial = try object(sample(3),"inputs")

@@ -19,12 +19,44 @@ public struct DebugWatch: Hashable, Sendable {
 
     // A named opt-in allows kernel-private objects without exposing them as editable watches.
     static func ramObjects(_ firmware: Firmware, sizes: [String:Int]?) -> [DebugWatch] {
+        var watches = Set<DebugWatch>()
+        scan(firmware, accepts: { info, width in
+            (info == 0x11 || info == 0x21 || (sizes != nil && info == 0x01)) &&
+                (width == 4 || sizes?.values.contains(width) == true)
+        }) { name, address, width in
+            if let sizes, sizes[name] != width { return true }
+            guard valid(address), [Board.sram, Board.ccm].contains(where: {
+                $0.contains(address) && UInt64(address) + UInt64(width) <= UInt64($0.upperBound)
+            }) else { return true }
+            watches.insert(DebugWatch(name: name, address: address))
+            return watches.count < 4096
+        }
+        return watches.sorted { ($0.name, $0.address) < ($1.name, $1.address) }
+    }
+
+    // A task write is attributed to a function only inside a unique, sized
+    // STT_FUNC. A missing or ambiguous function never disables address tracing.
+    static func functionRange(_ target: String, in firmware: Firmware) -> Range<UInt32>? {
+        var result: Range<UInt32>?
+        scan(firmware, accepts: { $0 & 15 == 2 && $1 > 0 }) { name, address, width in
+            guard name == target else { return true }
+            let begin = address & ~UInt32(1)
+            guard result == nil, [Board.flash, Board.sram].contains(where: {
+                $0.contains(begin) && UInt64(begin) + UInt64(width) <= UInt64($0.upperBound)
+            }) else { result = nil; return false }
+            result = begin..<(begin + UInt32(width))
+            return true
+        }
+        return result
+    }
+
+    private static func scan(_ firmware: Firmware, accepts: (UInt8, Int) -> Bool,
+                             visit: (String, UInt32, Int) -> Bool) {
         let data = Array(firmware.data)
         func half(_ i: Int) -> Int { Int(data[i]) | Int(data[i+1]) << 8 }
         func word(_ i: Int) -> Int { half(i) | half(i+2) << 16 }
         let start = word(32), size = half(46), count = half(48)
-        guard firmware.hasSymbols else { return [] }
-        var watches = Set<DebugWatch>()
+        guard firmware.hasSymbols else { return }
         for index in 0..<count {
             let section = start + index * size
             guard word(section+4) == 2 else { continue }
@@ -37,23 +69,15 @@ public struct DebugWatch: Hashable, Sendable {
             for sym in stride(from: offset, to: offset + length - 15, by: entry) {
                 let info = data[sym+12]
                 let width = word(sym+8)
-                guard info == 0x11 || info == 0x21 || (sizes != nil && info == 0x01),
-                      half(sym+14) != 0, half(sym+14) < count,
-                      width == 4 || (sizes?.values.contains(width) == true) else { continue }
+                guard accepts(info, width), half(sym+14) != 0, half(sym+14) < count else { continue }
                 let address = UInt32(word(sym+4)), begin = strings + word(sym)
-                guard valid(address), begin < end,
+                guard begin < end,
                       let nul = data[begin..<min(end,begin+256)].firstIndex(of: 0), nul > begin,
                       let name = String(bytes: data[begin..<nul], encoding: .utf8) else { continue }
-                if let sizes, sizes[name] != width { continue }
-                guard [Board.sram, Board.ccm].contains(where: {
-                    $0.contains(address) && UInt64(address) + UInt64(width) <= UInt64($0.upperBound)
-                }) else { continue }
-                watches.insert(DebugWatch(name: name, address: address))
-                if watches.count >= 4096 { break }
+                if !visit(name, address, width) { return }
             }
             break
         }
-        return watches.sorted { ($0.name, $0.address) < ($1.name, $1.address) }
     }
 }
 
