@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "5:1 电压分压检测模块 (24V/12V)",
+      "kind": "voltageDivider",
+      "pin": "PA1",
+      "enabled": true,
+      "notes": "标准 30 kΩ / 7.5 kΩ (5:1) 电阻分压网络，输出接 PA1 (ADC1_IN1)，线性量程 0–16.5 V；支持在线切换 2:1 / 5:1 / 10:1 / 16:1 预设或自定义阻值",
+      "voltageDivider": {
+        "outputPin": "PA1",
+        "r1Ohm": 30000,
+        "r2Ohm": 7500,
+        "inputVoltageMV": 12000,
+        "vrefMV": 3300
+      }
+    }
+  ]
+}

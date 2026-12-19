@@ -48,6 +48,9 @@ extension ModuleSpec {
             let cfg = mpu6050 ?? MPU6050Configuration()
             if cfg.intPin.isEmpty { names = ["PB10", "PB11"]; signals = ["SCL", "SDA"] }
             else { names = ["PB10", "PB11", cfg.intPin]; signals = ["SCL", "SDA", "INT"] }
+        case .voltageDivider:
+            let cfg = voltageDivider ?? VoltageDividerConfiguration()
+            names = [cfg.outputPin]; signals = ["VOUT"]
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -61,7 +64,7 @@ extension ModuleSpec {
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
             case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
             case .tmp102, .adxl345, .mpu6050: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
-            case .ina180: role = .analogInput
+            case .ina180, .voltageDivider: role = .analogInput
             case .rgb, .servo: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput
             case .mq2, .photoresistor: role = signal == "AO" ? .analogInput : .externalInputDriver

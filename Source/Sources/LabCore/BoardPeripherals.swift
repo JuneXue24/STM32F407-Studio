@@ -30,6 +30,7 @@ public struct BoardOptions: Sendable {
     public var ina219Sensors: [INA219Attachment] = []
     public var adxl345Sensors: [ADXL345Attachment] = []
     public var mpu6050Sensors: [MPU6050Attachment] = []
+    public var voltageDividers: [VoltageDividerAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -484,7 +485,7 @@ public extension LabSession {
         try command("sysbus.\(node.device) Reset")
     }
     internal func mountSensors() throws {
-        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty || !settings.mpu6050Sensors.isEmpty else { return }
+        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty || !settings.mpu6050Sensors.isEmpty || !settings.voltageDividers.isEmpty else { return }
         var definitions = [String]()
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
@@ -565,6 +566,24 @@ public extension LabSession {
             if let intPin = Pin(cfg.intPin) {
                 definitions.append("    Int -> gpioPort\(intPin.port)@\(intPin.number)")
             }
+        }
+        for divider in settings.voltageDividers {
+            let cfg = try divider.config.checked()
+            guard let pin = Pin(cfg.outputPin), let channel = LessonConfiguration.adc1Channel(for: pin) else {
+                throw LabFailure("电压分压模块的 VOUT 引脚无法映射到 ADC1。")
+            }
+            let tracePin = Int((pin.gpioBase - 0x40020000) / 0x400) * 16 + pin.number
+            definitions += [
+                "\(divider.device): Lab.XYDVoltageDivider @ sysbus",
+                "    adc: adc1",
+                "    trace: trace",
+                "    channel: \(channel)",
+                "    tracePin: \(tracePin)",
+                "    r1Ohm: \(cfg.r1Ohm)",
+                "    r2Ohm: \(cfg.r2Ohm)",
+                "    inputVoltageMV: \(cfg.inputVoltageMV)",
+                "    vrefMV: \(cfg.vrefMV)"
+            ]
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @sensors.repl")
@@ -771,6 +790,37 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
         }
         try command("sysbus.i2c2.\(sensor.device) Reset")
+    }
+    func voltageDividerSnapshot(_ id: UUID) throws -> VoltageDividerSnapshot {
+        guard let divider = settings.voltageDividers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电压分压模块。")
+        }
+        let raw = try tagged("sysbus.\(divider.device) Snapshot", "VDIV_")
+        return try VoltageDividerSnapshot.parse(raw)
+    }
+    func voltageDividerSetInputVoltage(_ id: UUID, millivolts: Int) throws {
+        guard let divider = settings.voltageDividers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电压分压模块。")
+        }
+        guard (0...100_000).contains(millivolts) else {
+            throw LabFailure("被测输入电压须在 0–100,000 mV 之间。")
+        }
+        try command("sysbus.\(divider.device) SetInputVoltageMV \(millivolts)")
+    }
+    func voltageDividerSetResistors(_ id: UUID, r1Ohm: Int, r2Ohm: Int) throws {
+        guard let divider = settings.voltageDividers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电压分压模块。")
+        }
+        guard (100...10_000_000).contains(r1Ohm), (100...10_000_000).contains(r2Ohm) else {
+            throw LabFailure("分压电阻 R1、R2 均须在 100 Ω–10 MΩ 之间。")
+        }
+        try command("sysbus.\(divider.device) SetResistorsOhm \(r1Ohm) \(r2Ohm)")
+    }
+    func voltageDividerReset(_ id: UUID) throws {
+        guard let divider = settings.voltageDividers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电压分压模块。")
+        }
+        try command("sysbus.\(divider.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

@@ -27,7 +27,7 @@ struct TemplateBrowser:View {
     @StudioState private var category=0
     static func group(_ kind: ModuleKind) -> Int {
         switch kind {
-        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050: return 1
+        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
         case .rgb, .servo: return 3
         default: return 4
@@ -59,6 +59,7 @@ struct TemplateBrowser:View {
         case .ina219:return "I²C2 双向电流 · 总线电压与功率监控 (0x40–0x4F)"
         case .adxl345:return "I²C2 三轴加速度计 · 32 槽 FIFO 与振动模拟 (0x53/0x1D)"
         case .mpu6050:return "I²C2 六轴 IMU · 姿态角变化、陀螺仪与运动中断 (0x68/0x69)"
+        case .voltageDivider:return "电阻分压网络 · 可调 R1/R2 参数与 ADC1 模拟电压输出"
         }
     }
     var body:some View{

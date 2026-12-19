@@ -249,3 +249,40 @@ func checkMPU6050(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.pitchDeg == 0 && resetSnap.rollDeg == 0 && resetSnap.azMG == 1000 && resetSnap.interruptCount == 0,
               "MPU6050 复位后恢复初始水平姿态与中断计数器清零")
 }
+
+/// 电压分压模块端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 ADC1 (PA1 / ADC1_IN1) 的 XYDVoltageDivider：5:1 分压、过压钳位、在线切换 10:1 电阻与复位。
+func checkVoltageDivider(install: RenodeInstallation, firmware: Firmware) throws {
+    let dividerId = UUID()
+    let config = VoltageDividerConfiguration(outputPin: "PA1", r1Ohm: 30_000, r2Ohm: 7_500, inputVoltageMV: 12_000, vrefMV: 3300)
+    var options = BoardOptions()
+    options.voltageDividers = [VoltageDividerAttachment(id: dividerId, config: config)]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.advance(milliseconds: 10)
+
+    // 12,000 mV * 7500 / 37500 = 2400 mV -> ADC1 = round(2400 * 4095 / 3300) = 2978; I_div = 320 uA; R_th = 6000 Ohm
+    let initial = try session.voltageDividerSnapshot(dividerId)
+    try check(initial.outputMV == 2400 && initial.adcRaw == 2978 && initial.dividerCurrentUA == 320 && initial.theveninOhm == 6000 && !initial.overVoltage,
+              "5:1 分压 (30k/7.5k) 在 12.00 V 时输出 2400 mV，ADC1=2978，支路电流 320 µA，等效阻抗 6.0 kΩ")
+
+    // 输入升压至 24.00 V：理想输出 4800 mV -> 过压钳位至 3300 mV / ADC1 = 4095
+    try session.voltageDividerSetInputVoltage(dividerId, millivolts: 24_000)
+    try session.advance(milliseconds: 2)
+    let ovSnap = try session.voltageDividerSnapshot(dividerId)
+    try check(ovSnap.overVoltage && ovSnap.outputMV == 3300 && ovSnap.adcRaw == 4095,
+              "5:1 分压输入 24.00 V 触发过压钳位，输出限幅 3300 mV (ADC1 = 4095)")
+
+    // 在线切换为 10:1 (90k / 10k)：24.00 V -> 2400 mV，退出过压钳位
+    try session.voltageDividerSetResistors(dividerId, r1Ohm: 90_000, r2Ohm: 10_000)
+    try session.advance(milliseconds: 2)
+    let ratio10Snap = try session.voltageDividerSnapshot(dividerId)
+    try check(!ratio10Snap.overVoltage && ratio10Snap.outputMV == 2400 && ratio10Snap.adcRaw == 2978 && ratio10Snap.theveninOhm == 9000,
+              "在线切换为 10:1 (90k/10k) 后退出过压，24.00 V 输出 2400 mV，R_th = 9.0 kΩ")
+
+    try session.voltageDividerReset(dividerId)
+    try session.advance(milliseconds: 2)
+    let resetSnap = try session.voltageDividerSnapshot(dividerId)
+    try check(resetSnap.inputVoltageMV == 12_000 && resetSnap.r1Ohm == 30_000 && resetSnap.r2Ohm == 7_500 && resetSnap.updates == 0,
+              "电压分压模块复位后恢复初始 12.00 V 与 30k/7.5k 电阻配置")
+}

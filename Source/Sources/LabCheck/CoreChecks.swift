@@ -195,6 +195,27 @@ func checkCore(fixture: URL) throws {
               && mpuSnap.dataReady && mpuSnap.intHigh && mpuSnap.temperatureText == "25.5 °C",
               "MPU6050 六轴数据、姿态角、温度与运动中断快照解析")
 
+    try check(VoltageDividerModel.outputMV(inputVoltageMV: 12_000, r1Ohm: 30_000, r2Ohm: 7_500) == 2400
+              && VoltageDividerModel.adcRaw12Bit(outputMV: 2400) == 2978
+              && VoltageDividerModel.dividerCurrentUA(inputVoltageMV: 12_000, r1Ohm: 30_000, r2Ohm: 7_500) == 320
+              && VoltageDividerModel.theveninImpedanceOhm(r1Ohm: 30_000, r2Ohm: 7_500) == 6000
+              && VoltageDividerModel.isOverVoltage(inputVoltageMV: 24_000, r1Ohm: 30_000, r2Ohm: 7_500),
+              "电压分压模块分压比、12 位 ADC 换算、支路电流、等效阻抗与过压判据")
+    try check((try? VoltageDividerConfiguration(outputPin: "PD4").checked()) == nil
+              && (try? VoltageDividerConfiguration(r1Ohm: 50).checked()) == nil,
+              "拒绝将电压分压模块接至非 ADC1 引脚或非法阻值 (<100 Ω)")
+    var vdivBadPin = ModuleSpec.template(.voltageDivider); vdivBadPin.voltageDivider?.outputPin = "PA5"
+    try check((try? WiringValidator.validate([vdivBadPin])) == nil,
+              "拒绝将电压分压模块连接至板载存储/显示占用的模拟引脚 (PA5)")
+    let vdivMod = ModuleSpec.template(.voltageDivider)
+    let ina180Coexist = ModuleSpec.template(.ina180)
+    try check((try? WiringValidator.validate([vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 6,
+              "允许电压分压模块 (PA1)、INA180 (PA4) 与四颗 I²C2 传感器全套零冲突共存")
+    let vdivSnap = try VoltageDividerSnapshot.parse("24000 90000 10000 3300 2400 2978 240 9000 0 3")
+    try check(vdivSnap.inputVoltageMV == 24_000 && vdivSnap.outputMV == 2400 && vdivSnap.adcRaw == 2978
+              && vdivSnap.dividerCurrentUA == 240 && vdivSnap.theveninOhm == 9000 && !vdivSnap.overVoltage && vdivSnap.updates == 3,
+              "电压分压模块输入电压、输出电压、ADC 原始值与等效阻抗快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

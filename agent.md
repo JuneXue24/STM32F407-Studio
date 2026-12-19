@@ -398,3 +398,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `MPU6050Configuration.swift`（`MPU6050AccelRange`、`MPU6050GyroRange`、`MPU6050Codec`、`MPU6050Configuration`、`MPU6050Attachment`、`MPU6050Snapshot`）、`ModuleKind.mpu6050` 与 `ModuleSpec.mpu6050`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 支持 MPU6050 与 TMP102、INA219、ADXL345 四传感器共享 `PB10`/`PB11` I²C2 总线，并拦截重复地址与 `INT` 引脚冲突。
 - **界面、模板与回归**：新增 `MPU6050Card.swift`（Pitch/Roll/Yaw 滑块与姿态预设、Z 轴角速度调节、运动冲击中断触发与清除锁存、温度与中断徽章）、`Modules/mpu6050-imu.json`、`MPU6050Tests.swift` 与 `stm32-lab-check --mpu6050`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 69 项通过（含 5 项新增 MPU6050 姿态重力投影与六轴/温度编解码、非法地址与俯仰角拦截、I²C2 四传感器共存与同地址冲突拦截、快照解析）与 `Modules/mpu6050-imu.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--mpu6050` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.14.5 Build 73 · 电压分压模块（电阻参数、模拟电压输出）
+
+承接 `feature/v0.12.2-usb-rs485`，完成第二阶段「工业传感器」全部里程碑（`v0.14.0`–`v0.14.5`）：
+
+- **Renode 外设模型**：在 `XYDSensors.cs` 中新增 `XYDVoltageDivider : IPeripheral`，支持可配置上/下分压电阻 `R1`、`R2`（`100 Ω–10 MΩ`）、输入电压 `0–100 V` 与参考电压 `1.8–3.3 V`。参数变更或复位时实时计算分压输出、过压钳位状态、12 位 ADC 读数、支路电流（`µA`）及戴维南等效输出阻抗 `R_th`，直接调用 `adc.FeedSample` 驱动 STM32F407 `ADC1` 并调用 `trace.Analog` 同步虚拟示波器，只读快照不触碰 `ADC_DR`。
+- **核心模型与接线校验**：新增 `VoltageDividerConfiguration.swift`（`VoltageDividerPreset`、`VoltageDividerModel`、`VoltageDividerConfiguration`、`VoltageDividerAttachment`、`VoltageDividerSnapshot`）、`ModuleKind.voltageDivider` 与 `ModuleSpec.voltageDivider`（保持 `ModuleFile.version = 1` 兼容）。默认挂载 `PA1`（`ADC1_IN1`），`PinRegistry` 分配 `.analogInput` 角色，`WiringValidator` 校验 `ADC1` 通道与 `analogExclusions` 冲突，实现与 INA180（`PA4`）及全部四颗 I²C2 传感器零冲突共存。
+- **界面、模板与回归**：新增 `VoltageDividerCard.swift`（输入电压滑块与常用电压快捷按钮、过压钳位徽章、在线 2:1/5:1/10:1/16:1 预设与自定义 `R1/R2` 电阻调整）、`Modules/voltage-divider.json`、`VoltageDividerTests.swift` 与 `stm32-lab-check --voltage-divider`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 74 项通过（含 5 项新增电压分压模块换算/过压判据、非 ADC1 及板载模拟引脚拦截、六传感器全套零冲突共存及快照解析）与 `Modules/voltage-divider.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--voltage-divider` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

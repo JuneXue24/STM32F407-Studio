@@ -1169,4 +1169,102 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
     }
+
+    // Resistive Voltage Divider Module feeding STM32 ADC1 + XYDTrace analog scope.
+    // Computes V_out = clamp(V_in * R2 / (R1 + R2), 0, V_ref), 12-bit ADC sample, branch current (uA),
+    // and Thevenin equivalent output impedance (Ohm).
+    public sealed class XYDVoltageDivider : IPeripheral
+    {
+        public XYDVoltageDivider(STM32_ADC adc, XYDTrace trace, int channel, int tracePin,
+            int r1Ohm = 30000, int r2Ohm = 7500, int inputVoltageMV = 12000, int vrefMV = 3300)
+        {
+            this.adc = adc;
+            this.trace = trace;
+            this.channel = (uint)channel;
+            this.tracePin = tracePin;
+            this.initialR1Ohm = ClampResistor(r1Ohm);
+            this.initialR2Ohm = ClampResistor(r2Ohm);
+            this.initialInputMV = ClampInputMV(inputVoltageMV);
+            this.vrefMV = Math.Max(1800, Math.Min(3300, vrefMV));
+            Reset();
+        }
+
+        private readonly STM32_ADC adc;
+        private readonly XYDTrace trace;
+        private readonly uint channel;
+        private readonly int tracePin;
+        private readonly int initialR1Ohm;
+        private readonly int initialR2Ohm;
+        private readonly int initialInputMV;
+        private readonly int vrefMV;
+        private readonly object gate = new object();
+
+        private int r1Ohm;
+        private int r2Ohm;
+        private int inputMV;
+        private int outputMV;
+        private uint adcRaw;
+        private long currentUA;
+        private int theveninOhm;
+        private bool overVoltage;
+        private long updates;
+
+        private static int ClampResistor(int ohm) => Math.Max(100, Math.Min(10000000, ohm));
+        private static int ClampInputMV(int mv) => Math.Max(0, Math.Min(100000, mv));
+
+        private void ApplyLocked()
+        {
+            double total = (double)r1Ohm + (double)r2Ohm;
+            double idealMV = (double)inputMV * (double)r2Ohm / total;
+            overVoltage = idealMV >= vrefMV;
+            outputMV = (int)Math.Round(Math.Max(0.0, Math.Min(vrefMV, idealMV)), MidpointRounding.AwayFromZero);
+            adcRaw = (uint)Math.Max(0, Math.Min(4095, (int)Math.Round(outputMV * 4095.0 / vrefMV, MidpointRounding.AwayFromZero)));
+            currentUA = ((long)inputMV * 1000L) / ((long)r1Ohm + (long)r2Ohm);
+            theveninOhm = (int)Math.Round(((double)r1Ohm * (double)r2Ohm) / total, MidpointRounding.AwayFromZero);
+            adc.FeedSample(adcRaw, channel, -1);
+            trace.Analog(tracePin, outputMV);
+        }
+
+        public void SetInputVoltageMV(int mv)
+        {
+            lock(gate)
+            {
+                inputMV = ClampInputMV(mv);
+                updates++;
+                ApplyLocked();
+            }
+        }
+
+        public void SetResistorsOhm(int r1, int r2)
+        {
+            lock(gate)
+            {
+                r1Ohm = ClampResistor(r1);
+                r2Ohm = ClampResistor(r2);
+                updates++;
+                ApplyLocked();
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                return FormattableString.Invariant(
+                    $"VDIV_{inputMV} {r1Ohm} {r2Ohm} {vrefMV} {outputMV} {adcRaw} {currentUA} {theveninOhm} {(overVoltage ? 1 : 0)} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                r1Ohm = initialR1Ohm;
+                r2Ohm = initialR2Ohm;
+                inputMV = initialInputMV;
+                updates = 0;
+                ApplyLocked();
+            }
+        }
+    }
 }

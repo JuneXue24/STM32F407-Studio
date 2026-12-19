@@ -65,6 +65,13 @@ public enum WiringValidator {
                 let checked = try (m.mpu6050 ?? MPU6050Configuration()).checked()
                 m.mpu6050 = checked
                 m.address = checked.address
+            } else if m.kind == .voltageDivider {
+                let checked = try (m.voltageDivider ?? VoltageDividerConfiguration()).checked()
+                if m.enabled, analogExclusions.contains(checked.outputPin) {
+                    throw LabFailure("\(checked.outputPin) 已连接板载存储或显示电路。")
+                }
+                m.voltageDivider = checked
+                m.pin = checked.outputPin
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
