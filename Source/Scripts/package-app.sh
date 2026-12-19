@@ -37,7 +37,7 @@ install -m 644 Firmware/board-fixture.elf "$bundle/Contents/Resources/board-fixt
 install -m 644 Firmware/peripheral-demo.elf "$bundle/Contents/Resources/peripheral-demo.elf"
 install -m 644 Firmware/lesson-demo.elf "$bundle/Contents/Resources/lesson-demo.elf"
 install -m 644 Firmware/analog-demo.elf "$bundle/Contents/Resources/analog-demo.elf"
-for demo in rs485-demo modbus-rtu-demo can-demo; do
+for demo in mini103 rs485-demo modbus-rtu-demo can-demo; do
     install -m 644 "Firmware/$demo.elf" "$bundle/Contents/Resources/$demo.elf"
 done
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/flow-demo.elf" Firmware/flow-demo.S
@@ -97,7 +97,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>95</string>
+<key>CFBundleVersion</key><string>96</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>

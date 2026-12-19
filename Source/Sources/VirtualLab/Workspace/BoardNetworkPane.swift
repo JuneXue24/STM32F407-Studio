@@ -6,6 +6,8 @@ struct BoardNetworkPane: View {
     @ObservedObject var model: LabModel
     @StudioState private var profile = BoardProfile.xyd407
 
+    @StudioState private var duration = 25
+
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
@@ -35,12 +37,54 @@ struct BoardNetworkPane: View {
                         ForEach(BoardLink.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 }
+                if model.boardNetwork.nodes.isEmpty {
+                    Button("载入 F103 最小系统示例") { loadDemo() }
+                } else {
+                    HStack {
+                        Picker("时长", selection: $duration) {
+                            ForEach([25, 100, 500, 1000], id: \.self) { Text("\($0) ms").tag($0) }
+                        }
+                        Button("从复位运行") { runTrial() }.buttonStyle(.borderedProminent)
+                    }
+                }
                 Text("节点固件随工程保存。打开工程时不自动运行。").font(.caption).foregroundStyle(.secondary)
                 if !model.networkReport.isEmpty { Text(model.networkReport).font(.caption.monospaced()).textSelection(.enabled) }
             }.padding(6)
         } label: {
             Label("多开发板实验 · \(model.boardNetwork.nodes.count)/4", systemImage: "cpu")
         }.disabled(model.busy || model.available)
+    }
+
+    private func loadDemo() {
+        do {
+            guard let url = Bundle.main.url(forResource: "mini103", withExtension: "elf") else {
+                throw LabFailure("缺少 mini103.elf，请从 Firmware 目录添加。")
+            }
+            let board = try BoardNode(profile: .mini103, name: "F103", url: url)
+            model.boardNetwork = BoardNetwork(nodes: [board])
+            model.networkReport = ""
+        } catch { model.report(error) }
+    }
+
+    private func runTrial() {
+        guard let install = model.install else { model.report(LabFailure("请先选择 Renode。")); return }
+        let network = model.boardNetwork
+        let period = duration
+        model.busy = true
+        model.networkReport = "正在创建板卡并执行固件…"
+        Task {
+            defer { model.busy = false }
+            do {
+                let rows = try await model.worker.run { session in
+                    guard session == nil else { throw LabFailure("请先停止主工作台仿真。") }
+                    return try network.run(install: install, milliseconds: period)
+                }
+                model.networkReport = "\(period) ms · \(network.link.title)\n" + rows.map(\.description).joined(separator: "\n")
+            } catch {
+                model.networkReport = error.localizedDescription
+                model.report(error)
+            }
+        }
     }
 
     private func addNode() {

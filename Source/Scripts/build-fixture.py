@@ -8,9 +8,12 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 destination = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "Firmware" / "board-fixture.elf"
+cpu = sys.argv[3] if len(sys.argv)>3 else "cortex-m4"
+if cpu not in ("cortex-m3", "cortex-m4"):
+    raise ValueError("Expected cortex-m3 or cortex-m4")
 with tempfile.TemporaryDirectory(prefix="stm32-fixture-") as directory:
     intermediate = pathlib.Path(directory) / "fixture.o"
-    subprocess.run(["xcrun", "clang", "--target=arm-none-eabi", "-mcpu=cortex-m4", "-mthumb",
+    subprocess.run(["xcrun", "clang", "--target=arm-none-eabi", "-mcpu=" + cpu, "-mthumb",
                     "-c", str(pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else root / "Firmware" / "board-fixture.S"), "-o", str(intermediate)], check=True)
     obj = intermediate.read_bytes()
 
@@ -28,7 +31,7 @@ assert not any(s[1] in (4, 9) and s[5] for s in sections), "Fixture must have no
 payload = obj[text[4]:text[4] + text[5]]
 base = 0x08000000
 stack, entry = struct.unpack_from("<II", payload)
-assert stack == 0x20020000 and base <= (entry & ~1) < base + len(payload) and entry & 1
+assert stack == (0x20005000 if cpu == "cortex-m3" else 0x20020000) and base <= (entry & ~1) < base + len(payload) and entry & 1
 ident = b"\x7fELF\x01\x01\x01" + b"\x00" * 9
 header = struct.pack("<16sHHIIIIIHHHHHH", ident, 2, 40, 1, entry, 52, 0, 0x05000000, 52, 32, 1, 0, 0, 0)
 offset = 0x100

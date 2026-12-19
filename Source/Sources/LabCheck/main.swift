@@ -97,9 +97,19 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
+if args.count == 3, args[2] == "--mini103" {
+    do {
+        let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
+        let board = try BoardNode(profile: .mini103, name: "F103", url: URL(fileURLWithPath: args[1]))
+        let readings = try BoardNetwork(nodes: [board]).run(install: install, milliseconds: 25)
+        try check(readings.count == 1 && readings[0].marker == 0xF103C8, "Cortex-M3 从 Flash 启动并写入独立 SRAM")
+        try check(readings[0].led == true && readings[0].reply == 0, "PC13 低电平点亮，独立运行无串口回包")
+        exit(0)
+    } catch { fputs(error.localizedDescription + "\n", stderr); exit(1) }
+}
 let joint = args.count == 4 && args[2] == "--joint"
 guard joint || args.count == 2 || (args.count == 3 && ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--dc-motor","--motor-encoder","--dc-psu","--motor-bench","--w25q128","--ext-sram","--microsd","--usb-msc","--power-cut","--w5500","--eth-phy","--eth-switch","--net-assistant","--mqtt","--modbus-tcp","--i2s","--inmp441","--wm8978","--spectrum","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2])) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--joint <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--mini103 | --joint <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {

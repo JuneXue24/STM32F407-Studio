@@ -1,0 +1,24 @@
+// STM32F103C8T6 最小系统。启动时映射 Flash，SysTick 固定按 8 MHz HSI。
+flash: Memory.MappedMemory @ { sysbus 0x08000000; sysbus 0x0 }
+    size: 0x10000
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x5000
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 8000000
+    IRQ -> cpu@0
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m3"
+    nvic: nvic
+gpioPortA: GPIOPort.STM32F1GPIOPort @ sysbus <0x40010800, +0x400>
+gpioPortB: GPIOPort.STM32F1GPIOPort @ sysbus <0x40010C00, +0x400>
+gpioPortC: GPIOPort.STM32F1GPIOPort @ sysbus <0x40011000, +0x400>
+usart1: UART.STM32_UART @ sysbus <0x40013800, +0x100>
+    frequency: 8000000
+    -> nvic@37
+usart2: UART.STM32_UART @ sysbus <0x40004400, +0x100>
+    frequency: 8000000
+    -> nvic@38
+// 启动示例仅写入使能位，不模拟 PLL 锁定。
+rcc: Memory.ArrayMemory @ sysbus 0x40021000
+    size: 0x400
