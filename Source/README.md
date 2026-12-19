@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 59 · 开发预览
+# STM32F407 Studio 0.11.0 Build 60 · 开发预览
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -169,7 +169,7 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 
 [使用自己的 AXF 或 ELF](../使用说明.md#rtos-auto)。已有 Studio 目录优先。没有目录时，[RTOSDebugInfo](Sources/LabCore/RTOSDebugInfo.swift) 从 32 位 ELF 的符号和 DWARF 2–4 读取固定字段布局，[RTOSAutomatic](Sources/LabCore/RTOSAutomatic.swift) 验证就绪、延时和挂起链表的节点、归属、优先级及结束标记。仅在暂停时读 SRAM 和 CCM，不写固件。上限 16 个任务，按名称检查至多 64 个队列句柄候选，列出至多 4 个普通队列。自动识别不提供任务创建代次、栈高水位或历史事件。
 
-只有手动采样会推进 80 × 250 µs。没有 xIdleTaskHandle 或单元素 xIdleTaskHandles 时仅展示各地址样本比例。采样与真实事件分别导出。结构信息无法确认时保留基础快照，避免猜测偏移。
+手动采样默认推进 80 × 250 µs，其他三档见[采样对照](../使用说明.md#rtos-windows)。没有 xIdleTaskHandle 或单元素 xIdleTaskHandles 时仅展示各地址样本比例。采样与真实事件分别导出。结构信息无法确认时保留基础快照，避免猜测偏移。
 
 [回归固件源码](Firmware/PlainRTOS/main.c) 使用 FreeRTOS-Kernel V10.5.1，构建脚本和内核提交见[独立工作流](../.github/workflows/plain-rtos.yml)。在 Source 下执行 swift test -c release，并将 Firmware/PlainRTOS/plain.axf 与 --plain-rtos 传给 LabCheck，检查任务、队列消息 407、保存的 SP、只读刷新和离散采样。该固件由 GCC 生成，不能代表所有 Keil 编译器配置。
 
@@ -223,3 +223,9 @@ swift run -c release stm32-lab-check /Applications/Renode.app "$KEIL_AXF" --spl-
 ```
 
 将 KEIL_AXF 设为 12_STM32F407_DEMO_DMA 工程中 project/Objects/stm32f407.axf 的路径。[检查器](Sources/LabCheck/TransmitChecks.swift) 比较 2 ms 时的寄存器、DMA 预览、串口输出和时间轴。双串口测试另核对 USART2 的半字 CR3 读改写、SR/DR 清标志和单次 IDLE 帧。详见[使用说明](../使用说明.md#spl-dma)。
+
+## Build 60 · 普通固件采样对照
+
+[RTOSSampling.swift](Sources/LabCore/RTOSSampling.swift) 统一生成 80 个相对偏移。4 ms、20 ms 取各段末端。200 ms、2 s 按与 80 互质的步长 29 遍历段内相位，最后一点准确落在所选时长。LabSession 以相邻偏移差调用 advanceUS，采样完整后才替换本会话的两份结果。原始采样 CSV 保留三列。对照 CSV 的 bin_us 是每段宽度，delta_pp 是同一地址的样本占比变化，单位为百分点。
+
+在 Source 下运行 swift test -c release --filter RTOSTests，再用 stm32-lab-check /Applications/Renode.app Firmware/PlainRTOS/plain.axf --plain-rtos 检查四档偏移、实际 Tick、两个周期任务与空闲任务、前后对照和新会话隔离。

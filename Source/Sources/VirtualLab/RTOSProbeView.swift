@@ -1,10 +1,29 @@
 import LabCore
 import SwiftUI
 
+private struct RTOSProbeControls: View {
+    @Binding var window: RTOSProbeWindow
+    let sample: () -> Void
+
+    var body: some View {
+        Picker("采样时长", selection: $window) {
+            ForEach(RTOSProbeWindow.allCases, id: \.self) { choice in
+                Text(choice.title).tag(choice)
+            }
+        }.labelsHidden().frame(width: 100)
+        Button("采样 \(window.title)", action: sample)
+            .buttonStyle(.borderedProminent)
+            .help("推进仿真，\(window.cadence)当前任务，共 80 点")
+    }
+}
+
 struct RTOSProbeView: View {
     let probe: RTOSProbe?
+    let previous: RTOSProbe?
     let timeline: Bool
+    @Binding var window: RTOSProbeWindow
     let sample: () -> Void
+    let exportComparison: () -> Void
 
     private func color(_ index: Int) -> Color {
         let palette: [Color] = [.blue, .orange, .purple, .pink, .indigo, .cyan, .brown]
@@ -12,56 +31,92 @@ struct RTOSProbeView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label(timeline ? "当前任务采样时间轴" : "CPU 采样估算", systemImage: "waveform.path.ecg")
                     .font(.headline)
                 Spacer()
-                Button("采样 20 ms", action: sample).buttonStyle(.borderedProminent)
+                RTOSProbeControls(window: $window, sample: sample)
             }
-            Text("点击采样会推进仿真，每 250 µs 读取一次当前任务。短任务可能漏采，同一任务连续出现也可能发生过切换。")
+            Text("下次\(window.cadence)，共 80 点。点击采样才会推进仿真。可能漏掉短任务，请结合不同档位判断。")
                 .font(.callout).foregroundStyle(.secondary)
             if let probe {
-                let addresses = Array(Set(probe.samples)).sorted()
-                HStack {
-                    Text(probe.busy.map { String(format: "非空闲样本 %.1f%%", $0 * 100) }
-                         ?? "未识别空闲任务，仅显示样本占比").font(.headline)
-                    Spacer()
-                    Text("上次采样 · \(probe.samples.count) 点 · 结束 Tick \(probe.tick.map { String($0) } ?? "—")")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                if timeline {
-                    HStack(spacing: 1) {
-                        ForEach(probe.samples.indices, id: \.self) { i in
-                            let tcb = probe.samples[i]
-                            Rectangle().fill(color(addresses.firstIndex(of: tcb) ?? 0))
-                                .help("\((i+1)*250) µs · \(hex(tcb))")
-                        }
-                    }.frame(height: 34).clipShape(RoundedRectangle(cornerRadius: 6))
-                    HStack { Text("0 ms"); Spacer(); Text("10 ms"); Spacer(); Text("20 ms") }
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                ScrollView {
-                    VStack(spacing: 12) {
-                        ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
-                            let n = probe.samples.filter { $0 == address }.count
-                            HStack {
-                                Circle().fill(color(index)).frame(width: 10, height: 10)
-                                Text(probe.names[address] ?? (address == probe.idle ? "IDLE" : "任务"))
-                                    .frame(width: 110, alignment: .leading).lineLimit(1)
-                                Text(hex(address)).font(.body.monospaced()).textSelection(.enabled)
-                                ProgressView(value: Double(n), total: Double(probe.samples.count)).tint(color(index))
-                                Text("\(n) 点").frame(width: 60, alignment: .trailing)
-                                Text(String(format: "%.1f%%", Double(n)*100 / Double(probe.samples.count)))
-                                    .frame(width: 72, alignment: .trailing)
-                            }.monospacedDigit().padding(.horizontal, 10).padding(.vertical, 6)
-                        }
-                    }
-                }
+                results(probe)
             } else {
                 ContentUnavailableView("尚未采样", systemImage: "chart.bar",
-                    description: Text("点击「采样 20 ms」可查看接下来 20 ms 的任务分布。"))
+                    description: Text("选择时长并点击采样。连续两次使用相同时长可对照各地址的样本占比。"))
             }
+        }
+    }
+
+    private func results(_ data: RTOSProbe) -> some View {
+        let comparison = RTOSProbeComparison(previous, data)
+        let addresses = comparison?.rows.map(\.id) ?? Array(Set(data.samples)).sorted()
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(data.busy.map { String(format: "非空闲样本 %.1f%%", $0 * 100) }
+                     ?? "未识别空闲任务，仅显示样本占比").font(.headline)
+                Spacer()
+                Text("最近 \(data.window.title) · \(data.window.cadence) · 结束 Tick \(data.tick.map { String($0) } ?? "—")")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if timeline { chart(data, addresses) }
+            if let comparison {
+                HStack {
+                    Text("对照前次采样（结束 Tick \(comparison.previous.tick.map { String($0) } ?? "—")）· 按地址比较，任务删除后地址可能复用")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("导出对照…", action: exportComparison)
+                }
+            } else {
+                Text(previous == nil ? "再用相同时长采样一次，可对照样本占比。" : "两次采样时长不同，仅展示最近一次。")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
+                        let row = comparison?.rows.first { $0.id == address }
+                        taskRow(data, address, row, color(index))
+                    }
+                }
+            }
+        }
+    }
+
+    private func taskRow(_ data: RTOSProbe, _ address: UInt32, _ row: RTOSProbeComparison.Row?, _ tint: Color) -> some View {
+        let count = data.samples.filter { $0 == address }.count
+        let fraction = Double(count) / Double(data.samples.count)
+        let label = data.names[address] ?? (address == data.idle ? "IDLE" : "任务")
+        return HStack {
+            Circle().fill(tint).frame(width: 10, height: 10)
+            Text(label).frame(width: 100, alignment: .leading).lineLimit(1)
+            Text(hex(address)).font(.body.monospaced()).textSelection(.enabled)
+            ProgressView(value: fraction).tint(tint)
+            if let row {
+                Text("\(row.before) → \(row.after) 点").frame(width: 94, alignment: .trailing)
+            } else {
+                Text("\(count) 点")
+            }
+            Text(String(format: "%.2f%%", fraction * 100)).frame(width: 78, alignment: .trailing)
+            if let row {
+                Text(row.changedName ? "名称已变" : String(format: "%+.2f 个百分点", row.difference))
+                    .foregroundStyle(row.changedName ? Color.orange : Color.secondary)
+                    .frame(width: 142, alignment: .trailing)
+            }
+        }.monospacedDigit().padding(.horizontal, 8).padding(.vertical, 6)
+    }
+
+    private func chart(_ data: RTOSProbe, _ addresses: [UInt32]) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 1) {
+                ForEach(data.samples.indices, id: \.self) { i in
+                    let tcb = data.samples[i]
+                    Rectangle().fill(color(addresses.firstIndex(of: tcb) ?? 0))
+                        .help("\(data.window.offsetUS(at: i)) µs · \(data.names[tcb] ?? "任务") · \(hex(tcb))")
+                }
+            }.frame(height: 34).clipShape(RoundedRectangle(cornerRadius: 6))
+            HStack { Text("0 ms"); Spacer(); Text("\(data.window.rawValue / 2) ms"); Spacer(); Text(data.window.title) }
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -97,6 +152,7 @@ struct RTOSPointerView: View {
 struct RTOSAddressView: View {
     let report: RTOSAddresses
     let reason: String?
+    @Binding var window: RTOSProbeWindow
     let sample: () -> Void
     let timeline: () -> Void
 
@@ -105,14 +161,14 @@ struct RTOSAddressView: View {
             HStack {
                 Label("任务地址",systemImage: "list.number").font(.headline)
                 if report.sampleCount > 0 {
-                    Text("上次采样 · 结束 Tick \(report.sampleTick.map { String($0) } ?? "未知") · \(report.observed) 个地址")
+                    Text("上次 \(report.sampleWindow?.title ?? "—") · 结束 Tick \(report.sampleTick.map { String($0) } ?? "未知") · \(report.observed) 个地址")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("查看时间轴",action: timeline)
-                Button("采样 20 ms",action: sample).buttonStyle(.borderedProminent)
+                RTOSProbeControls(window: $window, sample: sample)
             }
-            Text("当前地址来自暂停快照。采样会推进 20 ms，每 250 µs 读一次当前任务。短任务或一直阻塞的任务可能不会出现。")
+            Text("当前地址来自暂停快照。每次采集 80 点，短任务或一直阻塞的任务可能不会出现。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false,vertical: true)
             Grid(alignment: .leading,horizontalSpacing: 16) {
                 GridRow {

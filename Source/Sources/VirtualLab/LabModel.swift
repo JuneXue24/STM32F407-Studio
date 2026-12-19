@@ -455,10 +455,10 @@ final class LabModel: ObservableObject {
         }
     }
 
-    func sampleRTOS(_ tasks: [RTOSTask]) {
+    func sampleRTOS(_ tasks: [RTOSTask], window: RTOSProbeWindow) {
         guard !isRunning else { return }
         perform { session in
-            try session.sampleRTOS(tasks: tasks)
+            try session.sampleRTOS(tasks: tasks, window: window)
             return .paused
         }
     }

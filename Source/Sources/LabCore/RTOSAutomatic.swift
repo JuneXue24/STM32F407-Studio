@@ -143,7 +143,7 @@ public struct RTOSStackPointer: Identifiable, Sendable {
 }
 
 public struct RTOSProbe: Sendable {
-    static let intervalUS = 250
+    public internal(set) var window: RTOSProbeWindow = .standard
     public var names: [UInt32:String] = [:]
     public let samples: [UInt32]
     public let idle: UInt32?
@@ -155,7 +155,7 @@ public struct RTOSProbe: Sendable {
     public func csv() -> String {
         var lines = ["offset_us,current_tcb,idle_tcb"]
         for (i,tcb) in samples.enumerated() {
-            lines.append("\((i+1)*Self.intervalUS),\(hex(tcb)),\(idle.map(hex) ?? "")")
+            lines.append("\(window.offsetUS(at: i)),\(hex(tcb)),\(idle.map(hex) ?? "")")
         }
         return lines.joined(separator: "\r\n") + "\r\n"
     }
@@ -163,21 +163,31 @@ public struct RTOSProbe: Sendable {
 
 extension LabSession {
     /// Only the explicit sample command advances virtual time. No hooks or writes.
-    public func sampleRTOS(tasks: [RTOSTask] = []) throws {
+    public func sampleRTOS(tasks: [RTOSTask] = [], window: RTOSProbeWindow = .standard) throws {
         guard !running else { throw LabFailure("请暂停后再采样。") }
         let map = try rtosSymbols.get()
+        guard try map.running.map({ try readRAMWord($0) != 0 }) ?? true,
+              DebugWatch.valid(try readRAMWord(map.current)) else {
+            throw LabFailure("请等待调度器启动后再采样。")
+        }
         let idle = try map.idle.map { try readRAMWord($0) }
         var samples: [UInt32] = []
-        rtosProbe = nil
-        for _ in 0..<80 {
-            try advanceUS(RTOSProbe.intervalUS)
+        var elapsed = 0
+        for i in 0..<RTOSProbeWindow.points {
+            let offset = window.offsetUS(at: i)
+            try advanceUS(offset - elapsed)
+            elapsed = offset
             let pointer = try readRAMWord(map.current)
             guard DebugWatch.valid(pointer) else { throw LabFailure("当前任务地址无效，请等待调度器启动。") }
             samples.append(pointer)
         }
         let names = Dictionary(tasks.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        rtosProbe = RTOSProbe(names: names, samples: samples, idle: idle.flatMap { DebugWatch.valid($0) ? $0 : nil },
-                              tick: try map.tick.map { try readRAMWord($0) })
+        let next = RTOSProbe(window: window, names: names, samples: samples,
+                             idle: idle.flatMap { DebugWatch.valid($0) ? $0 : nil },
+                             tick: try map.tick.map { try readRAMWord($0) })
+        // Publish together only after every read succeeds.
+        previousRTOSProbe = rtosProbe
+        rtosProbe = next
     }
 }
 

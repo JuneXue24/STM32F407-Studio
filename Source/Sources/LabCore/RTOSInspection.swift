@@ -63,7 +63,7 @@ public struct RTOSInspection: Sendable {
             runtime ? "识别到 studioRuntime，需等任务切换完成记账。" :
                 (map.idle == nil ? "没有空闲任务句柄，仅显示各地址样本占比。" : "识别到空闲任务句柄，可估算非空闲样本占比。"))
         add("切换时间轴",true,map.trace == nil ? "手动采样" : "切入记录",
-            map.trace == nil ? "每 250 µs 读取当前任务，可能漏掉短任务。" : "识别到 studioRTOS，运行后读取最近的切入记录。")
+            map.trace == nil ? "可选 4 ms 到 2 s，每次读取 80 点，可能漏掉短任务。" : "识别到 studioRTOS，运行后读取最近的切入记录。")
         let queues = info?.handles.count ?? 0
         let queue = registered ? map.queues != nil :
             (automatic && queues > 0 && (try? info?.record("QueueDefinition")) != nil)

@@ -88,6 +88,10 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var automatic = false
     public fileprivate(set) var pointers: [RTOSStackPointer] = []
     public fileprivate(set) var probe: RTOSProbe?
+    public fileprivate(set) var previousProbe: RTOSProbe?
+    public var comparison: RTOSProbeComparison? {
+        probe.flatMap { RTOSProbeComparison(previousProbe, $0) }
+    }
     public var currentName: String? { table?.tasks.first { $0.id == current }?.name ?? currentTask?.name }
     public var dropped: UInt32 { (total ?? 0) - UInt32(events.count) }
     public var currentTask: RTOSSwitch? { events.last(where: { $0.tcb == current }) }
@@ -204,6 +208,7 @@ public extension LabSession {
         }
         var result = try RTOSSnapshot(tick: tick, current: pointer, count: count, running: active, words: trace)
         result.probe = rtosProbe
+        result.previousProbe = previousRTOSProbe
         result.automatic = map.directory == nil
         if map.directory == nil, let current = result.current {
             do {

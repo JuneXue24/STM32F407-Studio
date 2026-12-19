@@ -16,12 +16,15 @@ public struct RTOSAddresses: Sendable {
     public let kernelCount: UInt32?
     public let sampleTick: UInt32?
     public let sampleCount: Int
+    public let sampleWindow: RTOSProbeWindow?
     public var observed: Int { rows.filter { $0.hits > 0 }.count }
 
     init(current: UInt32, tick: UInt32?, count: UInt32?, probe: RTOSProbe?) {
         self.tick = tick
         kernelCount = count
         sampleTick = probe?.tick
+        sampleWindow = probe?.window
+        let window = probe?.window ?? .standard
         let points = probe?.samples ?? []
         sampleCount = points.count
         let indices = Dictionary(grouping: points.indices, by: { points[$0] })
@@ -29,8 +32,8 @@ public struct RTOSAddresses: Sendable {
         rows = ([current] + others).map { tcb in
             let positions = indices[tcb] ?? []
             return Row(id: tcb, current: tcb == current, hits: positions.count,
-                       firstUS: positions.first.map { ($0 + 1) * RTOSProbe.intervalUS },
-                       lastUS: positions.last.map { ($0 + 1) * RTOSProbe.intervalUS })
+                       firstUS: positions.first.map { window.offsetUS(at: $0) },
+                       lastUS: positions.last.map { window.offsetUS(at: $0) })
         }
     }
 

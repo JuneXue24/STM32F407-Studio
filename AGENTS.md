@@ -257,3 +257,7 @@ Diagnosis 独立实验在单核 V10.5.1 比较二值信号量与互斥锁。K3 �
 - XYDSerialDMA 必须在 PAR 尚未写入时保存 SxCR 的 CHSEL、PL，后续全字写入替换旧值。保留 CH0 和 PL0 的显式写入，不能自动纠正固件选错的通道。
 - 同时观察 ushort 和 uint 访问。CR3 只补充 DMAT，DMAR 由底层 USART 管理。禁止为刷新界面而读取 SR 或 DR。IDLE 到来前即使关闭 DMAR，也要保留待分帧的字节。
 - 使用 --spl-dual 自动回归。--spl-tx 用于本地原始 Keil 固件。不得提交私人 AXF、工程、构建日志或许可信息。
+
+## v0.11.0 Build 60 · 普通固件采样
+
+使用 RTOSProbeWindow.offsetUS 统一计算推进、时间轴、地址和 CSV 的偏移。每档固定 80 点，只有用户点击采样才可推进。对照仅用当前会话最近两次完整同档结果。禁止把样本数当作内核切入次数或精确 CPU 时间。

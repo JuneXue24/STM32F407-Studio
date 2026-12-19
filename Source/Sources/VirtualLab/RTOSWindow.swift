@@ -7,6 +7,7 @@ struct RTOSWindow: View {
     @State private var inspection: RTOSInspection?
     @State private var showInspection = false
     @State private var sample: RTOSSnapshot?
+    @State private var probeWindow = RTOSProbeWindow.standard
     @State private var previous: RTOSSnapshot?
     @State private var notice = ""
     @State private var refresh = 0
@@ -52,7 +53,9 @@ struct RTOSWindow: View {
                              queueSelection: $queueSelection,
                              queueKey: { model.pulse(Board.keys[$0], milliseconds: 8) },
                              timeout: { model.advanceFirmware(milliseconds: 350) },
-                             probeAction: { model.sampleRTOS(sample.table?.tasks ?? []) },
+                             probeWindow: $probeWindow,
+                             probeAction: { model.sampleRTOS(sample.table?.tasks ?? [], window: probeWindow) },
+                             exportComparison: { save(sample, comparison: true) },
                              syncDemo: syncDemo, rearm: { model.advanceFirmware(milliseconds: 100) },
                              scanRule: $scanRule, scanThreshold: $scanThreshold,
                              scanAction: { model.scanRTOS(scanRule,threshold: Int(scanThreshold) ?? 0) },
@@ -68,7 +71,7 @@ struct RTOSWindow: View {
                     description: Text(model.errorText ?? "打开一个 FreeRTOS 实验，载入固件后推进 25 ms。\n也可以导入保留调试符号的单核 AXF 或 ELF。"))
             } else if model.isRunning {
                 ContentUnavailableView("仿真运行中", systemImage: "pause.circle",
-                    description: Text("暂停后自动读取调度快照。普通固件可在暂停后使用「采样 20 ms」。"))
+                    description: Text("暂停后自动读取调度快照。普通固件可在暂停后选择采样时长。"))
             } else if !notice.isEmpty {
                 ContentUnavailableView("暂时无法读取调度", systemImage: "info.circle",
                     description: Text(notice))
@@ -79,6 +82,7 @@ struct RTOSWindow: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(18).background { StudioBackdrop() }
         .task(id: model.firmware?.sha256) {
+            probeWindow = .standard
             inspection = nil
             showInspection = false
             demo = model.matchesExample(.rtos)
@@ -220,7 +224,7 @@ struct RTOSWindow: View {
         }
     }
 
-    private func save(_ snapshot: RTOSSnapshot) {
+    private func save(_ snapshot: RTOSSnapshot, comparison: Bool = false) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
         let csv: String?
@@ -236,8 +240,8 @@ struct RTOSWindow: View {
             kind = snapshot.stacks == nil ? "saved-sp" : "stacks"
         case .queues: csv = snapshot.queues?.csv(); kind = "queues"
         case .runtime where usesProbe, .timeline where usesProbe:
-            csv = snapshot.probe?.csv()
-            kind = "samples"
+            csv = comparison ? snapshot.comparison?.csv() : snapshot.probe?.csv()
+            kind = comparison ? "sample-comparison" : "samples"
         case .runtime:
             csv = try? snapshot.runtime?.report(since: runtimeStart).csv()
             kind = "cpu"
@@ -274,7 +278,9 @@ private struct RTOSOverview: View {
     @Binding var queueSelection: UInt32?
     let queueKey: (Int) -> Void
     let timeout: () -> Void
+    @Binding var probeWindow: RTOSProbeWindow
     let probeAction: () -> Void
+    let exportComparison: () -> Void
     let syncDemo: Bool
     let rearm: () -> Void
     @Binding var scanRule: RTOSScanRule
@@ -296,7 +302,7 @@ private struct RTOSOverview: View {
     }
 
     private var pageDescription: String {
-        if sample.usesProbe(on: page) { return "按固定间隔采样 · 估算" }
+        if sample.usesProbe(on: page) { return "按地址采样 · 估算" }
         switch page {
         case .tasks where sample.addresses != nil: return "地址模式 · 当前地址在前"
         case .tasks,.stacks: return "暂停快照 · 按优先级降序"
@@ -341,7 +347,8 @@ private struct RTOSOverview: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if sample.usesProbe(on: page), sample.current != nil {
-                RTOSProbeView(probe: sample.probe, timeline: page == .timeline, sample: probeAction)
+                RTOSProbeView(probe: sample.probe, previous: sample.previousProbe, timeline: page == .timeline,
+                              window: $probeWindow, sample: probeAction, exportComparison: exportComparison)
                     .disabled(stale)
             } else if page == .diagnosis {
                 if let report = sample.diagnosis, sample.current != nil {
@@ -376,7 +383,7 @@ private struct RTOSOverview: View {
                 } else if let addresses = sample.addresses {
                     ScrollView {
                         RTOSAddressView(report: addresses,reason: sample.tableError,
-                                        sample: probeAction,timeline: { page = .timeline })
+                                        window: $probeWindow, sample: probeAction,timeline: { page = .timeline })
                             .disabled(stale)
                     }
                 } else {

@@ -55,6 +55,7 @@ public final class LabSession {
     private let rtosImage: Firmware
     var lastRTOSScan: RTOSScanResult?
     var diagnosisHistory = RTOSHistory()
+    var previousRTOSProbe: RTOSProbe?
     var rtosProbe: RTOSProbe?
     lazy var rtosDebug = Result { try RTOSDebugInfo(self.rtosImage) }
     lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }

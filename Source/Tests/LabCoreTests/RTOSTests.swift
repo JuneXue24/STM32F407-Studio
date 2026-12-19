@@ -782,3 +782,56 @@ extension RTOSTests {
         XCTAssertTrue(report.text.contains("pxCurrentTCB"))
     }
 }
+
+extension RTOSTests {
+    func testProbeScheduleInBoundsAndExactTotal() {
+        XCTAssertEqual(RTOSProbeWindow.allCases.map(\.rawValue), [4,20,200,2000])
+        for window in RTOSProbeWindow.allCases {
+            let offsets = (0..<80).map { window.offsetUS(at: $0) }
+            XCTAssertEqual(offsets.last, window.rawValue * 1000)
+            for (i, time) in offsets.enumerated() {
+                XCTAssertGreaterThan(time, i * window.binUS)
+                XCTAssertLessThanOrEqual(time, (i + 1) * window.binUS)
+            }
+            let phases = Set(offsets.map { $0 % window.binUS })
+            XCTAssertEqual(phases.count, window.staggered ? 80 : 1)
+        }
+        XCTAssertEqual(RTOSProbeWindow.standard.offsetUS(at: 0), 250)
+        XCTAssertEqual(RTOSProbeWindow.detail.offsetUS(at: 0), 50)
+    }
+
+    func testProbeLongOffsetsMatchAddressReportAndExport() {
+        let data = RTOSProbe(window: .long, samples: Array(repeating: pointer, count: 80), idle: nil, tick: 3)
+        let report = RTOSAddresses(current: pointer, tick: 4, count: 1, probe: data)
+        XCTAssertEqual(report.rows.first?.firstUS, 15938)
+        XCTAssertEqual(report.rows.first?.lastUS, 2000000)
+        XCTAssertTrue(data.csv().contains("15938,0x20001000,\r\n"))
+        XCTAssertTrue(data.csv().hasSuffix("2000000,0x20001000,\r\n"))
+        XCTAssertTrue(report.csv().contains("80,80,15938,2000000"))
+    }
+
+    func testProbeComparisonRequiresTwoMatchingWindows() {
+        let points = Array(repeating: pointer, count: 80)
+        let data = RTOSProbe(samples: points, idle: nil, tick: 42)
+        let other = RTOSProbe(window: .medium, samples: points, idle: nil, tick: 242)
+        let partial = RTOSProbe(samples: [pointer], idle: nil, tick: 42)
+        XCTAssertNil(RTOSProbeComparison(nil, data))
+        XCTAssertNil(RTOSProbeComparison(data, other))
+        XCTAssertNil(RTOSProbeComparison(partial, data))
+        XCTAssertNil(RTOSProbeComparison(data, partial))
+    }
+
+    func testProbeComparisonIncludesMissingAddressesAndChangedNames() throws {
+        let a = Array(repeating: pointer, count: 60) + Array(repeating: pointer + 4, count: 20)
+        let b = Array(repeating: pointer, count: 40) + Array(repeating: pointer + 8, count: 40)
+        let old = RTOSProbe(names: [pointer: "=name"], samples: a, idle: nil, tick: .max)
+        let new = RTOSProbe(names: [pointer: "new"], samples: b, idle: nil, tick: 19)
+        let result = try XCTUnwrap(RTOSProbeComparison(old, new))
+        XCTAssertEqual(result.rows.map(\.id), [pointer,pointer+4,pointer+8])
+        XCTAssertEqual(result.rows.map(\.before), [60,20,0])
+        XCTAssertEqual(result.rows.map(\.after), [40,0,40])
+        XCTAssertEqual(result.rows.map(\.difference), [-25,-25,50])
+        XCTAssertEqual(result.rows.map(\.changedName), [true,false,false])
+        XCTAssertTrue(result.csv().contains("\"'=name\",\"new\",4294967295,19,250,80,60,40,-25.0,1"))
+    }
+}

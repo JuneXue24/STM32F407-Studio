@@ -10,7 +10,9 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 
 **[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
-> **v0.11.0 开发预览 · Build 59**　[修复 Keil 标准库串口 DMA 发送](使用说明.md#spl-dma)，保留通道、优先级和 16 位 USART 访问。
+> **v0.11.0 开发预览 · Build 60**　[普通 FreeRTOS 固件采样对照](使用说明.md#rtos-windows)，可选 4 ms、20 ms、200 ms 和 2 s，按任务地址比较两次样本占比并导出 CSV。
+>
+> [修复 Keil 标准库串口 DMA 发送](使用说明.md#spl-dma)，保留通道、优先级和 16 位 USART 访问。
 >
 > 只有内核符号时，任务管理器可以[按地址查看和采样](使用说明.md#rtos-address)。无需安装 Renode，可先在「视图 → FreeRTOS 诊断历史 → 内置示例」跟随[八步讲解](使用说明.md#rtos-sample)看懂任务调度。导入 AXF 或 ELF 后，可在任务调度窗口[检查固件](使用说明.md#rtos-check)。打开[任务诊断实验](使用说明.md#rtos-diagnosis)观察优先级反转、循环等待和堆碎片，支持[条件暂停](使用说明.md#rtos-scan)、[快照对照](使用说明.md#rtos-history)和[离线回看](使用说明.md#rtos-replay)。上方正式下载仍为 v0.10.5。体验预览版请使用本分支的 [Actions 构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Afeature%2Fv0.11.0-freertos) 或[从源码构建](#build)。
 

@@ -269,6 +269,33 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               busy > 0 && busy < 1 && after.events.isEmpty && after.total == nil,
               "20 ms 采样覆盖应用任务与空闲任务，不混入内核事件")
     try check(after.addresses == nil, "完整任务表优先于地址模式")
+    try check(after.previousProbe == nil && after.comparison == nil, "首次采样无跨会话对照")
+    var start = try lab.readRAMWord(lab.symbol("xTickCount"))
+    for window in [RTOSProbeWindow.detail, .medium, .long, .long] {
+        try lab.sampleRTOS(tasks: table.tasks, window: window)
+        let end = try lab.readRAMWord(lab.symbol("xTickCount"))
+        let state = try capture()
+        guard let current = state.probe else { throw LabFailure("未取得采样窗口") }
+        let lastOffset = String(window.rawValue * 1000) + ",0x"
+        try check(current.window == window && current.samples.count == 80 &&
+                  current.csv().contains(lastOffset) && current.tick == end &&
+                  (end &- start) == UInt32(window.rawValue),
+                  "普通 AXF 采样 \(window.title) 的 Tick 和偏移一致")
+        if window.staggered {
+            try check(Set(current.samples) == Set(table.tasks.map(\.id)),
+                      "错开取样命中两个周期任务及空闲任务")
+        }
+        if state.previousProbe?.window == window {
+            guard let result = state.comparison else { throw LabFailure("缺少相邻采样对照") }
+            try check(result.rows.reduce(0) { $0 + $1.before } == 80 &&
+                      result.rows.reduce(0) { $0 + $1.after } == 80 &&
+                      result.csv().contains("25000,80,") && state.events.isEmpty,
+                      "前后样本各 80 点，导出对照不产生切入事件")
+        } else {
+            try check(state.comparison == nil, "不同采样时长不做对照")
+        }
+        start = try lab.readRAMWord(lab.symbol("xTickCount"))
+    }
 
     // Hide only the debug section name in a temporary copy. Keep the executable
     // segments and kernel symbols identical to the three-task AXF above.
@@ -282,6 +309,7 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try plain.advance(milliseconds: 23)
     let first = try plain.rtosSnapshot()
     guard let one = first.addresses else { throw LabFailure("无法读取当前任务地址") }
+    try check(first.previousProbe == nil && first.probe == nil, "新会话不沿用上次采样")
     try check(first.table == nil && one.kernelCount == 3 && one.rows.count == 1 &&
               one.rows.first?.id == first.current && one.sampleCount == 0,
               "缺少调试类型时保留真实当前地址，不虚构另两个任务")
