@@ -6,29 +6,25 @@
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。本开发分支内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
 
-**[下载 Mac 完整包 · v0.10.5 Build 45](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.10.5/STM32F407-Studio-0.10.5-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
+**[下载 Mac 完整包 · v0.11.0 Build 61](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
-> **v0.11.0 开发预览 · Build 61**　[普通固件任务切换追踪](使用说明.md#rtos-watch)。从「切换时间轴」开启，记录 PendSV 中的任务指针变化，保留最近 128 条并可导出 CSV。
->
-> [普通 FreeRTOS 固件采样对照](使用说明.md#rtos-windows)，可选 4 ms、20 ms、200 ms 和 2 s，按任务地址比较两次样本占比并导出 CSV。
->
-> [修复 Keil 标准库串口 DMA 发送](使用说明.md#spl-dma)，保留通道、优先级和 16 位 USART 访问。
->
-> 只有内核符号时，任务管理器可以[按地址查看和采样](使用说明.md#rtos-address)。无需安装 Renode，可先在「视图 → FreeRTOS 诊断历史 → 内置示例」跟随[八步讲解](使用说明.md#rtos-sample)看懂任务调度。导入 AXF 或 ELF 后，可在任务调度窗口[检查固件](使用说明.md#rtos-check)。打开[任务诊断实验](使用说明.md#rtos-diagnosis)观察优先级反转、循环等待和堆碎片，支持[条件暂停](使用说明.md#rtos-scan)、[快照对照](使用说明.md#rtos-history)和[离线回看](使用说明.md#rtos-replay)。上方正式下载仍为 v0.10.5。体验预览版请使用本分支的 [Actions 构建](https://github.com/JuneXue24/STM32F407-Studio/actions/workflows/instruments.yml?query=branch%3Afeature%2Fv0.11.0-freertos) 或[从源码构建](#build)。
+**v0.11.0 新增 FreeRTOS 可视化。** 导入单核 AXF 或 ELF 后，先[检查固件](使用说明.md#rtos-check)，再从「视图 → FreeRTOS 任务调度」查看任务、等待关系和切换时间轴。没有安装 Renode 时，可在「视图 → FreeRTOS 诊断历史 → 内置示例」离线查看[八次暂停记录](使用说明.md#rtos-sample)。
+
+本版还修复了 [Keil 标准外设库串口 DMA](使用说明.md#spl-dma) 初始化时的通道和优先级丢失，支持 USART 寄存器的 16 位访问。
 
 ![随软件提供的 XYD 开发板模型，依次为正面、立体和背面](docs/board-views.png)
 
 *图为 [三维查看器](Source/Sources/LabCore/Resources/BoardViewer.html) 中的板卡模型。完整包内可离线旋转、缩放和查看元件。[查看原理图](Source/Sources/LabCore/Resources/Schematic.png)*
 
-[安装与入门](#start) · [实验导航](#experiments) · [板卡与接线](#board) · [虚拟仪器](#instruments) · [串口与 DMA](#dma) · [源码调试](#debug) · [工程与数据](#projects) · [排错](#faq) · [构建](#build)
+[安装与入门](#start) · [FreeRTOS](#rtos) · [实验导航](#experiments) · [板卡与接线](#board) · [虚拟仪器](#instruments) · [串口与 DMA](#dma) · [源码调试](#debug) · [工程与数据](#projects) · [排错](#faq) · [构建](#build)
 
 <a id="start"></a>
 
 ## 安装与入门
 
-> **v0.10.5 串口 DMA 排错**　发送卡住时，先看[发送检查](使用说明.md#tx-check)和[发送历史](使用说明.md#tx-history)。接收结果与内存不一致时，从 IDLE 帧打开[单帧事件](使用说明.md#idle-timeline)和[字节去向](使用说明.md#idle-writes)。也可以用[双串口实验](使用说明.md#idle-rates)对比不同波特率下的接收时间。
+> **串口 DMA 排错**　发送卡住时，先看[发送检查](使用说明.md#tx-check)和[发送历史](使用说明.md#tx-history)。接收结果与内存不一致时，从 IDLE 帧打开[单帧事件](使用说明.md#idle-timeline)和[字节去向](使用说明.md#idle-writes)。也可以用[双串口实验](使用说明.md#idle-rates)对比不同波特率下的接收时间。
 
 | 使用方式 | 所需环境 |
 | --- | --- |
@@ -42,7 +38,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 3. 若顶部显示「选择 Renode…」，点它并选择已安装的 `Renode.app`。也可以在「设置」中更换路径。
 
 ```sh
-shasum -a 256 -c STM32F407-Studio-0.10.5-Mac.sha256
+shasum -a 256 -c STM32F407-Studio-0.11.0-Mac.sha256
 ```
 
 ### 第一次运行，先验证按键和串口
@@ -51,7 +47,7 @@ shasum -a 256 -c STM32F407-Studio-0.10.5-Mac.sha256
 
 展开「底部双串口」，在 USART1 发送文本 `A`，选择「无换行」。[示例固件](Source/Firmware/board-fixture.S) 会原样回显 `A`。按 **⌘4** 可放大串口区。准备换实验时先点「停止」。
 
-### 新实验，排查 DMA 为什么没有发出数据
+### 排查 DMA 为什么没有发出数据
 
 选择「文件 → 示例实验 → DMA · K1 排查串口发送」。载入固件后推进 2 ms。USART1 的 NDTR 保持 4，USART2 已经发出 BBBB。切到 USART1 的「发送检查」，依次按三次 K1。第一轮输出 DMAT，第二轮故意配置错误，第三轮输出 OK。打开「发送历史」，比较三次启动时的通道、首字节等待和写入内容。[查看实验步骤](使用说明.md#tx-gate)
 
@@ -70,6 +66,22 @@ shasum -a 256 -c STM32F407-Studio-0.10.5-Mac.sha256
 | 255 字节 · 读寄存器响应 | CRC 正确，校验值为 `0x8AA4`，NDTR = 1 | SRAM 已多次回绕，右侧帧记录仍保留 255 个字节的接收顺序 |
 
 选择「CRC 错误 → 导出帧 CSV…」，文件应只有一条数据，保留原帧号 2。切回「全部帧」可复制 HEX。**IDLE** 表示接收线空闲，**DMA TC** 表示一轮搬运完成。CRC 只检查所记录的字节，不能确认 Modbus RTU 的帧间静默时间。[分帧规则与 CSV 字段](使用说明.md#idle-export)
+
+<a id="rtos"></a>
+
+## FreeRTOS 任务调度与诊断
+
+从「文件 → 示例实验 → FreeRTOS · 任务抢占与延时」开始。载入固件，推进 25 ms，在「切换时间轴」中找到 Logger → Sensor → Logger。按 K1 唤醒 Beacon，再看「任务管理器」和「任务栈」如何变化。
+
+| 你想确认什么 | 查看位置 |
+| --- | --- |
+| 普通 AXF 能读出哪些数据 | [固件检查](使用说明.md#rtos-check)列出符号与调试类型。缺少任务目录时，可[按地址查看](使用说明.md#rtos-address) |
+| 哪两个任务在同一 Tick 内切换 | 在[切换追踪](使用说明.md#rtos-watch)开始记录，推进 25 ms，选择一条事件查看前后 TCB、PC 和时间。保留最近 128 条地址变化 |
+| 按键操作后哪些任务更活跃 | 连续使用同一档[定时采样](使用说明.md#rtos-windows)对照样本占比。已接入运行计数的固件可用[区间统计](使用说明.md#rtos-cpu) |
+| 队列为什么一直满、哪个任务在等锁 | 查看[消息队列](使用说明.md#rtos-queues)和[同步与通知](使用说明.md#rtos-sync)，核对等待者、持有者和优先级继承 |
+| 堆还有空间，为什么分配失败 | 在[任务诊断](使用说明.md#rtos-diagnosis)核对最大连续空闲块，按[条件暂停](使用说明.md#rtos-scan)，保存[历史对照](使用说明.md#rtos-history)并[离线回看](使用说明.md#rtos-replay) |
+
+普通固件需要保留 `pxCurrentTCB`。可用[随包 AXF](Source/Firmware/PlainRTOS/plain.axf)体验无需修改内核的追踪。开启追踪会降低仿真速度。采样可能漏掉短任务。任务名称、栈、队列与精确度更高的内核统计取决于[固件提供的信息](使用说明.md#rtos-auto)。
 
 <a id="experiments"></a>
 
@@ -187,14 +199,14 @@ USART1 和 USART2 可独立选择 UTF-8、GBK 或 HEX，支持日志搜索、定
 ## 从源码构建
 
 ```sh
-git clone --branch feature/v0.11.0-freertos https://github.com/JuneXue24/STM32F407-Studio.git
+git clone --branch v0.11.0 https://github.com/JuneXue24/STM32F407-Studio.git
 cd STM32F407-Studio/Source
 swift test -c release
-bash Scripts/package-app.sh
+STUDIO_DIAG_RENODE=/Applications/Renode.app bash Scripts/package-app.sh
 bash Scripts/smoke-ui.sh "Build/STM32F407 Studio.app"
 ```
 
-打包脚本会编译示例固件、复制模板和模型、生成图标并本地签名。产物在 `Source/Build/`，请保留仓库目录结构。更多固件验收命令见 [Source/README.md](Source/README.md)。
+上面的命令使用 Renode 采集内置诊断示例。未安装 Renode 时，省略 `STUDIO_DIAG_RENODE` 可构建不含该示例的应用。打包脚本会编译示例固件、复制模板和模型、生成图标并本地签名。产物在 `Source/Build/`，请保留仓库目录结构。更多固件验收命令见 [Source/README.md](Source/README.md)。
 
 | 代码入口 | 职责 |
 | --- | --- |

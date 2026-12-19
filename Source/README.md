@@ -1,4 +1,4 @@
-# STM32F407 Studio 0.11.0 Build 61 · 开发预览
+# STM32F407 Studio 0.11.0 Build 61 · 正式版
 
 Apple Silicon / macOS 27+ / SwiftUI、WKWebView 和 Renode 1.17.1。随包的《使用说明》列出仿真范围、操作步骤与引脚，Modules 目录内提供 JSON 接线模板。
 
@@ -123,7 +123,7 @@ swift test -c release --filter RTOSTests
 
 ## Build 47 · 内核任务目录
 
-若要在自有固件中显式登记任务表，将 [StudioTasks.h](Firmware/FreeRTOS/StudioTasks.h) 与 [freertos_tasks_c_additions.h](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 放在 tasks.c 可搜索到的头文件目录，在 FreeRTOSConfig.h 末尾包含 StudioTasks.h。参照[示例配置](Firmware/FreeRTOS/FreeRTOSConfig.h)，启用 INCLUDE_vTaskSuspend 以使用挂起和恢复。保留 pxCurrentTCB、studioTasks 等符号，完整重编内核。已有任务创建、删除钩子或内核扩展头时，请先合并，避免覆盖原逻辑。任务目录与切入历史可以单独接入，时间轴仍需 StudioTrace。
+若要在自有固件中显式登记任务表，将 [StudioTasks.h](Firmware/FreeRTOS/StudioTasks.h) 与 [freertos_tasks_c_additions.h](Firmware/FreeRTOS/freertos_tasks_c_additions.h) 放在 tasks.c 可搜索到的头文件目录，在 FreeRTOSConfig.h 末尾包含 StudioTasks.h。参照[示例配置](Firmware/FreeRTOS/FreeRTOSConfig.h)，启用 INCLUDE_vTaskSuspend 以使用挂起和恢复。保留 pxCurrentTCB、studioTasks 等符号，完整重编内核。已有任务创建、删除钩子或内核扩展头时，请先合并，避免覆盖原逻辑。任务目录与切入历史可以单独接入，内核切入记录仍需 StudioTrace。普通固件可用 [PendSV 追踪](../使用说明.md#rtos-watch)。
 
 FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任务控制块大小、名称和状态字段偏移、通知范围及内核列表地址。后 16 个字登记当前任务指针。布局由编译器生成，创建与删除时更新。窗口只在暂停后读取已验证的 RAM 范围。状态判断参考 FreeRTOS-Kernel V11.1.0 的 eTaskGetState，区分挂起与无限期等待。
 

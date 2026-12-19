@@ -293,3 +293,7 @@ PlainRTOS 的 Task1 和 Task2 有周期性。Renode 1.17.1 固定每 25 ms 读�
 Renode 1.17.1 上从 plain.axf 的 23 ms 开始追踪，再推进 25 ms，观察到 12 次地址变化，PC 0x080006BC 落在 vTaskSwitchContext。同步实验 150 ms 记录 151 次，保留 128 次。监视点会增加运行开销，默认关闭。自动回归用独立 IRQ 进入及返回区间验证每条地址变化，并确认停止追踪后 IRQ 仍可继续记录。
 
 IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围为 [time - duration, time]，须同时存在对应的进入记录。
+
+## v0.11.0 正式版 · Build 61
+
+以 [Build 61 验收提交](https://github.com/JuneXue24/STM32F407-Studio/commit/cd7e5971531fc54f48760afb2ee085352a2b4f11) 为基线，保留应用和仿真模型，更新安装说明、实验入口、发布说明和下载校验命令。正式包沿用同步实验同 Tick 切换检查。发布流程验证版本与标签，并重新下载发布附件检验 SHA-256。

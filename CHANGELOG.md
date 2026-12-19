@@ -1,13 +1,14 @@
 # STM32F407 Studio 更新日志
 
-[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.4 与 v0.10.5](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.4...v0.10.5)
+[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.5 与 v0.11.0](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.5...v0.11.0)
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-## v0.11.0 · [开发预览](docs/releases/v0.11.0.md)
+## v0.11.0 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [发布说明](docs/releases/v0.11.0.md)
 
-- [Build 61](使用说明.md#rtos-watch)　监听普通 FreeRTOS 固件在 PendSV 内写入的任务地址，支持同 Tick 多次切换、时间轴与独立 CSV，保留四档采样。
-  - [追踪实现与验收](https://github.com/JuneXue24/STM32F407-Studio/commit/20e1d174e2eda86492f4558e2f17c5a5d300b4c2)　回归用返回时间减去中断耗时复原入口，再逐条比对独立入口记录和指针写入时间。
+- [Build 61](https://github.com/JuneXue24/STM32F407-Studio/commit/20e1d174e2eda86492f4558e2f17c5a5d300b4c2)　[切换追踪](使用说明.md#rtos-watch)监听普通 FreeRTOS 固件在 PendSV 内写入的任务地址，支持同 Tick 多次切换、时间轴与独立 CSV，保留四档采样。
+  - [中断区间验收](https://github.com/JuneXue24/STM32F407-Studio/commit/cd7e5971531fc54f48760afb2ee085352a2b4f11)　回归用返回时间减去中断耗时复原入口，再逐条比对独立入口记录和指针写入时间。
+  - [正式版打包](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.11.0/)　更新下载入口和中文手册，校验内置诊断、应用签名和下载文件。
 - [Build 60](https://github.com/JuneXue24/STM32F407-Studio/commit/d5bec630890a8c89288656ff5e93cb0f6f77d7e0)　普通固件支持四档采样。长时档错开采样时刻，CPU 与时间轴可对照最近两次同档结果，支持独立 CSV。
 - [Build 59](https://github.com/JuneXue24/STM32F407-Studio/commit/ec73551673753d559d76646a050d7f4dfd9eac88)　修复标准库初始化顺序、CHSEL 与 PL 读回及 USART 半字访问。区分未配置的收发方向和仿真模型限制。
 - [Build 58](https://github.com/JuneXue24/STM32F407-Studio/commit/02a01b7011686be52fc8856fc6b580b727b7207a)　普通固件缺少任务目录时显示当前任务地址，支持手动采样、查看时间轴和导出地址汇总。
@@ -51,7 +52,7 @@
 ## v0.10.5 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.10.5) · [发布说明](docs/releases/v0.10.5.md)
 
 - [Build 45](https://github.com/JuneXue24/STM32F407-Studio/commit/6969d653f74d8bc9f1dddb1fc7788a31823cb612)　增加[2048 B 连续回绕实验](使用说明.md#dma-overflow)、按帧覆盖统计与手动模式下的发送后刷新。
-  - [正式版打包](https://github.com/JuneXue24/STM32F407-Studio/commits/v0.10.5/)　更新下载入口，核对应用版本号和解压后的手册、发布说明与源码版本。
+  - [正式版打包](https://github.com/JuneXue24/STM32F407-Studio/commit/39b157b4f226e16cf5eba2ec5ae5fc9fe96534ca)　更新下载入口，核对应用版本号和解压后的手册、发布说明与源码版本。
 - [Build 44](https://github.com/JuneXue24/STM32F407-Studio/commit/7d0ad0581539b3d296b7d288e2c14bca1d8e1f80)　[发送历史与 CSV](使用说明.md#tx-history)保留每路最近 32 次启动，记录首字节等待、通道、传输结果和原始字节。
 - [Build 43](https://github.com/JuneXue24/STM32F407-Studio/commit/cf57fdf4a6fad733d10cd48c95b96046bb07e0e6)　新增[K1 排查串口发送实验](使用说明.md#tx-gate)，复现 DMAT 关闭、通道配置错误、恢复和重新装载。固件哈希只在解析时计算一次。
 - [Build 42](https://github.com/JuneXue24/STM32F407-Studio/commit/02161228a8de2a71f93c0eb5fe471853ca30d9c2)　[发送检查](使用说明.md#tx-check)显示双串口发送配置、阻塞原因和实际写入 DR 的前 256 B。修正引脚页的本地化提示。
