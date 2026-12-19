@@ -28,6 +28,10 @@ extension ModuleSpec {
             signals = ["DI/TX", "RO/RX"] + (r.sharedRe ? ["DE+/RE"] : ["DE", "/RE"])
         case .modbusTempHumidity, .usbRS485, .usbCAN, .virtualCANNode, .dcGearedMotor, .dcPowerSupply, .motorBench, .externalSRAM, .usbFlashDrive:
             names = []; signals = []
+        case .powerCutController:
+            let cfg = powerCut ?? PowerCutConfiguration()
+            if cfg.pvdPin.isEmpty { names = []; signals = [] }
+            else { names = [cfg.pvdPin]; signals = ["PVD"] }
         case .canTransceiver:
             let c = can ?? CANConfiguration()
             names = [c.txPin, c.rxPin]; signals = ["CAN\(c.controller)_TX", "CAN\(c.controller)_RX"]

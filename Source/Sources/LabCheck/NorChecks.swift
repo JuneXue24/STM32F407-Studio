@@ -248,3 +248,40 @@ func checkUSBMSC(install: RenodeInstallation, firmware: Firmware) throws {
     try check(fatReport.isValid && fatReport.fsType == .fat32 && fatReport.fatCopiesConsistent,
               "USB U 盘底层镜像通过 FatFs FAT32 完整性校验")
 }
+
+func checkPowerCut(install: RenodeInstallation, firmware: Firmware) throws {
+    let ctrlId = UUID()
+    var options = BoardOptions()
+    options.inserted = true
+    options.sdCapacity = .mb32
+    options.powerCutControllers = [
+        PowerCutAttachment(
+            id: ctrlId,
+            config: PowerCutConfiguration(
+                target: .microSD,
+                triggerMode: .midWrite,
+                corruptionMode: .tornWrite,
+                cutAtPercent: 50,
+                nominalVoltageMV: 3300,
+                brownoutThresholdMV: 2700
+            )
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.powerCutSnapshot(ctrlId)
+    try check(initSnap.powerOn && initSnap.railVoltageMV == 3300 && initSnap.integrityState == .clean,
+              "可控断电装置初始上电正常，供电轨 3300 mV 且基线校验一致")
+    let testRes = try lab.powerCutSimulateMidWrite(ctrlId, offset: 0, totalBytes: 256, payloadHex: "55")
+    try check(testRes.bytesWritten == 128 && testRes.bytesExpected == 256 && testRes.integrityState == .tornWrite
+              && testRes.actualCRC != testRes.baselineCRC && testRes.actualCRC != testRes.expectedCRC,
+              "写入至 50% 进度断电产生撕裂写入 (128/256 B) 且 CRC-32 检出不一致")
+    let afterCutSnap = try lab.powerCutSnapshot(ctrlId)
+    try check(!afterCutSnap.powerOn && afterCutSnap.cutEvents == 1 && afterCutSnap.tornWrites == 1,
+              "断电后供电轨归零并累计 1 次断电与 1 次撕裂写入事件")
+    let restored = try lab.powerCutRestoreBaseline(ctrlId)
+    try check(restored.powerOn && restored.integrityState == .recovered && restored.currentCRC == restored.baselineCRC && restored.recoveriesSucceeded == 1,
+              "从基线快照回滚并重新上电后 CRC-32 恢复一致")
+    let fatRecovery = try lab.powerCutRunFatFsRecovery(ctrlId)
+    try check(fatRecovery.beforeValid && !fatRecovery.afterCutValid && fatRecovery.afterRecoveryValid,
+              "FatFs 双表同步断电损坏被成功检出，并通过 FAT1 副本修复恢复一致")
+}

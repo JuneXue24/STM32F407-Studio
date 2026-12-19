@@ -40,6 +40,7 @@ public struct BoardOptions: Sendable {
     public var motorBenches: [MotorBenchAttachment] = []
     public var externalSRAMs: [ExternalSRAMAttachment] = []
     public var usbFlashDrives: [USBFlashDriveAttachment] = []
+    public var powerCutControllers: [PowerCutAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -212,6 +213,7 @@ public extension LabSession {
         try mountMotors()
         try mountExternalSRAM()
         try mountUSBFlashDrives()
+        try mountPowerCutControllers()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1203,6 +1205,108 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 USB U 盘 (MSC)。")
         }
         try command("sysbus.\(drive.device) Reset")
+    }
+    internal func mountPowerCutControllers() throws {
+        guard !settings.powerCutControllers.isEmpty else { return }
+        var definitions = [String]()
+        for ctrl in settings.powerCutControllers {
+            let cfg = try ctrl.config.checked()
+            definitions += [
+                "\(ctrl.device): Lab.XYDPowerCutController @ sysbus",
+                "    target: \"\(cfg.target.rawValue)\"",
+                "    triggerMode: \"\(cfg.triggerMode.rawValue)\"",
+                "    corruptionMode: \"\(cfg.corruptionMode.rawValue)\"",
+                "    cutPercent: \(cfg.cutAtPercent)",
+                "    triggerAfterWrites: \(cfg.triggerAfterWrites)",
+                "    delayMS: \(cfg.delayMS)",
+                "    nominalVoltageMV: \(cfg.nominalVoltageMV)",
+                "    brownoutThresholdMV: \(cfg.brownoutThresholdMV)",
+                "    autoResetMcu: \(cfg.autoResetMCU ? "true" : "false")"
+            ]
+            if let pvd = Pin(cfg.pvdPin) {
+                definitions.append("    PvdAlert -> gpioPort\(pvd.port)@\(pvd.number)")
+            }
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("power-cut.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @power-cut.repl")
+    }
+    func powerCutSnapshot(_ id: UUID) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) Snapshot", "PWRCUT_")
+        return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutSetPower(_ id: UUID, on: Bool) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) \(on ? "PowerOn" : "PowerOff")", "PWRCUT_")
+        return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutArm(_ id: UUID, mode: PowerCutTriggerMode, cutPercent: Int, corruption: PowerCutCorruptionMode) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        guard (1...99).contains(cutPercent) else {
+            throw LabFailure("写入中断电进度须在 1%–99% 之间。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) Arm \"\(mode.rawValue)\" \(cutPercent) \"\(corruption.rawValue)\"", "PWRCUT_")
+        return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutDisarm(_ id: UUID) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) Disarm", "PWRCUT_")
+        return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutStep(_ id: UUID, milliseconds: Int) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        guard (1...60_000).contains(milliseconds) else {
+            throw LabFailure("步进时间须在 1–60,000 ms 之间。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) StepMS \(milliseconds)", "PWRCUT_")
+        return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutSimulateMidWrite(_ id: UUID, offset: Int = 0, totalBytes: Int = 256, payloadHex: String = "") throws -> PowerCutTestResult {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        guard offset >= 0, (2...4096).contains(totalBytes), offset + totalBytes <= 4096 else {
+            throw LabFailure("模拟写入范围须落在 0–4096 字节内且长度不少于 2 字节。")
+        }
+        let hexArg = payloadHex.isEmpty ? "-" : payloadHex
+        let raw = try tagged("sysbus.\(ctrl.device) SimulateMidWriteCut \(offset) \(totalBytes) \"\(hexArg)\"", "PWRCUT_TEST_")
+        return try PowerCutTestResult.parse(raw)
+    }
+    func powerCutRestoreBaseline(_ id: UUID) throws -> PowerCutSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        _ = try tagged("sysbus.\(ctrl.device) RestoreBaseline", "PWRCUT_RECOVER_")
+        return try powerCutSnapshot(id)
+    }
+    func powerCutRunFatFsRecovery(_ id: UUID) throws -> FatFsPowerCutRecoveryReport {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        let imageURL: URL
+        if ctrl.config.target == .usbFlashDrive, let drive = settings.usbFlashDrives.first {
+            imageURL = directory.appendingPathComponent(drive.config.capacity.imageFilename).resolvingSymlinksInPath()
+        } else {
+            guard settings.inserted else { throw LabFailure("microSD 卡未插入，无法执行 FatFs 掉电恢复测试。") }
+            imageURL = directory.appendingPathComponent(settings.sdCapacity.imageFilename).resolvingSymlinksInPath()
+        }
+        return try PowerCutRecoveryAnalyzer.runFatFsSyncCutAndRepair(imageURL: imageURL)
+    }
+    func powerCutReset(_ id: UUID) throws {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        try command("sysbus.\(ctrl.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

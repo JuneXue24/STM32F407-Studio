@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.16.4 · 开发中 · [发布说明](docs/releases/v0.16.4.md)
+
+- **Build 83**　新增 **可控断电装置（写入中断电、数据恢复测试）**，完成第四阶段「存储与文件系统」全部里程碑：支持针对 `SPI NOR Flash (W25Qxx)`、`I²C EEPROM (AT24C02)`、`SDIO microSD 卡` 与 `USB U 盘 (MSC)` 四类存储介质开展掉电可靠性与数据恢复测试；Renode 端新增 `XYDPowerCut.cs`（`Lab.XYDPowerCutController`），内置 4 KiB 影子扇区与可选底层镜像绑定，提供立即断电/上电、写入中断电（按 1%–99% 进度触发）、第 N 次写入后断电与延时自动断电（`StepMS`）四种触发模式，支持撕裂写入（`torn_write`）、擦除态残留（`erased_tail` 后半段 `0xFF`）、掉电亚稳态位翻转（`bit_flip`）与 FAT1/FAT2 副本不一致（`fat_table_mismatch`）四类损坏模型、可选 PVD 掉电预警 GPIO 输出、CRC-32 完整性比对、一键基线快照回滚恢复及 18 字段状态快照；新增纯 Swift `PowerCutRecoveryAnalyzer` 支持 FatFs 双表同步断电注入与基于 FAT1 权威副本的自动修复闭环；零默认引脚占用（可选 PVD 引脚，单实验台最多启用 1 台）；配套 `PowerCutCard` 实时控制卡片、`Modules/power-cut-recovery-bench.json`、`PowerCutTests` 与 `stm32-lab-check --power-cut`。
+
 ## v0.16.3 · 开发中 · [发布说明](docs/releases/v0.16.3.md)
 
 - **Build 82**　新增 **USB U 盘（USB Host、MSC）**：挂载于板载 `J7` OTG_FS 接口（`PA11/DM`、`PA12/DP`，同一实验台最多接入 1 枚启用 U 盘）；Renode 端新增 `XYDUSBMSC.cs`（`Lab.XYDUSBFlashDrive`），完整模拟 USB Host 枚举状态机（`detached → attached → powered → addressed → configured → ready`）、USB Mass Storage Class Bulk-Only Transport（BOT，31 字节 CBW `0x43425355` 与 13 字节 CSW `0x53425355`）及 SCSI 透明指令集（`TEST UNIT READY 0x00`、`REQUEST SENSE 0x03`、`INQUIRY 0x12`、`MODE SENSE(6) 0x1A`、`PREVENT ALLOW MEDIUM REMOVAL 0x1E`、`READ CAPACITY(10) 0x25`、`READ(10) 0x28`、`WRITE(10) 0x2A` 与 `SYNCHRONIZE CACHE 0x35`），支持 32 MiB–4 GiB 五档稀疏 FAT16/FAT32 镜像、热插拔、硬件写保护、扇区读写测试、SCSI 感测键反馈与 18 字段状态快照；配套 `USBFlashDriveCard` 实时控制卡片、`Modules/usb-flash-drive-msc.json`、`USBFlashDriveTests` 与 `stm32-lab-check --usb-msc`。

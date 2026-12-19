@@ -14,7 +14,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDSensors", "cs") != nil
               && Board.asset("XYDMotor", "cs") != nil
               && Board.asset("XYDExternalSRAM", "cs") != nil
-              && Board.asset("XYDUSBMSC", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDUSBMSC", "cs") != nil
+              && Board.asset("XYDPowerCut", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -487,6 +488,42 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([usbDrive1, usbDrive2])) == nil
               && usbDriveRT.usbFlashDrive == usbDrive1.usbFlashDrive,
               "USB U 盘单口唯一挂载校验、零引脚冲突与 ModuleSpec JSON 往返持久化")
+
+    let pwrCfg = try PowerCutConfiguration(target: .microSD, triggerMode: .midWrite, corruptionMode: .tornWrite, cutAtPercent: 40, nominalVoltageMV: 3300, brownoutThresholdMV: 2700, pvdPin: "pe1").checked()
+    try check(pwrCfg.pvdPin == "PE1" && pwrCfg.cutAtPercent == 40
+              && (try? PowerCutConfiguration(cutAtPercent: 0).checked()) == nil
+              && (try? PowerCutConfiguration(nominalVoltageMV: 3300, brownoutThresholdMV: 3250).checked()) == nil
+              && (try? PowerCutConfiguration(pvdPin: "PZ9").checked()) == nil,
+              "可控断电装置参数范围、掉电检测阈值余量与可选 PVD 引脚校验")
+    let pwrCutSnap = try PowerCutSnapshot.parse("0 1 0 2700 nor_flash mid_write torn_write 50 2 1 1 0 0 128 256 A1B2C3D4 11223344 torn_write")
+    let pwrRes = try PowerCutTestResult.parse("0 128 256 50 A1B2C3D4 55667788 11223344 erased_tail")
+    try check(!pwrCutSnap.powerOn && pwrCutSnap.armed && pwrCutSnap.cutEvents == 2 && pwrCutSnap.integrityState == .tornWrite
+              && pwrRes.bytesWritten == 128 && pwrRes.integrityState == .erasedTail
+              && (try? PowerCutSnapshot.parse("BAD")) == nil,
+              "可控断电装置 18 字段状态快照与 8 字段写入中断电结果解析")
+    let pwrBase = Data(repeating: 0xAA, count: 256)
+    let pwrNew = Data(repeating: 0x55, count: 256)
+    let simTorn = PowerCutRecoveryAnalyzer.simulateBufferCut(baseline: pwrBase, newPayload: pwrNew, cutAtPercent: 50, mode: .tornWrite)
+    let simErased = PowerCutRecoveryAnalyzer.simulateBufferCut(baseline: pwrBase, newPayload: pwrNew, cutAtPercent: 25, mode: .erasedTail)
+    let simFlip = PowerCutRecoveryAnalyzer.simulateBufferCut(baseline: pwrBase, newPayload: pwrNew, cutAtPercent: 50, mode: .bitFlip)
+    try check(simTorn.writtenBytes == 128 && simTorn.damaged[127] == 0x55 && simTorn.damaged[128] == 0xAA
+              && simTorn.actualCRC != simTorn.baselineCRC && simTorn.actualCRC != simTorn.expectedCRC
+              && simErased.damaged[64] == 0xFF && simFlip.damaged[127] == (0x55 ^ 0x5A),
+              "写入中断电缓冲仿真（撕裂写入/擦除态 0xFF 残留/亚稳态位翻转）与 CRC-32 检出")
+    let pwrImg = sdTmpDir.appendingPathComponent("pwrcut-fat16.img")
+    try FatFsImageBuilder.createImage(at: pwrImg, capacity: .mb32, volumeLabel: "PWRCUT")
+    let pwrFatRep = try PowerCutRecoveryAnalyzer.runFatFsSyncCutAndRepair(imageURL: pwrImg)
+    try check(pwrFatRep.beforeValid && !pwrFatRep.afterCutValid && pwrFatRep.afterRecoveryValid && pwrFatRep.repairedBytes == 512,
+              "FatFs 双表同步断电注入损坏检出与基于 FAT1 副本自动恢复闭环")
+    let pwrMod1 = ModuleSpec.template(.powerCutController)
+    var pwrMod2 = ModuleSpec.template(.powerCutController); pwrMod2.name = "断电装置副本"
+    var pwrConflict = ModuleSpec.template(.powerCutController); pwrConflict.powerCut?.pvdPin = "PC5"
+    let pwrRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(pwrMod1))
+    try check((try? WiringValidator.validate([pwrMod1]))?.count == 1
+              && (try? WiringValidator.validate([pwrMod1, pwrMod2])) == nil
+              && (try? WiringValidator.validate([pwrConflict])) == nil
+              && pwrRT.powerCut == pwrMod1.powerCut,
+              "可控断电装置唯一挂载约束、PVD 引脚冲突拦截与 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

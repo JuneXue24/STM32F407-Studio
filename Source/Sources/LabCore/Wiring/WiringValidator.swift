@@ -95,6 +95,10 @@ public enum WiringValidator {
             } else if m.kind == .usbFlashDrive {
                 let checked = try (m.usbFlashDrive ?? USBFlashDriveConfiguration()).checked()
                 m.usbFlashDrive = checked
+            } else if m.kind == .powerCutController {
+                let checked = try (m.powerCut ?? PowerCutConfiguration()).checked()
+                m.powerCut = checked
+                if !checked.pvdPin.isEmpty { m.pin = checked.pvdPin }
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -233,6 +237,13 @@ public enum WiringValidator {
                 throw LabFailure("板载 USB OTG_FS (J7) 已接入 USB U 盘（\(existing)），请勿同时接入多个 U 盘。")
             }
             activeUSBFlashDrive = m.name
+        }
+        var activePowerCut: String?
+        for m in result where m.enabled && m.kind == .powerCutController {
+            if let existing = activePowerCut {
+                throw LabFailure("实验台已接入可控断电装置（\(existing)），请勿重复接入多台断电控制器。")
+            }
+            activePowerCut = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

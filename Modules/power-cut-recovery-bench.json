@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "可控断电装置（写入中断电 / 恢复测试）",
+      "kind": "powerCutController",
+      "enabled": true,
+      "notes": "模拟 NOR Flash / EEPROM / microSD / USB U 盘写入中断电（撕裂写入、擦除残留、位翻转、FAT1/FAT2 不一致）与上电数据恢复验证",
+      "powerCut": {
+        "target": "nor_flash",
+        "triggerMode": "mid_write",
+        "corruptionMode": "torn_write",
+        "cutAtPercent": 50,
+        "triggerAfterWrites": 1,
+        "delayMS": 250,
+        "nominalVoltageMV": 3300,
+        "brownoutThresholdMV": 2700,
+        "pvdPin": "",
+        "autoResetMCU": false
+      }
+    }
+  ]
+}
