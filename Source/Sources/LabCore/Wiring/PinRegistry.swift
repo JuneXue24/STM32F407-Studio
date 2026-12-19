@@ -51,6 +51,12 @@ extension ModuleSpec {
         case .voltageDivider:
             let cfg = voltageDivider ?? VoltageDividerConfiguration()
             names = [cfg.outputPin]; signals = ["VOUT"]
+        case .tb6612fng:
+            let cfg = tb6612 ?? TB6612Configuration()
+            let baseNames = [cfg.pwmaPin, cfg.ain1Pin, cfg.ain2Pin, cfg.pwmbPin, cfg.bin1Pin, cfg.bin2Pin]
+            let baseSignals = ["PWMA", "AIN1", "AIN2", "PWMB", "BIN1", "BIN2"]
+            if cfg.stbyPin.isEmpty { names = baseNames; signals = baseSignals }
+            else { names = baseNames + [cfg.stbyPin]; signals = baseSignals + ["STBY"] }
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -65,7 +71,7 @@ extension ModuleSpec {
             case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
             case .tmp102, .adxl345, .mpu6050: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
             case .ina180, .voltageDivider: role = .analogInput
-            case .rgb, .servo: role = .peripheralOutput
+            case .rgb, .servo, .tb6612fng: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput
             case .mq2, .photoresistor: role = signal == "AO" ? .analogInput : .externalInputDriver
             default: role = .externalInputDriver

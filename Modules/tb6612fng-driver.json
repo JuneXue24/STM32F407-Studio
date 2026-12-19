@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "TB6612FNG 双路电机驱动",
+      "kind": "tb6612fng",
+      "pin": "PD12",
+      "enabled": true,
+      "notes": "双路 H 桥直流电机驱动（VM=12.0V），PWMA/PWMB 接 PD12/PD13 (TIM4_CH1/CH2)，AIN1/AIN2 接 PD3/PD6，BIN1/BIN2 接 PC2/PC3，STBY 接 PA8",
+      "tb6612": {
+        "supplyMV": 12000,
+        "pwmaPin": "PD12",
+        "ain1Pin": "PD3",
+        "ain2Pin": "PD6",
+        "pwmbPin": "PD13",
+        "bin1Pin": "PC2",
+        "bin2Pin": "PC3",
+        "stbyPin": "PA8",
+        "currentLimitMA": 1200
+      }
+    }
+  ]
+}

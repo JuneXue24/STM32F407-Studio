@@ -51,7 +51,7 @@ struct ModuleRack: View {
                 if choosing || model.modules.isEmpty {
                     TemplateBrowser(model:model){k in draft=model.suggestedModule(k)}.disabled(model.available || model.busy)
                 }
-                if model.modules.contains(where:{$0.enabled && $0.kind.lesson?.isAnalog == false}){
+                if model.modules.contains(where:{$0.enabled && ($0.kind.lesson?.isAnalog == false || $0.kind == .tb6612fng)}){
                     Picker("仿真时钟预设",selection:$model.lessonClock){ForEach(LessonClock.allCases,id:\.self){Text($0.rawValue).tag($0)}}.disabled(model.available || model.busy)
                     Text("定时器输入 APB1  \(model.lessonClock.lowMHz) MHz  ·  APB2  \(model.lessonClock.highMHz) MHz").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
@@ -158,6 +158,7 @@ private struct ModuleRow: View {
                 case .adxl345: ADXL345Card(model: model, module: module)
                 case .mpu6050: MPU6050Card(model: model, module: module)
                 case .voltageDivider: VoltageDividerCard(model: model, module: module)
+                case .tb6612fng: TB6612Card(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -227,8 +228,10 @@ private struct ModuleEditor:View {
                 MPU6050Fields(config: Binding(get: { draft.mpu6050 ?? MPU6050Configuration() }, set: { draft.mpu6050 = $0; draft.address = $0.address }))
             }else if draft.kind == .voltageDivider{
                 VoltageDividerFields(config: Binding(get: { draft.voltageDivider ?? VoltageDividerConfiguration() }, set: { draft.voltageDivider = $0; draft.pin = $0.outputPin }))
+            }else if draft.kind == .tb6612fng{
+                TB6612Fields(config: Binding(get: { draft.tb6612 ?? TB6612Configuration() }, set: { draft.tb6612 = $0 }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
-            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider {
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
                 let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
                 Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())

@@ -97,8 +97,8 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
-guard (2...3).contains(args.count), args.count == 2 || ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+guard (2...3).contains(args.count), args.count == 2 || ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
@@ -128,6 +128,8 @@ do {
         try checkMPU6050(install: install, firmware: firmware)
     } else if args.last == "--voltage-divider" {
         try checkVoltageDivider(install: install, firmware: firmware)
+    } else if args.last == "--tb6612" {
+        try checkTB6612(install: install, firmware: firmware)
     } else if args.last == "--spl-tx" || args.last == "--spl-dual" {
         try checkSPLTransmit(install: install, firmware: firmware, dual: args.last == "--spl-dual")
     } else if args.last == "--flow" { try checkFlow(install: install, firmware: firmware) }

@@ -11,7 +11,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDSyscfg", "cs") != nil
               && Board.asset("XYDRS485", "cs") != nil
               && Board.asset("XYDCAN", "cs") != nil
-              && Board.asset("XYDSensors", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDSensors", "cs") != nil
+              && Board.asset("XYDMotor", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -215,6 +216,30 @@ func checkCore(fixture: URL) throws {
     try check(vdivSnap.inputVoltageMV == 24_000 && vdivSnap.outputMV == 2400 && vdivSnap.adcRaw == 2978
               && vdivSnap.dividerCurrentUA == 240 && vdivSnap.theveninOhm == 9000 && !vdivSnap.overVoltage && vdivSnap.updates == 3,
               "电压分压模块输入电压、输出电压、ADC 原始值与等效阻抗快照解析")
+
+    try check(TB6612Model.evaluateMode(stbyHigh: false, in1: true, in2: false, dutyPermille: 500) == .standby
+              && TB6612Model.evaluateMode(stbyHigh: true, in1: true, in2: false, dutyPermille: 500) == .cw
+              && TB6612Model.evaluateMode(stbyHigh: true, in1: false, in2: true, dutyPermille: 500) == .ccw
+              && TB6612Model.evaluateMode(stbyHigh: true, in1: true, in2: true, dutyPermille: 500) == .brake
+              && TB6612Model.evaluateMode(stbyHigh: true, in1: false, in2: false, dutyPermille: 500) == .stop
+              && TB6612Model.evaluateMode(stbyHigh: true, in1: true, in2: false, dutyPermille: 0) == .brake
+              && TB6612Model.effectiveVoltageMV(mode: .cw, dutyPermille: 750, supplyMV: 12_000) == 9000
+              && TB6612Model.effectiveVoltageMV(mode: .ccw, dutyPermille: 500, supplyMV: 12_000) == -6000,
+              "TB6612FNG H 桥真值表（正转/反转/短路制动/滑行/待机）与等效输出电压")
+    try check((try? TB6612Configuration(supplyMV: 2000).checked()) == nil
+              && (try? TB6612Configuration(pwmaPin: "PD12", ain1Pin: "PD12").checked()) == nil,
+              "拒绝越界电机供电电压 (<2.5 V) 或 TB6612FNG 内部重复引脚")
+    var tbNoStbyMod = ModuleSpec.template(.tb6612fng); tbNoStbyMod.tb6612?.stbyPin = ""
+    try check((try? WiringValidator.validate([tbNoStbyMod]))?.count == 1 && tbNoStbyMod.assignments.count == 6,
+              "允许 TB6612FNG 留空 STBY 引脚（硬件上拉常使能，占用 6 路 GPIO）")
+    let tbMod = ModuleSpec.template(.tb6612fng)
+    try check((try? WiringValidator.validate([tbMod, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 7,
+              "允许 TB6612FNG 与第二阶段全部六颗传感器零冲突共存")
+    let tbSnap = try TB6612Snapshot.parse("12000 1 cw 750 20000 9000 1 ccw 400 20000 -4800 0 5")
+    try check(tbSnap.supplyMV == 12_000 && tbSnap.standbyActive
+              && tbSnap.channelA.mode == .cw && tbSnap.channelA.effectiveMV == 9000 && tbSnap.channelA.overridden
+              && tbSnap.channelB.mode == .ccw && tbSnap.channelB.effectiveMV == -4800 && tbSnap.updates == 5,
+              "TB6612FNG 双路状态、占空比、频率与等效电压快照解析")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

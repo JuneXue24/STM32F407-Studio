@@ -72,6 +72,10 @@ public enum WiringValidator {
                 }
                 m.voltageDivider = checked
                 m.pin = checked.outputPin
+            } else if m.kind == .tb6612fng {
+                let checked = try (m.tb6612 ?? TB6612Configuration()).checked()
+                m.tb6612 = checked
+                m.pin = checked.pwmaPin
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description

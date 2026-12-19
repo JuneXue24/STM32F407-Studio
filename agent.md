@@ -407,3 +407,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `VoltageDividerConfiguration.swift`（`VoltageDividerPreset`、`VoltageDividerModel`、`VoltageDividerConfiguration`、`VoltageDividerAttachment`、`VoltageDividerSnapshot`）、`ModuleKind.voltageDivider` 与 `ModuleSpec.voltageDivider`（保持 `ModuleFile.version = 1` 兼容）。默认挂载 `PA1`（`ADC1_IN1`），`PinRegistry` 分配 `.analogInput` 角色，`WiringValidator` 校验 `ADC1` 通道与 `analogExclusions` 冲突，实现与 INA180（`PA4`）及全部四颗 I²C2 传感器零冲突共存。
 - **界面、模板与回归**：新增 `VoltageDividerCard.swift`（输入电压滑块与常用电压快捷按钮、过压钳位徽章、在线 2:1/5:1/10:1/16:1 预设与自定义 `R1/R2` 电阻调整）、`Modules/voltage-divider.json`、`VoltageDividerTests.swift` 与 `stm32-lab-check --voltage-divider`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 74 项通过（含 5 项新增电压分压模块换算/过压判据、非 ADC1 及板载模拟引脚拦截、六传感器全套零冲突共存及快照解析）与 `Modules/voltage-divider.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--voltage-divider` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.15.0 Build 74 · TB6612FNG 双路电机驱动（双路电机驱动、正反转、制动）
+
+承接 `feature/v0.12.2-usb-rs485`，开启第三阶段「电机与运动控制」首个里程碑：
+
+- **Renode 外设模型**：新增 `XYDMotor.cs`（`XYDTB6612FNG : IPeripheral, IGPIOReceiver`），由 `Renode.swift` 拷贝并在存在启用的 TB6612FNG 模块时由 `Session.swift` 按需 `include`。通过 `BoardPeripherals.mountMotors()` 挂载并连线 `PWMA -> @0`、`PWMB -> @3`，实时解码 STM32F407 硬件定时器复用 PWM（`TIM1–TIM8`）及 GPIO 边沿/直流电平 PWM，严格按东芝 TB6612FNG 真值表计算正转（CW）、反转（CCW）、短接制动（Brake）、自由停止（Stop）与待机（Standby）模式及等效输出电压；支持宿主机在线调压、强制待机与单路覆盖调试。
+- **核心模型与接线校验**：新增 `TB6612Configuration.swift`（`TB6612ChannelMode`、`TB6612Model`、`TB6612Configuration`、`TB6612Attachment`、`TB6612ChannelSnapshot`、`TB6612Snapshot`）、`ModuleKind.tb6612fng` 与 `ModuleSpec.tb6612`（保持 `ModuleFile.version = 1` 兼容）。默认 `PD12/PD3/PD6` + `PD13/PC2/PC3` + `PA8`（`STBY` 支持留空常使能），`PinRegistry` 分配 6 或 7 路 `.peripheralOutput` 角色，与第二阶段全部六颗传感器零冲突共存。
+- **界面、模板与回归**：新增 `TB6612Card.swift`（双路状态与占空比/频率/等效电压监视、快捷 `VM` 调压与折叠式手动覆盖测试面板）、`Modules/tb6612fng-driver.json`、`TB6612Tests.swift` 与 `stm32-lab-check --tb6612`（`MotorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 79 项通过（含 5 项新增 TB6612FNG 真值表与等效电压、越界供电/内部重复引脚拦截、留空 STBY、与第二阶段全套传感器零冲突共存及双路快照解析）与 `Modules/tb6612fng-driver.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--tb6612` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

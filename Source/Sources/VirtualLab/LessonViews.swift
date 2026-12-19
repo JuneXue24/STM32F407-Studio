@@ -29,7 +29,7 @@ struct TemplateBrowser:View {
         switch kind {
         case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
-        case .rgb, .servo: return 3
+        case .rgb, .servo, .tb6612fng: return 3
         default: return 4
         }
     }
@@ -60,6 +60,7 @@ struct TemplateBrowser:View {
         case .adxl345:return "I²C2 三轴加速度计 · 32 槽 FIFO 与振动模拟 (0x53/0x1D)"
         case .mpu6050:return "I²C2 六轴 IMU · 姿态角变化、陀螺仪与运动中断 (0x68/0x69)"
         case .voltageDivider:return "电阻分压网络 · 可调 R1/R2 参数与 ADC1 模拟电压输出"
+        case .tb6612fng:return "双路 H 桥电机驱动 · PWM 调速、正反转、短接制动与 STBY"
         }
     }
     var body:some View{

@@ -31,6 +31,7 @@ public struct BoardOptions: Sendable {
     public var adxl345Sensors: [ADXL345Attachment] = []
     public var mpu6050Sensors: [MPU6050Attachment] = []
     public var voltageDividers: [VoltageDividerAttachment] = []
+    public var tb6612Drivers: [TB6612Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -180,6 +181,7 @@ public extension LabSession {
         try mountRS485()
         try mountCAN()
         try mountSensors()
+        try mountMotors()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -821,6 +823,84 @@ public extension LabSession {
             throw LabFailure("未找到已接入的电压分压模块。")
         }
         try command("sysbus.\(divider.device) Reset")
+    }
+    internal func mountMotors() throws {
+        guard !settings.tb6612Drivers.isEmpty else { return }
+        var definitions = [String](), wires = [String: [String]]()
+        func portIndex(_ pin: Pin) -> Int { Int((pin.gpioBase - 0x40020000) / 0x400) }
+        for driver in settings.tb6612Drivers {
+            let cfg = try driver.config.checked()
+            guard let pwma = Pin(cfg.pwmaPin), let ain1 = Pin(cfg.ain1Pin), let ain2 = Pin(cfg.ain2Pin),
+                  let pwmb = Pin(cfg.pwmbPin), let bin1 = Pin(cfg.bin1Pin), let bin2 = Pin(cfg.bin2Pin) else {
+                throw LabFailure("TB6612FNG 引脚配置无效。")
+            }
+            let stby = cfg.stbyPin.isEmpty ? nil : Pin(cfg.stbyPin)
+            definitions += [
+                "\(driver.device): Lab.XYDTB6612FNG @ sysbus",
+                "    pwmaPort: \(portIndex(pwma))",
+                "    pwmaPin: \(pwma.number)",
+                "    ain1Port: \(portIndex(ain1))",
+                "    ain1Pin: \(ain1.number)",
+                "    ain2Port: \(portIndex(ain2))",
+                "    ain2Pin: \(ain2.number)",
+                "    pwmbPort: \(portIndex(pwmb))",
+                "    pwmbPin: \(pwmb.number)",
+                "    bin1Port: \(portIndex(bin1))",
+                "    bin1Pin: \(bin1.number)",
+                "    bin2Port: \(portIndex(bin2))",
+                "    bin2Pin: \(bin2.number)",
+                "    stbyPort: \(stby.map(portIndex) ?? -1)",
+                "    stbyPin: \(stby?.number ?? -1)",
+                "    supplyMV: \(cfg.supplyMV)",
+                "    apb1MHz: \(settings.lessonClock.lowMHz)",
+                "    apb2MHz: \(settings.lessonClock.highMHz)"
+            ]
+            wires["gpioPort" + pwma.port, default: []].append("    \(pwma.number) -> \(driver.device)@0")
+            wires["gpioPort" + pwmb.port, default: []].append("    \(pwmb.number) -> \(driver.device)@3")
+        }
+        for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("motors.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @motors.repl")
+    }
+    func tb6612Snapshot(_ id: UUID) throws -> TB6612Snapshot {
+        guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TB6612FNG 电机驱动器。")
+        }
+        let raw = try tagged("sysbus.\(driver.device) Snapshot", "TB6612_")
+        return try TB6612Snapshot.parse(raw)
+    }
+    func tb6612SetSupply(_ id: UUID, millivolts: Int) throws {
+        guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TB6612FNG 电机驱动器。")
+        }
+        guard (2_500...15_000).contains(millivolts) else {
+            throw LabFailure("TB6612FNG 电机供电电压须在 2.5–15.0 V (2500–15000 mV) 之间。")
+        }
+        try command("sysbus.\(driver.device) SetSupplyMV \(millivolts)")
+    }
+    func tb6612SetStandbyOverride(_ id: UUID, state: Int) throws {
+        guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TB6612FNG 电机驱动器。")
+        }
+        try command("sysbus.\(driver.device) SetStandbyOverride \(state)")
+    }
+    func tb6612SetChannelOverride(_ id: UUID, channel: Int, mode: String, dutyPermille: Int) throws {
+        guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TB6612FNG 电机驱动器。")
+        }
+        guard channel == 0 || channel == 1 else {
+            throw LabFailure("TB6612FNG 仅支持通道 A (0) 与通道 B (1)。")
+        }
+        guard (0...1000).contains(dutyPermille) else {
+            throw LabFailure("PWM 占空比须在 0–1000‰ 之间。")
+        }
+        try command("sysbus.\(driver.device) SetChannelOverride \(channel) \"\(mode)\" \(dutyPermille)")
+    }
+    func tb6612Reset(_ id: UUID) throws {
+        guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TB6612FNG 电机驱动器。")
+        }
+        try command("sysbus.\(driver.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

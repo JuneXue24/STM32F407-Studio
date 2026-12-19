@@ -25,14 +25,15 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var adxl345: ADXL345Configuration?
     public var mpu6050: MPU6050Configuration?
     public var voltageDivider: VoltageDividerConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider }
+    public var tb6612: TB6612Configuration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider,tb6612 }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
             .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪",
-            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块"]
-        let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4", .voltageDivider: "PA1"]
+            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块", .tb6612fng: "TB6612FNG 双路电机驱动"]
+        let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4", .voltageDivider: "PA1", .tb6612fng: "PD12"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
                     lesson: kind.lesson.map(LessonConfiguration.init),
@@ -48,7 +49,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     ina219: kind == .ina219 ? INA219Configuration() : nil,
                     adxl345: kind == .adxl345 ? ADXL345Configuration() : nil,
                     mpu6050: kind == .mpu6050 ? MPU6050Configuration() : nil,
-                    voltageDivider: kind == .voltageDivider ? VoltageDividerConfiguration() : nil)
+                    voltageDivider: kind == .voltageDivider ? VoltageDividerConfiguration() : nil,
+                    tb6612: kind == .tb6612fng ? TB6612Configuration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -120,6 +122,10 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
             let r1 = VoltageDividerModel.formatResistance(cfg.r1Ohm)
             let r2 = VoltageDividerModel.formatResistance(cfg.r2Ohm)
             return String(format: "VOUT %@ (%@) · R1 %@ / R2 %@ · %.2f×", cfg.outputPin, ch, r1, r2, VoltageDividerModel.scaleFactor(r1Ohm: cfg.r1Ohm, r2Ohm: cfg.r2Ohm))
+        case .tb6612fng:
+            let cfg = tb6612 ?? TB6612Configuration()
+            let stbyText = cfg.stbyPin.isEmpty ? "STBY 常高" : "STBY \(cfg.stbyPin)"
+            return String(format: "VM %.1fV · A(%@/%@/%@) · B(%@/%@/%@) · %@", Double(cfg.supplyMV) / 1000.0, cfg.pwmaPin, cfg.ain1Pin, cfg.ain2Pin, cfg.pwmbPin, cfg.bin1Pin, cfg.bin2Pin, stbyText)
         }
     }
 }
@@ -141,6 +147,7 @@ extension ModuleSpec {
         if kind == .adxl345 { adxl345 = try c.decodeIfPresent(ADXL345Configuration.self, forKey: .adxl345) ?? ADXL345Configuration() }
         if kind == .mpu6050 { mpu6050 = try c.decodeIfPresent(MPU6050Configuration.self, forKey: .mpu6050) ?? MPU6050Configuration() }
         if kind == .voltageDivider { voltageDivider = try c.decodeIfPresent(VoltageDividerConfiguration.self, forKey: .voltageDivider) ?? VoltageDividerConfiguration() }
+        if kind == .tb6612fng { tb6612 = try c.decodeIfPresent(TB6612Configuration.self, forKey: .tb6612) ?? TB6612Configuration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {

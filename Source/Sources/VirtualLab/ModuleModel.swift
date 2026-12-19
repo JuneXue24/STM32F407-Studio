@@ -33,6 +33,7 @@ extension LabModel {
         v.adxl345Sensors=modules.compactMap{m in guard m.enabled,m.kind == .adxl345 else{return nil};return ADXL345Attachment(id:m.id,config:m.adxl345 ?? ADXL345Configuration())}
         v.mpu6050Sensors=modules.compactMap{m in guard m.enabled,m.kind == .mpu6050 else{return nil};return MPU6050Attachment(id:m.id,config:m.mpu6050 ?? MPU6050Configuration())}
         v.voltageDividers=modules.compactMap{m in guard m.enabled,m.kind == .voltageDivider else{return nil};return VoltageDividerAttachment(id:m.id,config:m.voltageDivider ?? VoltageDividerConfiguration())}
+        v.tb6612Drivers=modules.compactMap{m in guard m.enabled,m.kind == .tb6612fng else{return nil};return TB6612Attachment(id:m.id,config:m.tb6612 ?? TB6612Configuration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {
