@@ -38,7 +38,8 @@ struct BoardNetworkPane: View {
                     }
                 }
                 if model.boardNetwork.nodes.isEmpty {
-                    Button("载入 F103 最小系统示例") { loadDemo() }
+                    Button("载入 F103 最小系统示例") { loadDemo(pair: false) }
+                    Button("载入 F103 ↔ F407 串口示例") { loadDemo(pair: true) }
                 } else {
                     HStack {
                         Picker("时长", selection: $duration) {
@@ -47,21 +48,33 @@ struct BoardNetworkPane: View {
                         Button("从复位运行") { runTrial() }.buttonStyle(.borderedProminent)
                     }
                 }
+                Text("基础模型提供 GPIO、USART、NVIC 和固定 HSI 时钟。运行后读取两板各自的 SRAM 前两个字。完整信盈达外设请在主工作台使用。")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("节点固件随工程保存。打开工程时不自动运行。").font(.caption).foregroundStyle(.secondary)
                 if !model.networkReport.isEmpty { Text(model.networkReport).font(.caption.monospaced()).textSelection(.enabled) }
             }.padding(6)
         } label: {
             Label("多开发板实验 · \(model.boardNetwork.nodes.count)/4", systemImage: "cpu")
         }.disabled(model.busy || model.available)
+        .onChange(of: model.boardNetwork.link) { _, _ in model.networkReport = "" }
+        if model.available { Text("请先停止主工作台仿真再启动多板实验。").font(.caption) }
     }
 
-    private func loadDemo() {
+    private func loadDemo(pair: Bool) {
         do {
             guard let url = Bundle.main.url(forResource: "mini103", withExtension: "elf") else {
                 throw LabFailure("缺少 mini103.elf，请从 Firmware 目录添加。")
             }
             let board = try BoardNode(profile: .mini103, name: "F103", url: url)
-            model.boardNetwork = BoardNetwork(nodes: [board])
+            var trial = BoardNetwork(nodes: [board])
+            if pair {
+                guard let peer = Bundle.main.url(forResource: "link407", withExtension: "elf") else {
+                    throw LabFailure("缺少 link407.elf。")
+                }
+                trial.nodes.append(try BoardNode(profile: .xyd407, name: "F407", url: peer))
+                trial.link = .uart1
+            }
+            model.boardNetwork = trial
             model.networkReport = ""
         } catch { model.report(error) }
     }

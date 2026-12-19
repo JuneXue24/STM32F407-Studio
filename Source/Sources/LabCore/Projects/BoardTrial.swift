@@ -23,7 +23,6 @@ extension BoardNetwork {
         guard !nodes.isEmpty, (1...10000).contains(milliseconds) else {
             throw LabFailure("请添加开发板，并选择 1–10000 ms 的实验时长。")
         }
-        guard link == .isolated else { throw LabFailure("请选择各板独立运行。") }
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("board-trial-" + UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -46,15 +45,19 @@ extension BoardNetwork {
         func word(_ address: UInt32) throws -> UInt32 {
             try read("sysbus ReadDoubleWord " + hex(address))
         }
+        if link != .isolated { try send("emulation CreateUARTHub \"wire\"") }
         for (i, node) in nodes.enumerated() {
-            guard node.profile == .mini103 else { throw LabFailure("此构建中 F407 请使用主工作台。") }
-            let platform = "MinimumF103"
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
             guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
             let firmware = try node.firmware()
             try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
             try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
             try send("mach create \"node\(i)\"")
             try send("machine LoadPlatformDescription @board\(i).repl")
+            if link != .isolated {
+                let port = link == .uart1 ? "usart1" : "usart2"
+                try send("connector Connect sysbus.\(port) wire")
+            }
             try send("sysbus LoadELF @node\(i).elf")
             let vector = firmware.vectorAddress
             guard try word(vector) == firmware.stackPointer, try word(vector + 4) == firmware.resetVector else {
@@ -68,11 +71,18 @@ extension BoardNetwork {
         try send("emulation RunFor \"\(period)\"")
         return try nodes.enumerated().map { i, node in
             try send("mach set \"node\(i)\"")
-            let output = try word(0x40011004) >> 20 & 3 != 0
-            let lit = try word(0x4001100C) & (1 << 13) == 0
+            let output: Bool, lit: Bool
+            switch node.profile {
+            case .mini103:
+                output = try word(0x40011004) >> 20 & 3 != 0
+                lit = try word(0x4001100C) & (1 << 13) == 0
+            case .xyd407:
+                output = try word(0x40020800) >> 8 & 3 == 1
+                lit = try word(0x40020814) & (1 << 4) == 0
+            }
             return try BoardReading(id: node.id, name: node.name, pc: read("sysbus.cpu PC"),
                                     marker: word(node.profile.sram.lowerBound), reply: word(node.profile.sram.lowerBound + 4),
-                                    led: output ? lit : nil, ledPin: "PC13")
+                                    led: output ? lit : nil, ledPin: node.profile == .mini103 ? "PC13" : "PC4")
         }
     }
 }

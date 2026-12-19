@@ -97,6 +97,35 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
+if args.count == 4, args[2] == "--multi-mcu" {
+    do {
+        let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
+        let sender = try BoardNode(profile: .mini103, name: "F103", url: URL(fileURLWithPath: args[1]))
+        let peer = try BoardNode(profile: .xyd407, name: "F407", url: URL(fileURLWithPath: args[3]))
+        var network = BoardNetwork(nodes: [sender, peer], link: .uart1)
+        let pair = try network.run(install: install, milliseconds: 25)
+        try check(pair.map(\.marker) == [0xf103c8, 0xf40701], "双 MCU 独立执行固件，SRAM 同地址互不覆盖")
+        print(pair.map(\.description).joined(separator: "\n"))
+        try check(pair.map(\.reply) == [0x5a, 0xa5] && pair.allSatisfy { $0.led == true },
+                  "F103 经 USART1 发送 A5，F407 应答 5A，两板独立点灯")
+        network.link = .isolated
+        let isolated = try network.run(install: install, milliseconds: 25)
+        try check(isolated.allSatisfy { $0.reply == 0 } && isolated[1].led == false,
+                  "断开后重新执行同一组固件，两端未收到对端数据")
+        network.link = .uart2
+        let alternate = try network.run(install: install, milliseconds: 25)
+        try check(alternate.allSatisfy { $0.reply == 0 }, "连 USART2 不应转发 USART1 的报文")
+        network.link = .isolated
+        network.nodes += [
+            try BoardNode(profile: .mini103, name: "F103-B", url: URL(fileURLWithPath: args[1])),
+            try BoardNode(profile: .xyd407, name: "F407-B", url: URL(fileURLWithPath: args[3]))
+        ]
+        let four = try network.run(install: install, milliseconds: 25)
+        try check(four.map(\.id) == network.nodes.map(\.id) && four.map(\.marker) == [0xf103c8, 0xf40701, 0xf103c8, 0xf40701],
+                  "四节点独立运行，输出按板卡 UUID 归属")
+        exit(0)
+    } catch { fputs(error.localizedDescription + "\n", stderr); exit(1) }
+}
 if args.count == 3, args[2] == "--mini103" {
     do {
         let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
@@ -109,7 +138,7 @@ if args.count == 3, args[2] == "--mini103" {
 }
 let joint = args.count == 4 && args[2] == "--joint"
 guard joint || args.count == 2 || (args.count == 3 && ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--dc-motor","--motor-encoder","--dc-psu","--motor-bench","--w25q128","--ext-sram","--microsd","--usb-msc","--power-cut","--w5500","--eth-phy","--eth-switch","--net-assistant","--mqtt","--modbus-tcp","--i2s","--inmp441","--wm8978","--spectrum","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2])) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--mini103 | --joint <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--multi-mcu <F407.elf> | --mini103 | --joint <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
