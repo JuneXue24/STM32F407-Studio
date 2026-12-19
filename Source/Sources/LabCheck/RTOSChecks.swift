@@ -346,9 +346,18 @@ private func checkTaskWatch(_ lab: LabSession, tasks: [RTOSTask]) throws {
               Set(live.changes.map(\.to)) == ids && live.changes.allSatisfy { $0.inSwitchRoutine && $0.tick != nil },
               "普通 AXF 追踪三个任务，写入 PC 在 vTaskSwitchContext 内")
     let irq = try lab.irqTimeline()
-    let spans = irq.events.filter { $0.vector == 14 && $0.duration != nil }
+    // Only the return row carries duration. Match its reconstructed start
+    // against the independent entry row before checking the task write.
+    let pendSV = irq.events.filter { $0.vector == 14 }
+    let entries = Set(pendSV.filter { $0.duration == nil }.map(\.time))
+    let spans = pendSV.compactMap { exit -> ClosedRange<Int64>? in
+        guard let elapsed = exit.duration else { return nil }
+        let begin = exit.time - elapsed
+        guard entries.contains(begin) else { return nil }
+        return begin...exit.time
+    }
     try check(live.changes.allSatisfy { event in
-        spans.contains { event.time >= $0.time && event.time <= $0.time + ($0.duration ?? 0) }
+        spans.contains { $0.contains(event.time) }
     }, "逐条核对任务地址写入均落在独立 PendSV 中断记录内")
     try lab.recordTaskWatch(false)
     let frozen = try lab.taskWatchSnapshot()
