@@ -17,6 +17,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public GPIO IRQ { get; } = new GPIO();
         public long Size => 0x1400;
+        public Action<byte[]> SwitchTxCallback { get; set; }
 
         // PHY identity & link state
         private string chipName = "LAN8720A";
@@ -178,6 +179,23 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(sync)
             {
                 loopbackEcho = enabled;
+            }
+        }
+
+        public void ReceiveFromSwitch(byte[] frame)
+        {
+            if(frame == null || frame.Length < 14 || frame.Length > 1518) return;
+            lock(sync)
+            {
+                if(!linkUp || phyPowerDown)
+                {
+                    droppedFrames++;
+                    return;
+                }
+                var copy = new byte[frame.Length];
+                Array.Copy(frame, copy, frame.Length);
+                EnqueueRxFrame(copy, "SW");
+                DrainRxQueueToDescriptors();
             }
         }
 
@@ -653,7 +671,15 @@ namespace Antmicro.Renode.Peripherals.Lab
                     LogFrame("TX", frame);
 
                     bool macLoopback = (maccr & (1u << 12)) != 0;
-                    if(macLoopback || phyLoopback || loopbackEcho)
+                    if(macLoopback || phyLoopback)
+                    {
+                        EnqueueRxFrame(frame, "LOOP");
+                    }
+                    else if(SwitchTxCallback != null)
+                    {
+                        SwitchTxCallback(frame);
+                    }
+                    else if(loopbackEcho)
                     {
                         EnqueueRxFrame(frame, "LOOP");
                     }

@@ -43,6 +43,7 @@ public struct BoardOptions: Sendable {
     public var powerCutControllers: [PowerCutAttachment] = []
     public var w5500Modules: [W5500Attachment] = []
     public var ethernetPHYs: [EthernetPHYAttachment] = []
+    public var virtualSwitches: [VirtualSwitchAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -218,6 +219,7 @@ public extension LabSession {
         try mountPowerCutControllers()
         try mountW5500()
         try mountEthernetPHYs()
+        try mountVirtualSwitches()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1494,6 +1496,106 @@ public extension LabSession {
             throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
         }
         try command("sysbus.\(phy.device) Reset")
+    }
+    internal func mountVirtualSwitches() throws {
+        guard !settings.virtualSwitches.isEmpty else { return }
+        var definitions = [String]()
+        for sw in settings.virtualSwitches {
+            _ = try sw.config.checked()
+            definitions.append("\(sw.device): Lab.XYDVirtualSwitch @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("vswitch.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @vswitch.repl")
+        for sw in settings.virtualSwitches {
+            let cfg = try sw.config.checked()
+            try command("sysbus.\(sw.device) ConfigureDefaults \"\(cfg.switchName)\" \(cfg.agingSeconds) \(cfg.lossPercent) \(cfg.latencyUS) \(cfg.captureEnabled ? "true" : "false")")
+            if let phy = settings.ethernetPHYs.first {
+                try command("sysbus.\(sw.device) AttachEthMac sysbus.\(phy.device) 0 \"STM32-ETH\" \"\(phy.config.macAddress)\" \"\(phy.config.ipAddress)\"")
+            } else {
+                try command("sysbus.\(sw.device) ConfigurePort 0 \"STM32-MCU\" \"eth_mac\" \"02:00:40:7E:01:01\" \"192.168.1.101\" true false")
+            }
+            for node in cfg.nodes {
+                try command("sysbus.\(sw.device) ConfigurePort \(node.portIndex) \"\(node.name)\" \"virtual_node\" \"\(node.macAddress)\" \"\(node.ipAddress)\" \(node.linkUp ? "true" : "false") \(node.autoReply ? "true" : "false")")
+            }
+        }
+    }
+    func virtualSwitchSnapshot(_ id: UUID) throws -> VirtualSwitchSnapshot {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        let raw = try tagged("sysbus.\(sw.device) Snapshot", "VSWITCH_")
+        return try VirtualSwitchSnapshot.parse(raw)
+    }
+    func virtualSwitchSetPortLink(_ id: UUID, port: Int, up: Bool) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0..<8).contains(port) else { throw LabFailure("交换机端口号须在 0–7 之间。") }
+        try command("sysbus.\(sw.device) SetPortLink \(port) \(up ? "true" : "false")")
+    }
+    func virtualSwitchSetFaults(_ id: UUID, lossPercent: Int, latencyUS: Int) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0...100).contains(lossPercent), (0...500_000).contains(latencyUS) else {
+            throw LabFailure("虚拟交换机丢包率须在 0–100%，转发延迟须在 0–500,000 µs。")
+        }
+        try command("sysbus.\(sw.device) SetFaults \(lossPercent) \(latencyUS)")
+    }
+    func virtualSwitchSetCapture(_ id: UUID, enabled: Bool) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        try command("sysbus.\(sw.device) SetCaptureEnabled \(enabled ? "true" : "false")")
+    }
+    func virtualSwitchClearMacTable(_ id: UUID) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        try command("sysbus.\(sw.device) ClearMacTable")
+    }
+    func virtualSwitchClearCapture(_ id: UUID) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        try command("sysbus.\(sw.device) ClearCapture")
+    }
+    func virtualSwitchSendARP(_ id: UUID, ingressPort: Int, targetIP: String) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0..<8).contains(ingressPort), W5500SPICodec.parseIPv4(targetIP) != nil else {
+            throw LabFailure("源端口号或目标 IPv4 地址无效。")
+        }
+        let res = try tagged("sysbus.\(sw.device) SendARP \(ingressPort) \"\(targetIP)\"", "VSWACT_")
+        guard res == "OK" else { throw LabFailure("交换机 ARP 广播发送失败（\(res)）。") }
+    }
+    func virtualSwitchSendPing(_ id: UUID, ingressPort: Int, dstIP: String, sequence: Int = 1) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0..<8).contains(ingressPort), W5500SPICodec.parseIPv4(dstIP) != nil else {
+            throw LabFailure("源端口号或目标 IPv4 地址无效。")
+        }
+        let res = try tagged("sysbus.\(sw.device) SendPing \(ingressPort) \"\(dstIP)\" \(sequence)", "VSWACT_")
+        guard res == "OK" else { throw LabFailure("交换机 ICMP Ping 发送失败（\(res)）。") }
+    }
+    func virtualSwitchInjectRawFrame(_ id: UUID, ingressPort: Int, frame: Data) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0..<8).contains(ingressPort), (14...1518).contains(frame.count) else {
+            throw LabFailure("端口号或以太网帧长度无效（14–1518 字节）。")
+        }
+        let hex = frame.map { String(format: "%02X", $0) }.joined()
+        let res = try tagged("sysbus.\(sw.device) InjectRawFrame \(ingressPort) \"\(hex)\"", "VSWACT_")
+        guard res == "OK" else { throw LabFailure("交换机原始帧注入失败（\(res)）。") }
+    }
+    func virtualSwitchReset(_ id: UUID) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        try command("sysbus.\(sw.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

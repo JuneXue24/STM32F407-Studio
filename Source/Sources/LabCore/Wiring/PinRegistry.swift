@@ -26,7 +26,7 @@ extension ModuleSpec {
             let r = rs485 ?? RS485Configuration()
             names = r.uartPins + r.controlPins
             signals = ["DI/TX", "RO/RX"] + (r.sharedRe ? ["DE+/RE"] : ["DE", "/RE"])
-        case .modbusTempHumidity, .usbRS485, .usbCAN, .virtualCANNode, .dcGearedMotor, .dcPowerSupply, .motorBench, .externalSRAM, .usbFlashDrive:
+        case .modbusTempHumidity, .usbRS485, .usbCAN, .virtualCANNode, .dcGearedMotor, .dcPowerSupply, .motorBench, .externalSRAM, .usbFlashDrive, .virtualSwitch:
             names = []; signals = []
         case .powerCutController:
             let cfg = powerCut ?? PowerCutConfiguration()

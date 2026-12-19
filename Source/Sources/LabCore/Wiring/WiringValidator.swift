@@ -107,6 +107,9 @@ public enum WiringValidator {
                 let checked = try (m.ethernetPHY ?? EthernetPHYConfiguration()).checked()
                 m.ethernetPHY = checked
                 if !checked.resetPin.isEmpty { m.pin = checked.resetPin }
+            } else if m.kind == .virtualSwitch {
+                let checked = try (m.virtualSwitch ?? VirtualSwitchConfiguration()).checked()
+                m.virtualSwitch = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -266,6 +269,13 @@ public enum WiringValidator {
                 throw LabFailure("STM32F407 原生 ETH MAC (0x40028000) 已接入以太网 PHY（\(existing)），请勿重复接入。")
             }
             activeEthPHY = m.name
+        }
+        var activeVirtualSwitch: String?
+        for m in result where m.enabled && m.kind == .virtualSwitch {
+            if let existing = activeVirtualSwitch {
+                throw LabFailure("实验台已接入虚拟以太网交换机（\(existing)），请勿重复接入多台交换机。")
+            }
+            activeVirtualSwitch = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

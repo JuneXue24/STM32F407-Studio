@@ -70,6 +70,7 @@ struct TemplateBrowser:View {
         case .powerCutController:return "可控断电装置 · 写入中断电注入（撕裂写/擦除残留/位翻转/FAT 不同步）与数据恢复测试"
         case .w5500:return "W5500 SPI 以太网控制器 · 8 路硬件 TCP/UDP Socket、通用与 Socket 寄存器、32 KiB 独立收发缓存"
         case .ethernetPHY:return "LAN8720A / DP83848 / KSZ8081 以太网 PHY · RMII 接口、STM32F407 原生 ETH MAC/DMA 与 MDIO 寄存器"
+        case .virtualSwitch:return "多端口 L2 虚拟以太网交换机 · 多节点局域网组网、MAC 自学习表、ARP/ICMP 自动应答与实时抓包监控"
         }
     }
     var body:some View{

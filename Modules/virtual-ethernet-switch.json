@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "LAN8720A 原生以太网 PHY",
+      "kind": "ethernetPHY",
+      "enabled": true,
+      "notes": "STM32F407 原生 ETH MAC + RMII PHY，自动桥接至虚拟交换机 Port 0。",
+      "ethernetPHY": {
+        "chip": "LAN8720A",
+        "phyAddress": 0,
+        "macAddress": "02:00:40:7E:01:01",
+        "ipAddress": "192.168.1.101",
+        "speed": 100,
+        "fullDuplex": true,
+        "autoNegotiation": true,
+        "linkUp": true,
+        "loopbackEcho": false,
+        "resetPin": ""
+      }
+    },
+    {
+      "name": "虚拟以太网交换机 (LAN-SW0)",
+      "kind": "virtualSwitch",
+      "enabled": true,
+      "notes": "多节点二层学习交换机：Port 0 接 STM32，Port 1–3 接虚拟网关、PLC 与 HMI 节点，支持 ARP/ICMP 自动应答与抓包监控。",
+      "virtualSwitch": {
+        "switchName": "LAN-SW0",
+        "agingSeconds": 300,
+        "lossPercent": 0,
+        "latencyUS": 0,
+        "captureEnabled": true,
+        "nodes": [
+          {
+            "portIndex": 1,
+            "name": "Gateway",
+            "macAddress": "02:00:5E:00:00:01",
+            "ipAddress": "192.168.1.1",
+            "linkUp": true,
+            "autoReply": true
+          },
+          {
+            "portIndex": 2,
+            "name": "PLC-Node",
+            "macAddress": "02:00:5E:00:00:20",
+            "ipAddress": "192.168.1.20",
+            "linkUp": true,
+            "autoReply": true
+          },
+          {
+            "portIndex": 3,
+            "name": "HMI-Node",
+            "macAddress": "02:00:5E:00:00:30",
+            "ipAddress": "192.168.1.30",
+            "linkUp": true,
+            "autoReply": true
+          }
+        ]
+      }
+    }
+  ]
+}

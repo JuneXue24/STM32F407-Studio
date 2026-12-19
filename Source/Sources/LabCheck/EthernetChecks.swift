@@ -97,3 +97,59 @@ func checkEthernetPHY(install: RenodeInstallation, firmware: Firmware) throws {
     try check(!downSnap.linkUp && (downSnap.bmsr & 0x0004) == 0,
               "断开网线后 BMSR Link 位同步拉低")
 }
+
+func checkVirtualSwitch(install: RenodeInstallation, firmware: Firmware) throws {
+    let phyId = UUID()
+    let swId = UUID()
+    var options = BoardOptions()
+    options.ethernetPHYs = [
+        EthernetPHYAttachment(
+            id: phyId,
+            name: "LAN8720A PHY",
+            config: EthernetPHYConfiguration(
+                chip: .lan8720a,
+                phyAddress: 0,
+                macAddress: "02:00:40:7E:01:01",
+                ipAddress: "192.168.1.101",
+                speed: .mbps100,
+                fullDuplex: true,
+                autoNegotiation: true,
+                linkUp: true,
+                loopbackEcho: false,
+                resetPin: ""
+            )
+        )
+    ]
+    options.virtualSwitches = [
+        VirtualSwitchAttachment(
+            id: swId,
+            name: "LAN-SW0",
+            config: VirtualSwitchConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.virtualSwitchSnapshot(swId)
+    try check(initSnap.switchName == "LAN-SW0" && initSnap.portCount == 4
+              && initSnap.ports.contains(where: { $0.index == 0 && $0.kind == .ethMAC }),
+              "虚拟交换机挂载成功并自动桥接 STM32 原生 ETH (Port 0) 与 3 个虚拟节点")
+
+    // Gateway (Port 1) ARPs for PLC-Node (Port 2) -> auto ARP reply & MAC learning
+    try lab.virtualSwitchSendARP(swId, ingressPort: 1, targetIP: "192.168.1.20")
+    let arpSnap = try lab.virtualSwitchSnapshot(swId)
+    try check(arpSnap.broadcastFrames >= 1 && arpSnap.unicastFrames >= 1 && arpSnap.macTable.count >= 2 && arpSnap.packets.count >= 2,
+              "Port 1→Port 2 ARP 广播泛洪触发 PLC-Node 自动应答并完成双向 MAC 自学习")
+
+    // Gateway (Port 1) Pings PLC-Node (Port 2) -> direct unicast forward + ICMP Echo Reply
+    try lab.virtualSwitchSendPing(swId, ingressPort: 1, dstIP: "192.168.1.20", sequence: 1)
+    let pingSnap = try lab.virtualSwitchSnapshot(swId)
+    let icmpPackets = VirtualSwitchEngine.filterPackets(pingSnap.packets, protocolFilter: "ICMP")
+    try check(icmpPackets.count >= 2 && pingSnap.unicastFrames >= 3,
+              "已学习 MAC 后 ICMP Ping 走单播直转并收到 PLC-Node 自动回显")
+
+    // Link down on Port 2 prunes learned MAC entry
+    try lab.virtualSwitchSetPortLink(swId, port: 2, up: false)
+    let downSnap = try lab.virtualSwitchSnapshot(swId)
+    try check(downSnap.ports.first(where: { $0.index == 2 })?.linkUp == false
+              && !downSnap.macTable.contains(where: { $0.portIndex == 2 }),
+              "断开 Port 2 链路后自动清除该端口 MAC 学习表项")
+}

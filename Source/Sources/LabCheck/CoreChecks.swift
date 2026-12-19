@@ -17,7 +17,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDUSBMSC", "cs") != nil
               && Board.asset("XYDPowerCut", "cs") != nil
               && Board.asset("XYDW5500", "cs") != nil
-              && Board.asset("XYDEthernet", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDEthernet", "cs") != nil
+              && Board.asset("XYDVirtualSwitch", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -597,6 +598,48 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([phyMod1, w5500Mod1]))?.count == 2
               && phyRT.ethernetPHY == phyMod1.ethernetPHY,
               "原生 ETH MAC 单 PHY 约束、与 W5500 共存及 ModuleSpec JSON 往返持久化")
+
+    let swCfg = try VirtualSwitchConfiguration().checked()
+    var swBadPort = VirtualSwitchConfiguration(); swBadPort.nodes[0].portIndex = 0
+    var swDupMac = VirtualSwitchConfiguration(); swDupMac.nodes[1].macAddress = swDupMac.nodes[0].macAddress
+    var swBadLoss = VirtualSwitchConfiguration(); swBadLoss.lossPercent = 101
+    try check(swCfg.switchName == "LAN-SW0" && swCfg.nodes.count == 3
+              && (try? swBadPort.checked()) == nil
+              && (try? swDupMac.checked()) == nil
+              && (try? swBadLoss.checked()) == nil,
+              "虚拟交换机默认多节点配置、Port 0 保留、MAC 去重与丢包率范围校验")
+    var swEngine = VirtualSwitchEngine(linkUpPorts: [0, 1, 2, 3])
+    let swR1 = swEngine.forward(ingressPort: 1, srcMAC: "02:00:5E:00:00:01", dstMAC: "02:00:5E:00:00:20")
+    let swR2 = swEngine.forward(ingressPort: 2, srcMAC: "02:00:5E:00:00:20", dstMAC: "02:00:5E:00:00:01")
+    let swR3 = swEngine.forward(ingressPort: 1, srcMAC: "02:00:5E:00:00:01", dstMAC: "02:00:5E:00:00:01")
+    swEngine.setPortLink(2, up: false)
+    let swR4 = swEngine.forward(ingressPort: 1, srcMAC: "02:00:5E:00:00:01", dstMAC: "02:00:5E:00:00:20")
+    try check(swR1.action == .flood && swR1.egressPorts == [0, 2, 3]
+              && swR2.action == .forward && swR2.egressPorts == [1]
+              && swR3.action == .filter && swR3.egressPorts.isEmpty
+              && swEngine.macTable["02:00:5E:00:00:20"] == nil && swR4.egressPorts == [0, 3],
+              "L2 虚拟交换机 MAC 自学习、未知单播泛洪、单播直转、同口过滤与断链清表引擎")
+    let swRaw = "LAN-SW0,4,300,5,1000,1,12,1536,8,3,4,1,0,2,2|0,STM32-ETH,eth_mac,02-00-40-7E-01-01,192.168.1.101,1,0,5,4,0;1,Gateway,virtual_node,02-00-5E-00-00-01,192.168.1.1,1,1,4,5,0|02-00-40-7E-01-01,0,5;02-00-5E-00-00-01,1,4|1,1,13,FLOOD,ARP,42,02-00-5E-00-00-01,FF-FF-FF-FF-FF-FF,REQ:192.168.1.1->192.168.1.20;2,2,2,FWD,ICMP,74,02-00-5E-00-00-20,02-00-5E-00-00-01,192.168.1.20->192.168.1.1"
+    let swSnap = try VirtualSwitchSnapshot.parse(swRaw)
+    try check(swSnap.switchName == "LAN-SW0" && swSnap.portCount == 4 && swSnap.ports.count == 2
+              && swSnap.macTable.count == 2 && swSnap.packets.count == 2
+              && swSnap.packets[0].action == .flood && swSnap.packets[1].action == .forward
+              && (try? VirtualSwitchSnapshot.parse("BAD")) == nil,
+              "虚拟交换机 15 字段头部、端口表、MAC 表与数据包监控快照解析")
+    let swArp = VirtualSwitchEngine.filterPackets(swSnap.packets, protocolFilter: "ARP")
+    let swPort2All = VirtualSwitchEngine.filterPackets(swSnap.packets, protocolFilter: "ALL", portFilter: 2)
+    let swPort2Icmp = VirtualSwitchEngine.filterPackets(swSnap.packets, protocolFilter: "ICMP", portFilter: 2, query: "192.168.1.20")
+    try check(swArp.count == 1 && swArp[0].sequence == 1
+              && swPort2All.count == 2
+              && swPort2Icmp.count == 1 && swPort2Icmp[0].protocolName == "ICMP",
+              "虚拟交换机抓包记录按协议、端口与 IP/MAC 关键字过滤")
+    let swMod1 = ModuleSpec.template(.virtualSwitch)
+    var swMod2 = ModuleSpec.template(.virtualSwitch); swMod2.name = "交换机副本"
+    let swRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(swMod1))
+    try check((try? WiringValidator.validate([phyMod1, swMod1]))?.count == 2
+              && (try? WiringValidator.validate([swMod1, swMod2])) == nil
+              && swRT.virtualSwitch == swMod1.virtualSwitch,
+              "虚拟交换机单实例约束、与 LAN8720 PHY 共存及 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
