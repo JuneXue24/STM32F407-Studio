@@ -98,3 +98,51 @@ func checkDCMotor(install: RenodeInstallation, firmware: Firmware) throws {
     try check(!resetSnap.stalled && resetSnap.outputRPM == 0 && resetSnap.revolutionsMilli == 0,
               "直流减速电机复位后清除堵转、转速与累计圈数")
 }
+
+/// AB 相编码器与霍尔测速传感器端到端检查（需真实 Renode 环境）。
+/// 验证挂载于直流减速电机通道 A 的 XYDMotorEncoder：正反转自动反馈、4 倍频计数、测速与方向识别、手动脉冲步进及复位。
+func checkMotorEncoder(install: RenodeInstallation, firmware: Firmware) throws {
+    let driverId = UUID()
+    let motorId = UUID()
+    let encId = UUID()
+    var options = BoardOptions()
+    options.tb6612Drivers = [TB6612Attachment(id: driverId, config: TB6612Configuration())]
+    options.dcMotors = [DCMotorAttachment(id: motorId, config: DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA))]
+    options.motorEncoders = [MotorEncoderAttachment(id: encId, config: MotorEncoderConfiguration())]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.tb6612SetStandbyOverride(driverId, state: 1)
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "cw", dutyPermille: 1000)
+    try session.dcMotorStep(motorId, milliseconds: 350)
+
+    let cwSnap = try session.motorEncoderSnapshot(encId)
+    try check(cwSnap.effectivePPR == 330 && cwSnap.direction == .cw && cwSnap.signedCount > 100
+              && cwSnap.measuredRPM > 100.0 && cwSnap.frequencyHz > 500,
+              "AB 相编码器在电机正转时自动累计正交 4 倍频计数、测速并识别 CW 方向")
+
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "ccw", dutyPermille: 1000)
+    try session.dcMotorStep(motorId, milliseconds: 600)
+    let ccwSnap = try session.motorEncoderSnapshot(encId)
+    try check(ccwSnap.direction == .ccw && ccwSnap.measuredRPM < -100.0 && ccwSnap.signedCount < cwSnap.signedCount,
+              "电机切至反转后编码器自动识别 CCW 方向并反向递减计数")
+
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "brake", dutyPermille: 0)
+    try session.dcMotorStep(motorId, milliseconds: 300)
+    let stopSnap = try session.motorEncoderSnapshot(encId)
+    try check(stopSnap.direction == .stopped && abs(stopSnap.measuredRPM) < 0.5 && stopSnap.frequencyHz == 0,
+              "电机短接制动停转后编码器测速与频率归零并显示静止")
+
+    let beforePulse = stopSnap.signedCount
+    try session.motorEncoderPulseSteps(encId, steps: 4)
+    let pulseCW = try session.motorEncoderSnapshot(encId)
+    try session.motorEncoderPulseSteps(encId, steps: -2)
+    let pulseCCW = try session.motorEncoderSnapshot(encId)
+    try check(pulseCW.signedCount == beforePulse + 4 && pulseCW.direction == .cw
+              && pulseCCW.signedCount == beforePulse + 2 && pulseCCW.direction == .ccw,
+              "手动正反向脉冲步进正确更新正交相态、方向与累计计数")
+
+    try session.motorEncoderReset(encId)
+    let resetSnap = try session.motorEncoderSnapshot(encId)
+    try check(resetSnap.signedCount == 0 && resetSnap.indexCount == 0 && resetSnap.direction == .stopped && resetSnap.updates == 0,
+              "编码器复位后清零计数值、Z 索引圈数与电平状态")
+}

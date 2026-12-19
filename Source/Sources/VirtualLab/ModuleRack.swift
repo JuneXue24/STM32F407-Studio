@@ -160,6 +160,7 @@ private struct ModuleRow: View {
                 case .voltageDivider: VoltageDividerCard(model: model, module: module)
                 case .tb6612fng: TB6612Card(model: model, module: module)
                 case .dcGearedMotor: DCMotorCard(model: model, module: module)
+                case .motorEncoder: MotorEncoderCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -233,8 +234,10 @@ private struct ModuleEditor:View {
                 TB6612Fields(config: Binding(get: { draft.tb6612 ?? TB6612Configuration() }, set: { draft.tb6612 = $0 }))
             }else if draft.kind == .dcGearedMotor{
                 DCMotorFields(config: Binding(get: { draft.dcMotor ?? DCMotorConfiguration() }, set: { draft.dcMotor = $0 }))
+            }else if draft.kind == .motorEncoder{
+                MotorEncoderFields(config: Binding(get: { draft.motorEncoder ?? MotorEncoderConfiguration() }, set: { draft.motorEncoder = $0; draft.pin = $0.pinA }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
-            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng {
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng || draft.kind == .motorEncoder {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
                 let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
                 Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())

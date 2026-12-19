@@ -425,3 +425,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `DCMotorConfiguration.swift`（`DCMotorChannel`、`DCMotorPhase`、`DCMotorPreset`、`DCMotorModel`、`DCMotorConfiguration`、`DCMotorAttachment`、`DCMotorSnapshot`）、`ModuleKind.dcGearedMotor` 与 `ModuleSpec.dcMotor`（保持 `ModuleFile.version = 1` 兼容）。`WiringValidator` 要求先接入已启用的 TB6612FNG 且同通道最多挂载 1 台电机，零额外 GPIO 占用，支持双轮 A/B 差速并与全部第二阶段传感器零冲突共存。
 - **界面、模板与回归**：新增 `DCMotorCard.swift`（实时转速/阶段徽章、端压/反电动势、电枢电流与启动峰值、电/机械功率、外部负载滑块、机械堵转故障注入与 `+100ms` 步进）、`Modules/dc-geared-motor.json`、`DCMotorTests.swift` 与 `stm32-lab-check --dc-motor`（`MotorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 84 项通过（含 5 项新增直流减速电机空载/负载转速与一阶惯性/启动冲击电流模型、越界参数拦截、TB6612 依赖与同通道冲突拦截、双电机与全套传感器共存及 15 字段快照解析）与 `Modules/dc-geared-motor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--dc-motor` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.15.2 Build 76 · AB 相编码器、霍尔传感器（自动反馈、测速、方向识别）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第三阶段「电机与运动控制」开发：
+
+- **Renode 外设模型**：在 `XYDMotor.cs` 中为 `XYDDCGearedMotor` 增加无副作用的 `QueryMotionState` 接口，并新增 `XYDMotorEncoder : IPeripheral`。通过 10 ms 周期 `LimitTimer`（及 `Snapshot()` 即时同步）追踪关联电机的实时转速与累计圈数，自动在 `PinA`/`PinB`/`PinZ` 上输出 4 相格雷码正交边沿（`00→10→11→01`）或单路霍尔脉冲，实时计算等效 PPR、脉冲频率、M 法测速 RPM、转向（`cw`/`ccw`/`stopped`/`unknown`）与 Z 相整圈索引计数，并支持 `PulseSteps` 手动正反向步进与 `Reset`。
+- **核心模型与接线校验**：新增 `MotorEncoderConfiguration.swift`（`MotorEncoderKind`、`MotorEncoderDirection`、`MotorEncoderModel`、`MotorEncoderConfiguration`、`MotorEncoderAttachment`、`MotorEncoderSnapshot`）、`ModuleKind.motorEncoder` 与 `ModuleSpec.motorEncoder`（保持 `ModuleFile.version = 1` 兼容）。默认 `A=PB8 / B=PB9`（可选 `Z` 留空，单路霍尔可省略 `B` 相），`PinRegistry` 分配 `.externalInputDriver` 角色，`WiringValidator` 要求同通道已挂载启用的直流减速电机且每通道最多 1 颗编码器/霍尔传感器，与双电机、TB6612FNG 及全部第二阶段传感器（共 11 个模块）零冲突共存。
+- **界面、模板与回归**：新增 `MotorEncoderCard.swift`（A/B/Z 电平指示灯、转向徽章、实测转速/脉冲频率/累计计数/Z 索引圈数、手动步进与清零）、`Modules/motor-encoder-feedback.json`、`MotorEncoderTests.swift` 与 `stm32-lab-check --motor-encoder`（`MotorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 89 项通过（含 5 项新增编码器/霍尔等效 PPR 与格雷码/M 法测速模型、PPR/引脚去重与霍尔省略 B 相校验、电机通道依赖与重复拦截、11 模块全套共存及 13 字段快照解析）与 `Modules/motor-encoder-feedback.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--motor-encoder` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

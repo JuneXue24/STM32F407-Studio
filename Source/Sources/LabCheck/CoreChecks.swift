@@ -267,6 +267,38 @@ func checkCore(fixture: URL) throws {
               && dcSnap.outputRPM == 297.0 && dcSnap.peakInrushMA == 3000 && dcSnap.phase == .running && dcSnap.revolutionsMilli == 1250,
               "允许双路直流减速电机与 TB6612FNG 及全部工业传感器共存并解析 15 字段机电快照")
 
+    let encEffPPR = MotorEncoderModel.effectivePPR(pulsesPerRev: 11, gearRatio: 30, mountedOnRotor: true)
+    let encCountsAB = MotorEncoderModel.countsPerOutputRev(kind: .abQuadrature, effectivePPR: encEffPPR)
+    let encCountsHall = MotorEncoderModel.countsPerOutputRev(kind: .hallSingle, effectivePPR: encEffPPR)
+    let encFreq = MotorEncoderModel.pulseFrequencyHz(outputRPM: 300.0, effectivePPR: encEffPPR)
+    let encRPM = MotorEncoderModel.rpmFromCounts(deltaCounts: 660, dtMS: 500.0, countsPerRev: encCountsAB)
+    let encLvl1 = MotorEncoderModel.quadratureLevels(phase: 1)
+    let encLvl3 = MotorEncoderModel.quadratureLevels(phase: 3)
+    try check(encEffPPR == 330 && encCountsAB == 1320 && encCountsHall == 330
+              && abs(encFreq - 1650.0) < 0.01 && abs(encRPM - 60.0) < 0.01
+              && encLvl1.a && !encLvl1.b && !encLvl3.a && encLvl3.b
+              && MotorEncoderModel.decodeQuadratureStep(from: 0, to: 1) == 1
+              && MotorEncoderModel.decodeQuadratureStep(from: 0, to: 3) == -1,
+              "AB 相编码器与霍尔传感器等效 PPR、4 倍频格雷码相序、脉冲频率与 M 法测速模型")
+    try check((try? MotorEncoderConfiguration(pulsesPerRev: 0).checked()) == nil
+              && (try? MotorEncoderConfiguration(sensorKind: .abQuadrature, pinA: "PB8", pinB: "PB8").checked()) == nil
+              && (try? MotorEncoderConfiguration(sensorKind: .hallSingle, pinA: "pc0", pinB: "").checked())?.pinA == "PC0",
+              "校验编码器 PPR 范围与引脚去重，并允许单路霍尔传感器省略 B 相引脚")
+    let encA = ModuleSpec.template(.motorEncoder)
+    try check((try? WiringValidator.validate([tbMod, encA])) == nil,
+              "拒绝未在对应通道挂载直流减速电机时接入编码器/霍尔传感器")
+    var encADup = ModuleSpec.template(.motorEncoder); encADup.name = "编码器 A 副本"
+    encADup.motorEncoder?.pinA = "PC0"; encADup.motorEncoder?.pinB = "PC1"
+    try check((try? WiringValidator.validate([tbMod, dcMotorA, encA, encADup])) == nil,
+              "拒绝在同一电机通道重复挂载两颗编码器/霍尔传感器")
+    var encB = ModuleSpec.template(.motorEncoder); encB.name = "右轮单路霍尔测速"
+    encB.motorEncoder = MotorEncoderConfiguration(channel: .channelB, sensorKind: .hallSingle, pinA: "PC0", pinB: "", pinZ: "PC1", pulsesPerRev: 12, mountedOnRotor: false)
+    let encSnap = try MotorEncoderSnapshot.parse("0 abQuadrature 1 0 0 cw 1320 1 1650 3000 330 3000 4")
+    try check((try? WiringValidator.validate([tbMod, dcMotorA, dcMotorB, encA, encB, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 11
+              && encSnap.direction == .cw && encSnap.aHigh && !encSnap.bHigh && !encSnap.zHigh
+              && encSnap.signedCount == 1320 && encSnap.indexCount == 1 && encSnap.measuredRPM == 300.0 && encSnap.effectivePPR == 330,
+              "允许双路编码器/霍尔传感器与双电机、TB6612FNG 及全部传感器零冲突共存并解析 13 字段快照")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

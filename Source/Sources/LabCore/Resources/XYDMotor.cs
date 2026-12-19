@@ -523,6 +523,17 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal void QueryMotionState(out double curOutputRPM, out double curRevolutions, out int curGearRatio, out bool curStalled)
+        {
+            lock(gate)
+            {
+                curOutputRPM = outputRPM;
+                curRevolutions = revolutions;
+                curGearRatio = gearRatio;
+                curStalled = stalled;
+            }
+        }
+
         public void Reset()
         {
             lock(gate)
@@ -537,6 +548,250 @@ namespace Antmicro.Renode.Peripherals.Lab
                 lastCurrentMA = 0;
                 peakInrushMA = 0;
                 lastPhase = stalled ? "stalled" : "idle";
+                updates = 0;
+            }
+        }
+    }
+
+    // AB-Phase Quadrature Encoder & Single-Channel Hall Speed Sensor coupled to XYDDCGearedMotor.
+    // Automatically synthesizes Gray-code A/B quadrature edges (00->10->11->01) or Hall pulses on MCU GPIO pins,
+    // tracks signed 4x counts, Z-index crossings, pulse frequency, M-method speed, and rotation direction.
+    public sealed class XYDMotorEncoder : IPeripheral
+    {
+        public GPIO PinA { get; } = new GPIO();
+        public GPIO PinB { get; } = new GPIO();
+        public GPIO PinZ { get; } = new GPIO();
+
+        public XYDMotorEncoder(IMachine machine, XYDDCGearedMotor motor, int channel = 0,
+            string sensorKind = "abQuadrature", int pulsesPerRev = 11,
+            bool mountedOnRotor = true, bool invertDirection = false)
+        {
+            this.motor = motor;
+            this.channel = channel == 1 ? 1 : 0;
+            this.sensorKind = sensorKind == "hallSingle" ? "hallSingle" : "abQuadrature";
+            this.pulsesPerRev = Math.Max(1, Math.Min(2048, pulsesPerRev));
+            this.mountedOnRotor = mountedOnRotor;
+            this.invertDirection = invertDirection;
+
+            timer = new LimitTimer(machine.ClockSource, 1000, this, "motor-encoder-tick", 10, Direction.Ascending, true, WorkMode.Periodic, true);
+            timer.LimitReached += () =>
+            {
+                lock(gate)
+                {
+                    SyncFromMotorLocked();
+                }
+            };
+            Reset();
+        }
+
+        private readonly XYDDCGearedMotor motor;
+        private readonly int channel;
+        private readonly string sensorKind;
+        private readonly int pulsesPerRev;
+        private readonly bool mountedOnRotor;
+        private readonly bool invertDirection;
+        private readonly LimitTimer timer;
+        private readonly object gate = new object();
+
+        private bool isQuadrature => sensorKind == "abQuadrature";
+        private int phase;
+        private bool aHigh, bHigh, zHigh;
+        private string direction = "stopped";
+        private long signedCount;
+        private long indexCount;
+        private int frequencyHz;
+        private int measuredRPMDeci;
+        private int effectivePPR = 11;
+        private int motorRPMDeci;
+        private double lastRevolutions;
+        private double fractionalCounts;
+        private long lastWholeRev;
+        private bool wasMoving;
+        private long updates;
+
+        private void ApplyPhaseLocked(int newPhase)
+        {
+            phase = ((newPhase % 4) + 4) % 4;
+            switch(phase)
+            {
+                case 0: aHigh = false; bHigh = false; break;
+                case 1: aHigh = true; bHigh = false; break;
+                case 2: aHigh = true; bHigh = true; break;
+                default: aHigh = false; bHigh = true; break;
+            }
+            PinA.Set(aHigh);
+            PinB.Set(bHigh);
+        }
+
+        private void SyncFromMotorLocked()
+        {
+            motor.QueryMotionState(out double curRPM, out double curRev, out int gearRatio, out bool curStalled);
+            effectivePPR = mountedOnRotor ? pulsesPerRev * Math.Max(1, gearRatio) : pulsesPerRev;
+            int countsPerRev = isQuadrature ? effectivePPR * 4 : effectivePPR;
+            motorRPMDeci = (int)Math.Round(curRPM * 10.0, MidpointRounding.AwayFromZero);
+
+            double deltaRev = curRev - lastRevolutions;
+            lastRevolutions = curRev;
+
+            bool moving = !curStalled && (Math.Abs(curRPM) >= 0.05 || Math.Abs(deltaRev) > 1e-9);
+            if(moving)
+            {
+                wasMoving = true;
+                double dirSign = invertDirection ? -1.0 : 1.0;
+                double signedDelta = deltaRev * countsPerRev * dirSign;
+                fractionalCounts += signedDelta;
+                int wholeSteps = (int)Math.Truncate(fractionalCounts);
+                if(wholeSteps != 0)
+                {
+                    fractionalCounts -= wholeSteps;
+                    if(isQuadrature)
+                    {
+                        signedCount += wholeSteps;
+                        int stepDir = wholeSteps > 0 ? 1 : -1;
+                        int maxEmit = Math.Min(Math.Abs(wholeSteps), 16);
+                        int startPhase = ((phase + wholeSteps - stepDir * maxEmit) % 4 + 4) % 4;
+                        phase = startPhase;
+                        for(int i = 0; i < maxEmit; i++)
+                        {
+                            ApplyPhaseLocked(phase + stepDir);
+                        }
+                    }
+                    else
+                    {
+                        signedCount += Math.Abs(wholeSteps);
+                        aHigh = !aHigh;
+                        bHigh = false;
+                        PinA.Set(aHigh);
+                        PinB.Set(false);
+                    }
+                }
+
+                long curWholeRev = (long)Math.Floor(curRev);
+                if(curWholeRev != lastWholeRev)
+                {
+                    indexCount += Math.Abs(curWholeRev - lastWholeRev);
+                    lastWholeRev = curWholeRev;
+                    zHigh = true;
+                    PinZ.Set(true);
+                }
+                else if(zHigh)
+                {
+                    zHigh = false;
+                    PinZ.Set(false);
+                }
+
+                frequencyHz = (int)Math.Round(Math.Abs(curRPM) / 60.0 * effectivePPR, MidpointRounding.AwayFromZero);
+                if(isQuadrature)
+                {
+                    double effRPM = curRPM * dirSign;
+                    measuredRPMDeci = (int)Math.Round(effRPM * 10.0, MidpointRounding.AwayFromZero);
+                    direction = effRPM > 0 ? "cw" : effRPM < 0 ? "ccw" : "stopped";
+                }
+                else
+                {
+                    measuredRPMDeci = (int)Math.Round(Math.Abs(curRPM) * 10.0, MidpointRounding.AwayFromZero);
+                    direction = "unknown";
+                }
+            }
+            else
+            {
+                frequencyHz = 0;
+                measuredRPMDeci = 0;
+                if(zHigh)
+                {
+                    zHigh = false;
+                    PinZ.Set(false);
+                }
+                if(wasMoving)
+                {
+                    direction = "stopped";
+                    wasMoving = false;
+                }
+            }
+        }
+
+        public void PulseSteps(int steps)
+        {
+            if(steps == 0) return;
+            int clamped = Math.Max(-200, Math.Min(200, steps));
+            lock(gate)
+            {
+                int eff = invertDirection ? -clamped : clamped;
+                int countsPerRev = isQuadrature ? effectivePPR * 4 : effectivePPR;
+                long prevTurn = signedCount / Math.Max(1, countsPerRev);
+                if(isQuadrature)
+                {
+                    int stepDir = eff > 0 ? 1 : -1;
+                    int count = Math.Abs(eff);
+                    for(int i = 0; i < count; i++)
+                    {
+                        ApplyPhaseLocked(phase + stepDir);
+                    }
+                    signedCount += eff;
+                    direction = eff > 0 ? "cw" : "ccw";
+                }
+                else
+                {
+                    int count = Math.Abs(eff);
+                    for(int i = 0; i < count; i++)
+                    {
+                        aHigh = !aHigh;
+                        PinA.Set(aHigh);
+                    }
+                    bHigh = false;
+                    PinB.Set(false);
+                    signedCount += count;
+                    direction = "unknown";
+                }
+                long nextTurn = signedCount / Math.Max(1, countsPerRev);
+                if(nextTurn != prevTurn)
+                {
+                    indexCount += Math.Abs(nextTurn - prevTurn);
+                    zHigh = true;
+                    PinZ.Set(true);
+                }
+                else
+                {
+                    zHigh = false;
+                    PinZ.Set(false);
+                }
+                updates++;
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                SyncFromMotorLocked();
+                return FormattableString.Invariant(
+                    $"MENC_{channel} {sensorKind} {(aHigh ? 1 : 0)} {(bHigh ? 1 : 0)} {(zHigh ? 1 : 0)} {direction} {signedCount} {indexCount} {frequencyHz} {measuredRPMDeci} {effectivePPR} {motorRPMDeci} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                motor.QueryMotionState(out _, out double curRev, out int gearRatio, out _);
+                effectivePPR = mountedOnRotor ? pulsesPerRev * Math.Max(1, gearRatio) : pulsesPerRev;
+                lastRevolutions = curRev;
+                lastWholeRev = (long)Math.Floor(curRev);
+                fractionalCounts = 0.0;
+                phase = 0;
+                aHigh = false;
+                bHigh = false;
+                zHigh = false;
+                PinA.Set(false);
+                PinB.Set(false);
+                PinZ.Set(false);
+                direction = "stopped";
+                signedCount = 0;
+                indexCount = 0;
+                frequencyHz = 0;
+                measuredRPMDeci = 0;
+                motorRPMDeci = 0;
+                wasMoving = false;
                 updates = 0;
             }
         }

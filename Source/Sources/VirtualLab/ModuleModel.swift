@@ -35,6 +35,7 @@ extension LabModel {
         v.voltageDividers=modules.compactMap{m in guard m.enabled,m.kind == .voltageDivider else{return nil};return VoltageDividerAttachment(id:m.id,config:m.voltageDivider ?? VoltageDividerConfiguration())}
         v.tb6612Drivers=modules.compactMap{m in guard m.enabled,m.kind == .tb6612fng else{return nil};return TB6612Attachment(id:m.id,config:m.tb6612 ?? TB6612Configuration())}
         v.dcMotors=modules.compactMap{m in guard m.enabled,m.kind == .dcGearedMotor else{return nil};return DCMotorAttachment(id:m.id,config:m.dcMotor ?? DCMotorConfiguration())}
+        v.motorEncoders=modules.compactMap{m in guard m.enabled,m.kind == .motorEncoder else{return nil};return MotorEncoderAttachment(id:m.id,config:m.motorEncoder ?? MotorEncoderConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

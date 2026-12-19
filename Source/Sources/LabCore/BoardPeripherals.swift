@@ -33,6 +33,7 @@ public struct BoardOptions: Sendable {
     public var voltageDividers: [VoltageDividerAttachment] = []
     public var tb6612Drivers: [TB6612Attachment] = []
     public var dcMotors: [DCMotorAttachment] = []
+    public var motorEncoders: [MotorEncoderAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -826,7 +827,7 @@ public extension LabSession {
         try command("sysbus.\(divider.device) Reset")
     }
     internal func mountMotors() throws {
-        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty else { return }
+        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty || !settings.motorEncoders.isEmpty else { return }
         var definitions = [String](), wires = [String: [String]]()
         func portIndex(_ pin: Pin) -> Int { Int((pin.gpioBase - 0x40020000) / 0x400) }
         for driver in settings.tb6612Drivers {
@@ -879,9 +880,56 @@ public extension LabSession {
                 "    stalled: \(cfg.stalled ? "true" : "false")"
             ]
         }
+        for encoder in settings.motorEncoders {
+            let cfg = try encoder.config.checked()
+            guard let motor = settings.dcMotors.first(where: { $0.config.channel == cfg.channel }) else {
+                throw LabFailure("电机编码器/霍尔传感器需先在 \(cfg.channel.shortLabel) 挂载直流减速电机。")
+            }
+            guard let pA = Pin(cfg.pinA) else {
+                throw LabFailure("编码器 A 相 / 霍尔引脚配置无效。")
+            }
+            definitions += [
+                "\(encoder.device): Lab.XYDMotorEncoder @ sysbus",
+                "    motor: \(motor.device)",
+                "    channel: \(cfg.channel.rawValue)",
+                "    sensorKind: \"\(cfg.sensorKind.rawValue)\"",
+                "    pulsesPerRev: \(cfg.pulsesPerRev)",
+                "    mountedOnRotor: \(cfg.mountedOnRotor ? "true" : "false")",
+                "    invertDirection: \(cfg.invertDirection ? "true" : "false")",
+                "    PinA -> gpioPort\(pA.port)@\(pA.number)"
+            ]
+            if cfg.sensorKind == .abQuadrature, let pB = Pin(cfg.pinB) {
+                definitions.append("    PinB -> gpioPort\(pB.port)@\(pB.number)")
+            }
+            if !cfg.pinZ.isEmpty, let pZ = Pin(cfg.pinZ) {
+                definitions.append("    PinZ -> gpioPort\(pZ.port)@\(pZ.number)")
+            }
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("motors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @motors.repl")
+    }
+    func motorEncoderSnapshot(_ id: UUID) throws -> MotorEncoderSnapshot {
+        guard let enc = settings.motorEncoders.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机编码器/霍尔传感器。")
+        }
+        let raw = try tagged("sysbus.\(enc.device) Snapshot", "MENC_")
+        return try MotorEncoderSnapshot.parse(raw)
+    }
+    func motorEncoderPulseSteps(_ id: UUID, steps: Int) throws {
+        guard let enc = settings.motorEncoders.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机编码器/霍尔传感器。")
+        }
+        guard (-200...200).contains(steps), steps != 0 else {
+            throw LabFailure("手动步进脉冲数须在 ±1–200 之间。")
+        }
+        try command("sysbus.\(enc.device) PulseSteps \(steps)")
+    }
+    func motorEncoderReset(_ id: UUID) throws {
+        guard let enc = settings.motorEncoders.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机编码器/霍尔传感器。")
+        }
+        try command("sysbus.\(enc.device) Reset")
     }
     func dcMotorSnapshot(_ id: UUID) throws -> DCMotorSnapshot {
         guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {

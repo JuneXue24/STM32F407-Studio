@@ -57,6 +57,13 @@ extension ModuleSpec {
             let baseSignals = ["PWMA", "AIN1", "AIN2", "PWMB", "BIN1", "BIN2"]
             if cfg.stbyPin.isEmpty { names = baseNames; signals = baseSignals }
             else { names = baseNames + [cfg.stbyPin]; signals = baseSignals + ["STBY"] }
+        case .motorEncoder:
+            let cfg = motorEncoder ?? MotorEncoderConfiguration()
+            var n = [cfg.pinA]
+            var s = [cfg.sensorKind == .abQuadrature ? "A" : "HALL"]
+            if cfg.sensorKind == .abQuadrature && !cfg.pinB.isEmpty { n.append(cfg.pinB); s.append("B") }
+            if !cfg.pinZ.isEmpty { n.append(cfg.pinZ); s.append("Z") }
+            names = n; signals = s
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]

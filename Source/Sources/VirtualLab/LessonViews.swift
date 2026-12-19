@@ -27,7 +27,7 @@ struct TemplateBrowser:View {
     @StudioState private var category=0
     static func group(_ kind: ModuleKind) -> Int {
         switch kind {
-        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider: return 1
+        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider, .motorEncoder: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
         case .rgb, .servo, .tb6612fng, .dcGearedMotor: return 3
         default: return 4
@@ -62,6 +62,7 @@ struct TemplateBrowser:View {
         case .voltageDivider:return "电阻分压网络 · 可调 R1/R2 参数与 ADC1 模拟电压输出"
         case .tb6612fng:return "双路 H 桥电机驱动 · PWM 调速、正反转、短接制动与 STBY"
         case .dcGearedMotor:return "机电惯性模型 · 转速、启动冲击电流、负载降速与堵转"
+        case .motorEncoder:return "电机自动反馈 · AB 相 4 倍频测速、方向识别与单路霍尔脉冲"
         }
     }
     var body:some View{
