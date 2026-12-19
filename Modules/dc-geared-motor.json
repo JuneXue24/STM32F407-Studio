@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "TB6612FNG 双路电机驱动",
+      "kind": "tb6612fng",
+      "pin": "PD12",
+      "enabled": true,
+      "notes": "12V 供电，通道 A 接 PD12/PD3/PD6，通道 B 接 PD13/PC2/PC3，STBY 接 PA8",
+      "tb6612": {
+        "supplyMV": 12000,
+        "pwmaPin": "PD12",
+        "ain1Pin": "PD3",
+        "ain2Pin": "PD6",
+        "pwmbPin": "PD13",
+        "bin1Pin": "PC2",
+        "bin2Pin": "PC3",
+        "stbyPin": "PA8",
+        "currentLimitMA": 1200
+      }
+    },
+    {
+      "name": "GA25-370 直流减速电机",
+      "kind": "dcGearedMotor",
+      "enabled": true,
+      "notes": "挂载至 TB6612FNG 通道 A（12V · 30:1 · 330 RPM · τ=120ms），观察启动冲击电流、负载降速与短接制动",
+      "dcMotor": {
+        "channel": 0,
+        "ratedVoltageMV": 12000,
+        "noLoadRPM": 330,
+        "gearRatio": 30,
+        "armatureResistanceMilliOhm": 4000,
+        "noLoadCurrentMA": 80,
+        "stallTorqueMilliNm": 500,
+        "timeConstantMS": 120,
+        "loadTorqueMilliNm": 50,
+        "stalled": false
+      }
+    }
+  ]
+}

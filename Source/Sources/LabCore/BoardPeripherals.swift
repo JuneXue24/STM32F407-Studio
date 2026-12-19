@@ -32,6 +32,7 @@ public struct BoardOptions: Sendable {
     public var mpu6050Sensors: [MPU6050Attachment] = []
     public var voltageDividers: [VoltageDividerAttachment] = []
     public var tb6612Drivers: [TB6612Attachment] = []
+    public var dcMotors: [DCMotorAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -825,7 +826,7 @@ public extension LabSession {
         try command("sysbus.\(divider.device) Reset")
     }
     internal func mountMotors() throws {
-        guard !settings.tb6612Drivers.isEmpty else { return }
+        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty else { return }
         var definitions = [String](), wires = [String: [String]]()
         func portIndex(_ pin: Pin) -> Int { Int((pin.gpioBase - 0x40020000) / 0x400) }
         for driver in settings.tb6612Drivers {
@@ -858,9 +859,66 @@ public extension LabSession {
             wires["gpioPort" + pwma.port, default: []].append("    \(pwma.number) -> \(driver.device)@0")
             wires["gpioPort" + pwmb.port, default: []].append("    \(pwmb.number) -> \(driver.device)@3")
         }
+        for motor in settings.dcMotors {
+            let cfg = try motor.config.checked()
+            guard let driver = settings.tb6612Drivers.first else {
+                throw LabFailure("直流减速电机需先挂载已启用的 TB6612FNG 驱动器。")
+            }
+            definitions += [
+                "\(motor.device): Lab.XYDDCGearedMotor @ sysbus",
+                "    driver: \(driver.device)",
+                "    channel: \(cfg.channel.rawValue)",
+                "    ratedVoltageMV: \(cfg.ratedVoltageMV)",
+                "    noLoadRPM: \(cfg.noLoadRPM)",
+                "    gearRatio: \(cfg.gearRatio)",
+                "    armatureResistanceMilliOhm: \(cfg.armatureResistanceMilliOhm)",
+                "    noLoadCurrentMA: \(cfg.noLoadCurrentMA)",
+                "    stallTorqueMilliNm: \(cfg.stallTorqueMilliNm)",
+                "    timeConstantMS: \(cfg.timeConstantMS)",
+                "    loadTorqueMilliNm: \(cfg.loadTorqueMilliNm)",
+                "    stalled: \(cfg.stalled ? "true" : "false")"
+            ]
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("motors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @motors.repl")
+    }
+    func dcMotorSnapshot(_ id: UUID) throws -> DCMotorSnapshot {
+        guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的直流减速电机。")
+        }
+        let raw = try tagged("sysbus.\(motor.device) Snapshot", "DCMOTOR_")
+        return try DCMotorSnapshot.parse(raw)
+    }
+    func dcMotorSetLoad(_ id: UUID, loadTorqueMilliNm: Int) throws {
+        guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的直流减速电机。")
+        }
+        guard (0...10_000).contains(loadTorqueMilliNm) else {
+            throw LabFailure("外部负载扭矩须在 0–10,000 mN·m 之间。")
+        }
+        try command("sysbus.\(motor.device) SetLoadTorqueMilliNm \(loadTorqueMilliNm)")
+    }
+    func dcMotorSetStalled(_ id: UUID, stalled: Bool) throws {
+        guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的直流减速电机。")
+        }
+        try command("sysbus.\(motor.device) SetStalled \(stalled ? "true" : "false")")
+    }
+    func dcMotorStep(_ id: UUID, milliseconds: Int) throws {
+        guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的直流减速电机。")
+        }
+        guard (1...10_000).contains(milliseconds) else {
+            throw LabFailure("电机步进时间须在 1–10,000 ms 之间。")
+        }
+        try command("sysbus.\(motor.device) StepMS \(milliseconds)")
+    }
+    func dcMotorReset(_ id: UUID) throws {
+        guard let motor = settings.dcMotors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的直流减速电机。")
+        }
+        try command("sysbus.\(motor.device) Reset")
     }
     func tb6612Snapshot(_ id: UUID) throws -> TB6612Snapshot {
         guard let driver = settings.tb6612Drivers.first(where: { $0.id == id }) else {

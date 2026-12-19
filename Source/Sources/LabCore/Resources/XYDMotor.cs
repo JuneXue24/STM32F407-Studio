@@ -2,6 +2,8 @@ using System;
 using System.Globalization;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
@@ -291,6 +293,27 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal void QueryChannelState(int channel, out string mode, out int effectiveMV, out int currentSupplyMV)
+        {
+            lock(gate)
+            {
+                currentSupplyMV = supplyMV;
+                bool stbyHigh = stbyOverride >= 0 ? (stbyOverride == 1) : ReadPinHighLocked(stbyPort, stbyPin);
+                if(channel == 0)
+                {
+                    EvaluateChannelLocked(stbyHigh, pwmaPort, pwmaPin, ain1Port, ain1Pin, ain2Port, ain2Pin,
+                        ref pwmA, overrideModeA, overrideDutyA,
+                        out mode, out _, out _, out effectiveMV, out _);
+                }
+                else
+                {
+                    EvaluateChannelLocked(stbyHigh, pwmbPort, pwmbPin, bin1Port, bin1Pin, bin2Port, bin2Pin,
+                        ref pwmB, overrideModeB, overrideDutyB,
+                        out mode, out _, out _, out effectiveMV, out _);
+                }
+            }
+        }
+
         public void Reset()
         {
             lock(gate)
@@ -303,6 +326,217 @@ namespace Antmicro.Renode.Peripherals.Lab
                 overrideModeB = null;
                 overrideDutyA = 0;
                 overrideDutyB = 0;
+                updates = 0;
+            }
+        }
+    }
+
+    // DC Geared Motor coupled to a TB6612FNG channel (A or B).
+    // Simulates first-order rotational inertia, startup inrush current, back-EMF, load droop, dynamic braking, coasting, and stall.
+    public sealed class XYDDCGearedMotor : IPeripheral
+    {
+        public XYDDCGearedMotor(IMachine machine, XYDTB6612FNG driver, int channel = 0,
+            int ratedVoltageMV = 12000, int noLoadRPM = 330, int gearRatio = 30,
+            int armatureResistanceMilliOhm = 4000, int noLoadCurrentMA = 80,
+            int stallTorqueMilliNm = 500, int timeConstantMS = 120,
+            int loadTorqueMilliNm = 50, bool stalled = false)
+        {
+            this.driver = driver;
+            this.channel = channel == 1 ? 1 : 0;
+            this.ratedVoltageMV = Math.Max(3000, Math.Min(24000, ratedVoltageMV));
+            this.noLoadRPM = Math.Max(10, Math.Min(3000, noLoadRPM));
+            this.gearRatio = Math.Max(1, Math.Min(1000, gearRatio));
+            this.armatureResistanceMilliOhm = Math.Max(500, Math.Min(50000, armatureResistanceMilliOhm));
+            this.noLoadCurrentMA = Math.Max(10, Math.Min(1000, noLoadCurrentMA));
+            this.stallTorqueMilliNm = Math.Max(10, Math.Min(10000, stallTorqueMilliNm));
+            this.timeConstantMS = Math.Max(10, Math.Min(5000, timeConstantMS));
+            this.initialLoadTorqueMilliNm = Math.Max(0, Math.Min(10000, loadTorqueMilliNm));
+            this.initialStalled = stalled;
+
+            timer = new LimitTimer(machine.ClockSource, 1000, this, "dc-motor-tick", 10, Direction.Ascending, true, WorkMode.Periodic, true);
+            timer.LimitReached += () => StepInternal(10.0, false);
+            Reset();
+        }
+
+        private readonly XYDTB6612FNG driver;
+        private readonly int channel, ratedVoltageMV, noLoadRPM, gearRatio;
+        private readonly int armatureResistanceMilliOhm, noLoadCurrentMA, stallTorqueMilliNm, timeConstantMS;
+        private readonly int initialLoadTorqueMilliNm;
+        private readonly bool initialStalled;
+        private readonly LimitTimer timer;
+        private readonly object gate = new object();
+
+        private double outputRPM;
+        private double revolutions;
+        private int loadTorqueMilliNm;
+        private bool stalled;
+        private string lastDriverMode = "stop";
+        private int lastAppliedMV;
+        private int lastBackEmfMV;
+        private int lastCurrentMA;
+        private int peakInrushMA;
+        private string lastPhase = "idle";
+        private long updates;
+
+        private void StepInternal(double dtMS, bool countUpdate)
+        {
+            driver.QueryChannelState(channel, out string mode, out int effMV, out _);
+            lock(gate)
+            {
+                lastDriverMode = mode;
+                lastAppliedMV = effMV;
+
+                double ke = (double)ratedVoltageMV / noLoadRPM;
+                bool powered = (mode == "cw" || mode == "ccw") && effMV != 0;
+                double targetRPM = 0.0;
+                double tau = timeConstantMS;
+
+                if(stalled)
+                {
+                    outputRPM = 0.0;
+                    targetRPM = 0.0;
+                }
+                else if(powered)
+                {
+                    double sign = effMV >= 0 ? 1.0 : -1.0;
+                    double vRatio = Math.Abs(effMV) / (double)ratedVoltageMV;
+                    double availStall = stallTorqueMilliNm * vRatio;
+                    double loadRatio = availStall > 0 ? loadTorqueMilliNm / availStall : 1.0;
+                    targetRPM = loadRatio >= 1.0 ? 0.0 : sign * vRatio * noLoadRPM * (1.0 - loadRatio);
+                    tau = timeConstantMS;
+                }
+                else if(mode == "brake")
+                {
+                    targetRPM = 0.0;
+                    tau = Math.Max(15.0, timeConstantMS / 4.0);
+                }
+                else
+                {
+                    targetRPM = 0.0;
+                    double loadFactor = 1.0 + 2.0 * (loadTorqueMilliNm / (double)Math.Max(1, stallTorqueMilliNm));
+                    tau = Math.Max(20.0, (timeConstantMS * 2.5) / loadFactor);
+                }
+
+                // Sample instantaneous inrush current before inertia advances
+                int preEmf = (int)Math.Round(ke * outputRPM, MidpointRounding.AwayFromZero);
+                int preCurrent = 0;
+                if(powered) preCurrent = (int)Math.Round((effMV - preEmf) * 1000.0 / armatureResistanceMilliOhm, MidpointRounding.AwayFromZero);
+                else if(mode == "brake") preCurrent = (int)Math.Round((-preEmf) * 1000.0 / armatureResistanceMilliOhm, MidpointRounding.AwayFromZero);
+                if(Math.Abs(preCurrent) > peakInrushMA) peakInrushMA = Math.Abs(preCurrent);
+
+                if(!stalled && dtMS > 0)
+                {
+                    double alpha = 1.0 - Math.Exp(-dtMS / Math.Max(1.0, tau));
+                    outputRPM = outputRPM + (targetRPM - outputRPM) * alpha;
+                    if(Math.Abs(outputRPM) < 0.05 && targetRPM == 0.0) outputRPM = 0.0;
+                    revolutions += (outputRPM / 60.0) * (dtMS / 1000.0);
+                }
+
+                lastBackEmfMV = (int)Math.Round(ke * outputRPM, MidpointRounding.AwayFromZero);
+                if(powered)
+                {
+                    int ia = (int)Math.Round((effMV - lastBackEmfMV) * 1000.0 / armatureResistanceMilliOhm, MidpointRounding.AwayFromZero);
+                    if(Math.Abs(ia) < noLoadCurrentMA && Math.Abs(outputRPM) > 0.5)
+                    {
+                        ia = (effMV >= 0 ? 1 : -1) * noLoadCurrentMA;
+                    }
+                    lastCurrentMA = ia;
+                }
+                else if(mode == "brake")
+                {
+                    lastCurrentMA = (int)Math.Round((-lastBackEmfMV) * 1000.0 / armatureResistanceMilliOhm, MidpointRounding.AwayFromZero);
+                }
+                else
+                {
+                    lastCurrentMA = 0;
+                }
+                if(Math.Abs(lastCurrentMA) > peakInrushMA) peakInrushMA = Math.Abs(lastCurrentMA);
+
+                if(stalled || (powered && Math.Abs(targetRPM) < 0.1))
+                {
+                    lastPhase = "stalled";
+                }
+                else if(powered)
+                {
+                    lastPhase = Math.Abs(outputRPM - targetRPM) > Math.Max(5.0, Math.Abs(targetRPM) * 0.08) ? "starting" : "running";
+                }
+                else if(Math.Abs(outputRPM) >= 0.5)
+                {
+                    lastPhase = mode == "brake" ? "braking" : "coasting";
+                }
+                else
+                {
+                    lastPhase = "idle";
+                }
+
+                if(countUpdate) updates++;
+            }
+        }
+
+        public void SetLoadTorqueMilliNm(int load)
+        {
+            lock(gate)
+            {
+                loadTorqueMilliNm = Math.Max(0, Math.Min(10000, load));
+                updates++;
+            }
+            StepInternal(0, false);
+        }
+
+        public void SetStalled(bool value)
+        {
+            lock(gate)
+            {
+                stalled = value;
+                if(stalled) outputRPM = 0.0;
+                updates++;
+            }
+            StepInternal(0, false);
+        }
+
+        public void StepMS(int milliseconds)
+        {
+            int clamped = Math.Max(1, Math.Min(10000, milliseconds));
+            int remaining = clamped;
+            while(remaining > 0)
+            {
+                int chunk = Math.Min(10, remaining);
+                StepInternal(chunk, false);
+                remaining -= chunk;
+            }
+            lock(gate) { updates++; }
+        }
+
+        public string Snapshot()
+        {
+            StepInternal(0, false);
+            lock(gate)
+            {
+                int outDeci = (int)Math.Round(outputRPM * 10.0, MidpointRounding.AwayFromZero);
+                int rotorRPM = (int)Math.Round(outputRPM * gearRatio, MidpointRounding.AwayFromZero);
+                double omega = Math.Abs(outputRPM) * 2.0 * Math.PI / 60.0;
+                int pMechMW = (int)Math.Round(loadTorqueMilliNm * omega, MidpointRounding.AwayFromZero);
+                int pElecMW = (int)Math.Round(Math.Abs((double)lastAppliedMV * lastCurrentMA) / 1000.0, MidpointRounding.AwayFromZero);
+                int revMilli = (int)Math.Round(revolutions * 1000.0, MidpointRounding.AwayFromZero);
+                return FormattableString.Invariant(
+                    $"DCMOTOR_{channel} {lastDriverMode} {lastAppliedMV} {lastBackEmfMV} {outDeci} {rotorRPM} {lastCurrentMA} {peakInrushMA} {loadTorqueMilliNm} {pMechMW} {pElecMW} {(stalled ? 1 : 0)} {lastPhase} {revMilli} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                outputRPM = 0.0;
+                revolutions = 0.0;
+                loadTorqueMilliNm = initialLoadTorqueMilliNm;
+                stalled = initialStalled;
+                lastDriverMode = "stop";
+                lastAppliedMV = 0;
+                lastBackEmfMV = 0;
+                lastCurrentMA = 0;
+                peakInrushMA = 0;
+                lastPhase = stalled ? "stalled" : "idle";
                 updates = 0;
             }
         }

@@ -241,6 +241,32 @@ func checkCore(fixture: URL) throws {
               && tbSnap.channelB.mode == .ccw && tbSnap.channelB.effectiveMV == -4800 && tbSnap.updates == 5,
               "TB6612FNG 双路状态、占空比、频率与等效电压快照解析")
 
+    let dcNoLoad = DCMotorModel.steadyStateRPM(appliedMV: 12_000, ratedVoltageMV: 12_000, noLoadRPM: 330,
+                                               stallTorqueMilliNm: 500, loadTorqueMilliNm: 0, stalled: false)
+    let dcHalfLoad = DCMotorModel.steadyStateRPM(appliedMV: 12_000, ratedVoltageMV: 12_000, noLoadRPM: 330,
+                                                 stallTorqueMilliNm: 500, loadTorqueMilliNm: 250, stalled: false)
+    let dcOneTau = DCMotorModel.stepRPM(currentRPM: 0, targetRPM: 330, dtMS: 120, timeConstantMS: 120)
+    let dcInrush = DCMotorModel.armatureCurrentMA(appliedMV: 12_000, backEmfMV: 0, armatureResistanceMilliOhm: 4_000, driverMode: .cw)
+    let dcRunCur = DCMotorModel.armatureCurrentMA(appliedMV: 12_000, backEmfMV: DCMotorModel.backEmfMV(outputRPM: 300, ratedVoltageMV: 12_000, noLoadRPM: 330), armatureResistanceMilliOhm: 4_000, driverMode: .cw)
+    try check(abs(dcNoLoad - 330.0) < 0.01 && abs(dcHalfLoad - 165.0) < 0.01
+              && abs(dcOneTau - 330.0 * (1.0 - exp(-1.0))) < 0.2
+              && dcInrush == 3_000 && dcRunCur < 400,
+              "直流减速电机空载/负载稳态转速、一阶惯性响应与启动冲击电流回落模型")
+    try check((try? DCMotorConfiguration(ratedVoltageMV: 1_500).checked()) == nil
+              && (try? DCMotorConfiguration(timeConstantMS: 5).checked()) == nil,
+              "拒绝越界的直流减速电机额定电压 (<3.0 V) 或惯性时间常数 (<10 ms)")
+    let dcMotorA = ModuleSpec.template(.dcGearedMotor)
+    try check((try? WiringValidator.validate([dcMotorA])) == nil,
+              "拒绝未接入 TB6612FNG 驱动器时挂载直流减速电机")
+    var dcMotorADup = ModuleSpec.template(.dcGearedMotor); dcMotorADup.name = "电机 A 副本"
+    try check((try? WiringValidator.validate([tbMod, dcMotorA, dcMotorADup])) == nil,
+              "拒绝在 TB6612FNG 同一通道重复挂载两台直流减速电机")
+    var dcMotorB = ModuleSpec.template(.dcGearedMotor); dcMotorB.name = "右轮直流减速电机"; dcMotorB.dcMotor?.channel = .channelB
+    let dcSnap = try DCMotorSnapshot.parse("0 cw 12000 10909 2970 8910 273 3000 50 1555 3276 0 running 1250 4")
+    try check((try? WiringValidator.validate([tbMod, dcMotorA, dcMotorB, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 9
+              && dcSnap.outputRPM == 297.0 && dcSnap.peakInrushMA == 3000 && dcSnap.phase == .running && dcSnap.revolutionsMilli == 1250,
+              "允许双路直流减速电机与 TB6612FNG 及全部工业传感器共存并解析 15 字段机电快照")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

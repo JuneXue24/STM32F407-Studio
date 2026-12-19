@@ -416,3 +416,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `TB6612Configuration.swift`（`TB6612ChannelMode`、`TB6612Model`、`TB6612Configuration`、`TB6612Attachment`、`TB6612ChannelSnapshot`、`TB6612Snapshot`）、`ModuleKind.tb6612fng` 与 `ModuleSpec.tb6612`（保持 `ModuleFile.version = 1` 兼容）。默认 `PD12/PD3/PD6` + `PD13/PC2/PC3` + `PA8`（`STBY` 支持留空常使能），`PinRegistry` 分配 6 或 7 路 `.peripheralOutput` 角色，与第二阶段全部六颗传感器零冲突共存。
 - **界面、模板与回归**：新增 `TB6612Card.swift`（双路状态与占空比/频率/等效电压监视、快捷 `VM` 调压与折叠式手动覆盖测试面板）、`Modules/tb6612fng-driver.json`、`TB6612Tests.swift` 与 `stm32-lab-check --tb6612`（`MotorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 79 项通过（含 5 项新增 TB6612FNG 真值表与等效电压、越界供电/内部重复引脚拦截、留空 STBY、与第二阶段全套传感器零冲突共存及双路快照解析）与 `Modules/tb6612fng-driver.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--tb6612` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.15.1 Build 75 · 直流减速电机（转速、惯性、负载、启动过程）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第三阶段「电机与运动控制」开发：
+
+- **Renode 外设模型**：在 `XYDMotor.cs` 中为 `XYDTB6612FNG` 增加无副作用的 `QueryChannelState` 接口，并新增 `XYDDCGearedMotor : IPeripheral`。通过 10 ms 周期 `LimitTimer`（及手动 `StepMS`）实时积分一阶转动惯性 $\tau_m$、启动冲击电流峰值锁存、反电动势建立、负载扭矩降速、短接能耗制动（$\tau_m/4$）与自由滑行（$2.5\,\tau_m$）、机械堵转及输出轴累计圈数（精确至 `0.001` 圈）。
+- **核心模型与接线校验**：新增 `DCMotorConfiguration.swift`（`DCMotorChannel`、`DCMotorPhase`、`DCMotorPreset`、`DCMotorModel`、`DCMotorConfiguration`、`DCMotorAttachment`、`DCMotorSnapshot`）、`ModuleKind.dcGearedMotor` 与 `ModuleSpec.dcMotor`（保持 `ModuleFile.version = 1` 兼容）。`WiringValidator` 要求先接入已启用的 TB6612FNG 且同通道最多挂载 1 台电机，零额外 GPIO 占用，支持双轮 A/B 差速并与全部第二阶段传感器零冲突共存。
+- **界面、模板与回归**：新增 `DCMotorCard.swift`（实时转速/阶段徽章、端压/反电动势、电枢电流与启动峰值、电/机械功率、外部负载滑块、机械堵转故障注入与 `+100ms` 步进）、`Modules/dc-geared-motor.json`、`DCMotorTests.swift` 与 `stm32-lab-check --dc-motor`（`MotorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 84 项通过（含 5 项新增直流减速电机空载/负载转速与一阶惯性/启动冲击电流模型、越界参数拦截、TB6612 依赖与同通道冲突拦截、双电机与全套传感器共存及 15 字段快照解析）与 `Modules/dc-geared-motor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--dc-motor` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

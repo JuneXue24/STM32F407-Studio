@@ -159,6 +159,7 @@ private struct ModuleRow: View {
                 case .mpu6050: MPU6050Card(model: model, module: module)
                 case .voltageDivider: VoltageDividerCard(model: model, module: module)
                 case .tb6612fng: TB6612Card(model: model, module: module)
+                case .dcGearedMotor: DCMotorCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -230,6 +231,8 @@ private struct ModuleEditor:View {
                 VoltageDividerFields(config: Binding(get: { draft.voltageDivider ?? VoltageDividerConfiguration() }, set: { draft.voltageDivider = $0; draft.pin = $0.outputPin }))
             }else if draft.kind == .tb6612fng{
                 TB6612Fields(config: Binding(get: { draft.tb6612 ?? TB6612Configuration() }, set: { draft.tb6612 = $0 }))
+            }else if draft.kind == .dcGearedMotor{
+                DCMotorFields(config: Binding(get: { draft.dcMotor ?? DCMotorConfiguration() }, set: { draft.dcMotor = $0 }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

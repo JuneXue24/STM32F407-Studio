@@ -50,3 +50,51 @@ func checkTB6612(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.supplyMV == 12_000 && !resetSnap.channelA.overridden && !resetSnap.channelB.overridden && resetSnap.updates == 0,
               "TB6612FNG 复位后恢复 12.0 V、退出手动覆盖并清零计数")
 }
+
+/// 直流减速电机端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 TB6612FNG 通道 A 的 GA25-370 直流减速电机：启动冲击电流与一阶惯性加速、稳态负载降速、能耗短接制动、机械堵转与复位。
+func checkDCMotor(install: RenodeInstallation, firmware: Firmware) throws {
+    let driverId = UUID()
+    let motorId = UUID()
+    var options = BoardOptions()
+    options.tb6612Drivers = [TB6612Attachment(id: driverId, config: TB6612Configuration())]
+    options.dcMotors = [DCMotorAttachment(id: motorId, config: DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA))]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.tb6612SetStandbyOverride(driverId, state: 1)
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "cw", dutyPermille: 1000)
+
+    try session.dcMotorStep(motorId, milliseconds: 10)
+    let startSnap = try session.dcMotorSnapshot(motorId)
+    try check(startSnap.peakInrushMA >= 2500 && startSnap.outputRPM > 10 && startSnap.outputRPM < 120 && startSnap.phase == .starting,
+              "直流减速电机启动阶段出现高冲击电流并按惯性时间常数加速")
+
+    try session.dcMotorStep(motorId, milliseconds: 600)
+    let runSnap = try session.dcMotorSnapshot(motorId)
+    try check(abs(runSnap.outputRPM - 297.0) < 10.0 && runSnap.phase == .running && runSnap.currentMA < 600 && runSnap.revolutionsMilli > 0,
+              "直流减速电机进入稳态运行，反电动势回落电枢电流并累计转数")
+
+    try session.dcMotorSetLoad(motorId, loadTorqueMilliNm: 250)
+    try session.dcMotorStep(motorId, milliseconds: 600)
+    let loadSnap = try session.dcMotorSnapshot(motorId)
+    try check(abs(loadSnap.outputRPM - 165.0) < 10.0 && loadSnap.mechanicalPowerMW > 3000,
+              "外部负载增至 250 mN·m 后转速稳定下降至约 165 RPM")
+
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "brake", dutyPermille: 0)
+    try session.dcMotorStep(motorId, milliseconds: 250)
+    let brakeSnap = try session.dcMotorSnapshot(motorId)
+    try check(abs(brakeSnap.outputRPM) < 2.0 && brakeSnap.phase == .idle,
+              "TB6612FNG 短接制动使电机在 250 ms 内快速停转")
+
+    try session.tb6612SetChannelOverride(driverId, channel: 0, mode: "cw", dutyPermille: 1000)
+    try session.dcMotorSetStalled(motorId, stalled: true)
+    try session.dcMotorStep(motorId, milliseconds: 50)
+    let stallSnap = try session.dcMotorSnapshot(motorId)
+    try check(stallSnap.stalled && stallSnap.phase == .stalled && stallSnap.outputRPM == 0 && stallSnap.currentMA >= 2900,
+              "机械堵转故障下转速归零且电枢电流升至约 3.0 A")
+
+    try session.dcMotorReset(motorId)
+    let resetSnap = try session.dcMotorSnapshot(motorId)
+    try check(!resetSnap.stalled && resetSnap.outputRPM == 0 && resetSnap.revolutionsMilli == 0,
+              "直流减速电机复位后清除堵转、转速与累计圈数")
+}

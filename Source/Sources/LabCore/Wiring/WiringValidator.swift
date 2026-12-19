@@ -76,6 +76,9 @@ public enum WiringValidator {
                 let checked = try (m.tb6612 ?? TB6612Configuration()).checked()
                 m.tb6612 = checked
                 m.pin = checked.pwmaPin
+            } else if m.kind == .dcGearedMotor {
+                let checked = try (m.dcMotor ?? DCMotorConfiguration()).checked()
+                m.dcMotor = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -158,6 +161,18 @@ public enum WiringValidator {
                 throw LabFailure(String(format: "I²C2 总线 7 位地址 0x%02X 冲突（%@ 与 %@）。", addr, existing, m.name))
             }
             i2c2Addresses[addr] = m.name
+        }
+        let hasTB6612 = result.contains { $0.enabled && $0.kind == .tb6612fng }
+        var dcMotorChannels = [DCMotorChannel: String]()
+        for m in result where m.enabled && m.kind == .dcGearedMotor {
+            guard hasTB6612 else {
+                throw LabFailure("\(m.name) 需先接入已启用的 TB6612FNG 双路电机驱动器。")
+            }
+            let ch = m.dcMotor?.channel ?? .channelA
+            if let existing = dcMotorChannels[ch] {
+                throw LabFailure("TB6612FNG \(ch.shortLabel) 已挂载电机（\(existing)），请改用另一通道或先断开其中一个。")
+            }
+            dcMotorChannels[ch] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {
