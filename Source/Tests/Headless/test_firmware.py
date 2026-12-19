@@ -1,0 +1,98 @@
+"""真实 Clang 交叉编译回归；只验 ELF 与构建契约，不声称固件已执行。"""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SOURCE = Path(__file__).resolve().parents[2]
+SCRIPTS = SOURCE / "Scripts"
+
+
+class FirmwareBuildTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="studio-firmware-test-")
+        self.addCleanup(self.directory.cleanup)
+        self.work = Path(self.directory.name)
+
+    def build(self, source, output, optimized=False):
+        return subprocess.run([sys.executable, *(["-O"] if optimized else []),
+                               str(SCRIPTS / "build-fixture.py"), str(output), str(source)],
+                              cwd=self.work, capture_output=True, text=True)
+
+    def check_elf(self, path):
+        raw = path.read_bytes()
+        header = struct.unpack_from("<16sHHIIIIIHHHHHH", raw)
+        self.assertEqual(header[0][:7], b"\x7fELF\x01\x01\x01")
+        self.assertEqual(header[1:4], (2, 40, 1))  # ELF32 ARM executable
+        self.assertEqual(header[9:11], (32, 1))
+        kind, offset, vaddr, paddr, filesz, memsz, flags, align = struct.unpack_from("<8I", raw, header[5])
+        self.assertEqual((kind, vaddr, paddr, flags, align), (1, 0x08000000, 0x08000000, 5, 256))
+        self.assertEqual(filesz, memsz)
+        self.assertLessEqual(offset + filesz, len(raw))
+        self.assertEqual(offset % align, vaddr % align)
+        stack, reset = struct.unpack_from("<II", raw, offset)
+        self.assertEqual(stack, 0x20020000)
+        self.assertEqual(reset, header[4])
+        self.assertEqual(reset & 1, 1)
+        self.assertTrue(vaddr <= reset & ~1 < vaddr + filesz)
+        return raw[offset:offset + filesz]
+
+    def test_all_assembly_fixtures(self):
+        sources = sorted((SOURCE / "Firmware").glob("*.S")) + sorted((SOURCE / "Tests/Fixtures").glob("*.S"))
+        self.assertGreaterEqual(len(sources), 20)
+        for source in sources:
+            with self.subTest(source=source.name):
+                output = self.work / (source.stem + ".elf")
+                result = self.build(source, output)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.check_elf(output)
+        print(f"真实汇编构建及 ELF 验证：{len(sources)} 份", flush=True)
+
+    def test_repeat_build_is_identical(self):
+        source = SOURCE / "Firmware/board-fixture.S"
+        outputs = [self.work / name for name in ("first.elf", "second.elf")]
+        for output in outputs:
+            result = self.build(source, output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outputs[0].read_bytes(), outputs[1].read_bytes())
+        # 固定汇编示例可与仓库原有二进制交叉核对，无需 Apple 编译器。
+        self.assertEqual(outputs[0].read_bytes(), (SOURCE / "Firmware/board-fixture.elf").read_bytes())
+
+    def test_invalid_input_preserves_destination_even_with_optimization(self):
+        prefix = ".syntax unified\n.cpu cortex-m4\n.thumb\n.text\n.word 0x20020000\n.word 0x08000009\n"
+        cases = {
+            "relocation": (prefix + "bl missing_symbol\n", "no relocations"),
+            "extra_data": (prefix + "nop\n.data\n.word 123\n", "all allocated data"),
+            "short_vector": (".text\n.word 0x20020000\n", "reset vector"),
+            "invalid_vector": (".text\n.word 0x20020000\n.word 0x08000008\nnop\n", "Thumb reset vector"),
+        }
+        for name, (assembly, message) in cases.items():
+            for optimized in (False, True):
+                with self.subTest(case=name, optimized=optimized):
+                    source = self.work / (name + ".S")
+                    source.write_text(assembly)
+                    output = self.work / "existing.elf"
+                    output.write_bytes(b"previous validated firmware")
+                    result = self.build(source, output, optimized)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                    self.assertEqual(output.read_bytes(), b"previous validated firmware")
+
+    def test_debug_demo_symbols_and_lines(self):
+        output = self.work / "debug.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        # readelf 独立解码，不复用构建器的打包实现。
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for name in ("input_value", "sum", "doubled", "debug-demo.c", "0x8000200"):
+            self.assertIn(name, result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

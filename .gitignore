@@ -1,0 +1,3 @@
+# Python 构建和 headless 回归的本地缓存。
+__pycache__/
+*.py[cod]

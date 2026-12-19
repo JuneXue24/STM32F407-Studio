@@ -586,3 +586,9 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `SpectrumAnalyzerConfiguration.swift`（`SpectrumInputSource`、`SpectrumFFTSize`、`SpectrumWindowFunction`、`SpectrumTestSignal`、`SpectrumFFTEngine`、`SpectrumAnalyzerConfiguration`、`SpectrumAnalyzerAttachment`、`SpectrumAnalyzerSnapshot`），接入 `ModuleKind.spectrumAnalyzer`、`ModuleSpec.spectrumAnalyzer`、`BoardOptions.spectrumAnalyzers` 与 `BoardPeripherals.mountSpectrumAnalyzers()`；零额外 GPIO 占用，`WiringValidator` 校验采样率与奈奎斯特主频边界并限制同一实验台最多启用 1 台频谱分析仪。
 - **界面、模板与回归**：新增 `SpectrumAnalyzerCard.swift`（64 柱频谱与峰值保持图、源/点数/窗/激励切换、THD/SNR/质心/三频段能量仪表、Top-5 峰值与事件日志）、`Modules/spectrum-analyzer-fft.json`（I²S3 + INMP441 + FFT 频谱分析仪组合模板）、`SpectrumAnalyzerTests.swift`、`stm32-lab-check --spectrum`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **174/174 项通过** 及 `Modules/spectrum-analyzer-fft.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--spectrum` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## 2026-12-20 · Build 93 云端可移植回归（不递增版本）
+
+任务分支 `codex/nightly-studio-20261220` 基于 `9e09cf0`。新增 Linux Clang 固件入口，
+修复优化 Python 跳过校验和静默丢失分配段问题；23 份汇编与调试 ELF 真实构建通过。
+本地命令、失败复现、CI 与未测边界见 [夜间开发记录](docs/development/nightly-20261220.md)。
