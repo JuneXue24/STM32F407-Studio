@@ -25,6 +25,7 @@ public struct BoardOptions: Sendable {
     public var canTransceivers: [CANAttachment] = []
     public var usbCANAdapters: [USBCANAttachment] = []
     public var virtualCANNodes: [VirtualCANNodeAttachment] = []
+    public var tmp102Sensors: [TMP102Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -173,6 +174,7 @@ public extension LabSession {
         try mountLessons()
         try mountRS485()
         try mountCAN()
+        try mountSensors()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -476,6 +478,57 @@ public extension LabSession {
             throw LabFailure("未找到已接入的虚拟 CAN 节点。")
         }
         try command("sysbus.\(node.device) Reset")
+    }
+    internal func mountSensors() throws {
+        guard !settings.tmp102Sensors.isEmpty else { return }
+        var definitions = [String]()
+        for sensor in settings.tmp102Sensors {
+            let cfg = try sensor.config.checked()
+            definitions += [
+                "\(sensor.device): Lab.XYDTMP102 @ i2c2 \(cfg.address)",
+                "    temperatureDeciC: \(cfg.temperatureDeciC)",
+                "    lowThresholdDeciC: \(cfg.lowThresholdDeciC)",
+                "    highThresholdDeciC: \(cfg.highThresholdDeciC)",
+                "    extendedMode: \(cfg.extendedMode ? "true" : "false")",
+                "    alertActiveHigh: \(cfg.alertActiveHigh ? "true" : "false")"
+            ]
+            if let alertPin = Pin(cfg.alertPin) {
+                definitions.append("    Alert -> gpioPort\(alertPin.port)@\(alertPin.number)")
+            }
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @sensors.repl")
+    }
+    func tmp102Snapshot(_ id: UUID) throws -> TMP102Snapshot {
+        guard let sensor = settings.tmp102Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TMP102 温度传感器。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(sensor.device) Snapshot", "TMP102_")
+        return try TMP102Snapshot.parse(raw)
+    }
+    func tmp102SetTemperature(_ id: UUID, deciC: Int) throws {
+        guard let sensor = settings.tmp102Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TMP102 温度传感器。")
+        }
+        guard (-550...1500).contains(deciC) else {
+            throw LabFailure("TMP102 温度须在 -55.0 °C 至 150.0 °C 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetTemperatureDeciC \(deciC)")
+    }
+    func tmp102SetThresholds(_ id: UUID, lowDeciC: Int, highDeciC: Int) throws {
+        guard let sensor = settings.tmp102Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TMP102 温度传感器。")
+        }
+        guard (-550...1500).contains(lowDeciC), (-550...1500).contains(highDeciC), lowDeciC < highDeciC else {
+            throw LabFailure("TMP102 阈值须满足 -55.0 °C ≤ T_LOW < T_HIGH ≤ 150.0 °C。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetThresholdsDeciC \(lowDeciC) \(highDeciC)")
+    }
+    func tmp102Reset(_ id: UUID) throws {
+        guard let sensor = settings.tmp102Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 TMP102 温度传感器。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

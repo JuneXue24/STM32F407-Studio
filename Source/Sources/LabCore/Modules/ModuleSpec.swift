@@ -19,13 +19,14 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var can: CANConfiguration?
     public var usbCAN: USBCANConfiguration?
     public var canNode: VirtualCANNodeConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode }
+    public var tmp102: TMP102Configuration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102 }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
             .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪",
-            .virtualCANNode: "虚拟 CAN 节点"]
+            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
@@ -36,7 +37,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     usbRS485: kind == .usbRS485 ? USBRS485Configuration() : nil,
                     can: kind == .canTransceiver ? CANConfiguration() : nil,
                     usbCAN: kind == .usbCAN ? USBCANConfiguration() : nil,
-                    canNode: kind == .virtualCANNode ? VirtualCANNodeConfiguration() : nil)
+                    canNode: kind == .virtualCANNode ? VirtualCANNodeConfiguration() : nil,
+                    tmp102: kind == .tmp102 ? TMP102Configuration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -80,6 +82,12 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
             let idStr = n.extended ? String(format: "0x%08X", n.txId) : String(format: "0x%03X", n.txId)
             let periodStr = n.periodMS > 0 ? "周期 \(n.periodMS)ms" : "手动发帧"
             return "\(n.nodeName) · \(n.busName) · TX \(idStr) · \(periodStr)" + (n.autoRespond ? " · 自动应答" : "")
+        case .tmp102:
+            let t = tmp102 ?? TMP102Configuration()
+            let base = String(format: "J11 · I²C2 · 0x%02X · %.1f °C (%.1f–%.1f °C)",
+                              t.address, Double(t.temperatureDeciC) / 10.0,
+                              Double(t.lowThresholdDeciC) / 10.0, Double(t.highThresholdDeciC) / 10.0)
+            return t.alertPin.isEmpty ? base : base + " · ALERT \(t.alertPin)"
         }
     }
 }
@@ -95,6 +103,7 @@ extension ModuleSpec {
         if kind == .canTransceiver { can = try c.decodeIfPresent(CANConfiguration.self, forKey: .can) ?? CANConfiguration() }
         if kind == .usbCAN { usbCAN = try c.decodeIfPresent(USBCANConfiguration.self, forKey: .usbCAN) ?? USBCANConfiguration() }
         if kind == .virtualCANNode { canNode = try c.decodeIfPresent(VirtualCANNodeConfiguration.self, forKey: .canNode) ?? VirtualCANNodeConfiguration() }
+        if kind == .tmp102 { tmp102 = try c.decodeIfPresent(TMP102Configuration.self, forKey: .tmp102) ?? TMP102Configuration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {

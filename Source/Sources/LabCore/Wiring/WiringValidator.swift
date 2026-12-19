@@ -42,6 +42,10 @@ public enum WiringValidator {
             } else if m.kind == .virtualCANNode {
                 let checked = try (m.canNode ?? VirtualCANNodeConfiguration()).checked()
                 m.canNode = checked
+            } else if m.kind == .tmp102 {
+                let checked = try (m.tmp102 ?? TMP102Configuration()).checked()
+                m.tmp102 = checked
+                m.address = checked.address
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -114,10 +118,20 @@ public enum WiringValidator {
             }
             canNodeNames[cfg.busName, default: [:]][cfg.nodeName] = m.name
         }
+        var i2c2Addresses = [Int: String]()
+        for m in result where m.enabled && (m.kind == .i2c || m.kind == .tmp102) {
+            let addr = m.kind == .tmp102 ? (m.tmp102?.address ?? m.address) : m.address
+            if let existing = i2c2Addresses[addr] {
+                throw LabFailure(String(format: "I²C2 总线 7 位地址 0x%02X 冲突（%@ 与 %@）。", addr, existing, m.name))
+            }
+            i2c2Addresses[addr] = m.name
+        }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {
             let uses = registry.owners[pin, default: []].filter { !$0.passive }
-            if uses.count > 1 {
+            let isSharedI2C2 = (pin.description == "PB10" || pin.description == "PB11")
+                && uses.allSatisfy { $0.role == .busSignal && ($0.signal == "SCL" || $0.signal == "SDA") }
+            if uses.count > 1 && !isSharedI2C2 {
                 let names = uses.map { "\($0.owner) · \($0.signal)" }.joined(separator: "、")
                 throw LabFailure("\(pin) 接线冲突：\(names)。请换脚或先断开其中一个模块。")
             }

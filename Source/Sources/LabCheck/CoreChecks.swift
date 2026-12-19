@@ -10,7 +10,8 @@ func checkCore(fixture: URL) throws {
     try check(Board.asset("STM32F407_XYD_V32", "repl") != nil
               && Board.asset("XYDSyscfg", "cs") != nil
               && Board.asset("XYDRS485", "cs") != nil
-              && Board.asset("XYDCAN", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDCAN", "cs") != nil
+              && Board.asset("XYDSensors", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -91,6 +92,24 @@ func checkCore(fixture: URL) throws {
     try check(nodeSnap.errorState == .errorPassive && nodeSnap.tec == 136 && nodeSnap.lastError == .ack
               && nodeSnap.arbitrationWon == 2 && nodeSnap.arbitrationLost == 1 && nodeSnap.events.count == 2,
               "虚拟 CAN 节点仲裁计数、错误界定状态机与事件日志快照解析")
+
+    let raw25 = TMP102Codec.encodeTemperature(deciC: 250, extended: false)
+    let rawNeg25 = TMP102Codec.encodeTemperature(deciC: -250, extended: false)
+    let raw150 = TMP102Codec.encodeTemperature(deciC: 1500, extended: true)
+    try check(raw25 == 0x1900 && rawNeg25 == 0xE700 && raw150 == 0x4B01
+              && abs(TMP102Codec.decodeTemperature(raw: rawNeg25, extended: false) + 25.0) < 0.01
+              && abs(TMP102Codec.decodeTemperature(raw: raw150, extended: true) - 150.0) < 0.01,
+              "TMP102 12 位与 13 位扩展模式正负温度编解码")
+    let tmp1 = ModuleSpec.template(.tmp102)
+    var tmp2 = ModuleSpec.template(.tmp102); tmp2.name = "TMP102 #2"; tmp2.tmp102?.alertPin = "PB5"
+    try check((try? WiringValidator.validate([tmp1, tmp2])) == nil, "拒绝 I²C2 上挂载相同地址的 TMP102")
+    tmp2.tmp102?.address = 0x49
+    try check((try? WiringValidator.validate([tmp1, tmp2]))?.count == 2, "允许 I²C2 (PB10/PB11) 共享挂载多颗不同地址的 TMP102")
+    tmp2.tmp102?.alertPin = "PE1"
+    try check((try? WiringValidator.validate([tmp1, tmp2])) == nil, "拒绝多颗 TMP102 冲突复用同一 ALERT 引脚")
+    let tmpSnap = try TMP102Snapshot.parse("425 300 400 6080 1 0 0 0 12 3 2")
+    try check(tmpSnap.temperatureText == "42.5 °C" && tmpSnap.alertActive && !tmpSnap.alertPinHigh && tmpSnap.alertTransitions == 2,
+              "TMP102 温度、阈值与 ALERT 告警状态快照解析")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

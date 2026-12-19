@@ -152,6 +152,7 @@ private struct ModuleRow: View {
                 case .canTransceiver: CANCard(model: model, module: module)
                 case .usbCAN: USBCANCard(model: model, module: module)
                 case .virtualCANNode: VirtualCANNodeCard(model: model, module: module)
+                case .tmp102: TMP102Card(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -209,8 +210,10 @@ private struct ModuleEditor:View {
                 USBCANFields(config: Binding(get: { draft.usbCAN ?? USBCANConfiguration() }, set: { draft.usbCAN = $0 }))
             }else if draft.kind == .virtualCANNode{
                 VirtualCANNodeFields(config: Binding(get: { draft.canNode ?? VirtualCANNodeConfiguration() }, set: { draft.canNode = $0 }))
+            }else if draft.kind == .tmp102{
+                TMP102Fields(config: Binding(get: { draft.tmp102 ?? TMP102Configuration() }, set: { draft.tmp102 = $0; draft.address = $0.address }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
-            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 {
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
                 let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
                 Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())

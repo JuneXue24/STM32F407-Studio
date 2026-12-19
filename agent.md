@@ -353,3 +353,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 43 项通过（含 6 项新增 CAN 2.0 仲裁优先级、节点配置校验、多节点共存与重名拦截及错误状态快照解析）与 `Modules/can-multi-node-network.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--can-node` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
 
 
+
+## v0.14.0 Build 68 · TMP102 温度传感器（温度采集、阈值告警）
+
+承接 `feature/v0.12.2-usb-rs485`，开启第二阶段「工业传感器」开发：
+
+- **Renode 外设模型**：新增 `XYDSensors.cs`（`XYDTMP102 : II2CPeripheral`），由 `Renode.swift` 拷贝并在存在启用的 TMP102 传感器时由 `Session.swift` 按需 `include`。挂载于 `i2c2`（`0x48`–`0x4B`），完整实现 `0x00`（温度）、`0x01`（配置 `0x60A0`）、`0x02`（`T_LOW`）、`0x03`（`T_HIGH`）寄存器、12 位/13 位补码编码（`0.0625 °C/LSB`）、比较器迟滞与中断锁存告警模式及 `Alert` GPIO 输出联动。
+- **核心模型与接线校验**：新增 `TMP102Configuration.swift`（`TMP102Codec`、`TMP102Configuration`、`TMP102Attachment`、`TMP102Snapshot`）、`ModuleKind.tmp102` 与 `ModuleSpec.tmp102`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 升级支持多颗不同 7 位地址的 I²C2 设备共享 `PB10`/`PB11` 总线，同时拒绝同地址冲突及 `ALERT` 引脚占用冲突。
+- **界面、模板与回归**：新增 `TMP102Card.swift`（实时温度滑块、快捷预设、在线阈值调整、告警徽章与 I²C 诊断计数）、`Modules/tmp102-sensor.json`、`TMP102Tests.swift` 与 `stm32-lab-check --tmp102`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 48 项通过（含 5 项新增 TMP102 12/13 位正负温度编解码、多传感器 I²C2 共存与地址/ALERT 冲突校验及状态快照解析）与 `Modules/tmp102-sensor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--tmp102` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

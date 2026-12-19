@@ -1,0 +1,210 @@
+using System;
+using System.Globalization;
+using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.I2C;
+
+namespace Antmicro.Renode.Peripherals.Lab
+{
+    // Texas Instruments TMP102 I2C Digital Temperature Sensor (addresses 0x48–0x4B on I2C2).
+    // Supports 12-bit / 13-bit extended temperature encoding, T_LOW/T_HIGH comparator & interrupt alert modes,
+    // configurable ALERT polarity, and hardware GPIO Alert pin output.
+    public sealed class XYDTMP102 : II2CPeripheral
+    {
+        public XYDTMP102(int temperatureDeciC = 250, int lowThresholdDeciC = 750, int highThresholdDeciC = 800,
+            bool extendedMode = false, bool alertActiveHigh = false)
+        {
+            Alert = new GPIO();
+            this.initialTempDeciC = ClampTemp(temperatureDeciC);
+            this.initialLowDeciC = ClampTemp(lowThresholdDeciC);
+            this.initialHighDeciC = ClampTemp(highThresholdDeciC);
+            this.initialExtended = extendedMode;
+            this.initialAlertActiveHigh = alertActiveHigh;
+            Reset();
+        }
+
+        public GPIO Alert { get; }
+
+        private readonly int initialTempDeciC;
+        private readonly int initialLowDeciC;
+        private readonly int initialHighDeciC;
+        private readonly bool initialExtended;
+        private readonly bool initialAlertActiveHigh;
+        private readonly object gate = new object();
+
+        private byte pointer;
+        private int tempDeciC;
+        private int tLowDeciC;
+        private int tHighDeciC;
+        private ushort configReg; // default 0x60A0 (R1=1, R0=1, CR1=1, AL=1)
+        private bool alertActive;
+        private long readCount, writeCount, alertTransitions;
+
+        private static int ClampTemp(int deciC) => Math.Max(-550, Math.Min(1500, deciC));
+
+        private bool ExtendedModeLocked => (configReg & 0x0010) != 0;
+        private bool InterruptModeLocked => (configReg & 0x0200) != 0;
+        private bool AlertActiveHighLocked => (configReg & 0x0400) != 0;
+
+        private static ushort EncodeTemp(int deciC, bool extended)
+        {
+            double tempC = deciC / 10.0;
+            int counts = (int)Math.Round(tempC / 0.0625);
+            if(extended)
+            {
+                counts = Math.Max(-4096, Math.Min(4095, counts));
+                return (ushort)(((counts & 0x1FFF) << 3) | 0x0001);
+            }
+            counts = Math.Max(-2048, Math.Min(2047, counts));
+            return (ushort)((counts & 0x0FFF) << 4);
+        }
+
+        private static int DecodeTempDeciC(ushort raw, bool extended)
+        {
+            int signed;
+            if(extended)
+            {
+                signed = (raw >> 3) & 0x1FFF;
+                if((signed & 0x1000) != 0) signed -= 0x2000;
+            }
+            else
+            {
+                signed = (raw >> 4) & 0x0FFF;
+                if((signed & 0x0800) != 0) signed -= 0x1000;
+            }
+            return ClampTemp((int)Math.Round(signed * 0.625));
+        }
+
+        private void EvaluateAlertLocked()
+        {
+            bool prev = alertActive;
+            if(tempDeciC >= tHighDeciC)
+            {
+                alertActive = true;
+            }
+            else if(tempDeciC <= tLowDeciC)
+            {
+                if(!InterruptModeLocked) alertActive = false;
+                else if(prev) alertActive = true;
+            }
+            if(alertActive != prev) alertTransitions++;
+
+            // AL bit (bit 5 of configReg): in active-low mode (POL=0), AL=1 means no alert, AL=0 means alert.
+            bool pol = AlertActiveHighLocked;
+            bool alBit = pol ? alertActive : !alertActive;
+            if(alBit) configReg |= 0x0020;
+            else configReg &= unchecked((ushort)~0x0020);
+
+            bool pinHigh = pol ? alertActive : !alertActive;
+            Alert.Set(pinHigh);
+        }
+
+        public void SetTemperatureDeciC(int deciC)
+        {
+            lock(gate)
+            {
+                tempDeciC = ClampTemp(deciC);
+                EvaluateAlertLocked();
+            }
+        }
+
+        public void SetThresholdsDeciC(int lowDeciC, int highDeciC)
+        {
+            lock(gate)
+            {
+                int lo = ClampTemp(lowDeciC);
+                int hi = ClampTemp(highDeciC);
+                if(lo >= hi) return;
+                tLowDeciC = lo;
+                tHighDeciC = hi;
+                EvaluateAlertLocked();
+            }
+        }
+
+        public void Write(byte[] data)
+        {
+            if(data == null || data.Length == 0) return;
+            lock(gate)
+            {
+                pointer = (byte)(data[0] & 0x03);
+                if(data.Length >= 3)
+                {
+                    writeCount++;
+                    ushort word = (ushort)((data[1] << 8) | data[2]);
+                    switch(pointer)
+                    {
+                        case 0x01:
+                            // Preserve read-only bits R1:R0 (0x6000) and AL (0x0020)
+                            configReg = (ushort)((word & ~0x6020) | 0x6000 | (configReg & 0x0020));
+                            EvaluateAlertLocked();
+                            break;
+                        case 0x02:
+                            tLowDeciC = DecodeTempDeciC(word, ExtendedModeLocked);
+                            EvaluateAlertLocked();
+                            break;
+                        case 0x03:
+                            tHighDeciC = DecodeTempDeciC(word, ExtendedModeLocked);
+                            EvaluateAlertLocked();
+                            break;
+                    }
+                }
+            }
+        }
+
+        public byte[] Read(int count = 1)
+        {
+            int n = Math.Max(1, count);
+            var result = new byte[n];
+            lock(gate)
+            {
+                readCount++;
+                ushort word = 0;
+                switch(pointer)
+                {
+                    case 0x00: word = EncodeTemp(tempDeciC, ExtendedModeLocked); break;
+                    case 0x01: word = configReg; break;
+                    case 0x02: word = EncodeTemp(tLowDeciC, ExtendedModeLocked); break;
+                    case 0x03: word = EncodeTemp(tHighDeciC, ExtendedModeLocked); break;
+                }
+                result[0] = (byte)(word >> 8);
+                if(n > 1) result[1] = (byte)(word & 0xFF);
+                for(int i = 2; i < n; i++) result[i] = 0xFF;
+
+                if(InterruptModeLocked && alertActive)
+                {
+                    alertActive = false;
+                    EvaluateAlertLocked();
+                }
+            }
+            return result;
+        }
+
+        public void FinishTransmission() {}
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                bool pinHigh = AlertActiveHighLocked ? alertActive : !alertActive;
+                return FormattableString.Invariant(
+                    $"TMP102_{tempDeciC} {tLowDeciC} {tHighDeciC} {configReg:X4} {(alertActive ? 1 : 0)} {(pinHigh ? 1 : 0)} {(ExtendedModeLocked ? 1 : 0)} {(InterruptModeLocked ? 1 : 0)} {readCount} {writeCount} {alertTransitions}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                pointer = 0;
+                tempDeciC = initialTempDeciC;
+                tLowDeciC = initialLowDeciC;
+                tHighDeciC = initialHighDeciC;
+                configReg = 0x60A0;
+                if(initialExtended) configReg |= 0x0010;
+                if(initialAlertActiveHigh) configReg |= 0x0400;
+                alertActive = false;
+                readCount = writeCount = alertTransitions = 0;
+                EvaluateAlertLocked();
+            }
+        }
+    }
+}

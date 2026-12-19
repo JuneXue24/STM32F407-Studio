@@ -1,0 +1,22 @@
+{
+  "modules": [
+    {
+      "address": 72,
+      "enabled": true,
+      "id": "A7E4C210-1400-4F07-9A10-000000000102",
+      "kind": "tmp102",
+      "name": "TMP102 温度传感器",
+      "notes": "I²C2 (PB10/PB11) 0x48 · 12位/13位温度采集 · ALERT 阈值迟滞告警 (PE1)",
+      "tmp102": {
+        "address": 72,
+        "alertActiveHigh": false,
+        "alertPin": "PE1",
+        "extendedMode": false,
+        "highThresholdDeciC": 400,
+        "lowThresholdDeciC": 300,
+        "temperatureDeciC": 250
+      }
+    }
+  ],
+  "version": 1
+}

@@ -97,8 +97,8 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
-guard (2...3).contains(args.count), args.count == 2 || ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+guard (2...3).contains(args.count), args.count == 2 || ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
@@ -116,6 +116,8 @@ do {
         try checkUSBCAN(install: install, firmware: firmware)
     } else if args.last == "--can-node" {
         try checkVirtualCANNode(install: install, firmware: firmware)
+    } else if args.last == "--tmp102" {
+        try checkTMP102(install: install, firmware: firmware)
     } else if args.last == "--spl-tx" || args.last == "--spl-dual" {
         try checkSPLTransmit(install: install, firmware: firmware, dual: args.last == "--spl-dual")
     } else if args.last == "--flow" { try checkFlow(install: install, firmware: firmware) }
