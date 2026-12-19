@@ -49,6 +49,7 @@ struct TemplateBrowser:View {
         case .spi:return "J12 · 寄存器从机"
         case .uart:return "USART1 或 USART2"
         case .rs485:return "MAX3485 / SP3485 · 半双工 DE/RE"
+        case .modbusTempHumidity:return "Modbus RTU 从站 · 温湿度与寄存器"
         }
     }
     var body:some View{

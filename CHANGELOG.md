@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.12.1 · 开发中 · [发布说明](docs/releases/v0.12.1.md)
+
+- **Build 63**　新增 RS485 温湿度变送器（Modbus RTU 虚拟从站）与寄存器配置：支持 `0x03/0x04/0x06/0x10` 功能码、CRC-16/Modbus 校验、`t3.5` 帧界定、异常码响应及 16 槽位寄存器表（湿度/温度/从站地址/波特率/校准偏移/用户区），实时温湿度滑块与手动写寄存器；配套 `Modules/rs485-th-sensor.json`、`modbus-rtu-demo.S/.elf` 与 `stm32-lab-check --modbus-slave`。
+
 ## v0.12.0 · 开发中 · [发布说明](docs/releases/v0.12.0.md)
 
 - **Build 62**　新增 MAX3485 / SP3485 RS485 半双工收发器模型与模块卡片，支持 USART1/USART2 挂接、DE 与 `/RE` 短接或独立控制、无 DE 丢包、DE 提前拉低截断告警、本地回显、总线冲突与外部总线字节注入；配套 `Modules/max3485.json`、`Modules/sp3485.json`、`rs485-demo.S/.elf` 与 `stm32-lab-check --rs485`。

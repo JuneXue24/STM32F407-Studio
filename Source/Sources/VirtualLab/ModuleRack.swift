@@ -147,6 +147,7 @@ private struct ModuleRow: View {
                     Text(module.kind == .spi ? "HEX · 命令 bit7=1 读，bit7=0 写，低 7 位为地址。":"HEX · 首个写入字节指定寄存器地址，连续读写自动递增。").font(.caption).foregroundStyle(.secondary)
                 case .uart: SerialPane(model:model,uart:module.uart,fields:model.terminals[module.uart - 1]).frame(height:160)
                 case .rs485: RS485Card(model: model, module: module)
+                case .modbusTempHumidity: ModbusSlaveCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -194,6 +195,8 @@ private struct ModuleEditor:View {
                 Picker("收发通道",selection:$draft.uart){Text("USART1").tag(1);Text("USART2").tag(2)}
             }else if draft.kind == .rs485{
                 RS485Fields(config: Binding(get: { draft.rs485 ?? RS485Configuration() }, set: { draft.rs485 = $0; draft.uart = $0.uart }))
+            }else if draft.kind == .modbusTempHumidity{
+                ModbusSlaveFields(config: Binding(get: { draft.modbusSlave ?? ModbusSlaveConfiguration() }, set: { draft.modbusSlave = $0; draft.uart = $0.uart; draft.address = $0.slaveAddress }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

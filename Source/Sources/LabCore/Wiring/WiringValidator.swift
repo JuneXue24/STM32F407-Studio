@@ -24,6 +24,11 @@ public enum WiringValidator {
                 let checked = try (m.rs485 ?? RS485Configuration()).checked()
                 m.rs485 = checked
                 m.uart = checked.uart
+            } else if m.kind == .modbusTempHumidity {
+                let checked = try (m.modbusSlave ?? ModbusSlaveConfiguration()).checked()
+                m.modbusSlave = checked
+                m.uart = checked.uart
+                m.address = checked.slaveAddress
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -41,6 +46,17 @@ public enum WiringValidator {
                 throw LabFailure("USART\(port) 已接入 RS485 收发器（\(existing)），请更换串口通道或先断开其中一个。")
             }
             rs485Ports[port] = m.name
+        }
+        var slaveAddrs = [Int: [Int: String]]()
+        for m in result where m.enabled && m.kind == .modbusTempHumidity {
+            let cfg = m.modbusSlave ?? ModbusSlaveConfiguration()
+            guard rs485Ports[cfg.uart] != nil else {
+                throw LabFailure("\(m.name) 需先在 USART\(cfg.uart) 接入已启用的 RS485 收发器（MAX3485 / SP3485）。")
+            }
+            if let existing = slaveAddrs[cfg.uart]?[cfg.slaveAddress] {
+                throw LabFailure("USART\(cfg.uart) RS485 总线上从站地址 \(cfg.slaveAddress) 冲突（\(existing) 与 \(m.name)）。")
+            }
+            slaveAddrs[cfg.uart, default: [:]][cfg.slaveAddress] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

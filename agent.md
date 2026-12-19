@@ -307,3 +307,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **界面与示例固件**：新增 `RS485Card.swift`（含 `RS485Fields` 编辑器与实时方向/计数/事件/总线注入卡片），并接入 `ModuleRack.swift`、`LessonViews.swift` 与 `ModuleModel.swift`。新增 `Source/Firmware/rs485-demo.S/.elf`、`RS485Tests.swift` 与 `stm32-lab-check --rs485`（`RS485Checks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `rs485-demo.elf`（472 B）编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 15 项通过及 JSON 模板校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--rs485` 回归待 Xcode 27 + Renode 环境或 GitHub Actions Apple Silicon 节点验证。
 
+## v0.12.1 Build 63 · RS485 温湿度变送器（Modbus RTU 虚拟从站）
+
+承接 `feature/v0.12.0-rs485`，在 RS485 总线上实现工业 Modbus RTU 虚拟从站：
+
+- **Renode 外设模型**：在 `XYDRS485.cs` 中扩展 `XYDRS485Transceiver` 支持注册多个 `XYDModbusSlave` 并通过 `DeliverFromBus` 经 `/RE` 门控回传从站响应。`XYDModbusSlave` 使用 `LimitTimer` 实现 `t3.5` 静默分帧与可配置应答延迟，支持 `0x03/0x04/0x06/0x10`、CRC-16/Modbus 校验、异常码 `0x01/0x02/0x03` 与 16 槽位温湿度及保持寄存器表。
+- **核心模型与接线校验**：新增 `ModbusSlaveConfiguration.swift`（含 `ModbusCRC16`、`ModbusSlaveConfiguration`、`ModbusSlaveSnapshot`）、`ModuleKind.modbusTempHumidity` 与 `ModuleSpec.modbusSlave`（兼容 `ModuleFile.version = 1`）。`WiringValidator` 校验从站所挂 USART 必须存在已启用的 RS485 收发器且同总线从站地址唯一。
+- **界面、模板与固件**：新增 `ModbusSlaveCard.swift`、`Modules/rs485-th-sensor.json`、`Source/Firmware/modbus-rtu-demo.S/.elf`、`ModbusSlaveTests.swift` 与 `stm32-lab-check --modbus-slave`。
+- **本地验证**：完成 `modbus-rtu-demo.elf` 编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 20 项通过（含 CRC-16、总线依赖与重复地址拦截、多从站共存及负温快照解析）及组合模板 JSON 校验；完整 `VirtualLab`/`XCTest`/`--modbus-slave` 待 Xcode 27 + Renode 环境或 CI 节点回归。
+
+

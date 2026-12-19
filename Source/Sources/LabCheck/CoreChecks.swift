@@ -21,6 +21,17 @@ func checkCore(fixture: URL) throws {
     let rsSnap = try RS485Snapshot.parse("0 1 5 1 1 0 0 0 0 5253343835|1 100000 DROP_NO_DE 238")
     try check(rsSnap.direction == .receive && rsSnap.busData == Data("RS485".utf8) && rsSnap.droppedNoDE == 1, "RS485 状态快照解析")
 
+    let mbReq = ModbusCRC16.append(to: Data([0x01, 0x03, 0x00, 0x00, 0x00, 0x02]))
+    try check(mbReq == Data([0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B]) && ModbusCRC16.verify(mbReq), "Modbus RTU CRC-16 计算与校验")
+    let mbSlave1 = ModuleSpec.template(.modbusTempHumidity)
+    try check((try? WiringValidator.validate([mbSlave1])) == nil, "拒绝未接入 RS485 收发器时挂载 Modbus 从站")
+    var mbSlave2 = ModuleSpec.template(.modbusTempHumidity); mbSlave2.name = "变送器 #2"
+    try check((try? WiringValidator.validate([rsA, mbSlave1, mbSlave2])) == nil, "拒绝同 RS485 总线重复从站地址")
+    mbSlave2.modbusSlave?.slaveAddress = 2
+    try check((try? WiringValidator.validate([rsA, mbSlave1, mbSlave2]))?.count == 3, "允许同 RS485 总线挂载多个不同地址从站")
+    let mbSnap = try ModbusSlaveSnapshot.parse("1 -55 420 2 2 0 0 01A4,FFC9,0001,0006,0000,0000,1234,0000,0000,0000,0000,0000,0000,0000,0000,0000|1 500000 REQ_FC 3")
+    try check(mbSnap.temperatureText == "-5.5 °C" && mbSnap.humidityText == "42.0 %RH" && mbSnap.registers[6] == 0x1234, "Modbus RTU 从站快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

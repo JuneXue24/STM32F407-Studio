@@ -20,6 +20,7 @@ public struct BoardOptions: Sendable {
     public var lessonClock:LessonClock = .course
     public var lessons: [LessonAttachment] = []
     public var rs485: [RS485Attachment] = []
+    public var modbusSlaves: [ModbusSlaveAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -221,9 +222,54 @@ public extension LabSession {
                 wires["gpioPort" + re.port, default: []].append("    \(re.number) -> \(mod.device)@1")
             }
         }
+        var portDevices = [Int: String]()
+        for mod in settings.rs485 { portDevices[mod.config.uart] = mod.device }
+        for slave in settings.modbusSlaves {
+            let cfg = try slave.config.checked()
+            guard let busDevice = portDevices[cfg.uart] else {
+                throw LabFailure("USART\(cfg.uart) 未挂载 RS485 收发器，无法接入 Modbus 从站。")
+            }
+            definitions += [
+                "\(slave.device): Lab.XYDModbusSlave @ sysbus",
+                "    bus: \(busDevice)",
+                "    slaveAddress: \(cfg.slaveAddress)",
+                "    temperatureDeciC: \(cfg.temperatureDeciC)",
+                "    humidityDeciRH: \(cfg.humidityDeciRH)",
+                "    responseDelayUS: \(cfg.responseDelayUS)"
+            ]
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("rs485.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @rs485.repl")
+        for slave in settings.modbusSlaves {
+            for (reg, value) in slave.config.registers.sorted(by: { $0.key < $1.key }) {
+                try command("sysbus.\(slave.device) SetRegister \(reg) \(value)")
+            }
+        }
+    }
+    func modbusSlaveSnapshot(_ id: UUID) throws -> ModbusSlaveSnapshot {
+        guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus RTU 从站。")
+        }
+        let raw = try tagged("sysbus.\(mod.device) Snapshot", "MODBUS_")
+        return try ModbusSlaveSnapshot.parse(raw)
+    }
+    func setModbusEnvironment(_ id: UUID, temperatureDeciC: Int, humidityDeciRH: Int) throws {
+        guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus RTU 从站。")
+        }
+        guard (-400...1250).contains(temperatureDeciC), (0...1000).contains(humidityDeciRH) else {
+            throw LabFailure("温湿度超出变送器量程（-40.0–125.0 °C / 0.0–100.0%RH）。")
+        }
+        try command("sysbus.\(mod.device) SetEnvironment \(temperatureDeciC) \(humidityDeciRH)")
+    }
+    func setModbusRegister(_ id: UUID, address: Int, value: UInt16) throws {
+        guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus RTU 从站。")
+        }
+        guard (0..<16).contains(address) else { throw LabFailure("寄存器地址须在 0x0000–0x000F 之间。") }
+        if address == 2 { guard (1...247).contains(Int(value)) else { throw LabFailure("从站地址须在 1–247 之间。") } }
+        try command("sysbus.\(mod.device) SetRegister \(address) \(value)")
     }
     func rs485Snapshot(_ id: UUID) throws -> RS485Snapshot {
         guard let mod = settings.rs485.first(where: { $0.id == id }) else {
