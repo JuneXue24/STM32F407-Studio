@@ -107,6 +107,7 @@ public final class LabSession {
             if !options.w5500Modules.isEmpty { extras.append("XYDW5500") }
             if !options.ethernetPHYs.isEmpty || !options.virtualSwitches.isEmpty { extras.append("XYDEthernet") }
             if !options.virtualSwitches.isEmpty { extras.append("XYDVirtualSwitch") }
+            if !options.networkAssistants.isEmpty { extras.append("XYDNetDebug") }
             for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")

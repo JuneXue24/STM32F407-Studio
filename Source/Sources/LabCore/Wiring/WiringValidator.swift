@@ -110,6 +110,9 @@ public enum WiringValidator {
             } else if m.kind == .virtualSwitch {
                 let checked = try (m.virtualSwitch ?? VirtualSwitchConfiguration()).checked()
                 m.virtualSwitch = checked
+            } else if m.kind == .networkAssistant {
+                let checked = try (m.networkAssistant ?? NetworkAssistantConfiguration()).checked()
+                m.networkAssistant = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -276,6 +279,13 @@ public enum WiringValidator {
                 throw LabFailure("实验台已接入虚拟以太网交换机（\(existing)），请勿重复接入多台交换机。")
             }
             activeVirtualSwitch = m.name
+        }
+        var activeNetworkAssistant: String?
+        for m in result where m.enabled && m.kind == .networkAssistant {
+            if let existing = activeNetworkAssistant {
+                throw LabFailure("实验台已接入网络调试助手（\(existing)），请勿重复接入多个实例。")
+            }
+            activeNetworkAssistant = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

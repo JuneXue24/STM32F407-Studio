@@ -44,6 +44,7 @@ public struct BoardOptions: Sendable {
     public var w5500Modules: [W5500Attachment] = []
     public var ethernetPHYs: [EthernetPHYAttachment] = []
     public var virtualSwitches: [VirtualSwitchAttachment] = []
+    public var networkAssistants: [NetworkAssistantAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -220,6 +221,7 @@ public extension LabSession {
         try mountW5500()
         try mountEthernetPHYs()
         try mountVirtualSwitches()
+        try mountNetworkAssistants()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1596,6 +1598,106 @@ public extension LabSession {
             throw LabFailure("未找到已接入的虚拟以太网交换机。")
         }
         try command("sysbus.\(sw.device) Reset")
+    }
+    internal func mountNetworkAssistants() throws {
+        guard !settings.networkAssistants.isEmpty else { return }
+        var definitions = [String]()
+        for na in settings.networkAssistants {
+            _ = try na.config.checked()
+            definitions.append("\(na.device): Lab.XYDNetworkAssistant @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("net-debug.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @net-debug.repl")
+        for na in settings.networkAssistants {
+            let cfg = try na.config.checked()
+            try command("sysbus.\(na.device) ConfigureDefaults \"\(cfg.assistantName)\" \"\(cfg.localIP)\" \(cfg.autoEcho ? "true" : "false") \(cfg.captureLog ? "true" : "false")")
+            for s in cfg.sessions {
+                try command("sysbus.\(na.device) ConfigureSession \(s.sessionId) \"\(s.name)\" \"\(s.proto.rawValue)\" \(s.localPort) \"\(s.remoteIP)\" \(s.remotePort) \(s.autoStart ? "true" : "false")")
+            }
+        }
+    }
+    func networkAssistantSnapshot(_ id: UUID) throws -> NetworkAssistantSnapshot {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        let raw = try tagged("sysbus.\(na.device) Snapshot", "NETDBG_")
+        return try NetworkAssistantSnapshot.parse(raw)
+    }
+    func networkAssistantOpenSession(_ id: UUID, sessionId: Int) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId) else { throw LabFailure("会话编号须在 0–7 之间。") }
+        let res = try tagged("sysbus.\(na.device) OpenSession \(sessionId)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("启动会话 #\(sessionId) 失败（\(res)）。") }
+    }
+    func networkAssistantCloseSession(_ id: UUID, sessionId: Int) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId) else { throw LabFailure("会话编号须在 0–7 之间。") }
+        let res = try tagged("sysbus.\(na.device) CloseSession \(sessionId)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("关闭会话 #\(sessionId) 失败（\(res)）。") }
+    }
+    func networkAssistantSimulatePeerConnect(_ id: UUID, sessionId: Int, peerIP: String, peerPort: Int) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId), (1...65535).contains(peerPort), W5500SPICodec.parseIPv4(peerIP) != nil else {
+            throw LabFailure("会话编号、对端 IP 或端口无效。")
+        }
+        let res = try tagged("sysbus.\(na.device) SimulatePeerConnect \(sessionId) \"\(peerIP)\" \(peerPort)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("模拟客户端连入失败（\(res)）。") }
+    }
+    func networkAssistantSimulatePeerDisconnect(_ id: UUID, sessionId: Int) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId) else { throw LabFailure("会话编号须在 0–7 之间。") }
+        let res = try tagged("sysbus.\(na.device) SimulatePeerDisconnect \(sessionId)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("断开连接失败（\(res)）。") }
+    }
+    func networkAssistantSend(_ id: UUID, sessionId: Int, payload: Data, dstIP: String = "", dstPort: Int = 0) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId), !payload.isEmpty, payload.count <= 1460 else {
+            throw LabFailure("发送数据长度须在 1–1460 字节之间。")
+        }
+        let hex = payload.map { String(format: "%02X", $0) }.joined()
+        let ipArg = dstIP.isEmpty ? "-" : dstIP
+        let res = try tagged("sysbus.\(na.device) SendHex \(sessionId) \"\(hex)\" \"\(ipArg)\" \(dstPort)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("发送网络数据失败（会话未就绪：\(res)）。") }
+    }
+    func networkAssistantInjectReceive(_ id: UUID, sessionId: Int, payload: Data, srcIP: String = "", srcPort: Int = 0) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        guard (0..<8).contains(sessionId), !payload.isEmpty, payload.count <= 1460 else {
+            throw LabFailure("注入接收数据长度须在 1–1460 字节之间。")
+        }
+        let hex = payload.map { String(format: "%02X", $0) }.joined()
+        let ipArg = srcIP.isEmpty ? "-" : srcIP
+        let res = try tagged("sysbus.\(na.device) InjectReceiveHex \(sessionId) \"\(hex)\" \"\(ipArg)\" \(srcPort)", "NETDBGACT_")
+        guard res == "OK" else { throw LabFailure("注入接收数据失败（\(res)）。") }
+    }
+    func networkAssistantSetAutoEcho(_ id: UUID, enabled: Bool) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        try command("sysbus.\(na.device) SetAutoEcho \(enabled ? "true" : "false")")
+    }
+    func networkAssistantClearLog(_ id: UUID) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        try command("sysbus.\(na.device) ClearLog")
+    }
+    func networkAssistantReset(_ id: UUID) throws {
+        guard let na = settings.networkAssistants.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的网络调试助手。")
+        }
+        try command("sysbus.\(na.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

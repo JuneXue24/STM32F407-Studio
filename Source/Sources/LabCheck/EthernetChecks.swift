@@ -153,3 +153,42 @@ func checkVirtualSwitch(install: RenodeInstallation, firmware: Firmware) throws 
               && !downSnap.macTable.contains(where: { $0.portIndex == 2 }),
               "断开 Port 2 链路后自动清除该端口 MAC 学习表项")
 }
+
+func checkNetworkAssistant(install: RenodeInstallation, firmware: Firmware) throws {
+    let naId = UUID()
+    var options = BoardOptions()
+    options.networkAssistants = [
+        NetworkAssistantAttachment(
+            id: naId,
+            name: "TCP/UDP 网络调试助手",
+            config: NetworkAssistantConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.networkAssistantSnapshot(naId)
+    try check(initSnap.assistantName == "NetDebug-0" && initSnap.sessionCount == 3 && initSnap.activeSessionCount == 3
+              && initSnap.sessions[0].state == .listen
+              && initSnap.sessions[1].state == .established
+              && initSnap.sessions[2].state == .bound,
+              "网络调试助手挂载成功且默认 TCP Server(listen) / TCP Client(established) / UDP(bound) 就绪")
+
+    // TCP Server: simulate peer connect, send payload with auto-echo, then disconnect
+    try lab.networkAssistantSimulatePeerConnect(naId, sessionId: 0, peerIP: "192.168.1.100", peerPort: 41234)
+    try lab.networkAssistantSend(naId, sessionId: 0, payload: Data("PING-TCP".utf8))
+    let tcpSnap = try lab.networkAssistantSnapshot(naId)
+    try check(tcpSnap.sessions[0].state == .established && tcpSnap.sessions[0].txFrames == 1 && tcpSnap.sessions[0].rxFrames == 1,
+              "TCP Server 会话模拟客户端连入并完成收发回显闭环")
+
+    // UDP: send and inject receive
+    try lab.networkAssistantSend(naId, sessionId: 2, payload: Data([0xAA, 0x55, 0x01, 0x02]), dstIP: "192.168.1.100", dstPort: 9000)
+    try lab.networkAssistantInjectReceive(naId, sessionId: 2, payload: Data("UDP-OK".utf8), srcIP: "192.168.1.100", srcPort: 9000)
+    let udpSnap = try lab.networkAssistantSnapshot(naId)
+    try check(udpSnap.sessions[2].txFrames == 1 && udpSnap.sessions[2].rxFrames == 2 && udpSnap.logs.count >= 5,
+              "UDP 会话完成 HEX 发送、自动回显与对端接收注入并写入通信日志")
+
+    // Disconnect TCP Server peer -> returns to listen
+    try lab.networkAssistantSimulatePeerDisconnect(naId, sessionId: 0)
+    let discSnap = try lab.networkAssistantSnapshot(naId)
+    try check(discSnap.sessions[0].state == .listen && discSnap.sessions[0].connectedPeerPort == 0,
+              "TCP Server 断开对端连接后平滑回到 LISTEN 状态")
+}

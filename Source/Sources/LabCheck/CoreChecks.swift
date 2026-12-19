@@ -18,7 +18,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDPowerCut", "cs") != nil
               && Board.asset("XYDW5500", "cs") != nil
               && Board.asset("XYDEthernet", "cs") != nil
-              && Board.asset("XYDVirtualSwitch", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDVirtualSwitch", "cs") != nil
+              && Board.asset("XYDNetDebug", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -640,6 +641,45 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([swMod1, swMod2])) == nil
               && swRT.virtualSwitch == swMod1.virtualSwitch,
               "虚拟交换机单实例约束、与 LAN8720 PHY 共存及 ModuleSpec JSON 往返持久化")
+
+    let naCfg = try NetworkAssistantConfiguration().checked()
+    var naDupPort = NetworkAssistantConfiguration()
+    naDupPort.sessions[1].localPort = naDupPort.sessions[0].localPort
+    var naBadIP = NetworkAssistantConfiguration(); naBadIP.localIP = "999.0.0.1"
+    var naEmpty = NetworkAssistantConfiguration(); naEmpty.sessions = []
+    try check(naCfg.assistantName == "NetDebug-0" && naCfg.sessions.count == 3
+              && (try? naDupPort.checked()) == nil
+              && (try? naBadIP.checked()) == nil
+              && (try? naEmpty.checked()) == nil,
+              "网络调试助手默认三路会话配置、IPv4 校验与同协议本地端口冲突拦截")
+    let naUtf8 = try NetworkAssistantCodec.encodePayload("AT+PING", hexMode: false, appendCRLF: true)
+    let naHex = try NetworkAssistantCodec.encodePayload("AA 55 01 02", hexMode: true)
+    try check(naUtf8 == Data("AT+PING\r\n".utf8) && naHex == Data([0xAA, 0x55, 0x01, 0x02])
+              && NetworkAssistantCodec.formatHex(naHex) == "AA 55 01 02"
+              && NetworkAssistantCodec.previewText(naUtf8) == "AT+PING\\r\\n"
+              && (try? NetworkAssistantCodec.encodePayload("ABC", hexMode: true)) == nil,
+              "网络调试助手 UTF-8/HEX 载荷编解码、CRLF 换行追加与非法 HEX 拒绝")
+    let naRaw = "NetDebug-0,192.168.1.10,1,1,3,3,2,3,12,18|0,TCP-Srv-8080,tcp_server,established,8080,192.168.1.100,5000,192.168.1.100,41234,1,1,8,8,1;1,TCP-Cli-5000,tcp_client,established,50100,192.168.1.100,5000,192.168.1.100,5000,0,0,0,0,1;2,UDP-Peer-9000,udp,bound,9000,192.168.1.100,9000,192.168.1.100,9000,1,2,4,10,0|1,0,SYS,tcp_server,192.168.1.100:41234,0,CONNECT;2,0,TX,tcp_server,192.168.1.100:41234,8,50494E472D544350;3,2,RX,udp,192.168.1.100:9000,6,5544502D4F4B"
+    let naSnap = try NetworkAssistantSnapshot.parse(naRaw)
+    try check(naSnap.assistantName == "NetDebug-0" && naSnap.activeSessionCount == 3
+              && naSnap.sessions.count == 3 && naSnap.sessions[0].state == .established
+              && naSnap.sessions[2].state == .bound && naSnap.logs.count == 3
+              && naSnap.logs[1].displayPayload == "PING-TCP" && naSnap.logs[2].displayPayload == "UDP-OK"
+              && (try? NetworkAssistantSnapshot.parse("BAD")) == nil,
+              "网络调试助手 10 字段头部、会话状态表与 UTF-8/HEX 通信日志快照解析")
+    let naOnlyRx = NetworkAssistantCodec.filterLogs(naSnap.logs, direction: .rx)
+    let naOnlyS0 = NetworkAssistantCodec.filterLogs(naSnap.logs, sessionId: 0)
+    let naByQuery = NetworkAssistantCodec.filterLogs(naSnap.logs, query: "UDP-OK")
+    try check(naOnlyRx.count == 1 && naOnlyRx[0].sessionId == 2
+              && naOnlyS0.count == 2 && naByQuery.count == 1 && naByQuery[0].sequence == 3,
+              "网络调试助手通信日志按会话编号、TX/RX/SYS 方向与载荷关键字过滤")
+    let naMod1 = ModuleSpec.template(.networkAssistant)
+    var naMod2 = ModuleSpec.template(.networkAssistant); naMod2.name = "网络调试助手副本"
+    let naRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(naMod1))
+    try check((try? WiringValidator.validate([w5500Mod1, phyMod1, swMod1, naMod1]))?.count == 4
+              && (try? WiringValidator.validate([naMod1, naMod2])) == nil
+              && naRT.networkAssistant == naMod1.networkAssistant,
+              "网络调试助手单实例约束、与 W5500/PHY/交换机全套共存及 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

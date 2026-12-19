@@ -71,6 +71,7 @@ struct TemplateBrowser:View {
         case .w5500:return "W5500 SPI 以太网控制器 · 8 路硬件 TCP/UDP Socket、通用与 Socket 寄存器、32 KiB 独立收发缓存"
         case .ethernetPHY:return "LAN8720A / DP83848 / KSZ8081 以太网 PHY · RMII 接口、STM32F407 原生 ETH MAC/DMA 与 MDIO 寄存器"
         case .virtualSwitch:return "多端口 L2 虚拟以太网交换机 · 多节点局域网组网、MAC 自学习表、ARP/ICMP 自动应答与实时抓包监控"
+        case .networkAssistant:return "TCP Server / TCP Client / UDP 网络调试助手 · 最多 8 路会话、连接管理、HEX/UTF-8 收发与 64 条流量日志"
         }
     }
     var body:some View{

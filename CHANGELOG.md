@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.18.0 · 开发中 · [发布说明](docs/releases/v0.18.0.md)
+
+- **Build 87**　新增 **网络调试助手（TCP、UDP、连接管理）**：支持在实验台内同时管理最多 8 路并发网络会话（`TCP Server`、`TCP Client` 与 `UDP`），默认配置主机 IP `192.168.1.50` 与 3 路常用会话（`TCP-Server :5000`、`TCP-Client -> 192.168.1.100:8080`、`UDP-Peer :6000 -> 192.168.1.100:6001`）；Renode 端新增 `XYDNetDebug.cs`（`Lab.XYDNetworkAssistant : IPeripheral`），完整实现会话状态机（`closed`/`listen`/`established`/`bound`）、服务端监听与模拟远端建连/断连、客户端连接管理、HEX/ASCII 双向报文收发与接收注入、自动回显（`AutoEcho`）闭环验证、64 条环形收发日志与分方向字节统计（`NETDBG_` 快照与 `NETDBGACT_` 动作回执）；零额外 GPIO 占用，单实验台最多启用 1 台网络调试助手且可与 W5500、原生 ETH PHY 及虚拟交换机零冲突共存；新增纯 Swift `NetworkAssistantCodec`（HEX/UTF-8 编解码与日志筛选）、`NetworkAssistantSnapshot` 解析器、`NetworkAssistantCard` 会话连接管理与收发调试卡片、`Modules/network-debug-assistant.json`、`NetworkAssistantTests` 与 `stm32-lab-check --net-assistant`。
+
 ## v0.17.2 · 开发中 · [发布说明](docs/releases/v0.17.2.md)
 
 - **Build 86**　新增 **虚拟交换机（多节点网络、数据包监控）**：构建 8 端口二层（L2）自学习虚拟以太网交换机（默认 `LAN-SW0`，Port 0 自动桥接已启用的原生 `LAN8720/DP83848/KSZ8081` ETH MAC，Port 1–7 支持配置多台虚拟网络节点，默认内置 `Gateway (192.168.1.1)`、`PLC-Node (192.168.1.20)` 与 `HMI-Node (192.168.1.30)`）；Renode 端新增 `XYDVirtualSwitch.cs`（`Lab.XYDVirtualSwitch : IPeripheral`）并扩展 `XYDEthernet.cs` 双向桥接回调（`SwitchTxCallback` / `ReceiveFromSwitch`），完整实现 MAC 地址表动态自学习与端口断链清表、单播直转（`FWD`）/未知单播及广播泛洪（`FLOOD`）/同口过滤（`FILTER`）/丢包注入（`DROP`）、虚拟节点 ARP 请求与 ICMP Echo 自动应答、可配置丢包率（`0–100%`）与转发延迟（`0–500 ms`）以及 64 帧实时数据包监控（记录序号、入端口、出端口掩码、动作、协议、长度、源/目的 MAC 与摘要）；零额外 GPIO 占用，单实验台最多启用 1 台虚拟交换机且与原生 PHY 共存；新增纯 Swift `VirtualSwitchEngine` 转发与抓包过滤引擎、`VirtualSwitchSnapshot` 解析器、`VirtualSwitchCard` 多节点网络与数据包监控卡片、`Modules/virtual-ethernet-switch.json`、`VirtualSwitchTests` 与 `stm32-lab-check --eth-switch`。

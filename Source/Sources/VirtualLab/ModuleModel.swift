@@ -46,6 +46,7 @@ extension LabModel {
         v.w5500Modules=modules.compactMap{m in guard m.enabled,m.kind == .w5500 else{return nil};return W5500Attachment(id:m.id,config:m.w5500 ?? W5500Configuration())}
         v.ethernetPHYs=modules.compactMap{m in guard m.enabled,m.kind == .ethernetPHY else{return nil};return EthernetPHYAttachment(id:m.id,name:m.name,config:m.ethernetPHY ?? EthernetPHYConfiguration())}
         v.virtualSwitches=modules.compactMap{m in guard m.enabled,m.kind == .virtualSwitch else{return nil};return VirtualSwitchAttachment(id:m.id,name:m.name,config:m.virtualSwitch ?? VirtualSwitchConfiguration())}
+        v.networkAssistants=modules.compactMap{m in guard m.enabled,m.kind == .networkAssistant else{return nil};return NetworkAssistantAttachment(id:m.id,name:m.name,config:m.networkAssistant ?? NetworkAssistantConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

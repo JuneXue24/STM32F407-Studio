@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "W5500 以太网控制器",
+      "kind": "w5500",
+      "pin": "PB12",
+      "enabled": true,
+      "notes": "SPI2 硬件协议栈：默认 192.168.1.100，配合网络调试助手进行 TCP/UDP 收发联调",
+      "w5500": {
+        "spiBus": 2,
+        "csPin": "PB12",
+        "intPin": "PD6",
+        "rstPin": "PD3",
+        "ipAddress": "192.168.1.100",
+        "subnetMask": "255.255.255.0",
+        "gateway": "192.168.1.1",
+        "macAddress": "00:08:DC:12:34:56",
+        "linkUp": true,
+        "loopbackEcho": true
+      }
+    },
+    {
+      "name": "TCP/UDP 网络调试助手",
+      "kind": "networkAssistant",
+      "pin": "PA4",
+      "enabled": true,
+      "notes": "预置 TCP Server (:8080)、TCP Client (→192.168.1.100:5000) 与 UDP (:9000) 三路会话",
+      "networkAssistant": {
+        "assistantName": "NetDebug-0",
+        "localIP": "192.168.1.10",
+        "autoEcho": true,
+        "captureLog": true,
+        "sessions": [
+          {
+            "sessionId": 0,
+            "name": "TCP-Srv-8080",
+            "proto": "tcp_server",
+            "localPort": 8080,
+            "remoteIP": "192.168.1.100",
+            "remotePort": 5000,
+            "autoStart": true
+          },
+          {
+            "sessionId": 1,
+            "name": "TCP-Cli-5000",
+            "proto": "tcp_client",
+            "localPort": 50100,
+            "remoteIP": "192.168.1.100",
+            "remotePort": 5000,
+            "autoStart": true
+          },
+          {
+            "sessionId": 2,
+            "name": "UDP-Peer-9000",
+            "proto": "udp",
+            "localPort": 9000,
+            "remoteIP": "192.168.1.100",
+            "remotePort": 9000,
+            "autoStart": true
+          }
+        ]
+      }
+    }
+  ]
+}
