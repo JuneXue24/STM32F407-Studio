@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "可调直流实验电源",
+      "kind": "dcPowerSupply",
+      "enabled": true,
+      "notes": "12V/3A 稳压电源，联动 TB6612FNG 供电与电机功耗监测",
+      "dcPowerSupply": {
+        "setVoltageMV": 12000,
+        "currentLimitMA": 3000,
+        "outputEnabled": true,
+        "ocpEnabled": false,
+        "benchLoadMA": 0
+      }
+    },
+    {
+      "name": "TB6612FNG 双路电机驱动",
+      "kind": "tb6612fng",
+      "enabled": true,
+      "notes": "双路 H 桥驱动，通道 A 连接 GA25-370 直流减速电机",
+      "tb6612": {
+        "pwmaPin": "PD12",
+        "ain1Pin": "PD3",
+        "ain2Pin": "PD6",
+        "pwmbPin": "PD13",
+        "bin1Pin": "PC2",
+        "bin2Pin": "PC3",
+        "stbyPin": "PA8",
+        "supplyMV": 12000,
+        "currentLimitMA": 1200
+      }
+    },
+    {
+      "name": "GA25-370 直流减速电机",
+      "kind": "dcGearedMotor",
+      "enabled": true,
+      "notes": "12V 30:1 减速电机，接受 PID 闭环调速与负载扰动",
+      "dcMotor": {
+        "channel": 0,
+        "ratedVoltageMV": 12000,
+        "noLoadRPM": 330,
+        "gearRatio": 30,
+        "armatureResistanceMilliOhm": 4000,
+        "noLoadCurrentMA": 80,
+        "stallTorqueMilliNm": 500,
+        "timeConstantMS": 120,
+        "loadTorqueMilliNm": 50,
+        "stalled": false
+      }
+    },
+    {
+      "name": "AB 相正交编码器",
+      "kind": "motorEncoder",
+      "enabled": true,
+      "notes": "11 PPR 霍尔磁环安装于电机转子端，向 MCU 反馈实时速度与方向",
+      "motorEncoder": {
+        "channel": 0,
+        "sensorKind": "abQuadrature",
+        "pinA": "PB8",
+        "pinB": "PB9",
+        "pinZ": "",
+        "pulsesPerRev": 11,
+        "mountedOnRotor": true,
+        "invertDirection": false
+      }
+    },
+    {
+      "name": "电机壳温传感器 (TMP102)",
+      "kind": "tmp102",
+      "enabled": true,
+      "notes": "I²C2 0x48，自动接收电机热模型温升，超过 75°C 触发 PE1 ALERT",
+      "tmp102": {
+        "address": 72,
+        "temperatureDeciC": 250,
+        "lowThresholdDeciC": 600,
+        "highThresholdDeciC": 750,
+        "extendedMode": false,
+        "alertPin": "PE1",
+        "alertActiveHigh": false
+      }
+    },
+    {
+      "name": "母线功率监测 (INA219)",
+      "kind": "ina219",
+      "enabled": true,
+      "notes": "I²C2 0x40，自动同步电机实时电压与双向电枢电流",
+      "ina219": {
+        "address": 64,
+        "busVoltageMV": 12000,
+        "currentMA": 0,
+        "shuntMilliOhm": 100,
+        "calibration": 4096
+      }
+    },
+    {
+      "name": "电机振动监测 (ADXL345)",
+      "kind": "adxl345",
+      "enabled": true,
+      "notes": "I²C2 0x53，自动联动电机转速与偏心不平衡振动，INT1=PB5",
+      "adxl345": {
+        "address": 83,
+        "range": 4,
+        "fullResolution": true,
+        "fifoMode": 2,
+        "watermark": 16,
+        "int1Pin": "PB5",
+        "axMG": 0,
+        "ayMG": 0,
+        "azMG": 1000,
+        "vibrationAmplitudeMG": 0,
+        "vibrationFreqHz": 25,
+        "vibrationAxis": 2
+      }
+    },
+    {
+      "name": "电机综合实验台",
+      "kind": "motorBench",
+      "enabled": true,
+      "notes": "PID 闭环调速 + 过流保护 + 温升/电流/振动跨传感器实时联动",
+      "motorBench": {
+        "channel": 0,
+        "pidEnabled": true,
+        "targetRPM": 200,
+        "kpMilli": 4000,
+        "kiMilli": 8000,
+        "kdMilli": 50,
+        "overcurrentThresholdMA": 1800,
+        "overtempThresholdDeciC": 750,
+        "ambientDeciC": 250,
+        "thermalResistanceDeciCPerW": 120,
+        "thermalTauSec": 15,
+        "vibrationGainMG": 400,
+        "vibrationThresholdMG": 800,
+        "autoCutoffOnFault": true
+      }
+    }
+  ]
+}

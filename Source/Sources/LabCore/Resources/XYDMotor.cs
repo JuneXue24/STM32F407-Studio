@@ -550,6 +550,19 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal int QueryAppliedMV()
+        {
+            lock(gate)
+            {
+                return Math.Abs(lastAppliedMV);
+            }
+        }
+
+        internal void StepPhysics(double dtMS)
+        {
+            StepInternal(dtMS, false);
+        }
+
         public void Reset()
         {
             lock(gate)
@@ -1007,6 +1020,19 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        internal int QueryActualVoltageMV()
+        {
+            lock(gate)
+            {
+                return actualVoltageMV;
+            }
+        }
+
+        internal void StepPhysics(double dtMS)
+        {
+            StepInternal(dtMS);
+        }
+
         public void Reset()
         {
             lock(gate)
@@ -1022,6 +1048,298 @@ namespace Antmicro.Renode.Peripherals.Lab
                 energyMicroWh = 0.0;
                 updates = 0;
                 EvaluateLocked(0);
+            }
+        }
+    }
+
+    // Comprehensive Motor Test Bench (v0.15.4 Build 78).
+    // Coordinates closed-loop PID speed control, first-order motor thermal rise, overcurrent/overtemp latch protection,
+    // and mechanical vibration with optional Phase-2 sensors (TMP102, INA180, INA219, ADXL345) and DC Power Supply.
+    public sealed class XYDMotorBench : IPeripheral
+    {
+        public XYDMotorBench(IMachine machine, XYDTB6612FNG driver, XYDDCGearedMotor motor, int channel = 0,
+            bool pidEnabled = true, int targetRPM = 200, int kpMilli = 4000, int kiMilli = 8000, int kdMilli = 50,
+            int overcurrentThresholdMA = 1800, int overtempThresholdDeciC = 750, int ambientDeciC = 250,
+            int thermalResistanceDeciCPerW = 120, int thermalTauSec = 15,
+            int vibrationGainMG = 400, int vibrationThresholdMG = 800, bool autoCutoffOnFault = true,
+            XYDDCPowerSupply psu = null, XYDTMP102 tmp102 = null, XYDINA180 ina180 = null,
+            XYDINA219 ina219 = null, XYDADXL345 adxl345 = null)
+        {
+            this.driver = driver;
+            this.motor = motor;
+            this.channel = channel == 1 ? 1 : 0;
+            this.initialPidEnabled = pidEnabled;
+            this.initialTargetRPM = Math.Max(-500, Math.Min(500, targetRPM));
+            this.kpMilli = Math.Max(0, Math.Min(50000, kpMilli));
+            this.kiMilli = Math.Max(0, Math.Min(50000, kiMilli));
+            this.kdMilli = Math.Max(0, Math.Min(10000, kdMilli));
+            this.overcurrentThresholdMA = Math.Max(200, Math.Min(10000, overcurrentThresholdMA));
+            this.overtempThresholdDeciC = Math.Max(300, Math.Min(1500, overtempThresholdDeciC));
+            this.ambientDeciC = Math.Max(-200, Math.Min(600, ambientDeciC));
+            this.thermalResistanceDeciCPerW = Math.Max(10, Math.Min(500, thermalResistanceDeciCPerW));
+            this.thermalTauSec = Math.Max(1, Math.Min(300, thermalTauSec));
+            this.vibrationGainMG = Math.Max(0, Math.Min(4000, vibrationGainMG));
+            this.vibrationThresholdMG = Math.Max(100, Math.Min(12000, vibrationThresholdMG));
+            this.autoCutoffOnFault = autoCutoffOnFault;
+            this.psu = psu;
+            this.tmp102 = tmp102;
+            this.ina180 = ina180;
+            this.ina219 = ina219;
+            this.adxl345 = adxl345;
+
+            timer = new LimitTimer(machine.ClockSource, 1000, this, "motor-bench-tick", 10, Direction.Ascending, true, WorkMode.Periodic, true);
+            timer.LimitReached += () => StepInternal(10.0, false);
+            Reset();
+        }
+
+        private readonly XYDTB6612FNG driver;
+        private readonly XYDDCGearedMotor motor;
+        private readonly int channel;
+        private readonly bool initialPidEnabled, autoCutoffOnFault;
+        private readonly int initialTargetRPM, kpMilli, kiMilli, kdMilli;
+        private readonly int overcurrentThresholdMA, overtempThresholdDeciC, ambientDeciC;
+        private readonly int thermalResistanceDeciCPerW, thermalTauSec;
+        private readonly int vibrationGainMG, vibrationThresholdMG;
+        private readonly XYDDCPowerSupply psu;
+        private readonly XYDTMP102 tmp102;
+        private readonly XYDINA180 ina180;
+        private readonly XYDINA219 ina219;
+        private readonly XYDADXL345 adxl345;
+        private readonly LimitTimer timer;
+        private readonly object gate = new object();
+
+        private bool pidEnabled, imbalanceFault, faultLatched;
+        private bool overcurrentActive, overtempActive, highVibrationActive;
+        private string faultReason = "none";
+        private double targetRPM, measuredRPM, tempC, pidIntegral, pidLastError;
+        private int pidOutputPermille, currentMA, vibAmpMG, vibFreqHz;
+        private long updates;
+
+        private void PushSensorsLocked(int busMV, int tempDeciC)
+        {
+            if(tmp102 != null)
+            {
+                tmp102.SetTemperatureDeciC(Math.Max(-550, Math.Min(1500, tempDeciC)));
+            }
+            if(ina180 != null)
+            {
+                ina180.SetCurrentMA(Math.Max(0, Math.Min(50000, currentMA)));
+            }
+            if(ina219 != null)
+            {
+                ina219.SetBusVoltageMV(Math.Max(0, Math.Min(32000, busMV)));
+                ina219.SetCurrentMA(Math.Max(-32000, Math.Min(32000, currentMA)));
+            }
+            if(adxl345 != null)
+            {
+                adxl345.SetVibration(Math.Max(0, Math.Min(16000, vibAmpMG)), Math.Max(1, Math.Min(400, vibFreqHz)), 2);
+            }
+        }
+
+        private void StepInternal(double dtMS, bool stepCoupled)
+        {
+            double dtSec = dtMS / 1000.0;
+            int drivePermille = 0;
+            bool applyDrive = false;
+            bool applyBrakeCutoff = false;
+
+            lock(gate)
+            {
+                motor.QueryMotionState(out double curRPM, out _, out _, out _);
+                measuredRPM = curRPM;
+                currentMA = motor.QueryCurrentDrawMA();
+
+                if(dtSec > 0)
+                {
+                    double iAmp = Math.Abs(currentMA) / 1000.0;
+                    double heatW = iAmp * iAmp * 4.0 + (Math.Abs(measuredRPM) / 330.0) * 0.4;
+                    double rTh = Math.Max(0.5, thermalResistanceDeciCPerW / 10.0);
+                    double eqC = (ambientDeciC / 10.0) + heatW * rTh;
+                    double alpha = 1.0 - Math.Exp(-dtSec / Math.Max(1.0, (double)thermalTauSec));
+                    tempC = tempC + (eqC - tempC) * alpha;
+                }
+
+                double speed = Math.Abs(measuredRPM);
+                if(speed >= 1.0)
+                {
+                    double ratio = speed / 300.0;
+                    double factor = imbalanceFault ? 2.5 : 1.0;
+                    vibAmpMG = (int)Math.Round(Math.Min(12000.0, vibrationGainMG * ratio * ratio * factor), MidpointRounding.AwayFromZero);
+                    vibFreqHz = Math.Max(5, Math.Min(250, (int)Math.Round(speed / 6.0, MidpointRounding.AwayFromZero)));
+                }
+                else
+                {
+                    vibAmpMG = 0;
+                    vibFreqHz = 1;
+                }
+
+                int tempDeciC = (int)Math.Round(tempC * 10.0, MidpointRounding.AwayFromZero);
+                overcurrentActive = currentMA >= overcurrentThresholdMA;
+                overtempActive = tempDeciC >= overtempThresholdDeciC;
+                highVibrationActive = vibAmpMG >= vibrationThresholdMG;
+
+                if(!faultLatched && autoCutoffOnFault && (overcurrentActive || overtempActive))
+                {
+                    faultLatched = true;
+                    faultReason = overcurrentActive ? "overcurrent" : "overtemp";
+                    pidOutputPermille = 0;
+                    pidIntegral = 0.0;
+                    applyBrakeCutoff = true;
+                }
+                else if(!faultLatched)
+                {
+                    faultReason = overcurrentActive ? "overcurrent" : overtempActive ? "overtemp" : highVibrationActive ? "vibration" : "none";
+                    if(pidEnabled && dtSec > 0)
+                    {
+                        double kp = kpMilli / 1000.0;
+                        double ki = kiMilli / 1000.0;
+                        double kd = kdMilli / 1000.0;
+                        double err = targetRPM - measuredRPM;
+                        double nextIntegral = pidIntegral + err * dtSec;
+                        double maxIntegral = ki > 1e-6 ? 1000.0 / ki : 0.0;
+                        pidIntegral = Math.Min(maxIntegral, Math.Max(-maxIntegral, nextIntegral));
+                        double deriv = (err - pidLastError) / dtSec;
+                        pidLastError = err;
+                        double raw = kp * err + ki * pidIntegral + kd * deriv;
+                        pidOutputPermille = (int)Math.Round(Math.Min(1000.0, Math.Max(-1000.0, raw)), MidpointRounding.AwayFromZero);
+                        drivePermille = pidOutputPermille;
+                        applyDrive = true;
+                    }
+                }
+                else if(autoCutoffOnFault)
+                {
+                    pidOutputPermille = 0;
+                    applyBrakeCutoff = true;
+                }
+
+                int busMV = psu != null ? psu.QueryActualVoltageMV() : motor.QueryAppliedMV();
+                PushSensorsLocked(busMV, tempDeciC);
+            }
+
+            if(applyBrakeCutoff)
+            {
+                driver.SetStandbyOverride(1);
+                driver.SetChannelOverride(channel, "brake", 0);
+            }
+            else if(applyDrive)
+            {
+                driver.SetStandbyOverride(1);
+                string mode = drivePermille > 0 ? "cw" : drivePermille < 0 ? "ccw" : "brake";
+                driver.SetChannelOverride(channel, mode, Math.Abs(drivePermille));
+            }
+
+            if(stepCoupled && dtMS > 0)
+            {
+                motor.StepPhysics(dtMS);
+                if(psu != null) psu.StepPhysics(dtMS);
+            }
+        }
+
+        public void SetPIDEnabled(bool enabled)
+        {
+            lock(gate)
+            {
+                pidEnabled = enabled;
+                if(!enabled)
+                {
+                    pidOutputPermille = 0;
+                    pidIntegral = 0.0;
+                    pidLastError = 0.0;
+                }
+                updates++;
+            }
+            if(!enabled)
+            {
+                driver.SetChannelOverride(channel, "", 0);
+                driver.SetStandbyOverride(-1);
+            }
+        }
+
+        public void SetTargetRPM(int rpm)
+        {
+            lock(gate)
+            {
+                targetRPM = Math.Max(-500, Math.Min(500, rpm));
+                updates++;
+            }
+        }
+
+        public void SetImbalanceFault(bool enabled)
+        {
+            lock(gate)
+            {
+                imbalanceFault = enabled;
+                updates++;
+            }
+            StepInternal(0, false);
+        }
+
+        public void ClearFault()
+        {
+            lock(gate)
+            {
+                faultLatched = false;
+                faultReason = "none";
+                pidIntegral = 0.0;
+                pidLastError = 0.0;
+                if(tempC >= (overtempThresholdDeciC / 10.0))
+                {
+                    tempC = Math.Max(ambientDeciC / 10.0, (overtempThresholdDeciC / 10.0) - 5.0);
+                }
+                updates++;
+            }
+            StepInternal(0, false);
+        }
+
+        public void StepMS(int milliseconds)
+        {
+            int clamped = Math.Max(1, Math.Min(10000, milliseconds));
+            int remaining = clamped;
+            while(remaining > 0)
+            {
+                int chunk = Math.Min(10, remaining);
+                StepInternal(chunk, true);
+                remaining -= chunk;
+            }
+            StepInternal(0, false);
+            lock(gate) { updates++; }
+        }
+
+        public string Snapshot()
+        {
+            StepInternal(0, false);
+            lock(gate)
+            {
+                int tgtDeci = (int)Math.Round(targetRPM * 10.0, MidpointRounding.AwayFromZero);
+                int measDeci = (int)Math.Round(measuredRPM * 10.0, MidpointRounding.AwayFromZero);
+                int tempDeci = (int)Math.Round(tempC * 10.0, MidpointRounding.AwayFromZero);
+                return FormattableString.Invariant(
+                    $"MBENCH_{channel} {(pidEnabled ? 1 : 0)} {tgtDeci} {measDeci} {pidOutputPermille} {currentMA} {tempDeci} {vibAmpMG} {vibFreqHz} {(overcurrentActive ? 1 : 0)} {(overtempActive ? 1 : 0)} {(highVibrationActive ? 1 : 0)} {(faultLatched ? 1 : 0)} {faultReason} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                pidEnabled = initialPidEnabled;
+                targetRPM = initialTargetRPM;
+                measuredRPM = 0.0;
+                tempC = ambientDeciC / 10.0;
+                pidIntegral = 0.0;
+                pidLastError = 0.0;
+                pidOutputPermille = 0;
+                currentMA = 0;
+                vibAmpMG = 0;
+                vibFreqHz = 1;
+                imbalanceFault = false;
+                overcurrentActive = false;
+                overtempActive = false;
+                highVibrationActive = false;
+                faultLatched = false;
+                faultReason = "none";
+                updates = 0;
+                PushSensorsLocked(psu != null ? psu.QueryActualVoltageMV() : 0, ambientDeciC);
             }
         }
     }

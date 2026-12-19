@@ -35,6 +35,7 @@ public struct BoardOptions: Sendable {
     public var dcMotors: [DCMotorAttachment] = []
     public var motorEncoders: [MotorEncoderAttachment] = []
     public var dcPowerSupplies: [DCPowerSupplyAttachment] = []
+    public var motorBenches: [MotorBenchAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -828,7 +829,7 @@ public extension LabSession {
         try command("sysbus.\(divider.device) Reset")
     }
     internal func mountMotors() throws {
-        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty || !settings.motorEncoders.isEmpty || !settings.dcPowerSupplies.isEmpty else { return }
+        guard !settings.tb6612Drivers.isEmpty || !settings.dcMotors.isEmpty || !settings.motorEncoders.isEmpty || !settings.dcPowerSupplies.isEmpty || !settings.motorBenches.isEmpty else { return }
         var definitions = [String](), wires = [String: [String]]()
         func portIndex(_ pin: Pin) -> Int { Int((pin.gpioBase - 0x40020000) / 0x400) }
         for driver in settings.tb6612Drivers {
@@ -926,9 +927,101 @@ public extension LabSession {
                 definitions.append("    motorB: \(motorB.device)")
             }
         }
+        for bench in settings.motorBenches {
+            let cfg = try bench.config.checked()
+            guard let driver = settings.tb6612Drivers.first else {
+                throw LabFailure("电机综合实验台需先挂载已启用的 TB6612FNG 驱动器。")
+            }
+            guard let motor = settings.dcMotors.first(where: { $0.config.channel == cfg.channel }) else {
+                throw LabFailure("电机综合实验台需先在 \(cfg.channel.shortLabel) 挂载直流减速电机。")
+            }
+            definitions += [
+                "\(bench.device): Lab.XYDMotorBench @ sysbus",
+                "    driver: \(driver.device)",
+                "    motor: \(motor.device)",
+                "    channel: \(cfg.channel.rawValue)",
+                "    pidEnabled: \(cfg.pidEnabled ? "true" : "false")",
+                "    targetRPM: \(cfg.targetRPM)",
+                "    kpMilli: \(cfg.kpMilli)",
+                "    kiMilli: \(cfg.kiMilli)",
+                "    kdMilli: \(cfg.kdMilli)",
+                "    overcurrentThresholdMA: \(cfg.overcurrentThresholdMA)",
+                "    overtempThresholdDeciC: \(cfg.overtempThresholdDeciC)",
+                "    ambientDeciC: \(cfg.ambientDeciC)",
+                "    thermalResistanceDeciCPerW: \(cfg.thermalResistanceDeciCPerW)",
+                "    thermalTauSec: \(cfg.thermalTauSec)",
+                "    vibrationGainMG: \(cfg.vibrationGainMG)",
+                "    vibrationThresholdMG: \(cfg.vibrationThresholdMG)",
+                "    autoCutoffOnFault: \(cfg.autoCutoffOnFault ? "true" : "false")"
+            ]
+            if let psu = settings.dcPowerSupplies.first {
+                definitions.append("    psu: \(psu.device)")
+            }
+            if let tmp = settings.tmp102Sensors.first {
+                definitions.append("    tmp102: i2c2.\(tmp.device)")
+            }
+            if let ina180 = settings.ina180Sensors.first {
+                definitions.append("    ina180: \(ina180.device)")
+            }
+            if let ina219 = settings.ina219Sensors.first {
+                definitions.append("    ina219: i2c2.\(ina219.device)")
+            }
+            if let adxl = settings.adxl345Sensors.first {
+                definitions.append("    adxl345: i2c2.\(adxl.device)")
+            }
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("motors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @motors.repl")
+    }
+    func motorBenchSnapshot(_ id: UUID) throws -> MotorBenchSnapshot {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        let raw = try tagged("sysbus.\(bench.device) Snapshot", "MBENCH_")
+        return try MotorBenchSnapshot.parse(raw)
+    }
+    func motorBenchSetTargetRPM(_ id: UUID, rpm: Int) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        guard (-500...500).contains(rpm) else {
+            throw LabFailure("综合实验台目标转速须在 -500–500 RPM 之间。")
+        }
+        try command("sysbus.\(bench.device) SetTargetRPM \(rpm)")
+    }
+    func motorBenchSetPIDEnabled(_ id: UUID, enabled: Bool) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        try command("sysbus.\(bench.device) SetPIDEnabled \(enabled ? "true" : "false")")
+    }
+    func motorBenchSetImbalance(_ id: UUID, enabled: Bool) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        try command("sysbus.\(bench.device) SetImbalanceFault \(enabled ? "true" : "false")")
+    }
+    func motorBenchClearFault(_ id: UUID) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        try command("sysbus.\(bench.device) ClearFault")
+    }
+    func motorBenchStep(_ id: UUID, milliseconds: Int) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        guard (1...10_000).contains(milliseconds) else {
+            throw LabFailure("综合实验台步进时间须在 1–10,000 ms 之间。")
+        }
+        try command("sysbus.\(bench.device) StepMS \(milliseconds)")
+    }
+    func motorBenchReset(_ id: UUID) throws {
+        guard let bench = settings.motorBenches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的电机综合实验台。")
+        }
+        try command("sysbus.\(bench.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

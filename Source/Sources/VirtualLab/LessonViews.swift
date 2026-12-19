@@ -29,7 +29,7 @@ struct TemplateBrowser:View {
         switch kind {
         case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider, .motorEncoder: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
-        case .rgb, .servo, .tb6612fng, .dcGearedMotor, .dcPowerSupply: return 3
+        case .rgb, .servo, .tb6612fng, .dcGearedMotor, .dcPowerSupply, .motorBench: return 3
         default: return 4
         }
     }
@@ -64,6 +64,7 @@ struct TemplateBrowser:View {
         case .dcGearedMotor:return "机电惯性模型 · 转速、启动冲击电流、负载降速与堵转"
         case .motorEncoder:return "电机自动反馈 · AB 相 4 倍频测速、方向识别与单路霍尔脉冲"
         case .dcPowerSupply:return "0–30V 可调稳压 · CV/CC 限流降压、OCP 保护与功耗累计"
+        case .motorBench:return "PID 闭环调速 · 过流/过温联锁保护 · 温升/电流/振动传感器联动"
         }
     }
     var body:some View{

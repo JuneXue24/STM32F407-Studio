@@ -190,3 +190,59 @@ func checkDCPowerSupply(install: RenodeInstallation, firmware: Firmware) throws 
     try check(resetSnap.setVoltageMV == 12_000 && resetSnap.energyDeciMWh == 0 && resetSnap.updates == 0,
               "可调直流电源复位后恢复默认配置并清零电能与峰值计数")
 }
+
+/// 电机综合实验台端到端检查（需真实 Renode 环境）。
+/// 验证 XYDMotorBench 跨阶段联动：PID 闭环定速、壳温上升推送 TMP102、电流功率推送 INA219、偏心强振动推送 ADXL345、堵转过流自动切断与解除恢复。
+func checkMotorBench(install: RenodeInstallation, firmware: Firmware) throws {
+    let psuId = UUID()
+    let driverId = UUID()
+    let motorId = UUID()
+    let tmpId = UUID()
+    let ina219Id = UUID()
+    let adxlId = UUID()
+    let benchId = UUID()
+
+    var options = BoardOptions()
+    options.dcPowerSupplies = [DCPowerSupplyAttachment(id: psuId, config: DCPowerSupplyConfiguration(setVoltageMV: 12_000, currentLimitMA: 3_000))]
+    options.tb6612Drivers = [TB6612Attachment(id: driverId, config: TB6612Configuration())]
+    options.dcMotors = [DCMotorAttachment(id: motorId, config: DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA))]
+    options.tmp102Sensors = [TMP102Attachment(id: tmpId, config: TMP102Configuration())]
+    options.ina219Sensors = [INA219Attachment(id: ina219Id, config: INA219Configuration())]
+    options.adxl345Sensors = [ADXL345Attachment(id: adxlId, config: ADXL345Configuration())]
+    options.motorBenches = [MotorBenchAttachment(id: benchId, config: MotorBenchConfiguration(channel: .channelA, pidEnabled: true, targetRPM: 200))]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.motorBenchStep(benchId, milliseconds: 1500)
+    let pidSnap = try session.motorBenchSnapshot(benchId)
+    let tmpSnap = try session.tmp102Snapshot(tmpId)
+    let pwrSnap = try session.ina219Snapshot(ina219Id)
+    try check(pidSnap.pidEnabled && !pidSnap.faultLatched && abs(pidSnap.measuredRPM - 200.0) < 15.0
+              && tmpSnap.temperatureDeciC >= 250 && pwrSnap.busVoltageMV == 12_000,
+              "电机综合实验台 PID 闭环稳定收敛至约 200 RPM，并同步推送温升至 TMP102 与总线电压至 INA219")
+
+    try session.motorBenchSetImbalance(benchId, enabled: true)
+    try session.motorBenchStep(benchId, milliseconds: 200)
+    let vibSnap = try session.motorBenchSnapshot(benchId)
+    let adxlSnap = try session.adxl345Snapshot(adxlId)
+    try check(vibSnap.vibrationAmpMG >= 400 && adxlSnap.vibrationAmplitudeMG == vibSnap.vibrationAmpMG,
+              "开启机械偏心故障后振动幅值放大并实时同步至 ADXL345 加速度计")
+
+    try session.dcMotorSetStalled(motorId, stalled: true)
+    try session.motorBenchStep(benchId, milliseconds: 100)
+    let ocSnap = try session.motorBenchSnapshot(benchId)
+    let drvSnap = try session.tb6612Snapshot(driverId)
+    try check(ocSnap.faultLatched && ocSnap.faultReason == .overcurrent && drvSnap.channelA.mode == .brake,
+              "电机堵转触发过流保护锁存并自动将 TB6612FNG 切入短接制动")
+
+    try session.dcMotorSetStalled(motorId, stalled: false)
+    try session.motorBenchClearFault(benchId)
+    try session.motorBenchStep(benchId, milliseconds: 1000)
+    let recSnap = try session.motorBenchSnapshot(benchId)
+    try check(!recSnap.faultLatched && recSnap.measuredRPM > 100.0,
+              "解除堵转并复位故障锁存后 PID 闭环恢复正常调速")
+
+    try session.motorBenchReset(benchId)
+    let resetSnap = try session.motorBenchSnapshot(benchId)
+    try check(!resetSnap.faultLatched && resetSnap.updates == 0,
+              "电机综合实验台复位后清除故障与计数器")
+}

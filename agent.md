@@ -443,3 +443,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `DCPowerSupplyConfiguration.swift`（`DCPowerSupplyMode`、`DCPowerSupplyPreset`、`DCPowerSupplyModel`、`DCPowerSupplyConfiguration`、`DCPowerSupplyAttachment`、`DCPowerSupplySnapshot`）、`ModuleKind.dcPowerSupply` 与 `ModuleSpec.dcPowerSupply`（保持 `ModuleFile.version = 1` 兼容）。零额外 GPIO 占用，`WiringValidator` 限制同一实验台最多启用 1 台主电源，与双电机、双编码器、TB6612FNG 及全部第二阶段传感器（共 12 模块）零冲突共存。
 - **界面、模板与回归**：新增 `DCPowerSupplyCard.swift`（`5V/7.4V/12V/24V` 快捷预设、CV/CC/OCP 徽章、电压/限流/虚拟负载滑块、峰值与电能监测、OCP 开关与解除）、`Modules/dc-power-supply.json`、`DCPowerSupplyTests.swift` 与 `stm32-lab-check --dc-psu`（`MotorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 94 项通过（含 5 项新增可调直流电源 CV/CC/OCP 与电能积分模型、越界参数拦截、重复电源拦截、14 字段快照解析及 12 模块全套共存）与 `Modules/dc-power-supply.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--dc-psu` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.15.4 Build 78 · 电机综合实验台（PID 闭环、过流、温升、振动联动）
+
+承接 `feature/v0.12.2-usb-rs485`，完成第三阶段「电机与运动控制」及全部三阶段工业外设路线图收官：
+
+- **Renode 外设模型**：在 `XYDMotor.cs` 中为 `XYDDCGearedMotor` 增加 `QueryAppliedMV`/`StepPhysics`、为 `XYDDCPowerSupply` 增加 `QueryActualVoltageMV`/`StepPhysics`，并新增 `XYDMotorBench : IPeripheral`。由 `Session.swift` 在存在启用的 `motorBenches` 时同时加载 `XYDSensors.cs` 与 `XYDMotor.cs`，`BoardPeripherals.mountMotors()` 自动关联 `driver`、`motor` 及已挂载的可选 `psu`、`i2c2.<tmp102>`、`<ina180>`、`i2c2.<ina219>`、`i2c2.<adxl345>`；通过 10 ms 周期 `LimitTimer` 与 `StepMS` 协同运行抗饱和 PID 闭环调速、一阶焦耳热温升模型、转速平方与 `2.5×` 偏心振动估算、过流/过温联锁切断（短接制动）及全传感器实时推送。
+- **核心模型与接线校验**：新增 `MotorBenchConfiguration.swift`（`MotorBenchFaultReason`、`MotorBenchModel`、`MotorBenchConfiguration`、`MotorBenchAttachment`、`MotorBenchSnapshot`）、`ModuleKind.motorBench` 与 `ModuleSpec.motorBench`（保持 `ModuleFile.version = 1` 兼容）。零额外 GPIO 占用，`WiringValidator` 要求同通道已挂载启用的直流减速电机且每通道最多 1 台综合实验台，与电源、双电机、双编码器、TB6612FNG 及全部第二阶段传感器（共 13 模块）零冲突共存。
+- **界面、模板与回归**：新增 `MotorBenchCard.swift`（PID/观测模式与故障锁存徽章、目标转速滑块、偏心振动故障注入、解除保护、`+500ms` 步进与复位）、8 模块一键综合模板 `Modules/motor-comprehensive-bench.json`、`MotorBenchTests.swift` 与 `stm32-lab-check --motor-bench`（`MotorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 99 项通过（含 5 项新增综合实验台 PID/温升/振动模型、越界参数拦截、电机通道依赖与重复拦截、13 模块全套零冲突共存及 15 字段快照解析）与 `Modules/motor-comprehensive-bench.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--motor-bench` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

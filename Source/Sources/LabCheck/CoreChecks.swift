@@ -321,6 +321,27 @@ func checkCore(fixture: URL) throws {
     try check((try? WiringValidator.validate([psuMod, tbMod, dcMotorA, dcMotorB, encA, encB, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 12,
               "允许可调直流电源与双路电机、编码器、TB6612FNG 及全部传感器共 12 模块零冲突共存")
 
+    var pidState = MotorBenchModel.PIDState()
+    let pidOut = MotorBenchModel.stepPID(targetRPM: 200, measuredRPM: 0, dtSec: 0.01, kpMilli: 4000, kiMilli: 8000, kdMilli: 50, state: &pidState)
+    let nextTemp = MotorBenchModel.stepTemperatureC(currentTempC: 25.0, ambientTempC: 25.0, currentMA: 2000, outputRPM: 200, thermalResistanceCPerW: 12.0, thermalTauSec: 15.0, dtSec: 1.0)
+    let vibNormal = MotorBenchModel.estimateVibration(outputRPM: 300, baseGainMG: 400, imbalanceFault: false)
+    let vibImbal = MotorBenchModel.estimateVibration(outputRPM: 300, baseGainMG: 400, imbalanceFault: true)
+    try check(pidOut == 1000 && nextTemp > 30.0 && vibNormal.amplitudeMG == 400 && vibImbal.amplitudeMG == 1000 && vibNormal.freqHz == 50,
+              "电机综合实验台 PID 抗饱和控制器、一阶焦耳热温升与转速平方振动模型")
+    try check((try? MotorBenchConfiguration(targetRPM: 600).checked()) == nil
+              && (try? MotorBenchConfiguration(overtempThresholdDeciC: 750, ambientDeciC: 800).checked()) == nil,
+              "拒绝越界的综合实验台目标转速 (>500 RPM) 或环境温度 ≥ 过温阈值配置")
+    let benchA = ModuleSpec.template(.motorBench)
+    try check((try? WiringValidator.validate([tbMod, benchA])) == nil,
+              "拒绝未在对应通道挂载直流减速电机时接入电机综合实验台")
+    var benchADup = ModuleSpec.template(.motorBench); benchADup.name = "综合实验台 A 副本"
+    try check((try? WiringValidator.validate([tbMod, dcMotorA, benchA, benchADup])) == nil,
+              "拒绝在同一电机通道重复挂载两台电机综合实验台")
+    let benchSnap = try MotorBenchSnapshot.parse("0 1 2000 1985 640 420 385 450 33 0 0 0 0 none 12")
+    try check((try? WiringValidator.validate([psuMod, tbMod, dcMotorA, dcMotorB, encA, encB, benchA, vdivMod, ina180Coexist, tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 13
+              && benchSnap.pidEnabled && benchSnap.measuredRPM == 198.5 && benchSnap.temperatureText == "38.5 °C" && benchSnap.faultReason == .none,
+              "允许电机综合实验台与电源、双电机、编码器、TB6612FNG 及全套工业传感器共 13 模块零冲突共存并解析 15 字段快照")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

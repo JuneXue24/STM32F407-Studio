@@ -29,13 +29,14 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var dcMotor: DCMotorConfiguration?
     public var motorEncoder: MotorEncoderConfiguration?
     public var dcPowerSupply: DCPowerSupplyConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider,tb6612,dcMotor,motorEncoder,dcPowerSupply }
+    public var motorBench: MotorBenchConfiguration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050,voltageDivider,tb6612,dcMotor,motorEncoder,dcPowerSupply,motorBench }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
             .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪",
-            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块", .tb6612fng: "TB6612FNG 双路电机驱动", .dcGearedMotor: "GA25-370 直流减速电机", .motorEncoder: "AB 相编码器 / 霍尔传感器", .dcPowerSupply: "可调直流实验电源"]
+            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器", .voltageDivider: "电压分压模块", .tb6612fng: "TB6612FNG 双路电机驱动", .dcGearedMotor: "GA25-370 直流减速电机", .motorEncoder: "AB 相编码器 / 霍尔传感器", .dcPowerSupply: "可调直流实验电源", .motorBench: "电机综合实验台"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4", .voltageDivider: "PA1", .tb6612fng: "PD12", .motorEncoder: "PB8"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
@@ -56,7 +57,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     tb6612: kind == .tb6612fng ? TB6612Configuration() : nil,
                     dcMotor: kind == .dcGearedMotor ? DCMotorConfiguration() : nil,
                     motorEncoder: kind == .motorEncoder ? MotorEncoderConfiguration() : nil,
-                    dcPowerSupply: kind == .dcPowerSupply ? DCPowerSupplyConfiguration() : nil)
+                    dcPowerSupply: kind == .dcPowerSupply ? DCPowerSupplyConfiguration() : nil,
+                    motorBench: kind == .motorBench ? MotorBenchConfiguration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -146,6 +148,10 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
             let cfg = dcPowerSupply ?? DCPowerSupplyConfiguration()
             let modeText = cfg.ocpEnabled ? "OCP 关断" : "CC 限流"
             return String(format: "VM %.2fV · 限流 %.2fA · %@", Double(cfg.setVoltageMV) / 1000.0, Double(cfg.currentLimitMA) / 1000.0, modeText)
+        case .motorBench:
+            let cfg = motorBench ?? MotorBenchConfiguration()
+            let modeText = cfg.pidEnabled ? "PID 目标 \(cfg.targetRPM) RPM" : "观测联动"
+            return String(format: "%@ · %@ · 过流 %dmA · 过温 %.1f°C", cfg.channel.shortLabel, modeText, cfg.overcurrentThresholdMA, Double(cfg.overtempThresholdDeciC) / 10.0)
         }
     }
 }
@@ -171,6 +177,7 @@ extension ModuleSpec {
         if kind == .dcGearedMotor { dcMotor = try c.decodeIfPresent(DCMotorConfiguration.self, forKey: .dcMotor) ?? DCMotorConfiguration() }
         if kind == .motorEncoder { motorEncoder = try c.decodeIfPresent(MotorEncoderConfiguration.self, forKey: .motorEncoder) ?? MotorEncoderConfiguration() }
         if kind == .dcPowerSupply { dcPowerSupply = try c.decodeIfPresent(DCPowerSupplyConfiguration.self, forKey: .dcPowerSupply) ?? DCPowerSupplyConfiguration() }
+        if kind == .motorBench { motorBench = try c.decodeIfPresent(MotorBenchConfiguration.self, forKey: .motorBench) ?? MotorBenchConfiguration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {
