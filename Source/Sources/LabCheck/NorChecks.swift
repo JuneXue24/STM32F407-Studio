@@ -197,3 +197,20 @@ func checkExternalSRAM(install: RenodeInstallation, firmware: Firmware) throws {
     let resetSnap = try lab.externalSRAMSnapshot(sramId)
     try check(resetSnap.nonZeroBytes == 0 && !resetSnap.writeProtect, "IS62WV51216 复位恢复初始状态")
 }
+
+func checkMicroSD(install: RenodeInstallation, firmware: Firmware) throws {
+    var options = BoardOptions()
+    options.inserted = true
+    options.cardSPI = false
+    options.sdCapacity = .gb4
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let sdSnap = try lab.sdioSnapshot()
+    try check(sdSnap.inserted && sdSnap.capacityBytes == 4 * 1024 * 1024 * 1024 && sdSnap.highCapacity,
+              "4 GiB SDHC 稀疏镜像成功挂载至 SDIO 控制器")
+    let bootBytes = try lab.inspectMedia(.card, offset: 0, count: 16)
+    try check(bootBytes[0] == 0xEB && bootBytes[1] == 0x58 && bootBytes[2] == 0x90,
+              "4 GiB SDHC 镜像 FAT32 引导扇区签名就绪")
+    let report = try lab.inspectFatFs()
+    try check(report.isValid && report.fsType == .fat32 && report.fatCopiesConsistent && report.fsInfoValid && report.totalClusters > 65525,
+              "4 GiB SDHC 镜像通过 FatFs FAT32 完整性校验")
+}

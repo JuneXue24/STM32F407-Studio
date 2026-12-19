@@ -17,6 +17,7 @@ extension LabModel {
         v.eepromWPHigh = eepromWPHigh
         v.norWPLow = norWPLow
         v.norModel = norModel
+        v.sdCapacity = sdCapacity
         v.storage = mediaFolder; v.boot = boot; v.battery = battery; v.inserted = cardInserted; v.rom = romURL; v.cardSPI=cardSPI
         v.i2cAddress = modules.first(where:{$0.kind == .i2c && $0.enabled})?.address
         v.spiModule = modules.contains(where:{$0.kind == .spi && $0.enabled})
@@ -107,20 +108,58 @@ extension LabModel {
     }
     func cardFile(export:Bool) {
         guard !available,!busy else{return}
-        let image=mediaFolder.appendingPathComponent("tf.img")
+        let fm = FileManager.default
+        let image = mediaFolder.appendingPathComponent(sdCapacity.imageFilename)
         do {
             if export {
-                let save=NSSavePanel();save.nameFieldStringValue="tf.img"
+                if !fm.fileExists(atPath: image.path) {
+                    try FatFsImageBuilder.createImage(at: image, capacity: sdCapacity)
+                }
+                let save=NSSavePanel();save.nameFieldStringValue=sdCapacity.imageFilename
                 guard save.runModal() == .OK,let url=save.url else{return}
-                try Data(contentsOf:image,options:.mappedIfSafe).write(to:url,options:.atomic)
-            }else {
-                let open=NSOpenPanel();open.title="选择 TF 卡镜像，复制为当前虚拟卡";guard open.runModal() == .OK,let url=open.url else{return}
-                let n=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
-                guard n>=512*1024,n<=2_147_483_648,n%512==0 else{throw LabFailure("镜像须以 512 字节对齐，容量 512 KiB–2 GiB。")}
-                try FileManager.default.createDirectory(at:mediaFolder,withIntermediateDirectories:true)
-                try Data(contentsOf:url,options:.mappedIfSafe).write(to:image,options:.atomic)
+                if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+                try fm.copyItem(at: image, to: url)
+            } else {
+                let open=NSOpenPanel();open.title="选择 microSD 卡镜像，复制为当前虚拟卡";guard open.runModal() == .OK,let url=open.url else{return}
+                let rawSize = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                let n = UInt64(max(0, rawSize))
+                guard n>=MicroSDCapacity.minCustomImageBytes,n<=MicroSDCapacity.maxCustomImageBytes,n%512==0 else{
+                    throw LabFailure("镜像须以 512 字节对齐，容量 512 KiB–32 GiB。")
+                }
+                try fm.createDirectory(at:mediaFolder,withIntermediateDirectories:true)
+                if fm.fileExists(atPath: image.path) { try fm.removeItem(at: image) }
+                try fm.copyItem(at: url, to: image)
+                mediaRevision += 1
             }
         }catch{report(error)}
+    }
+    func reformatSDCard() {
+        guard !available, !busy else { return }
+        let image = mediaFolder.appendingPathComponent(sdCapacity.imageFilename)
+        do {
+            try FatFsImageBuilder.createImage(at: image, capacity: sdCapacity)
+            mediaRevision += 1
+            dismissError()
+        } catch { report(error) }
+    }
+    func inspectLocalFatFs() throws -> FatFsReport {
+        let fm = FileManager.default
+        let image = mediaFolder.appendingPathComponent(sdCapacity.imageFilename)
+        if !fm.fileExists(atPath: image.path) {
+            try FatFsImageBuilder.createImage(at: image, capacity: sdCapacity)
+        }
+        return try FatFsValidator.inspect(url: image)
+    }
+    func writeSDTestFile(name: String, content: Data) throws -> FatFsReport {
+        guard !available, !busy else { throw LabFailure("请先停止仿真再离线写入测试文件。") }
+        let fm = FileManager.default
+        let image = mediaFolder.appendingPathComponent(sdCapacity.imageFilename)
+        if !fm.fileExists(atPath: image.path) {
+            try FatFsImageBuilder.createImage(at: image, capacity: sdCapacity)
+        }
+        try FatFsValidator.writeTestFile(url: image, name: name, content: content)
+        mediaRevision += 1
+        return try FatFsValidator.inspect(url: image)
     }
     func refreshDisplay() async {
         guard available,!busy else{return}

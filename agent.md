@@ -470,3 +470,11 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `ExternalSRAMConfiguration.swift`（`ExternalSRAMModel` 支持 `is62wv25616` 512 KiB、`is62wv51216` 1 MiB 默认、`is62wv102416` 2 MiB；`FSMCBank1Subbank` 支持 `ne2` `0x6400_0000` / `ne3` `0x6800_0000` 默认 / `ne4` `0x6C00_0000`；`ExternalSRAMTiming` 换算 168 MHz HCLK 访问周期；`ExternalSRAMSnapshot.parse(_:)`），接入 `ModuleKind.externalSRAM`、`ModuleSpec.externalSRAM`、`BoardOptions.externalSRAMs` 与 `BoardPeripherals.mountExternalSRAM()`。`WiringValidator` 拒绝同一 FSMC Bank1 子区间重复挂载，允许 NE2/NE3/NE4 三颗外部 SRAM 共存且避开板载 LCD 占用的 NE1。
 - **界面、模板与回归**：新增 `ExternalSRAMCard.swift`（FSMC 寄存器与访问周期状态、8/16/32 位访问统计、严格门控/写保护开关、快捷图样填充、单字节改写与 64 字节 HEX 内存预览）、`Modules/is62wv51216-sram.json`、`ExternalSRAMTests.swift`、`stm32-lab-check --ext-sram`（`NorChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **109/109 项通过** 及 `Modules/is62wv51216-sram.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--ext-sram` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.16.2 Build 81 · microSD（SDIO DMA、大容量镜像、FatFs 验证）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第四阶段「存储与文件系统」开发：
+
+- **Renode 端 SDIO DMA 与 SDHC 升级**：升级 `XYDSdio.cs` 支持 `IMachine` 注入、`DMATransmit -> dma2@6`（配对 `DMAReceive -> dma2@3`）、STM32F407 `DMA2 Stream3/6`（Channel 4）直连突发读写、SDHC/SDXC（`>2 GiB`）CSD v2.0 块寻址、`ACMD6` 1/4 位总线切换、`CMD18`/`CMD25`/`CMD23`/`CMD12` 多块传输以及 18 字段 `Snapshot()` 与 `ClearStats()`。
+- **大容量稀疏镜像与 FatFs 验证器**：新增 `MicroSDConfiguration.swift`（`MicroSDCapacity` 支持 `32 MiB`–`16 GiB` 稀疏镜像按容量隔离与 `SDIOSnapshot.parse(_:)`）与 `FatFsValidator.swift`（`FatFsImageBuilder` 格式化标准 FAT16/FAT32 镜像，`FatFsValidator` 实现 MBR/PBR/FSInfo/FAT1-FAT2 一致性校验、根目录解析、测试文件写入与簇链读回）。`BoardOptions.prepare` 与 `ModuleModel.cardFile` 将镜像上限扩展至 32 GiB 并改用文件流拷贝，`ProjectManifest.sdCapacity` 向后兼容持久化。
+- **界面、测试与本地验证**：在 `BoardCircuits.swift`（`StoragePanel`）中新增 microSD 容量选择、重新格式化、SDIO DMA 实时状态与 FatFs 验证/写入 `HELLO.TXT` 面板；新增 `MicroSDTests.swift`、`stm32-lab-check --microsd`（`NorChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **114/114 项通过**；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--microsd` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

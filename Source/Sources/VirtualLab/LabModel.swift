@@ -137,6 +137,7 @@ final class LabModel: ObservableObject {
     @Published var battery = true
     @Published var cardInserted = true
     @Published var cardSPI = false
+    @Published var sdCapacity: MicroSDCapacity = .mb32
     @Published var mediaRevision = 0
     @Published var storageChip: MediaChip = .eeprom
     @Published var eepromAddress = 0x50

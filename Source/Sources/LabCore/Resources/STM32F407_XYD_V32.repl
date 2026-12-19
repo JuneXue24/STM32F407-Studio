@@ -77,6 +77,7 @@ fsmcControl: Memory.ArrayMemory @ sysbus 0xA0000000
 sdio: Lab.XYDSdio @ sysbus 0x40012C00
     IRQ -> nvic@49
     DMAReceive -> dma2@3
+    DMATransmit -> dma2@6
 usbFS: USB.DesignWare_USB_OTG @ sysbus 0x50000000
     IRQ -> nvic@67
 usbBench: Lab.XYDUSBHost @ sysbus

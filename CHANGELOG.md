@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.16.2 · 开发中 · [发布说明](docs/releases/v0.16.2.md)
+
+- **Build 81**　新增 **microSD（SDIO DMA、大容量镜像、FatFs 验证）**：Renode 端 `XYDSdio` 升级支持 `DMA2 Stream3 / Stream6`（Channel 4）双向突发传输与 `DMATransmit` 信号线（`STM32F407_XYD_V32.repl` 连线 `dma2@3` / `dma2@6`）、`ACMD6` 1/4 位总线切换、`CMD18`/`CMD25`/`CMD23`/`CMD12` 多块读写、SDHC/SDXC（`>2 GiB`）CSD v2.0 与块寻址，以及 18 字段 `SDIO` 状态快照（含 DMA 收发块数/字节数、最后 LBA、总线位宽与错误计数）；支持 `32 MiB (FAT16)`、`128 MiB`、`512 MiB`、`2 GiB`、`4 GiB (SDHC)` 与 `16 GiB (SDHC)` 六档容量及稀疏镜像按容量隔离（`tf.img` 保持 32 MiB 默认兼容，自定义镜像上限扩至 32 GiB），`ProjectManifest.sdCapacity` 向后兼容持久化；新增纯 Swift `FatFsImageBuilder` 与 `FatFsValidator`，支持 FAT16/FAT32 格式化、MBR/PBR 识别、FSInfo 与 FAT1/FAT2 副本一致性检验、根目录文件浏览及离线测试文件写入/簇链读回；板载存储面板接入容量选择、SDIO DMA 实时状态与 FatFs 一键验证；配套 `MicroSDTests` 与 `stm32-lab-check --microsd`。
+
 ## v0.16.1 · 开发中 · [发布说明](docs/releases/v0.16.1.md)
 
 - **Build 80**　新增 **IS62WV51216（FSMC 外部 SRAM）**：支持挂载于 STM32F407 FSMC Bank1 空闲子区间（**NE2** `0x64000000` / `PG9`、**NE3** `0x68000000` / `PG10` 默认、**NE4** `0x6C000000` / `PG12`，避开板载 LCD 占用的 NE1 `0x60000000`），提供 `IS62WV25616`（512 KiB）、`IS62WV51216`（1 MiB 默认）与 `IS62WV102416`（2 MiB）三款 16 位异步 SRAM 型号选择，允许 NE2/NE3/NE4 多芯片共存；Renode 端新增 `XYDExternalSRAM` 外设，原生支持 8/16/32 位小端直读直写、实时解析 STM32 `FSMC_BCRx`/`FSMC_BTRx` 寄存器（`MBKEN`/`MWID`/`WREN`/`ADDSET`/`DATAST`）并换算 168 MHz HCLK 下的访问周期（ns），提供严格 FSMC 门控模式（校验 `MBKEN`/`WREN`）、硬件写保护、内存 HEX 预览/改写、测试图样填充（全 `00`/全 `FF`/`AA55`/递增序列）与位宽读写统计；配套 `Modules/is62wv51216-sram.json`、`ExternalSRAMTests` 与 `stm32-lab-check --ext-sram`。

@@ -411,6 +411,48 @@ func checkCore(fixture: URL) throws {
               && sramRT.externalSRAM == sramNE4Mod.externalSRAM,
               "允许 NE2/NE3/NE4 三颗外部 SRAM 零冲突共存并支持 ModuleSpec JSON 往返持久化")
 
+    try check(MicroSDCapacity.mb32.capacityBytes == 32 * 1024 * 1024 && !MicroSDCapacity.mb32.isHighCapacity
+              && MicroSDCapacity.mb32.imageFilename == "tf.img"
+              && MicroSDCapacity.gb4.capacityBytes == 4 * 1024 * 1024 * 1024 && MicroSDCapacity.gb4.isHighCapacity
+              && MicroSDCapacity.gb4.imageFilename == "tf-4g.img"
+              && MicroSDCapacity.gb16.totalSectors == 33_554_432 && MicroSDCapacity.gb16.isHighCapacity,
+              "microSD 32 MiB–16 GiB 多容量几何、SDHC 阈值与独立镜像文件名映射")
+    let sdioSnap = try SDIOSnapshot.parse("1 4294967296 1 4 4 18 24 16 4 12 4 6144 2048 2048 0000009B 00000500 00000900 0")
+    try check(sdioSnap.inserted && sdioSnap.highCapacity && sdioSnap.busWidth == .fourBit
+              && sdioSnap.cardState == .transfer && sdioSnap.dmaRxBlocks == 12 && sdioSnap.dmaTxBlocks == 4
+              && sdioSnap.dmaEnabled && sdioSnap.transferActive && (try? SDIOSnapshot.parse("BAD")) == nil,
+              "SDIO DMA 18 字段状态快照解析（含 4-bit 总线、SDHC 与 DMA2 收发统计）")
+    let sdTmpDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("stm32-sd-check-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: sdTmpDir) }
+    let img16 = sdTmpDir.appendingPathComponent("tf.img")
+    try FatFsImageBuilder.createImage(at: img16, capacity: .mb32)
+    let rep16 = try FatFsValidator.inspect(url: img16)
+    let fat16Payload = Data("STM32F407 FAT16 SDIO Test".utf8)
+    try FatFsValidator.writeTestFile(url: img16, name: "HELLO.TXT", content: fat16Payload)
+    let fat16Read = try FatFsValidator.readFile(url: img16, name: "HELLO.TXT")
+    try check(rep16.isValid && rep16.fsType == .fat16 && rep16.fatCopiesConsistent && fat16Read == fat16Payload,
+              "32 MiB FAT16 镜像格式化、FatFs 校验及测试文件写入/读回闭环")
+    let img32 = sdTmpDir.appendingPathComponent("tf-4g.img")
+    try FatFsImageBuilder.createImage(at: img32, capacity: .gb4, volumeLabel: "SDHC4G")
+    let rep32 = try FatFsValidator.inspect(url: img32)
+    let fat32Payload = Data(repeating: 0x5A, count: 12_000)
+    try FatFsValidator.writeTestFile(url: img32, name: "DATA.BIN", content: fat32Payload)
+    let fat32Read = try FatFsValidator.readFile(url: img32, name: "DATA.BIN")
+    // Corrupt one byte in FAT2 to confirm inconsistency detection
+    let corruptHandle = try FileHandle(forUpdating: img32)
+    let fat2Offset = UInt64(rep32.reservedSectors + Int(rep32.sectorsPerFat)) * 512
+    try corruptHandle.seek(toOffset: fat2Offset + 12)
+    try corruptHandle.write(contentsOf: Data([0xEE]))
+    try corruptHandle.close()
+    let repCorrupt = try FatFsValidator.inspect(url: img32)
+    try check(rep32.isValid && rep32.fsType == .fat32 && rep32.fsInfoValid && rep32.totalClusters > 65525
+              && fat32Read == fat32Payload && !repCorrupt.fatCopiesConsistent && !repCorrupt.isValid,
+              "4 GiB SDHC 稀疏 FAT32 镜像格式化、跨簇文件读写闭环与 FAT 副本损坏检出")
+    var sdManifest = ProjectManifest(); sdManifest.sdCapacity = .gb16
+    let sdManifestRT = try JSONDecoder().decode(ProjectManifest.self, from: try JSONEncoder().encode(sdManifest))
+    try check(legacyManifest.sdCapacity == .mb32 && sdManifestRT.sdCapacity == .gb16,
+              "ProjectManifest 持久化 microSD 容量并向后兼容旧工程（默认 32 MiB）")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

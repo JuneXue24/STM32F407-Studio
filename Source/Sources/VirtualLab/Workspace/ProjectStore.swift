@@ -194,6 +194,7 @@ extension LabModel {
         doc.manifest.battery = battery
         doc.manifest.cardInserted = cardInserted
         doc.manifest.cardSPI = cardSPI
+        doc.manifest.sdCapacity = sdCapacity
         doc.manifest.norModel = norModel
         doc.manifest.bridgeTX = bridgeTX
         doc.manifest.bridgeRX = bridgeRX
@@ -226,6 +227,7 @@ extension LabModel {
         battery = info.battery
         cardInserted = info.cardInserted
         cardSPI = info.cardSPI
+        sdCapacity = info.sdCapacity
         norModel = info.norModel
         bridgeTX = info.bridgeTX
         bridgeRX = info.bridgeRX

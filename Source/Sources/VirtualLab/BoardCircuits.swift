@@ -101,17 +101,80 @@ struct StoragePanel:View {
     var chip: MediaChip { model.storageChip }
     @StudioState var offset="00"
     @StudioState var dump=""
+    @StudioState var sdioSnap: SDIOSnapshot?
+    @StudioState var fatReport: FatFsReport?
     var body:some View{VStack(alignment:.leading,spacing:12){
         Picker("器件",selection:$model.storageChip){ForEach(MediaChip.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.segmented).onChange(of:chip){_,_ in dump="";offset="00"}
         if chip == .eeprom{Text("256 B · I²C1 · SCL PB6 / SDA PB7").monospaced()}
-        if chip == .nor{Text("8 MiB · SPI1 · /CS PB14 · SCK PA5 / MISO PA6 / MOSI PA7").monospaced()}
+        if chip == .nor{Text("\(model.norModel.capacityMB) MiB · SPI1 · /CS PB14 · SCK PA5 / MISO PA6 / MOSI PA7").monospaced()}
         if chip == .card{
-            Text("SDIO · CMD PD2 / CLK PC12 / D0–D3 PC8–PC11").monospaced()
-            Picker("固件驱动接口",selection:$model.cardSPI){Text("SDIO").tag(false);Text("GPIO 模拟 SPI").tag(true)}.pickerStyle(.segmented).disabled(model.available || model.busy)
+            Text("SDIO · CMD PD2 / CLK PC12 / D0–D3 PC8–PC11 · DMA2 Stream3/6 Ch4").font(.caption.monospaced())
+            Picker("固件驱动接口",selection:$model.cardSPI){Text("SDIO (含 DMA)").tag(false);Text("GPIO 模拟 SPI").tag(true)}.pickerStyle(.segmented).disabled(model.available || model.busy)
             if model.cardSPI{Text("CS PC11 · SCK PC12 · DI PD2 · DO PC8").font(.caption.monospaced())}
-            Toggle("插入 TF 卡",isOn:$model.cardInserted).disabled(model.available || model.busy)
-            HStack{Button("导入卡镜像…"){model.cardFile(export:false)};Button("导出卡镜像…"){model.cardFile(export:true)}}.disabled(model.available || model.busy)
-            Text("首次运行创建 32 MiB FAT16 卡。更换介质请先停止仿真。").font(.caption).foregroundStyle(.secondary)
+            Picker("容量与镜像",selection:$model.sdCapacity){
+                ForEach(MicroSDCapacity.allCases){ cap in Text(cap.title).tag(cap) }
+            }.disabled(model.available || model.busy).onChange(of: model.sdCapacity){_,_ in fatReport = nil; sdioSnap = nil}
+            Text("\(model.sdCapacity.cardTypeLabel) · 镜像 \(model.sdCapacity.imageFilename)").font(.caption.monospaced()).foregroundStyle(.secondary)
+            Toggle("插入 microSD / TF 卡",isOn:$model.cardInserted).disabled(model.available || model.busy)
+            HStack{
+                Button("导入卡镜像…"){model.cardFile(export:false)}
+                Button("导出卡镜像…"){model.cardFile(export:true)}
+                Button("重新格式化"){model.reformatSDCard(); fatReport = try? model.inspectLocalFatFs()}
+            }.disabled(model.available || model.busy)
+            Text("大容量镜像采用稀疏文件存储，支持 32 MiB FAT16 及 128 MiB–16 GiB FAT32（SDHC）。更换介质请先停止仿真。").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            HStack{
+                Text("SDIO DMA 实时状态").font(.headline)
+                Spacer()
+                Button("刷新状态"){
+                    model.boardAction({ try $0.sdioSnapshot() }){ sdioSnap = $0 }
+                }.disabled(!model.available || model.busy || model.cardSPI)
+            }
+            if let s = sdioSnap {
+                VStack(alignment:.leading,spacing:4){
+                    Text("状态 \(s.cardState.label) · \(s.highCapacity ? "SDHC" : "SDSC") \(s.capacityText) · 总线 \(s.busWidth.label) · 最近 CMD\(s.lastCommand)").font(.caption.monospaced())
+                    Text("块读 \(s.readBlocks) / 块写 \(s.writeBlocks) · DMA RX \(s.dmaRxBlocks) 块 (\(s.dmaRxBytes) B) · DMA TX \(s.dmaTxBlocks) 块 (\(s.dmaTxBytes) B)").font(.caption.monospaced())
+                    Text("最近 LBA \(s.lastLBA) · DCTRL 0x\(String(format:"%08X",s.dctrl)) · STA 0x\(String(format:"%08X",s.sta)) · 错误 \(s.errorCount)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("运行 SDIO 固件后点击「刷新状态」可观察 DMA2 传输计数、总线位宽与 LBA。").font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack{
+                Text("FatFs 文件系统验证").font(.headline)
+                Spacer()
+                Button("验证 FatFs"){
+                    do {
+                        if model.available {
+                            model.boardAction({ try $0.inspectFatFs() }){ fatReport = $0 }
+                        } else {
+                            fatReport = try model.inspectLocalFatFs()
+                        }
+                    } catch { model.report(error) }
+                }.disabled(model.busy || !model.cardInserted)
+                Button("写入 HELLO.TXT"){
+                    do {
+                        let sample = Data("STM32F407 Studio FatFs SDIO DMA Test\r\n".utf8)
+                        fatReport = try model.writeSDTestFile(name: "HELLO.TXT", content: sample)
+                    } catch { model.report(error) }
+                }.disabled(model.available || model.busy || !model.cardInserted)
+            }
+            if let r = fatReport {
+                VStack(alignment:.leading,spacing:4){
+                    Text(r.summaryLine).font(.caption.monospaced()).foregroundStyle(r.isValid ? .green : .orange)
+                    Text("卷标「\(r.volumeLabel)」· FAT\(r.fatCount) 副本\(r.fatCopiesConsistent ? "一致" : "不一致") · FSInfo \(r.fsInfoValid ? "有效" : "异常") · 总簇数 \(r.totalClusters)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    if !r.rootEntries.isEmpty {
+                        ForEach(r.rootEntries.prefix(8)){ entry in
+                            Text("  \(entry.isDirectory ? "[DIR]" : "[FILE]") \(entry.name)  (\(entry.sizeBytes) B, 起始簇 \(entry.firstCluster))").font(.caption.monospaced())
+                        }
+                    } else {
+                        Text("  根目录当前无文件，可点击「写入 HELLO.TXT」或由固件经 FatFs 创建。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(r.issues, id: \.self){ issue in
+                        Text("  ⚠ \(issue)").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+            }
         }
         if chip != .card { StorageInspector(model: model, chip: chip).id(chip).id(model.mediaFolder) } else {
         Divider();HStack{Text("偏移  0x");TextField("00",text:$offset).frame(width:85);Button("读取 16 字节"){

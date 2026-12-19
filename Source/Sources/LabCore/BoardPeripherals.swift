@@ -11,6 +11,7 @@ public struct BoardOptions: Sendable {
     public var storage: URL?
     public var inserted = true
     public var cardSPI = false
+    public var sdCapacity: MicroSDCapacity = .mb32
     public var battery = true
     public var eepromAddress = 0x50
     public var eepromDelay = false
@@ -40,27 +41,8 @@ public struct BoardOptions: Sendable {
     public var externalSRAMs: [ExternalSRAMAttachment] = []
     public var spiModule = false
     public init() {}
-    static func makeCard(_ url: URL) throws {
-        let fm = FileManager.default
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-        defer { try? fm.removeItem(at: tmp) }
-        guard fm.createFile(atPath: tmp.path, contents: nil) else { throw LabFailure("创建 TF 卡镜像失败。") }
-        let f = try FileHandle(forWritingTo: tmp)
-        defer { try? f.close() }
-        try f.truncate(atOffset: 32*1024*1024)
-        var boot = Data(repeating: 0, count: 512)
-        func le(_ at: Int, _ value: Int, _ count: Int) { for i in 0..<count { boot[at+i]=UInt8(truncatingIfNeeded: value >> (i*8)) } }
-        boot.replaceSubrange(0..<11, with: [0xeb,0x3c,0x90]+Array("XYD LAB ".utf8))
-        le(11,512,2); le(13,4,1); le(14,1,2); le(16,2,1); le(17,512,2)
-        le(21,0xf8,1); le(22,64,2); le(24,32,2); le(26,64,2); le(32,65536,4)
-        le(36,128,1); le(38,0x29,1); le(39,0x4070321,4)
-        boot.replaceSubrange(43..<54, with: Array("VIRTUAL LAB".utf8))
-        boot.replaceSubrange(54..<62, with: Array("FAT16   ".utf8))
-        boot[510]=85; boot[511]=170
-        try f.seek(toOffset: 0); try f.write(contentsOf: boot)
-        for sector in [1,65] { try f.seek(toOffset: UInt64(sector*512)); try f.write(contentsOf: Data([248,255,255,255])) }
-        try f.synchronize()
-        try fm.moveItem(at: tmp, to: url)
+    public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
+        try FatFsImageBuilder.createImage(at: url, capacity: capacity)
     }
     func prepare(in session: URL) throws {
         guard (0x50...0x57).contains(eepromAddress) else { throw LabFailure("AT24C02 地址应为 0x50–0x57。") }
@@ -85,14 +67,15 @@ public struct BoardOptions: Sendable {
         }
         let fm=FileManager.default, media=storage ?? session
         try fm.createDirectory(at: media, withIntermediateDirectories: true)
-        for (name,count) in [("eeprom.bin",256),(norModel.imageFilename,norModel.capacityBytes),("tf.img",0)] where count != 0 || inserted {
+        for (name,count) in [("eeprom.bin",256),(norModel.imageFilename,norModel.capacityBytes),(sdCapacity.imageFilename,0)] where count != 0 || inserted {
             let file=media.appendingPathComponent(name)
             if !fm.fileExists(atPath:file.path) {
-                if count == 0 { try Self.makeCard(file) }
+                if count == 0 { try Self.makeCard(file, capacity: sdCapacity) }
                 else { try Data(repeating:255,count:count).write(to:file,options:.atomic) }
             }
-            let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
-            guard count==0 ? (size>=512*1024 && size<=2_147_483_648 && size%512==0) : size==count else { throw LabFailure("介质 \(name) 的大小不符合要求。") }
+            let rawSize = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            let size = UInt64(max(0, rawSize))
+            guard count==0 ? (size>=MicroSDCapacity.minCustomImageBytes && size<=MicroSDCapacity.maxCustomImageBytes && size%512==0) : rawSize==count else { throw LabFailure("介质 \(name) 的大小不符合要求。") }
             if storage != nil { try fm.createSymbolicLink(at:session.appendingPathComponent(name),withDestinationURL:file) }
         }
         if boot == .rom {
@@ -121,7 +104,7 @@ public extension LabSession {
         guard offset>=0,(1...256).contains(count) else {throw LabFailure("地址或读取长度无效。")}
         if chip == .card {
             guard settings.inserted else {throw LabFailure("TF 卡未插入。")}
-            let f=try FileHandle(forReadingFrom:directory.appendingPathComponent("tf.img"));defer{try? f.close()}
+            let f=try FileHandle(forReadingFrom:directory.appendingPathComponent(settings.sdCapacity.imageFilename));defer{try? f.close()}
             try f.seek(toOffset:UInt64(offset));let data=try f.read(upToCount:count) ?? Data()
             guard data.count==count else { throw LabFailure("地址超过 TF 卡容量。") };return data
         }
@@ -134,6 +117,18 @@ public extension LabSession {
     func norChipInfo() throws -> NORChipInfo {
         let raw = try tagged("sysbus.spi1.nor ChipInfo", "NORINFO_")
         return try NORChipInfo.parse(raw)
+    }
+    func sdioSnapshot() throws -> SDIOSnapshot {
+        let raw = try tagged("sysbus.sdio Snapshot", "SDIO_")
+        return try SDIOSnapshot.parse(raw)
+    }
+    func sdioClearStats() throws {
+        try command("sysbus.sdio ClearStats")
+    }
+    func inspectFatFs() throws -> FatFsReport {
+        guard settings.inserted else { throw LabFailure("microSD 卡未插入。") }
+        let url = directory.appendingPathComponent(settings.sdCapacity.imageFilename).resolvingSymlinksInPath()
+        return try FatFsValidator.inspect(url: url)
     }
     func panel(previous: Int) throws -> (Int, Data?) {
         let value=try tagged("sysbus.lcd Capture \(previous)","FRAME_")
@@ -206,7 +201,8 @@ public extension LabSession {
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
         try command("sysbus.spi1.nor UseFile @\(settings.norModel.imageFilename)")
         if settings.inserted {
-            let size=try directory.appendingPathComponent("tf.img").resolvingSymlinksInPath().resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            let imgName = settings.sdCapacity.imageFilename
+            let size=try directory.appendingPathComponent(imgName).resolvingSymlinksInPath().resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
             if settings.cardSPI {
                 let config = """
                 sdSPI: Lab.XYDSdSpi @ sysbus
@@ -219,9 +215,10 @@ public extension LabSession {
                 """
                 try config.write(to:directory.appendingPathComponent("sd-spi.repl"),atomically:true,encoding:.utf8)
                 try command("machine LoadPlatformDescription @sd-spi.repl")
-                try command("sysbus.sdSPI UseFile @tf.img \(size)")
+                try command("sysbus.sdSPI UseFile @\(imgName) \(size)")
             } else {
-                try command("sysbus.sdio UseFile @tf.img")
+                let highCap = settings.sdCapacity.isHighCapacity || UInt64(max(0, size)) > 2_147_483_648
+                try command("sysbus.sdio UseFile @\(imgName) \(size) \(highCap ? "true" : "false")")
             }
         }
         if let addr=settings.i2cAddress {

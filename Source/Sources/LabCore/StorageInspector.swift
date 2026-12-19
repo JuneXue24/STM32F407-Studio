@@ -8,8 +8,8 @@ public extension MediaChip {
     func displayName(norModel: NORFlashModel = .w25q64) -> String {
         self == .nor ? norModel.title : rawValue
     }
-    func imageURL(in folder: URL, norModel: NORFlashModel = .w25q64) -> URL {
-        folder.appendingPathComponent(self == .nor ? norModel.imageFilename : self == .eeprom ? "eeprom.bin" : "tf.img")
+    func imageURL(in folder: URL, norModel: NORFlashModel = .w25q64, sdCapacity: MicroSDCapacity = .mb32) -> URL {
+        folder.appendingPathComponent(self == .nor ? norModel.imageFilename : self == .eeprom ? "eeprom.bin" : sdCapacity.imageFilename)
     }
     func readImage(_ url: URL, norModel: NORFlashModel = .w25q64) throws -> Data {
         let expected = imageSize(norModel: norModel)

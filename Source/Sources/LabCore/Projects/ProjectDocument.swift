@@ -8,6 +8,7 @@ public struct ProjectManifest: Codable {
     public var boot = BoardBoot.flash
     public var battery = true, cardInserted = true, cardSPI = false
     public var norModel: NORFlashModel = .w25q64
+    public var sdCapacity: MicroSDCapacity = .mb32
     public var bridgeTX = true, bridgeRX = true, powered = true
     public var shortcuts = ["LED1 ON", "LED1 OFF", "BEEP OFF"]
     public init() {}
@@ -23,6 +24,7 @@ public struct ProjectManifest: Codable {
         cardInserted = try c.decodeIfPresent(Bool.self, forKey: .cardInserted) ?? true
         cardSPI = try c.decodeIfPresent(Bool.self, forKey: .cardSPI) ?? false
         norModel = try c.decodeIfPresent(NORFlashModel.self, forKey: .norModel) ?? .w25q64
+        sdCapacity = try c.decodeIfPresent(MicroSDCapacity.self, forKey: .sdCapacity) ?? .mb32
         bridgeTX = try c.decodeIfPresent(Bool.self, forKey: .bridgeTX) ?? true
         bridgeRX = try c.decodeIfPresent(Bool.self, forKey: .bridgeRX) ?? true
         powered = try c.decodeIfPresent(Bool.self, forKey: .powered) ?? true
