@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum Example: String, CaseIterable {
     case gpio = "GPIO · LED 与按键", exti = "EXTI · 传感器与编码器", pwm = "PWM · 双 RGB 与舵机"
     case ranging = "超声波测距", analog = "光敏与 MQ-2（ADC1 扫描）", serial = "USART · 双串口"
+    case rs485 = "RS485 · 半双工方向控制"
     case diagnosis = "FreeRTOS · 反转、死锁与堆"
     case syncLab = "FreeRTOS · 同步与优先级继承"
     case rtos = "FreeRTOS · 任务抢占与延时"
@@ -27,6 +28,7 @@ enum Example: String, CaseIterable {
 
     var files: (String, String) {
         switch self {
+        case .rs485: return ("rs485-demo", "rs485")
         case .protect: return ("protect-demo", "digital-probe")
         case .ack: return ("ack-demo", "digital-probe")
         case .bulk: return ("bulk-demo", "digital-probe")

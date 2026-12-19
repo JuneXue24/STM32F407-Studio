@@ -45,6 +45,7 @@ public struct BoardSnapshot: Sendable {
     public let pc: UInt32
     public let uart: [Data]
     public let uartLost: [Int]
+    public let rs485: [Int: RS485Status]
 }
 
 public final class LabSession {
@@ -98,6 +99,7 @@ public final class LabSession {
                 throw LabFailure("Renode 中的启动向量与导入的 AXF 不一致。")
             }
             try mountDevices()
+            try connectRS485()
             let bootVector: UInt32
             switch options.boot {
             case .flash, .sram:
@@ -234,9 +236,10 @@ public final class LabSession {
 
     public func send(_ bytes: Data, uart: Int) throws {
         guard (1...2).contains(uart) else { throw LabFailure("串口编号无效。") }
+        let inject = settings.rs485.contains { $0.enabled && $0.kind == .rs485 && $0.uart == uart } ? "Inject485" : "Inject"
         for chunk in Array(bytes).chunks(of: 24) {
             let encoded = chunk.map { String(format: "%02X", $0) }.joined()
-            try command("sysbus.uart\(uart)Capture Inject \"\(encoded)\"")
+            try command("sysbus.uart\(uart)Capture \(inject) \"\(encoded)\"")
         }
     }
 
@@ -247,11 +250,12 @@ public final class LabSession {
             return ((odr >> device.pin.number) & 1 == 1) == device.activeHigh
         }
         let pc = try valuesFor("sysbus.cpu PC", count: 1)[0]
+        let lines = try readRS485()
         let ports = try (1...2).map(drainUART)
         return BoardSnapshot(leds: Board.leds.map { output($0, modes: values[0], odr: values[1]) },
                              buzzer: output(Board.buzzer, modes: values[2], odr: values[3]),
                              keys: Board.keys.map { (($0.pin.port == "A" ? values[4] : values[5]) >> $0.pin.number) & 1 == 1 },
-                             pc: pc, uart: ports.map { $0.0 }, uartLost: ports.map { $0.1 })
+                             pc: pc, uart: ports.map { $0.0 }, uartLost: ports.map { $0.1 }, rs485: lines)
     }
 
     private func drainUART(_ uart: Int) throws -> (Data, Int) {

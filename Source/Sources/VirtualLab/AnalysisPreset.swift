@@ -2,11 +2,13 @@ import LabCore
 import Foundation
 
 enum AnalysisPreset: String, CaseIterable {
+    case rs485 = "RS485 方向与串口"
     case gpio = "LED1 与 KEY1", servo = "SG90 PWM", ranging = "超声波", analog = "ADC 双通道"
     case encoder = "旋转编码器", eeprom = "I²C EEPROM", spi = "SPI 通信", uart = "USART1"
 
     static func example(_ item: Example) -> Self {
         switch item {
+        case .rs485: return .rs485
         case .gpio, .irq, .debugger, .rtos, .syncLab, .diagnosis: return .gpio
         case .exti: return .encoder
         case .pwm: return .servo
@@ -46,9 +48,13 @@ enum AnalysisPreset: String, CaseIterable {
                 let bus = try pins(.spi)
                 sources = [bus[1], bus[3], bus[2], bus[0]]
             } else { sources = gpio(["PA5","PA7","PA6","PB14"]) + [TraceSource.buses[5]] }
+        case .rs485:
+            guard let line = enabled.first(where: { $0.kind == .rs485 }) else { throw LabFailure("请先接入 RS485 模块。") }
+            let offset = (line.uart - 1) * 2
+            sources = line.assignments.map { .gpio($0.pin) } + Array(TraceSource.buses.dropFirst(offset).prefix(2))
         case .uart: sources = gpio(["PA9","PA10"]) + Array(TraceSource.buses.prefix(2))
         }
-        updated.logic = [.encoder, .eeprom, .spi, .uart].contains(self)
+        updated.logic = [.encoder, .eeprom, .spi, .uart, .rs485].contains(self)
         var config = TraceConfig(sources: sources)
         config.windowNS = self == .analog ? 1_000_000_000 : 100_000_000
         if updated.logic {

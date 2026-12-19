@@ -145,6 +145,7 @@ private struct ModuleRow: View {
                         Button("读"){reg(false)};Button("写"){reg(true)};Text(reading).monospaced()
                     }.disabled(!model.available || model.busy)
                     Text(module.kind == .spi ? "HEX · 命令 bit7=1 读，bit7=0 写，低 7 位为地址。":"HEX · 首个写入字节指定寄存器地址，连续读写自动递增。").font(.caption).foregroundStyle(.secondary)
+                case .rs485: RS485Panel(model: model, port: module.uart)
                 case .uart: SerialPane(model:model,uart:module.uart,fields:model.terminals[module.uart - 1]).frame(height:160)
                 }
             }
@@ -189,10 +190,13 @@ private struct ModuleEditor:View {
             }else if draft.kind == .i2c {
                 TextField("7 位地址（十六进制）",text:$address)
                 Text("J11   PB10 / SCL   PB11 / SDA").font(.caption.monospaced())
-            }else if draft.kind == .uart{
+            }else if draft.kind == .uart || draft.kind == .rs485 {
+                if draft.kind == .rs485 {
+                    RS485Editor(draft: $draft)
+                }
                 Picker("收发通道",selection:$draft.uart){Text("USART1").tag(1);Text("USART2").tag(2)}
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
-            if draft.kind.isGPIO || draft.kind == .rotaryEncoder {
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
                 let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
                 Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())

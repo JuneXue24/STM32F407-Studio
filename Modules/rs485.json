@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "modules": [{
+    "name": "RS485 · 半双工",
+    "kind": "rs485",
+    "transceiver": "MAX3485",
+    "uart": 2,
+    "pin": "PB8",
+    "notes": "配合 rs485-demo：推进 2 ms 后送入 42，观察 A5 42。开机 FF 故意关闭驱动。"
+  }]
+}

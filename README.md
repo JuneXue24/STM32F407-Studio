@@ -6,7 +6,9 @@
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 27 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+
+**开发分支 · v0.12.0 Build 62**　新增[RS485 半双工方向实验](docs/releases/v0.12.0.md)。下面的正式版下载仍为 v0.11.0。
 
 **[下载 Mac 完整包 · v0.11.0 Build 61](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
@@ -125,7 +127,7 @@ shasum -a 256 -c STM32F407-Studio-0.11.0-Mac.sha256
 | 其他板载接口 | TF 卡镜像与 SDIO、FSMC 显示与触摸、USB FS 虚拟主机、RTC 与备份寄存器 |
 | 扩展接口 | J11 为 I²C2，J12 为 SPI2，每条扩展总线可启用一个模板从机。被动探针可共用同一引脚 |
 
-[18 份 JSON 模板](Modules/) 覆盖 **13 类模块**，包括火焰、红外避障、旋转编码器、超声波、光敏电阻、MQ-2、RGB、舵机、数字输入、数字输出探头、I²C 和 SPI 寄存器从机、UART 终端。可从 [模拟量组合](Modules/analog-demo.json) 或 [测距、双 RGB 和舵机组合](Modules/lesson-demo.json) 起步。导入会追加实例，保存前请检查引脚占用与复用提示。
+[19 份 JSON 模板](Modules/) 覆盖 **14 类模块**，包括火焰、红外避障、旋转编码器、超声波、光敏电阻、MQ-2、RGB、舵机、数字输入、数字输出探头、I²C 和 SPI 寄存器从机、UART 终端和 RS485 收发器。可从 [模拟量组合](Modules/analog-demo.json) 或 [测距、双 RGB 和舵机组合](Modules/lesson-demo.json) 起步。导入会追加实例，保存前请检查引脚占用与复用提示。
 
 <a id="instruments"></a>
 

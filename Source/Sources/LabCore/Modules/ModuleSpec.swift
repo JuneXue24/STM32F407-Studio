@@ -8,16 +8,18 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var activeHigh = true
     public var address = 72
     public var uart = 2
+    public var transceiver: RS485Chip?
+    public var receiverPin: String?
     public var enabled = true
     public var notes = ""
     public var lesson: LessonConfiguration?
     public var initialActive = false
     public var encoder: EncoderConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder }
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,transceiver,receiverPin }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端"]
-        let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
+        let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4", .rs485: "PB8"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
                     lesson: kind.lesson.map(LessonConfiguration.init),
@@ -39,6 +41,9 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
         case .flameSensor, .infraredSensor, .digitalInput, .digitalOutput: return "\(pin) · \(activeHigh ? "高":"低")电平有效"
         case .i2c: return String(format:"J11 · I²C2 · 0x%02X",address)
         case .spi: return "J12 · SPI2 · PB12 /CS"
+        case .rs485:
+            let pair = uart == 1 ? "PA9 / PA10" : "PA2 / PA3"
+            return "\((transceiver ?? .max3485).rawValue) · USART\(uart) · \(pair) · DE \(pin) · /RE \(receiverPin ?? pin)"
         case .uart: return uart == 1 ? "J8 · USART1 · PA9 / PA10":"J10 / J9 · USART2 · PA2 / PA3"
         }
     }
@@ -59,6 +64,10 @@ extension ModuleSpec {
         pin=try c.decodeIfPresent(String.self,forKey:.pin) ?? pin
         address=try c.decodeIfPresent(Int.self,forKey:.address) ?? address
         activeHigh=try c.decodeIfPresent(Bool.self,forKey:.activeHigh) ?? activeHigh
+        if kind == .rs485 {
+            transceiver = try c.decodeIfPresent(RS485Chip.self, forKey: .transceiver)
+            receiverPin = try c.decodeIfPresent(String.self, forKey: .receiverPin)
+        }
         uart=try c.decodeIfPresent(Int.self,forKey:.uart) ?? uart
         enabled=try c.decodeIfPresent(Bool.self,forKey:.enabled) ?? enabled
     }

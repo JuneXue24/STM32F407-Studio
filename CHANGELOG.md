@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.12.0 · 开发中
+
+- Build 62 新增 MAX3485 / SP3485 共用的字节级方向模型、可编辑方向脚、总线发送预览、接线检查和[半双工固件实验](docs/releases/v0.12.0.md)。
+
 ## v0.11.0 · [正式发布](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [发布说明](docs/releases/v0.11.0.md)
 
 - [Build 61](https://github.com/JuneXue24/STM32F407-Studio/commit/20e1d174e2eda86492f4558e2f17c5a5d300b4c2)　[切换追踪](使用说明.md#rtos-watch)监听普通 FreeRTOS 固件在 PendSV 内写入的任务地址，支持同 Tick 多次切换、时间轴与独立 CSV，保留四档采样。

@@ -25,10 +25,21 @@ public enum WiringValidator {
                 m.pin = pin.description
             } else if m.kind == .i2c && !(8...119).contains(m.address) {
                 throw LabFailure("I²C 地址须在 0x08–0x77 之间。")
+            } else if m.kind == .rs485 {
+                guard (1...2).contains(m.uart), let de = Pin(m.pin), let re = Pin(m.receiverPin ?? m.pin) else {
+                    throw LabFailure("检查 USART1/2 和方向脚，例如 PB8。")
+                }
+                m.pin = de.description
+                m.receiverPin = re == de ? nil : re.description
             } else if m.kind == .uart && !(1...2).contains(m.uart) {
                 throw LabFailure("仅支持 USART1 和 USART2。")
             }
             return m
+        }
+        // 板载 UART 引脚已保留，单独检查同一串口上的有源收发器。
+        var ports = Set<Int>()
+        for m in result where m.enabled && m.kind == .rs485 {
+            guard ports.insert(m.uart).inserted else { throw LabFailure("USART\(m.uart) 已接入 RS485 收发器。") }
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

@@ -18,6 +18,7 @@ extension LabModel {
         v.norWPLow = norWPLow
         v.storage = mediaFolder; v.boot = boot; v.battery = battery; v.inserted = cardInserted; v.rom = romURL; v.cardSPI=cardSPI
         v.i2cAddress = modules.first(where:{$0.kind == .i2c && $0.enabled})?.address
+        v.rs485 = modules.filter { $0.enabled && $0.kind == .rs485 }
         v.spiModule = modules.contains(where:{$0.kind == .spi && $0.enabled})
         v.lessonClock=lessonClock
         v.lessons=modules.compactMap{m in guard m.enabled,let kind=m.kind.lesson,let config=m.lesson else{return nil};return LessonAttachment(id:m.id,kind:kind,config:config)}

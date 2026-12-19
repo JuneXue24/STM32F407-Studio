@@ -484,6 +484,18 @@ final class LabModel: ObservableObject {
         }
     }
 
+    func injectRS485(_ hex: String, port: Int) {
+        do {
+            let bytes = try LineEnding.none.encode(hex, hexMode: true)
+            guard !bytes.isEmpty, bytes.count <= 24 else { throw LabFailure("每次请输入 1–24 字节 HEX。") }
+            perform { session in
+                try session.send(bytes, uart: port)
+                try session.advance(milliseconds: 2)
+                return .paused
+            }
+        } catch { report(error) }
+    }
+
     func advanceFirmware(milliseconds: Int) {
         guard !isRunning else { return }
         perform { session in

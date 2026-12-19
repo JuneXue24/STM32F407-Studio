@@ -21,6 +21,9 @@ extension ModuleSpec {
         case .rotaryEncoder: names = encoder?.pins ?? []; signals = ["CLK", "DT", "SW"]
         case .i2c: names = ["PB10", "PB11"]; signals = ["SCL", "SDA"]
         case .spi: names = ["PB12", "PB13", "PC2", "PC3"]; signals = ["CS", "SCK", "MISO", "MOSI"]
+        case .rs485:
+            names = (uart == 1 ? ["PA9", "PA10"] : ["PA2", "PA3"]) + [pin] + (receiverPin.map { [$0] } ?? [])
+            signals = receiverPin == nil ? ["DI", "RO", "DE + /RE"] : ["DI", "RO", "DE", "/RE"]
         case .uart: names = uart == 1 ? ["PA9", "PA10"] : ["PA2", "PA3"]; signals = ["TX", "RX"]
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
@@ -31,6 +34,7 @@ extension ModuleSpec {
             guard let pin = Pin(text) else { return nil }
             let role: PinRole
             switch kind {
+            case .rs485: role = (signal == "DI" || signal == "RO") ? .passiveProbe : .peripheralOutput
             case .digitalOutput, .uart: role = .passiveProbe
             case .i2c, .spi: role = .busSignal
             case .rgb, .servo: role = .peripheralOutput

@@ -114,13 +114,69 @@ namespace Antmicro.Renode.Peripherals.Lab
     // Host-side endpoint for an actual Renode UART, accessed through the private Monitor.
     public sealed class UARTCapture : IPeripheral
     {
-        public UARTCapture(IUART uart, XYDTrace trace, int txSource)
+        public UARTCapture(IMachine machine, IUART uart, XYDTrace trace, int txSource)
         {
+            this.machine = machine;
             this.uart = uart;
             this.trace = trace;
             this.txSource = txSource;
             uart.CharReceived += Record;
         }
+
+        // 方向脚编号 = 端口序号 × 16 + 位号。只在接入模块时采样 GPIO，
+        // 不读取有副作用的 USART SR/DR，也不占用 GPIO 或 DMA 的监视点。
+        public void Connect485(int driver, int receiver)
+        {
+            if(driver < 0 || driver >= 80 || receiver < 0 || receiver >= 80)
+                throw new ArgumentOutOfRangeException();
+            de = driver;
+            nre = receiver;
+        }
+
+        private int Level(int pin)
+        {
+            uint port = 0x40020000u + (uint)(pin / 16) * 0x400u;
+            int bit = pin % 16;
+            if(((machine.SystemBus.ReadDoubleWord(port) >> (2 * bit)) & 3) != 1) return -1;
+            return (int)((machine.SystemBus.ReadDoubleWord(port + 0x14) >> bit) & 1);
+        }
+
+        // 只允许外部节点在本机释放总线且接收器打开时发送。
+        public void Inject485(string hex)
+        {
+            if(de < 0) throw new InvalidOperationException();
+            foreach(byte value in Convert.FromHexString(hex))
+            {
+                int drive = Level(de);
+                if(drive == 1) { lock(line) conflicts++; continue; }
+                if(drive < 0 || Level(nre) != 0) { lock(line) blockedRx++; continue; }
+                Receive485(value);
+                lock(line) delivered++;
+            }
+        }
+
+        private void Receive485(byte value)
+        {
+            trace.Bus(txSource + 1, value);
+            uart.WriteChar(value);
+        }
+
+        public string Status485()
+        {
+            if(de < 0) return "LINE485_OFF";
+            int drive = Level(de), receiver = Level(nre);
+            lock(line)
+            {
+                return "LINE485_" + drive + " " + receiver + " " + sent + " " + delivered
+                    + " " + blockedTx + " " + blockedRx + " " + conflicts + " " + echoes
+                    + " " + (line.Count == 0 ? "-" : Convert.ToHexString(line.ToArray()));
+            }
+        }
+
+        private readonly IMachine machine;
+        private int de = -1, nre = -1;
+        private long sent, delivered, blockedTx, blockedRx, conflicts, echoes;
+        private readonly Queue<byte> line = new Queue<byte>();
 
         public void Inject(string hex)
         {
@@ -156,6 +212,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                 received.Clear();
                 lost = 0;
             }
+            lock(line)
+            {
+                line.Clear();
+                sent = delivered = blockedTx = blockedRx = conflicts = echoes = 0;
+            }
         }
 
         private long lost;
@@ -171,6 +232,18 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
                 received.Enqueue(value);
             }
+            // 保留 MCU 侧原始字节。只把 DE 高时的字节计入 A/B 侧历史。
+            if(de < 0) return;
+            if(Level(de) != 1) { lock(line) blockedTx++; return; }
+            bool echo = Level(nre) == 0;
+            lock(line)
+            {
+                if(line.Count == 32) line.Dequeue();
+                line.Enqueue(value);
+                sent++;
+                if(echo) echoes++;
+            }
+            if(echo) Receive485(value);
         }
 
         private readonly IUART uart;

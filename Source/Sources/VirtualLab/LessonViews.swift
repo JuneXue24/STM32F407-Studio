@@ -47,6 +47,7 @@ struct TemplateBrowser:View {
         case .digitalOutput:return "GPIO · 逻辑探头"
         case .i2c:return "J11 · 可设地址"
         case .spi:return "J12 · 寄存器从机"
+        case .rs485:return "MAX3485 / SP3485 · DE、/RE"
         case .uart:return "USART1 或 USART2"
         }
     }

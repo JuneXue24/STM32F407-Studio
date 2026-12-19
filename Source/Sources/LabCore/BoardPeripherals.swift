@@ -19,6 +19,7 @@ public struct BoardOptions: Sendable {
     public var i2cAddress: Int?
     public var lessonClock:LessonClock = .course
     public var lessons: [LessonAttachment] = []
+    public var rs485: [ModuleSpec] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {

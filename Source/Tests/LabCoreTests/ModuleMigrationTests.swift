@@ -61,7 +61,7 @@ final class ModuleMigrationTests: XCTestCase {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Modules")
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
-        XCTAssertGreaterThanOrEqual(files.count, 18)
+        XCTAssertGreaterThanOrEqual(files.count, 19)
         var kinds = Set<ModuleKind>()
         for file in files {
             let specs = try ModuleMigration.decode(Data(contentsOf: file))
@@ -69,6 +69,6 @@ final class ModuleMigrationTests: XCTestCase {
             XCTAssertEqual(specs.map(\.id), roundTrip.map(\.id))
             kinds.formUnion(specs.map(\.kind))
         }
-        XCTAssertEqual(kinds.count, 13)
+        XCTAssertEqual(kinds, Set(ModuleKind.allCases))
     }
 }
