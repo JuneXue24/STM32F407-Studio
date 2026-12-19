@@ -3,13 +3,14 @@ import LabCore
 
 struct NORPlanSheet: View {
     let start: Int
+    var norModel: NORFlashModel = .w25q64
     let jump: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var count = "300"
     private var plan: NORWritePlan? {
         guard let address = DebugAddress.parse(input), let length = Int(count) else { return nil }
-        return NORWritePlan(address: Int(address), count: length)
+        return NORWritePlan(address: Int(address), count: length, capacity: norModel.capacityBytes)
     }
 
     var body: some View {
@@ -39,7 +40,7 @@ struct NORPlanSheet: View {
                 }.frame(height: 225)
                 Text("每段长度 = min(256 − 页内偏移, 剩余长度)。计数器必须能表示 256。")
             } else {
-                Text("请检查地址与长度，整个区间必须位于 0x000000–0x7FFFFF。").foregroundStyle(.orange)
+                Text("请检查地址与长度，整个区间必须位于 0x000000–\(norModel.maxAddressHex)。").foregroundStyle(.orange)
             }
             Text("只计算地址和长度，不修改 Flash。").font(.caption).foregroundStyle(.secondary)
         }.padding(22).frame(width: 560).onAppear { input = String(format:"%06X",start) }

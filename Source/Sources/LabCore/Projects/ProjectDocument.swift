@@ -7,9 +7,27 @@ public struct ProjectManifest: Codable {
     public var clock = LessonClock.course.rawValue
     public var boot = BoardBoot.flash
     public var battery = true, cardInserted = true, cardSPI = false
+    public var norModel: NORFlashModel = .w25q64
     public var bridgeTX = true, bridgeRX = true, powered = true
     public var shortcuts = ["LED1 ON", "LED1 OFF", "BEEP OFF"]
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        firmwareHash = try c.decodeIfPresent(String.self, forKey: .firmwareHash)
+        externalPath = try c.decodeIfPresent(String.self, forKey: .externalPath)
+        clock = try c.decodeIfPresent(String.self, forKey: .clock) ?? LessonClock.course.rawValue
+        boot = try c.decodeIfPresent(BoardBoot.self, forKey: .boot) ?? .flash
+        battery = try c.decodeIfPresent(Bool.self, forKey: .battery) ?? true
+        cardInserted = try c.decodeIfPresent(Bool.self, forKey: .cardInserted) ?? true
+        cardSPI = try c.decodeIfPresent(Bool.self, forKey: .cardSPI) ?? false
+        norModel = try c.decodeIfPresent(NORFlashModel.self, forKey: .norModel) ?? .w25q64
+        bridgeTX = try c.decodeIfPresent(Bool.self, forKey: .bridgeTX) ?? true
+        bridgeRX = try c.decodeIfPresent(Bool.self, forKey: .bridgeRX) ?? true
+        powered = try c.decodeIfPresent(Bool.self, forKey: .powered) ?? true
+        shortcuts = try c.decodeIfPresent([String].self, forKey: .shortcuts) ?? ["LED1 ON", "LED1 OFF", "BEEP OFF"]
+    }
 }
 
 public struct ChannelStyle: Codable {

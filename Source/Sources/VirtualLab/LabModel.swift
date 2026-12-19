@@ -143,6 +143,7 @@ final class LabModel: ObservableObject {
     @Published var eepromDelay = false
     @Published var eepromWPHigh = false
     @Published var norWPLow = false
+    @Published var norModel: NORFlashModel = .w25q64
     @Published var moduleFocus=0
     @Published var circuitFocus=0
     @Published var instrumentFocus = 0

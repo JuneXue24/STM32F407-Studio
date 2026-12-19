@@ -452,3 +452,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `MotorBenchConfiguration.swift`（`MotorBenchFaultReason`、`MotorBenchModel`、`MotorBenchConfiguration`、`MotorBenchAttachment`、`MotorBenchSnapshot`）、`ModuleKind.motorBench` 与 `ModuleSpec.motorBench`（保持 `ModuleFile.version = 1` 兼容）。零额外 GPIO 占用，`WiringValidator` 要求同通道已挂载启用的直流减速电机且每通道最多 1 台综合实验台，与电源、双电机、双编码器、TB6612FNG 及全部第二阶段传感器（共 13 模块）零冲突共存。
 - **界面、模板与回归**：新增 `MotorBenchCard.swift`（PID/观测模式与故障锁存徽章、目标转速滑块、偏心振动故障注入、解除保护、`+500ms` 步进与复位）、8 模块一键综合模板 `Modules/motor-comprehensive-bench.json`、`MotorBenchTests.swift` 与 `stm32-lab-check --motor-bench`（`MotorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 99 项通过（含 5 项新增综合实验台 PID/温升/振动模型、越界参数拦截、电机通道依赖与重复拦截、13 模块全套零冲突共存及 15 字段快照解析）与 `Modules/motor-comprehensive-bench.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--motor-bench` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.16.0 Build 79 · W25Q128（16 MiB Flash、容量及型号选择）
+
+承接 `feature/v0.12.2-usb-rs485`，开启第四阶段「存储与文件系统」首个里程碑：
+
+- **核心型号模型与工程持久化**：新增 `NORFlashModel.swift`（`NORFlashModel` 支持 `w25q16` 2 MiB、`w25q32` 4 MiB、`w25q64` 8 MiB 默认、`w25q128` 16 MiB，封装 JEDEC/Device ID、块/扇区/页数、地址上限与独立镜像文件名 `nor.bin` / `nor-<model>.bin`，并实现 `NORChipInfo.parse(_:)`）；`ProjectManifest` 增加 `norModel` 字段且向后兼容无该字段的旧工程；`BoardOptions.norModel` 驱动 `.repl` 参数注入、对应容量镜像创建/加载与 `inspectMedia` 长度校验。
+- **Renode 外设模型**：升级 `XYDStorage.cs` 中 `XYDNor` 构造函数为 `(IMachine machine, int capacityBytes = 8*1024*1024, byte jedecCapacityId = 0x17, byte deviceId = 0x16)`，动态响应 `0x9F`/`0xAB`/`0x90` 指令，重写 `UpdateRange()` 按当前容量精确匹配 Winbond W25Q16/32/64/128 的 `BP2/BP1/BP0/TB/SEC` 保护区间，并新增 `ChipInfo()` 只读信息查询。
+- **存储工具链与 UI 适配**：`StorageInspector`、`NORPages`（补充 1 参便捷 `NORTransaction.init?(_:)`）、`NORErase`、`SPIInspection`、`NORComparison`、`ImagePatch` 及 `VirtualLab`（`LabModel`、`ModuleModel`、`ProjectStore`、`StorageInspector`、`NORWindow`、`FlashTools`、`NORPlan`、`ImageEditButton`、`VirtualLabApp`、`QuickBar`）全面取消 `8 MiB` 硬编码，按当前型号动态渲染型号选择器、块选择器（32/64/128/256 块）与 `0x000000–maxAddressHex` 地址边界。
+- **测试与本地验证**：新增 `NORFlashModelTests.swift`、`stm32-lab-check --w25q128`（`NorChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **104/104 项通过**；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--w25q128` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

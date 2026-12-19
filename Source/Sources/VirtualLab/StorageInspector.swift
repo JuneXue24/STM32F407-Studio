@@ -16,7 +16,8 @@ struct StorageInspector: View {
     @StudioState private var refreshPending = false
     @StudioState private var previousQuery = ""
     private var base: Int { selection & ~255 }
-    private var image: URL { chip.imageURL(in: model.mediaFolder) }
+    private var chipSize: Int { chip.imageSize(norModel: model.norModel) }
+    private var image: URL { chip.imageURL(in: model.mediaFolder, norModel: model.norModel) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -33,9 +34,16 @@ struct StorageInspector: View {
                     .disabled(model.available || model.busy)
                 Text("本次应用会话有效。硬件 I²C1 记录事务，不模拟写忙。").font(.caption)
             } else {
-                Button("打开 W25Q64 页面与 SPI 事务", systemImage: "square.grid.3x3") {
+                Button("打开 \(model.norModel.title) 页面与 SPI 事务", systemImage: "square.grid.3x3") {
                     openWindow(id: "nor-window")
                 }.buttonStyle(.glassProminent)
+                Picker("NOR 型号与容量", selection: $model.norModel) {
+                    ForEach(NORFlashModel.allCases) { item in
+                        Text("\(item.title) · \(item.capacityMB) MiB").tag(item)
+                    }
+                }.disabled(model.available || model.busy)
+                Text("JEDEC \(model.norModel.jedecHex) · \(model.norModel.blockCount) 块 · \(model.norModel.sectorCount) 扇区 · \(model.norModel.pageCount) 页")
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
                 Toggle("/WP 低电平 · 配合 SRP 保护状态寄存器", isOn: $model.norWPLow)
                     .disabled(model.available || model.busy)
             }
@@ -46,7 +54,7 @@ struct StorageInspector: View {
                     .disabled(snapshot == nil)
             }
             if let snapshot {
-                if chip == .nor, let status = NORStatus(snapshot.state) {
+                if chip == .nor, let status = NORStatus(snapshot.state, capacity: model.norModel.capacityBytes) {
                     norPanel(status)
                 } else if chip == .eeprom && !snapshot.state.isEmpty {
                     Text("地址指针 0x" + snapshot.state).font(.callout.monospaced())
@@ -69,6 +77,15 @@ struct StorageInspector: View {
         }
         .onAppear { requestRefresh() }
         .onChange(of: model.mediaRevision) { _, _ in requestRefresh() }
+        .onChange(of: model.norModel) { _, _ in
+            if chip == .nor {
+                selection = 0
+                address = "00"
+                baseline = nil
+                snapshot = nil
+                requestRefresh()
+            }
+        }
         .onChange(of: model.available) { _, _ in
             snapshot = nil
             requestRefresh()
@@ -113,7 +130,7 @@ struct StorageInspector: View {
                 Button("跳转", action: jump)
                 Spacer()
                 Button("上一页") { select(base - 256) }.disabled(base == 0)
-                Button("下一页") { select(base + 256) }.disabled(base + 256 >= chip.imageSize)
+                Button("下一页") { select(base + 256) }.disabled(base + 256 >= chipSize)
             }
             HStack {
                 TextField("十六进制字节，如 EF 40 17", text: $pattern).onSubmit(search)
@@ -157,7 +174,7 @@ struct StorageInspector: View {
                 Divider()
                 Text(StorageSnapshot.describe(snap.events[i], chip: chip)).font(.caption.monospaced()).textSelection(.enabled)
                 HStack {
-                    if let target = StorageSnapshot.targetAddress(snap.events[i], chip: chip) {
+                    if let target = StorageSnapshot.targetAddress(snap.events[i], chip: chip, norModel: model.norModel) {
                         Button(String(format: chip == .nor ? "查看 0x%06X" : "查看 0x%02X", target)) {
                             select(target)
                             showHistory = false
@@ -192,7 +209,7 @@ struct StorageInspector: View {
     private func jump() {
         let raw = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let n = Int(raw.hasPrefix("0x") ? String(raw.dropFirst(2)) : raw, radix: 16),
-              (0..<chip.imageSize).contains(n) else { message = "地址无效或超出芯片容量。"; return }
+              (0..<chipSize).contains(n) else { message = "地址无效或超出芯片容量。"; return }
         previousQuery = ""
         select(n)
     }
@@ -223,7 +240,7 @@ struct StorageInspector: View {
         } else if !model.busy {
             do {
                 guard FileManager.default.fileExists(atPath: image.path) else { snapshot = nil; return }
-                display(StorageSnapshot(bytes: try chip.readImage(image)))
+                display(StorageSnapshot(bytes: try chip.readImage(image, norModel: model.norModel)))
             } catch { snapshot = nil; model.report(error) }
         }
     }
@@ -232,16 +249,16 @@ struct StorageInspector: View {
         let panel = NSOpenPanel()
         guard panel.runModal() == .OK, let url = panel.url, !model.available, !model.busy else { return }
         do {
-            try chip.importImage(url, into: model.mediaFolder)
+            try chip.importImage(url, into: model.mediaFolder, norModel: model.norModel)
             model.mediaRevision += 1
         } catch { model.report(error) }
     }
 
     private func saveImage() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = chip.rawValue + ".bin"
+        panel.nameFieldStringValue = chip.displayName(norModel: model.norModel) + ".bin"
         guard panel.runModal() == .OK, let url = panel.url, !model.available, !model.busy else { return }
-        do { try chip.readImage(image).write(to: url, options: .atomic) }
+        do { try chip.readImage(image, norModel: model.norModel).write(to: url, options: .atomic) }
         catch { model.report(error) }
     }
 }

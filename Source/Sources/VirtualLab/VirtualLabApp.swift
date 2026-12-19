@@ -70,7 +70,7 @@ struct VirtualLabApp: App {
                 .onAppear { model.eepromWindowVisible = true }
                 .onDisappear { model.eepromWindowVisible = false }
         }.defaultSize(width: 1060, height: 770)
-        Window("W25Q64 页面与 SPI 事务", id: "nor-window") {
+        Window("NOR Flash 页面与 SPI 事务", id: "nor-window") {
             NORWindow(model: model).id(model.mediaFolder)
                 .frame(minWidth: 1050, minHeight: 665)
                 .preferredColorScheme(scheme)

@@ -4,8 +4,9 @@ public struct ImagePatch: Sendable {
     public let address: Int
     public let bytes: Data
 
-    public init(address: Int, input: String, ascii: Bool, chip: MediaChip) throws {
-        guard chip.imageSize > 0, (0..<chip.imageSize).contains(address) else {
+    public init(address: Int, input: String, ascii: Bool, chip: MediaChip, norModel: NORFlashModel = .w25q64) throws {
+        let size = chip.imageSize(norModel: norModel)
+        guard size > 0, (0..<size).contains(address) else {
             throw LabFailure("起始地址超出镜像。")
         }
         if ascii {
@@ -16,7 +17,7 @@ public struct ImagePatch: Sendable {
         } else {
             bytes = try LineEnding.none.decodeHex(input, maximum: 256)
         }
-        guard (1...256).contains(bytes.count), bytes.count <= chip.imageSize - address else {
+        guard (1...256).contains(bytes.count), bytes.count <= size - address else {
             throw LabFailure("每次可覆盖 1 至 256 字节，请勿超出镜像末尾。")
         }
         self.address = address
@@ -26,10 +27,11 @@ public struct ImagePatch: Sendable {
         String(decoding: bytes.map { (32...126).contains($0) ? $0 : 46 }, as: UTF8.self)
     }
 
-    public func save(chip: MediaChip, folder: URL, original: Data) throws -> URL {
-        let url = chip.imageURL(in: folder)
-        guard original.count == chip.imageSize, address < original.count,
-              bytes.count <= original.count - address, try chip.readImage(url) == original else {
+    public func save(chip: MediaChip, folder: URL, original: Data, norModel: NORFlashModel = .w25q64) throws -> URL {
+        let url = chip.imageURL(in: folder, norModel: norModel)
+        let size = chip.imageSize(norModel: norModel)
+        guard original.count == size, address < original.count,
+              bytes.count <= original.count - address, try chip.readImage(url, norModel: norModel) == original else {
             throw LabFailure("镜像已变化，请刷新后重新编辑。")
         }
         var edited = original

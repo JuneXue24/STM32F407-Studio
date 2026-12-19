@@ -342,6 +342,48 @@ func checkCore(fixture: URL) throws {
               && benchSnap.pidEnabled && benchSnap.measuredRPM == 198.5 && benchSnap.temperatureText == "38.5 °C" && benchSnap.faultReason == .none,
               "允许电机综合实验台与电源、双电机、编码器、TB6612FNG 及全套工业传感器共 13 模块零冲突共存并解析 15 字段快照")
 
+    try check(NORFlashModel.w25q16.capacityBytes == 2 * 1024 * 1024
+              && NORFlashModel.w25q32.capacityBytes == 4 * 1024 * 1024
+              && NORFlashModel.w25q64.capacityBytes == 8 * 1024 * 1024
+              && NORFlashModel.w25q128.capacityBytes == 16 * 1024 * 1024
+              && NORFlashModel.w25q128.jedecID == 0xEF4018 && NORFlashModel.w25q128.deviceID == 0x17
+              && NORFlashModel.w25q128.blockCount == 256 && NORFlashModel.w25q128.sectorCount == 4096
+              && NORFlashModel.detect(imageSize: 16 * 1024 * 1024) == .w25q128
+              && NORFlashModel.from(jedecCapacityID: 0x18) == .w25q128,
+              "W25Q16/W25Q32/W25Q64/W25Q128 多型号容量、块/扇区几何与 JEDEC/Device ID 映射")
+    let chip128 = try NORChipInfo.parse("16777216 18 17")
+    let chip64 = try NORChipInfo.parse("8388608 17 16")
+    try check(chip128.model == .w25q128 && chip128.jedecCapacityID == 0x18 && chip128.deviceID == 0x17
+              && chip64.model == .w25q64 && (try? NORChipInfo.parse("INVALID")) == nil,
+              "NORChipInfo 解析 Renode 芯片容量与 JEDEC/Device ID 响应")
+    let cap128 = NORFlashModel.w25q128.capacityBytes
+    let cap64 = NORFlashModel.w25q64.capacityBytes
+    try check(NORWritePlan(address: 0xFFFF00, count: 256, capacity: cap128)?.pages == 1
+              && NORWritePlan(address: 0xFFFF00, count: 256, capacity: cap64) == nil
+              && NORErase.region(opcode: 0x20, address: 0xF00123, capacity: cap128) == 0xF00000..<0xF01000
+              && NORErase.region(opcode: 0xC7, address: 0, capacity: cap128) == 0..<cap128
+              && NORStatus("24 40 READY 040000-FFFFFF", capacity: cap128)?.protectedRange == 0x040000...0xFFFFFF
+              && NORStatus("24 40 READY 040000-FFFFFF", capacity: cap64) == nil
+              && NORChange("100000 PROGRAM 16776960 4 4", capacity: cap128)?.address == 0xFFFF00
+              && NORTransaction("500:02FFFF00AABBCCDD FFFFFFFFFFFFFFFF 8 ACCEPT", norModel: .w25q128)?.destination(3) == 0xFFFF03,
+              "W25Q128 高位地址空间 (0x800000–0xFFFFFF) 跨页规划、擦除、状态保护、历史与 SPI 事务解析")
+    var img128 = Data(repeating: 0xFF, count: cap128)
+    img128[0xFFFE00] = 0x12; img128[0xFFFE01] = 0x34
+    let patch128 = try ImagePatch(address: 0xFFFE00, input: "12 34", ascii: false, chip: .nor, norModel: .w25q128)
+    let cmp128 = try FlashComparison(image: img128, address: 0xFFFE00, file: Data([0x12, 0x34]))
+    try check(patch128.address == 0xFFFE00 && cmp128.mismatches == 0
+              && (try? ImagePatch(address: 0xFFFE00, input: "12 34", ascii: false, chip: .nor, norModel: .w25q64)) == nil
+              && NORFlashModel.w25q64.imageFilename == "nor.bin" && NORFlashModel.w25q128.imageFilename == "nor-w25q128.bin",
+              "W25Q128 16 MiB 镜像高位 HEX 编辑、逐字节对比与多型号独立镜像文件隔离")
+    let legacyManifestJSON = """
+    {"version":1,"clock":"168 MHz · 课程固件","boot":"Flash","battery":true,"cardInserted":true,"cardSPI":false,"bridgeTX":true,"bridgeRX":true,"powered":true,"shortcuts":["LED1 ON"]}
+    """
+    let legacyManifest = try JSONDecoder().decode(ProjectManifest.self, from: Data(legacyManifestJSON.utf8))
+    var modernManifest = ProjectManifest(); modernManifest.norModel = .w25q128
+    let roundTripManifest = try JSONDecoder().decode(ProjectManifest.self, from: try JSONEncoder().encode(modernManifest))
+    try check(legacyManifest.norModel == .w25q64 && roundTripManifest.norModel == .w25q128,
+              "ProjectManifest 持久化 NOR 型号并向后兼容旧工程（默认 W25Q64）")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

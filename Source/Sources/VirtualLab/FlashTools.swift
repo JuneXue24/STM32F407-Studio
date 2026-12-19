@@ -8,12 +8,14 @@ struct RAMCompareSheet: View {
     @State private var length: String
     @State private var port: Int
     @State private var offset = "0"
+    let norModel: NORFlashModel
     let received: [Int]
     let cached: [Int]
     let submit: (Int, UInt32, Int, Int, Int) -> Void
 
-    init(flashText: String, bulk: Bool, received: [Int], cached: [Int],
+    init(flashText: String, bulk: Bool, norModel: NORFlashModel = .w25q64, received: [Int], cached: [Int],
          submit: @escaping (Int, UInt32, Int, Int, Int) -> Void) {
+        self.norModel = norModel
         self.received = received
         self.cached = cached
         _port = State(initialValue: bulk ? 1 : 0)
@@ -25,7 +27,7 @@ struct RAMCompareSheet: View {
     private var buffer: (NORWritePlan, UInt32)? {
         guard let start = DebugAddress.parse(flash), let base = DebugAddress.parse(ram),
               let count = Int(length.trimmingCharacters(in: .whitespaces)),
-              let plan = NORWritePlan(address: Int(start), count: count),
+              let plan = NORWritePlan(address: Int(start), count: count, capacity: norModel.capacityBytes),
               FlashComparison.validBuffer(base, count: count) else { return nil }
         return (plan, base)
     }
@@ -45,7 +47,7 @@ struct RAMCompareSheet: View {
                 GridRow {
                     Text("Flash 起始地址")
                     TextField("十六进制", text: $flash)
-                    Text("0x000000 – 0x7FFFFF")
+                    Text("0x000000 – \(norModel.maxAddressHex)")
                 }
                 GridRow {
                     Text("RAM 起始地址")

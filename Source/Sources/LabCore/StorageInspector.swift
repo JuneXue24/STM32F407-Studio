@@ -1,26 +1,33 @@
 import Foundation
 
 public extension MediaChip {
-    var imageSize: Int { self == .nor ? 8 * 1024 * 1024 : self == .eeprom ? 256 : 0 }
-    func imageURL(in folder: URL) -> URL {
-        folder.appendingPathComponent(self == .nor ? "nor.bin" : self == .eeprom ? "eeprom.bin" : "tf.img")
+    var imageSize: Int { imageSize(norModel: .w25q64) }
+    func imageSize(norModel: NORFlashModel = .w25q64) -> Int {
+        self == .nor ? norModel.capacityBytes : self == .eeprom ? 256 : 0
     }
-    func readImage(_ url: URL) throws -> Data {
-        guard imageSize > 0 else { throw LabFailure("请选择 EEPROM 或 NOR。") }
+    func displayName(norModel: NORFlashModel = .w25q64) -> String {
+        self == .nor ? norModel.title : rawValue
+    }
+    func imageURL(in folder: URL, norModel: NORFlashModel = .w25q64) -> URL {
+        folder.appendingPathComponent(self == .nor ? norModel.imageFilename : self == .eeprom ? "eeprom.bin" : "tf.img")
+    }
+    func readImage(_ url: URL, norModel: NORFlashModel = .w25q64) throws -> Data {
+        let expected = imageSize(norModel: norModel)
+        guard expected > 0 else { throw LabFailure("请选择 EEPROM 或 NOR。") }
         // Read from one open descriptor. URL resource values can retain an earlier file size after replacement.
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        let data = try file.read(upToCount: imageSize + 1) ?? Data()
-        guard data.count == imageSize else {
-            throw LabFailure("需要恰好 \(imageSize) 字节的 \(rawValue) 原始镜像。")
+        let data = try file.read(upToCount: expected + 1) ?? Data()
+        guard data.count == expected else {
+            throw LabFailure("需要恰好 \(expected) 字节的 \(displayName(norModel: norModel)) 原始镜像。")
         }
         return data
     }
-    func importImage(_ source: URL, into folder: URL) throws {
-        let bytes = try readImage(source)
+    func importImage(_ source: URL, into folder: URL, norModel: NORFlashModel = .w25q64) throws {
+        let bytes = try readImage(source, norModel: norModel)
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = imageURL(in: folder)
+        let destination = imageURL(in: folder, norModel: norModel)
         if fm.fileExists(atPath: destination.path) {
             try fm.copyItem(at: destination, to: destination.appendingPathExtension(UUID().uuidString + ".bak"))
         }
@@ -83,7 +90,7 @@ public struct StorageSnapshot {
 public extension LabSession {
     func storageSnapshot(_ chip: MediaChip) throws -> StorageSnapshot {
         guard chip != .card else { throw LabFailure("请选择 EEPROM 或 NOR。") }
-        let bytes = try chip.readImage(chip.imageURL(in: directory).resolvingSymlinksInPath())
+        let bytes = try chip.readImage(chip.imageURL(in: directory, norModel: settings.norModel).resolvingSymlinksInPath(), norModel: settings.norModel)
         let report = try tagged("\(chip.peripheral) MediaReport", "MEDIA_")
         return StorageSnapshot(bytes: bytes, report: report)
     }
@@ -147,7 +154,7 @@ public struct NORStatus {
     }
     public var inverted: Bool { sr2 & 64 != 0 }
 
-    public init?(_ raw: String) {
+    public init?(_ raw: String, capacity: Int = NORFlashModel.w25q64.capacityBytes) {
         let parts = raw.split(separator: " ")
         guard parts.count == 4, let first = UInt8(parts[0], radix: 16),
               let second = UInt8(parts[1], radix: 16) else { return nil }
@@ -157,14 +164,14 @@ public struct NORStatus {
         if parts[3] == "NONE" { protectedRange = nil; return }
         let bounds = parts[3].split(separator: "-")
         guard bounds.count == 2, let lo = Int(bounds[0], radix: 16),
-              let hi = Int(bounds[1], radix: 16), lo >= 0, lo <= hi, hi < MediaChip.nor.imageSize else { return nil }
+              let hi = Int(bounds[1], radix: 16), lo >= 0, lo <= hi, hi < capacity else { return nil }
         protectedRange = lo...hi
     }
 }
 
 public extension StorageSnapshot {
     /// Address carried on the bus, even if the operation was rejected.
-    static func targetAddress(_ event: String, chip: MediaChip) -> Int? {
+    static func targetAddress(_ event: String, chip: MediaChip, norModel: NORFlashModel = .w25q64) -> Int? {
         let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
         if chip == .eeprom, fields.count >= 4, ["READ","WRITE","PTR"].contains(String(fields[2])) {
             return Int(fields[3].prefix(2), radix: 16)
@@ -172,6 +179,6 @@ public extension StorageSnapshot {
         guard chip == .nor, fields.count >= 4, fields[1].count >= 8,
               ["02","03","0B","20","52","D8"].contains(String(fields[1].prefix(2))),
               let address = Int(fields[1].dropFirst(2).prefix(6), radix: 16) else { return nil }
-        return address & (chip.imageSize - 1)
+        return address & (chip.imageSize(norModel: norModel) - 1)
     }
 }

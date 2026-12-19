@@ -47,7 +47,7 @@ struct NORWindow: View {
                             navigation
                             if let result = fileResult { resultCard(result) }
                             if let erase {
-                                EraseCard(info: erase, verification: verification, selection: selection, jump: jump)
+                                EraseCard(info: erase, verification: verification, selection: selection, capacity: model.norModel.capacityBytes, jump: jump)
                             }
                             comparison
                             if showingWrite, let last {
@@ -64,19 +64,31 @@ struct NORWindow: View {
                         .id(refreshed).padding(.leading, 12).frame(minWidth: 330, maxWidth: 590)
                 }
             } else {
-                ContentUnavailableView("等待 W25Q64 快照", systemImage: "memorychip",
-                    description: Text("选择「打开实验」并载入固件，运行后点击「暂停并刷新」。也可在板载电路中导入 8 MiB 镜像。"))
+                ContentUnavailableView("等待 \(model.norModel.title) 快照", systemImage: "memorychip",
+                    description: Text("选择「打开实验」并载入固件，运行后点击「暂停并刷新」。也可在板载电路中导入 \(model.norModel.capacityMB) MiB 镜像。"))
             }
         }
         .padding(18).background { StudioBackdrop() }
         .sheet(isPresented: $comparingRAM) {
-            RAMCompareSheet(flashText: address, bulk: model.notes == Example.bulk.rawValue, received: model.received, cached: model.serial.map(\.count), submit: compareRAM)
+            RAMCompareSheet(flashText: address, bulk: model.notes == Example.bulk.rawValue, norModel: model.norModel, received: model.received, cached: model.serial.map(\.count), submit: compareRAM)
         }
         .sheet(isPresented: $history) { FlashHistory(changes: changes, jump: jump) }
-        .sheet(isPresented: $planning) { NORPlanSheet(start: selection, jump: jump) }
+        .sheet(isPresented: $planning) { NORPlanSheet(start: selection, norModel: model.norModel, jump: jump) }
         .sheet(item: $timing) { SPITimingSheet(item: $0) }
         .onAppear { request() }
         .onChange(of: model.mediaRevision) { _, _ in request() }
+        .onChange(of: model.norModel) { _, _ in
+            selection = 0
+            address = "000000"
+            baseline = nil
+            snapshot = nil
+            diff = nil
+            last = nil
+            erase = nil
+            fileResult = nil
+            transactions = []
+            request()
+        }
         .onChange(of: model.state) { _, state in
             if state == .running || state == .loading { fileResult = nil; comparingRAM = false }
             if state == .loading {
@@ -90,8 +102,18 @@ struct NORWindow: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Label("W25Q64", systemImage: "memorychip").font(.headline)
-            if let raw = snapshot?.state, let status = NORStatus(raw) {
+            Label(model.norModel.title, systemImage: "memorychip").font(.headline)
+            if !model.available {
+                Picker("型号", selection: $model.norModel) {
+                    ForEach(NORFlashModel.allCases) { item in
+                        Text("\(item.title) (\(item.capacityMB)M)").tag(item)
+                    }
+                }.labelsHidden().fixedSize()
+            } else {
+                Text("\(model.norModel.capacityMB) MiB · JEDEC \(model.norModel.jedecHex)")
+                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            if let raw = snapshot?.state, let status = NORStatus(raw, capacity: model.norModel.capacityBytes) {
                 Text(String(format: "%@  SR1 %02X  SR2 %02X", status.mode, status.sr1, status.sr2))
                     .font(.caption.monospaced())
             }
@@ -156,11 +178,11 @@ struct NORWindow: View {
                 Button("写入历史") { history = true }.disabled(changes.isEmpty)
                 Spacer()
                 Button("上一页") { jump(base-256) }.disabled(base == 0)
-                Button("下一页") { jump(base+256) }.disabled(base+256 >= MediaChip.nor.imageSize)
+                Button("下一页") { jump(base+256) }.disabled(base+256 >= model.norModel.capacityBytes)
             }
             HStack {
                 Picker("块", selection: Binding(get: { selection >> 16 }, set: { jump(($0 << 16) | (selection & 65535)) })) {
-                    ForEach(0..<128, id: \.self) { Text(String($0)).tag($0) }
+                    ForEach(0..<model.norModel.blockCount, id: \.self) { Text(String($0)).tag($0) }
                 }
                 Picker("块内扇区", selection: Binding(get: { (selection >> 12) & 15 }, set: { jump(($0 << 12) | (selection & ~0xf000)) })) {
                     ForEach(0..<16, id: \.self) { Text(String($0)).tag($0) }
@@ -228,13 +250,13 @@ struct NORWindow: View {
         error = ""
     }
     private func jump(_ n: Int) {
-        guard (0..<MediaChip.nor.imageSize).contains(n) else { return }
+        guard (0..<model.norModel.capacityBytes).contains(n) else { return }
         showingWrite = false
         select(n)
     }
     private func go() {
-        guard let n = DebugAddress.parse(address), n < UInt32(MediaChip.nor.imageSize) else {
-            error = "请输入 0x000000 至 0x7FFFFF 的十六进制地址。"; return
+        guard let n = DebugAddress.parse(address), n < UInt32(model.norModel.capacityBytes) else {
+            error = "请输入 0x000000 至 \(model.norModel.maxAddressHex) 的十六进制地址。"; return
         }
         jump(Int(n))
     }
@@ -270,7 +292,7 @@ struct NORWindow: View {
 
     private func export(_ result: FlashComparison) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "W25Q64-\(norHex(result.range.lowerBound)).csv"
+        panel.nameFieldStringValue = "\(model.norModel.title)-\(norHex(result.range.lowerBound)).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         exporting = true
         Task {
@@ -310,8 +332,8 @@ struct NORWindow: View {
 
     private func compareFile() {
         fileResult = nil
-        guard let snapshot, let n = DebugAddress.parse(address), n < UInt32(MediaChip.nor.imageSize) else {
-            error = "请输入 0x000000 至 0x7FFFFF 的十六进制起始地址。"
+        guard let snapshot, let n = DebugAddress.parse(address), n < UInt32(model.norModel.capacityBytes) else {
+            error = "请输入 0x000000 至 \(model.norModel.maxAddressHex) 的十六进制起始地址。"
             return
         }
         let panel = NSOpenPanel()
@@ -325,7 +347,7 @@ struct NORWindow: View {
             }
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-            let data = try handle.read(upToCount: MediaChip.nor.imageSize + 1) ?? Data()
+            let data = try handle.read(upToCount: model.norModel.capacityBytes + 1) ?? Data()
             let result = try FlashComparison(image: snapshot.bytes, address: Int(n), file: data)
             jump(Int(n))
             fileName = url.lastPathComponent
@@ -339,6 +361,7 @@ struct NORWindow: View {
         error = ""
         fileResult = nil
         let old = baseline
+        let chipModel = model.norModel
         if model.available {
             model.boardAction({ session in
                 let snap = try session.storageSnapshot(.nor)
@@ -351,10 +374,10 @@ struct NORWindow: View {
             }
         } else {
             changes = []
-            let url = MediaChip.nor.imageURL(in: model.mediaFolder)
+            let url = MediaChip.nor.imageURL(in: model.mediaFolder, norModel: chipModel)
             guard FileManager.default.fileExists(atPath: url.path) else { snapshot = nil; return }
             do {
-                let data = try MediaChip.nor.readImage(url)
+                let data = try MediaChip.nor.readImage(url, norModel: chipModel)
                 update(StorageSnapshot(bytes: data), nil, old.flatMap { NORPageDiff(baseline: $0, current: data) })
             } catch { self.error = error.localizedDescription }
         }
@@ -368,7 +391,7 @@ struct NORWindow: View {
         snapshot = snap
         last = program
         diff = difference
-        transactions = snap.events.compactMap(NORTransaction.init)
+        transactions = snap.events.compactMap { NORTransaction($0, norModel: model.norModel) }
         showingWrite = false
         refreshed = Date()
     }
@@ -580,6 +603,7 @@ private struct EraseCard: View {
     let info: NORErase
     let verification: NORVerification?
     let selection: Int
+    let capacity: Int
     let jump: (Int) -> Void
 
     var body: some View {
@@ -592,7 +616,7 @@ private struct EraseCard: View {
                 Text("\(byteHex(info.opcode))h · \(info.range.count / 1024) KiB · 虚拟耗时 \(info.durationUS / 1000) ms")
             }
             HStack {
-                if info.range.count != MediaChip.nor.imageSize {
+                if info.range.count != capacity {
                     Button("指令地址 " + norHex(info.address)) { jump(info.address) }
                 }
                 Spacer()

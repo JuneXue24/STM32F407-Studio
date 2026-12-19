@@ -104,7 +104,7 @@ struct QuickBar: View {
                 Button("FreeRTOS 诊断历史…") { openWindow(id: "rtos-archive") }
                 Button("串口 DMA 与 IDLE") { openWindow(id: "rx-dma-window") }
                 Button("AT24C02 页面与 I²C 应答") { openWindow(id: "eeprom-window") }
-                Button("W25Q64 页面与 SPI 事务") { openWindow(id: "nor-window") }
+                Button("\(model.norModel.title) 页面与 SPI 事务") { openWindow(id: "nor-window") }
                 Button("独立源码调试窗口") { openWindow(id: "debug-window") }
                 Button("独立开发板窗口") { openWindow(id: "board-window") }
                 Button("信号发生器") { openWindow(id: "generator-window") }

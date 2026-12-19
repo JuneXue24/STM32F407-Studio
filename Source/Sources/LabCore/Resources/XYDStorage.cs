@@ -141,15 +141,20 @@ namespace Antmicro.Renode.Peripherals.Lab
     // PB14 rising commits the complete SPI transaction, independently of SPE toggles.
     public sealed class XYDNor : XYDMedia, ISPIPeripheral, IGPIOReceiver
     {
-        public XYDNor(IMachine machine) : base(8*1024*1024)
+        public XYDNor(IMachine machine, int capacityBytes = 8 * 1024 * 1024, byte jedecCapacityId = 0x17, byte deviceId = 0x16) : base(capacityBytes)
         {
+            this.jedecCapacityId = jedecCapacityId;
+            this.deviceId = deviceId;
             timer = new LimitTimer(machine.ClockSource, 1000000, this, "nor-write",
                                    workMode: WorkMode.Periodic, eventEnabled: true);
             timer.Enabled = false;
             timer.LimitReached += Complete;
         }
 
+        private readonly byte jedecCapacityId;
+        private readonly byte deviceId;
         private readonly LimitTimer timer;
+        public string ChipInfo() => "NORINFO_" + cells.Length + " " + jedecCapacityId.ToString("X2") + " " + deviceId.ToString("X2");
         private Action pending;
         private bool selected, writeEnabled, asleep, rejectedBusy;
         public bool WPLow { get; set; }
@@ -176,8 +181,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         private void UpdateRange()
         {
             int bp = (protection >> 2) & 7;
+            int blockLen = cells.Length <= 2 * 1024 * 1024 ? Math.Min(cells.Length, 65536 << (bp - 1)) :
+                Math.Min(cells.Length, Math.Max(65536, cells.Length >> (7 - bp)));
             int length = bp == 0 ? 0 : bp == 7 ? cells.Length :
-                (protection & 64) == 0 ? 65536 << bp : 4096 << Math.Min(3, bp - 1);
+                (protection & 64) == 0 ? blockLen : Math.Min(cells.Length, 4096 << Math.Min(3, bp - 1));
             bool bottom = (protection & 32) != 0;
             if((status2 & 0x40) != 0) { bottom = !bottom; length = cells.Length - length; }
             protectedStart = bottom ? 0 : cells.Length - length;
@@ -344,12 +351,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(n==0 || asleep || rejectedBusy) return 0xff;
             switch(command)
             {
-                case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?(byte)0x17:(byte)0xff;
+                case 0x9f: return n==1?(byte)0xef:n==2?(byte)0x40:n==3?jedecCapacityId:(byte)0xff;
                 case 0x05: return sr1;
                 case 0x35: return status2;
                 case 0x15: return 0;
-                case 0xab: return n>=4?(byte)0x16:(byte)0xff;
-                case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:(byte)0x16);
+                case 0xab: return n>=4?deviceId:(byte)0xff;
+                case 0x90: return n<4?(byte)0xff:((n-4)%2==0?(byte)0xef:deviceId);
                 case 3: return n>=4 ? cells[address] : (byte)255;
                 case 0x0b: return n>=5 ? cells[address] : (byte)255;
                 default: return 0xff;

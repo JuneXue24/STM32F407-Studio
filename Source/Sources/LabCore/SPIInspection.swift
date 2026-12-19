@@ -4,9 +4,9 @@ public struct NORWritePlan {
     public let range: Range<Int>
     public var pages: Int { ((range.upperBound-1) >> 8) - (range.lowerBound >> 8) + 1 }
 
-    public init?(address: Int, count: Int) {
-        guard (0..<MediaChip.nor.imageSize).contains(address), count > 0,
-              count <= MediaChip.nor.imageSize - address else { return nil }
+    public init?(address: Int, count: Int, capacity: Int = NORFlashModel.w25q64.capacityBytes) {
+        guard (0..<capacity).contains(address), count > 0,
+              count <= capacity - address else { return nil }
         range = address..<(address + count)
     }
 

@@ -154,3 +154,17 @@ func checkCrossPage(install: RenodeInstallation, firmware: Firmware) throws {
     try check(try lab.readRAMWord(0x2000012c) == 0 && lab.readRAMWord(0x20000130) == 0x407e,
               "固件端 300 B 连续读回校验零差异")
 }
+
+func checkW25Q128(install: RenodeInstallation, firmware: Firmware) throws {
+    var options = BoardOptions()
+    options.norModel = .w25q128
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let info = try lab.norChipInfo()
+    try check(info.capacityBytes == 16 * 1024 * 1024 && info.jedecCapacityID == 0x18 && info.deviceID == 0x17 && info.model == .w25q128,
+              "W25Q128 芯片参数（16 MiB · JEDEC EF 40 18 · Device ID 0x17）生效")
+    let highBytes = try lab.inspectMedia(.nor, offset: 0xFFFFE0, count: 32)
+    try check(highBytes.count == 32 && highBytes.allSatisfy { $0 == 0xFF },
+              "W25Q128 高位地址 0xFFFFE0–0xFFFFFF 可正常读取")
+    let snap = try lab.storageSnapshot(.nor)
+    try check(snap.bytes.count == 16 * 1024 * 1024, "W25Q128 存储快照完整返回 16 MiB 镜像")
+}

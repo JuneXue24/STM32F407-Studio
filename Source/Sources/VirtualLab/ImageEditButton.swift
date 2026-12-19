@@ -44,7 +44,7 @@ struct ImageEditSheet: View {
 
     private func makePatch() throws -> ImagePatch {
         guard let n = DebugAddress.parse(address) else { throw LabFailure("请输入十六进制地址。") }
-        return try ImagePatch(address: Int(n), input: input, ascii: ascii, chip: chip)
+        return try ImagePatch(address: Int(n), input: input, ascii: ascii, chip: chip, norModel: model.norModel)
     }
 
     private var canSave: Bool {
@@ -54,7 +54,7 @@ struct ImageEditSheet: View {
     var body: some View {
         let patch = try? makePatch()
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(chip.rawValue) · 编辑镜像").font(.title2.bold())
+            Text("\(chip.displayName(norModel: model.norModel)) · 编辑镜像").font(.title2.bold())
             Text("直接覆盖本地镜像，不执行芯片编程或擦除指令。保存时会在镜像旁备份原文件。")
                 .foregroundStyle(.secondary)
             HStack {
@@ -97,7 +97,7 @@ struct ImageEditSheet: View {
         }.padding(22).frame(width: 720)
         .onChange(of: ascii) { old, new in
             error = ""
-            guard !input.isEmpty, let prev = try? ImagePatch(address: 0, input: input, ascii: old, chip: chip) else {
+            guard !input.isEmpty, let prev = try? ImagePatch(address: 0, input: input, ascii: old, chip: chip, norModel: model.norModel) else {
                 input = ""; return
             }
             if new && !prev.bytes.allSatisfy({ (32...126).contains($0) }) {
@@ -122,7 +122,7 @@ struct ImageEditSheet: View {
     private func save() {
         guard canSave else { return }
         do {
-            _ = try makePatch().save(chip: chip, folder: folder, original: original)
+            _ = try makePatch().save(chip: chip, folder: folder, original: original, norModel: model.norModel)
             model.mediaRevision += 1
             dismiss()
         } catch { self.error = error.localizedDescription }

@@ -10,10 +10,10 @@ public struct NORProgram {
     public var wraps: Bool { count > 256 - (address & 255) }
     public var changed: [Int] { (0..<256).filter { before[$0] != after[$0] } }
 
-    public init?(_ report: String) {
+    public init?(_ report: String, capacity: Int = NORFlashModel.w25q64.capacityBytes) {
         let fields = report.split(separator: " ")
         guard (4...5).contains(fields.count), let start = Int(fields[0], radix: 16),
-              (0..<MediaChip.nor.imageSize).contains(start), let length = Int(fields[1]), length > 0,
+              (0..<capacity).contains(start), let length = Int(fields[1]), length > 0,
               fields[2].count == 512, fields[3].count == 512,
               let old = try? LineEnding.none.decodeHex(String(fields[2]), maximum: 256),
               let new = try? LineEnding.none.decodeHex(String(fields[3]), maximum: 256) else { return nil }
@@ -40,6 +40,7 @@ public struct NORTransaction {
     public let rx: Data
     public let result: String
     public let gpioMode: Int?
+    public let capacity: Int
     public var isTransfer: Bool { opcode == 2 || opcode == 3 || opcode == 11 }
     public var header: Int { opcode == 11 ? 5 : 4 }
     public var payloadCount: Int { isTransfer ? max(0,length - header) : 0 }
@@ -60,6 +61,10 @@ public struct NORTransaction {
     }
 
     public init?(_ event: String) {
+        self.init(event, norModel: .w25q64)
+    }
+
+    public init?(_ event: String, norModel: NORFlashModel) {
         let fields = event.split(whereSeparator: { $0 == ":" || $0 == " " })
         guard fields.count >= 4, let time = Int64(fields[0]), let count = Int(fields[3]), count > 0,
               fields[1].count == fields[2].count, fields[1].count <= 1034,
@@ -72,7 +77,8 @@ public struct NORTransaction {
         tx = sent
         rx = received
         length = count
-        address = StorageSnapshot.targetAddress(event, chip: .nor)
+        capacity = norModel.capacityBytes
+        address = StorageSnapshot.targetAddress(event, chip: .nor, norModel: norModel)
         let mode: Int? = fields.last == "GPIO0" ? 0 : fields.last == "GPIO3" ? 3 : nil
         gpioMode = mode
         let tokens = fields.dropFirst(4).dropLast(mode == nil ? 0 : 1)
@@ -89,7 +95,7 @@ public struct NORTransaction {
     public func destination(_ index: Int) -> Int? {
         guard let address, (0..<payloadCount).contains(index) else { return nil }
         if opcode == 2 { return (address & ~255) | ((address + (index & 255)) & 255) }
-        return (address + (index % MediaChip.nor.imageSize)) % MediaChip.nor.imageSize
+        return (address + (index % capacity)) % capacity
     }
 }
 
@@ -97,9 +103,9 @@ public struct NORPageDiff {
     public let pages: [Int]
     public let byteCount: Int
 
-    public init?(baseline: Data, current: Data) {
+    public init?(baseline: Data, current: Data, maxCapacity: Int = NORFlashModel.w25q128.capacityBytes) {
         guard baseline.count == current.count, current.count.isMultiple(of: 256),
-              current.count <= MediaChip.nor.imageSize else { return nil }
+              current.count <= maxCapacity else { return nil }
         var changed = [Int]()
         var total = 0
         baseline.withUnsafeBytes { (old: UnsafeRawBufferPointer) in
@@ -121,7 +127,7 @@ public extension LabSession {
         guard !running else { throw LabFailure("暂停后查看最后一次完成的页编程。") }
         let raw = try tagged("sysbus.spi1.nor LastProgram", "PROGRAM_")
         if raw == "NONE" { return nil }
-        guard let result = NORProgram(raw) else { throw LabFailure("无法读取页编程快照。") }
+        guard let result = NORProgram(raw, capacity: settings.norModel.capacityBytes) else { throw LabFailure("无法读取页编程快照。") }
         return result
     }
 }

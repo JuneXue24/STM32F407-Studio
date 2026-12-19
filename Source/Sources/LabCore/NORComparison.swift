@@ -40,9 +40,9 @@ public struct FlashComparison: Sendable {
         self.ramBase = ramBase
         reference = file
         flash = image
-        guard image.count == MediaChip.nor.imageSize, !file.isEmpty, address >= 0,
+        guard NORFlashModel.detect(imageSize: image.count) != nil, !file.isEmpty, address >= 0,
               file.count <= image.count, address <= image.count - file.count else {
-            throw LabFailure("数据为空或对比范围超出 W25Q64 容量。")
+            throw LabFailure("数据为空或对比范围超出 NOR Flash 容量。")
         }
         range = address..<(address + file.count)
         var n = 0, start: Int?
@@ -168,16 +168,16 @@ public struct NORChange: Sendable {
     public let changed: Int
     public var wraps: Bool { !erase && count > 256 - (address & 255) }
 
-    public init?(_ record: String) {
+    public init?(_ record: String, capacity: Int = NORFlashModel.w25q64.capacityBytes) {
         let fields = record.split(separator: " ")
         guard fields.count == 5, let stamp = Int64(fields[0]), stamp >= 0,
               fields[1] == "PROGRAM" || fields[1] == "ERASE",
-              let start = Int(fields[2]), (0..<MediaChip.nor.imageSize).contains(start),
+              let start = Int(fields[2]), (0..<capacity).contains(start),
               let length = Int(fields[3]), length > 0,
               let difference = Int(fields[4]), (0...length).contains(difference) else { return nil }
         erase = fields[1] == "ERASE"
         if erase {
-            guard length <= MediaChip.nor.imageSize - start else { return nil }
+            guard length <= capacity - start else { return nil }
         } else if difference > 256 { return nil }
         time = stamp
         address = start
@@ -192,14 +192,14 @@ public extension LabSession {
         let report = try tagged("sysbus.spi1.nor ChangeReport", "CHANGES_")
         if report == "EMPTY" { return [] }
         return try report.split(separator: "|").reversed().map {
-            guard let item = NORChange(String($0)) else { throw LabFailure("无法解析写入历史。") }
+            guard let item = NORChange(String($0), capacity: settings.norModel.capacityBytes) else { throw LabFailure("无法解析写入历史。") }
             return item
         }
     }
 
     func compareRAM(flash: Int, ram: UInt32, count: Int, serial: SerialReference? = nil) throws -> (StorageSnapshot, FlashComparison) {
         guard !running else { throw LabFailure("请暂停后再对比 RAM。") }
-        guard NORWritePlan(address: flash, count: count) != nil,
+        guard NORWritePlan(address: flash, count: count, capacity: settings.norModel.capacityBytes) != nil,
               FlashComparison.validBuffer(ram, count: count) else {
             throw LabFailure("请检查 Flash、RAM 的起始地址和长度。")
         }

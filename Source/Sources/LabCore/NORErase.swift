@@ -6,27 +6,28 @@ public struct NORErase {
     public let range: Range<Int>
     public let durationUS: Int
     public let changed: Int?
+    public let capacity: Int
     public var busy: Bool { changed == nil }
 
-    public static func region(opcode: UInt8, address: Int) -> Range<Int>? {
-        guard (0..<MediaChip.nor.imageSize).contains(address) else { return nil }
+    public static func region(opcode: UInt8, address: Int, capacity: Int = NORFlashModel.w25q64.capacityBytes) -> Range<Int>? {
+        guard (0..<capacity).contains(address) else { return nil }
         let size: Int
         switch opcode {
         case 0x20: size = 4096
         case 0x52: size = 32768
         case 0xd8: size = 65536
-        case 0xc7, 0x60: size = MediaChip.nor.imageSize
+        case 0xc7, 0x60: size = capacity
         default: return nil
         }
         let start = address & ~(size - 1)
         return start..<(start + size)
     }
 
-    public init?(_ report: String) {
+    public init?(_ report: String, capacity: Int = NORFlashModel.w25q64.capacityBytes) {
         let fields = report.split(separator: " ")
         guard fields.count >= 4, let op = UInt8(fields[1], radix: 16),
               let start = Int(fields[2], radix: 16), let duration = Int(fields[3]), duration > 0,
-              let span = Self.region(opcode: op, address: start) else { return nil }
+              let span = Self.region(opcode: op, address: start, capacity: capacity) else { return nil }
         if fields[0] == "BUSY" && fields.count == 4 {
             changed = nil
         } else if fields[0] == "DONE", fields.count == 5,
@@ -37,11 +38,12 @@ public struct NORErase {
         address = start
         range = span
         durationUS = duration
+        self.capacity = capacity
     }
 
     // Verify the current image, not the historical contents immediately after erase.
     public func verify(_ image: Data) -> NORVerification? {
-        guard !busy, image.count == MediaChip.nor.imageSize else { return nil }
+        guard !busy, image.count == capacity else { return nil }
         return image.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             var failures = 0
             var first: Int?
@@ -80,10 +82,10 @@ public extension NORProgram {
 public extension NORTransaction {
     var eraseRange: Range<Int>? {
         guard opcode == 0x60 || opcode == 0xc7 || address != nil else { return nil }
-        return NORErase.region(opcode: opcode, address: address ?? 0)
+        return NORErase.region(opcode: opcode, address: address ?? 0, capacity: capacity)
     }
     func verifyRead(_ image: Data) -> NORVerification? {
-        guard (opcode == 3 || opcode == 11), !rejected, image.count == MediaChip.nor.imageSize,
+        guard (opcode == 3 || opcode == 11), !rejected, image.count == capacity,
               address != nil, payloadCount > 0 else { return nil }
         let data = payload
         guard !data.isEmpty else { return nil }
@@ -105,7 +107,7 @@ public extension LabSession {
         guard !running else { throw LabFailure("请暂停后查看擦除记录。") }
         let report = try tagged("sysbus.spi1.nor EraseReport", "ERASE_")
         if report == "NONE" { return nil }
-        guard let info = NORErase(report) else { throw LabFailure("擦除记录格式错误。") }
+        guard let info = NORErase(report, capacity: settings.norModel.capacityBytes) else { throw LabFailure("擦除记录格式错误。") }
         return info
     }
 }

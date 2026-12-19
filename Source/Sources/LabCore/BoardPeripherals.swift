@@ -16,6 +16,7 @@ public struct BoardOptions: Sendable {
     public var eepromDelay = false
     public var eepromWPHigh = false
     public var norWPLow = false
+    public var norModel: NORFlashModel = .w25q64
     public var i2cAddress: Int?
     public var lessonClock:LessonClock = .course
     public var lessons: [LessonAttachment] = []
@@ -63,20 +64,27 @@ public struct BoardOptions: Sendable {
     func prepare(in session: URL) throws {
         guard (0x50...0x57).contains(eepromAddress) else { throw LabFailure("AT24C02 地址应为 0x50–0x57。") }
         let platform = session.appendingPathComponent("STM32F407_XYD_V32.repl")
-        if eepromAddress != 0x50 || eepromDelay || eepromWPHigh || norWPLow {
+        if eepromAddress != 0x50 || eepromDelay || eepromWPHigh || norWPLow || norModel != .w25q64 {
             let source = try String(contentsOf: platform, encoding: .utf8)
             let entry = "eeprom: Lab.XYDEeprom @ i2c1 0x50"
             guard source.contains(entry) else { throw LabFailure("缺少 EEPROM 接口。") }
             let config = "eeprom: Lab.XYDEeprom @ i2c1 \(eepromAddress)\n    DeviceAddress: \(eepromAddress)\n    WriteDelay: \(eepromDelay)"
             let nor = "nor: Lab.XYDNor @ spi1"
             guard source.contains(nor) else { throw LabFailure("缺少 NOR 接口。") }
+            let norConfig = """
+            nor: Lab.XYDNor @ spi1
+                capacityBytes: \(norModel.capacityBytes)
+                jedecCapacityId: \(norModel.jedecCapacityID)
+                deviceId: \(norModel.deviceID)
+                WPLow: \(norWPLow)
+            """
             let configured = source.replacingOccurrences(of: entry, with: config + "\n    WPHigh: \(eepromWPHigh)")
-                .replacingOccurrences(of: nor, with: nor + "\n    WPLow: \(norWPLow)")
+                .replacingOccurrences(of: nor, with: norConfig)
             try configured.write(to: platform, atomically: true, encoding: .utf8)
         }
         let fm=FileManager.default, media=storage ?? session
         try fm.createDirectory(at: media, withIntermediateDirectories: true)
-        for (name,count) in [("eeprom.bin",256),("nor.bin",8*1024*1024),("tf.img",0)] where count != 0 || inserted {
+        for (name,count) in [("eeprom.bin",256),(norModel.imageFilename,norModel.capacityBytes),("tf.img",0)] where count != 0 || inserted {
             let file=media.appendingPathComponent(name)
             if !fm.fileExists(atPath:file.path) {
                 if count == 0 { try Self.makeCard(file) }
@@ -116,10 +124,15 @@ public extension LabSession {
             try f.seek(toOffset:UInt64(offset));let data=try f.read(upToCount:count) ?? Data()
             guard data.count==count else { throw LabFailure("地址超过 TF 卡容量。") };return data
         }
-        let limit=chip == .eeprom ? 256 : 8*1024*1024
-        guard offset<=limit-count else {throw LabFailure("地址超过 \(chip.rawValue) 容量。")}
+        let limit=chip == .eeprom ? 256 : settings.norModel.capacityBytes
+        let label=chip == .nor ? settings.norModel.title : chip.rawValue
+        guard offset<=limit-count else {throw LabFailure("地址超过 \(label) 容量。")}
         let result=try tagged("\(chip.peripheral) Inspect \(offset) \(count)", "HEX_")
         return try LineEnding.none.decodeHex(result,maximum:count)
+    }
+    func norChipInfo() throws -> NORChipInfo {
+        let raw = try tagged("sysbus.spi1.nor ChipInfo", "NORINFO_")
+        return try NORChipInfo.parse(raw)
     }
     func panel(previous: Int) throws -> (Int, Data?) {
         let value=try tagged("sysbus.lcd Capture \(previous)","FRAME_")
@@ -189,7 +202,7 @@ public extension LabSession {
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
-        try command("sysbus.spi1.nor UseFile @nor.bin")
+        try command("sysbus.spi1.nor UseFile @\(settings.norModel.imageFilename)")
         if settings.inserted {
             let size=try directory.appendingPathComponent("tf.img").resolvingSymlinksInPath().resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
             if settings.cardSPI {

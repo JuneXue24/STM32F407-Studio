@@ -16,6 +16,7 @@ extension LabModel {
         v.eepromDelay = eepromDelay
         v.eepromWPHigh = eepromWPHigh
         v.norWPLow = norWPLow
+        v.norModel = norModel
         v.storage = mediaFolder; v.boot = boot; v.battery = battery; v.inserted = cardInserted; v.rom = romURL; v.cardSPI=cardSPI
         v.i2cAddress = modules.first(where:{$0.kind == .i2c && $0.enabled})?.address
         v.spiModule = modules.contains(where:{$0.kind == .spi && $0.enabled})
