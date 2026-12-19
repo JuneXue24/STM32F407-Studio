@@ -126,6 +126,10 @@ public enum WiringValidator {
             } else if m.kind == .inmp441 {
                 let checked = try (m.inmp441 ?? INMP441Configuration()).checked()
                 m.inmp441 = checked
+            } else if m.kind == .wm8978 {
+                let checked = try (m.wm8978 ?? WM8978Configuration()).checked()
+                m.wm8978 = checked
+                m.address = checked.i2cAddress
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -199,11 +203,12 @@ public enum WiringValidator {
             canNodeNames[cfg.busName, default: [:]][cfg.nodeName] = m.name
         }
         var i2c2Addresses = [Int: String]()
-        for m in result where m.enabled && (m.kind == .i2c || m.kind == .tmp102 || m.kind == .ina219 || m.kind == .adxl345 || m.kind == .mpu6050) {
+        for m in result where m.enabled && (m.kind == .i2c || m.kind == .tmp102 || m.kind == .ina219 || m.kind == .adxl345 || m.kind == .mpu6050 || m.kind == .wm8978) {
             let addr = m.kind == .tmp102 ? (m.tmp102?.address ?? m.address)
                 : m.kind == .ina219 ? (m.ina219?.address ?? m.address)
                 : m.kind == .adxl345 ? (m.adxl345?.address ?? m.address)
-                : m.kind == .mpu6050 ? (m.mpu6050?.address ?? m.address) : m.address
+                : m.kind == .mpu6050 ? (m.mpu6050?.address ?? m.address)
+                : m.kind == .wm8978 ? (m.wm8978?.i2cAddress ?? 0x1A) : m.address
             if let existing = i2c2Addresses[addr] {
                 throw LabFailure(String(format: "I²C2 总线 7 位地址 0x%02X 冲突（%@ 与 %@）。", addr, existing, m.name))
             }
@@ -333,6 +338,12 @@ public enum WiringValidator {
                 throw LabFailure("\(cfg.bus.shortLabel) 的\(cfg.channel.shortLabel)已挂载 INMP441 麦克风（\(existing)），立体声双麦请将第二颗 L/R 设为另一声道。")
             }
             inmp441Slots[slotKey] = m.name
+        }
+        for m in result where m.enabled && m.kind == .wm8978 {
+            let cfg = m.wm8978 ?? WM8978Configuration()
+            guard i2sBuses[cfg.bus] != nil else {
+                throw LabFailure("\(m.name) 需先在 \(cfg.bus.shortLabel) 接入已启用的 I²S 音频控制器。")
+            }
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

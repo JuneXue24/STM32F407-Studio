@@ -76,6 +76,7 @@ struct TemplateBrowser:View {
         case .modbusTCP:return "Modbus TCP 工业联调 · 标准 MBAP (端口 502)、FC01–06/0F/10、32 路线圈与寄存器及故障注入"
         case .i2sController:return "STM32F407 I²S2/I²S3 音频控制器 · Philips/MSB/LSB/PCM、8–96 kHz、16–32 位与 DMA 循环双缓冲"
         case .inmp441:return "全向 MEMS I²S 数字麦克风 · 24 位输出、-26 dBFS @ 94 dB SPL、L/R 立体声双麦与 7 种声源激励"
+        case .wm8978:return "WM8978 音频编解码器 · I²C2 (0x1A) 58 组 9 位寄存器 + I²S 全双工录放、耳机/扬声器功放、5 段 EQ 与 3D 环绕"
         }
     }
     var body:some View{

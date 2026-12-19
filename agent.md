@@ -568,3 +568,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `INMP441Configuration.swift`（`INMP441Channel`、`INMP441SignalSource`、`INMP441AcousticModel`、`INMP441Configuration`、`INMP441Attachment`、`INMP441Snapshot`），接入 `ModuleKind.inmp441`、`ModuleSpec.inmp441`、`BoardOptions.inmp441Mics` 与 `BoardPeripherals.mountINMP441Mics()`；零额外 GPIO 占用，`WiringValidator` 要求所挂 `I²S2`/`I²S3` 总线已存在启用的 `I²S 音频控制器` 且同总线 `(bus, channel)` 唯一，支持左右声道双麦立体声阵列。
 - **界面、模板与回归**：新增 `INMP441Card.swift`（声源/声压级/主频/增益调节、静音与本底噪声开关、帧采样推进、拍手脉冲注入、RMS/峰值 dBFS 与过载指示及事件日志）、`Modules/inmp441-digital-mic.json`（I²S3 Master RX + INMP441 左声道组合模板）、`INMP441Tests.swift`、`stm32-lab-check --inmp441`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **164/164 项通过** 及 `Modules/inmp441-digital-mic.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--inmp441` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.19.2 Build 92 · WM8978 音频编解码器（I²C 控制 + I²S 全双工录放、功放、EQ 与 3D 音效）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第六阶段「音频与信号采集」开发：
+
+- **Renode 外设模型**：新增 `XYDWM8978.cs`（`Lab.XYDWM8978 : II2CPeripheral`），由 `Renode.swift` 拷贝并在存在启用的 WM8978 编解码器时由 `Session.swift` 按需 `include`（同时确保 `XYDI2S.cs` 加载）。挂载于 `i2c2`（固定 7 位地址 `0x1A` / 写地址 `0x34`），通过 `AttachI2S` 绑定同总线 `XYDI2SController`；完整实现 58 个 9 位控制寄存器（`R0–R57`，标准 2 字节 I²C 写入）、`ProcessPlayback`（从 I²S 拉取 TX 样本经 5 段 EQ、3D 环绕、DAC/耳机/扬声器功放音量处理并计量 RMS/峰值 dBFS）、`CaptureAdc`（MIC PGA 增益 + 可选 DAC→ADC 环回并调用 `FeedExternalRxSamples` 推入 I²S RX 缓冲）、静音、64 条环形事件日志及 `WM8978_` 24 字段快照。
+- **核心模型与接线校验**：新增 `WM8978Configuration.swift`（`WM8978CodecModel`、`WM8978Configuration`、`WM8978Attachment`、`WM8978Snapshot`），接入 `ModuleKind.wm8978`、`ModuleSpec.wm8978`、`BoardOptions.wm8978Codecs` 与 `BoardPeripherals.mountWM8978Codecs()`；`PinRegistry` 为 `PB10/SCL`、`PB11/SDA` 分配 `.busSignal` 角色，支持与 TMP102/INA219/ADXL345/MPU6050 共享 `I²C2` 总线，`WiringValidator` 校验地址 `0x1A` 唯一性与所挂 `I²S2`/`I²S3` 控制器依赖且单总线唯一。
+- **界面、模板与回归**：新增 `WM8978Card.swift`（耳机/扬声器/MIC 增益滑块、DAC/ADC/环回/静音开关、5 段 EQ 与 3D 音效调节、放音/录音推进、I²C 9 位寄存器直写/直读与事件日志）、`Modules/wm8978-audio-codec.json`、`WM8978Tests.swift`、`stm32-lab-check --wm8978`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **169/169 项通过** 及 `Modules/wm8978-audio-codec.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--wm8978` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

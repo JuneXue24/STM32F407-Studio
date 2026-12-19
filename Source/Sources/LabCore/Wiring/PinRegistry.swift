@@ -59,7 +59,7 @@ extension ModuleSpec {
         case .ina180:
             let cfg = ina180 ?? INA180Configuration()
             names = [cfg.outputPin]; signals = ["OUT"]
-        case .ina219:
+        case .ina219, .wm8978:
             names = ["PB10", "PB11"]; signals = ["SCL", "SDA"]
         case .adxl345:
             let cfg = adxl345 ?? ADXL345Configuration()
@@ -96,7 +96,7 @@ extension ModuleSpec {
             switch kind {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
-            case .i2c, .spi, .canTransceiver, .ina219, .i2sController: role = .busSignal
+            case .i2c, .spi, .canTransceiver, .ina219, .i2sController, .wm8978: role = .busSignal
             case .w5500:
                 if signal == "SCK" || signal == "MISO" || signal == "MOSI" { role = .busSignal }
                 else if signal == "INTn" { role = .externalInputDriver }

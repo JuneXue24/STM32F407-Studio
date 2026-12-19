@@ -23,7 +23,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDMQTT", "cs") != nil
               && Board.asset("XYDModbusTCP", "cs") != nil
               && Board.asset("XYDI2S", "cs") != nil
-              && Board.asset("XYDINMP441", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDINMP441", "cs") != nil
+              && Board.asset("XYDWM8978", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -843,6 +844,44 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([i2sMod1, micModL, micModLDup])) == nil
               && micRT.inmp441 == micModR.inmp441,
               "INMP441 依赖父级 I²S 控制器、立体声 L/R 双麦共存、同声道冲突拦截及 JSON 往返持久化")
+
+    let wmCfg = try WM8978Configuration().checked()
+    var wmBadAddr = WM8978Configuration(); wmBadAddr.i2cAddress = 0x1B
+    var wmBadVol = WM8978Configuration(); wmBadVol.headphoneVolume = 64
+    var wmBadEq = WM8978Configuration(); wmBadEq.eqBandDb = [0, 0, 15, 0, 0]
+    try check(wmCfg.i2cAddress == 0x1A && wmCfg.bus == .i2s3 && wmCfg.eqBandDb.count == 5
+              && (try? wmBadAddr.checked()) == nil
+              && (try? wmBadVol.checked()) == nil
+              && (try? wmBadEq.checked()) == nil,
+              "WM8978 固定 I²C2 地址 (0x1A)、耳机/扬声器音量与 5 段 EQ 边界校验")
+    let wmEnc = WM8978RegisterCodec.encodeI2CWrite(register: 52, value: 0x139)
+    let wmDec = WM8978RegisterCodec.decodeI2CWrite(wmEnc)
+    let wmR4 = WM8978RegisterCodec.encodeR4(format: .philips, wordLength: .bits24)
+    try check(wmEnc == Data([0x69, 0x39]) && wmDec?.register == 52 && wmDec?.value == 0x139
+              && WM8978RegisterCodec.outputVolumeDb(step: 57) == 0
+              && abs(WM8978RegisterCodec.micGainDb(step: 16) - 0.0) < 0.001
+              && WM8978RegisterCodec.eqDbFromRegField(WM8978RegisterCodec.eqRegField(db: -6)) == -6
+              && wmR4 == 0x050,
+              "WM8978 2 字节 I²C 9 位寄存器编解码、音量/MIC 增益 dB 映射、EQ 字段与 R4 格式编码")
+    let wmRaw = "WM8978-Codec,3,26,1,48000,1,1,1,1,50,45,35,mic,0,0,8,6/3/0/-3/6,4,256,128,20000,20000,12000,12000|R4=010;R52=132;R54=12D|1,I2C_WR,R52=0x132;2,DAC_PLAY,256f_PK=20000/20000"
+    let wmSnap = try WM8978Snapshot.parse(wmRaw)
+    let wmPlayEvents = WM8978RegisterCodec.filterEvents(wmSnap.events, eventType: "DAC_PLAY")
+    try check(wmSnap.codecName == "WM8978-Codec" && wmSnap.linkedToI2S && wmSnap.headphoneVolume == 50
+              && wmSnap.eqBandDb == [6, 3, 0, -3, 6] && wmSnap.threeDDepth == 8
+              && wmSnap.keyRegisters[52] == 0x132 && wmPlayEvents.count == 1
+              && (try? WM8978Snapshot.parse("BAD")) == nil,
+              "WM8978 24 字段编解码快照、关键寄存器表与 DAC/ADC 事件日志解析")
+    let wmMod1 = ModuleSpec.template(.wm8978)
+    var wmMod2 = ModuleSpec.template(.wm8978); wmMod2.name = "WM8978 副本"
+    let wmRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(wmMod1))
+    try check((try? WiringValidator.validate([wmMod1])) == nil
+              && (try? WiringValidator.validate([i2sMod1, wmMod1, tmp1]))?.count == 3
+              && (try? WiringValidator.validate([i2sMod1, wmMod1, wmMod2])) == nil
+              && wmRT.wm8978 == wmMod1.wm8978,
+              "WM8978 依赖 I²S 控制器、与 TMP102 共享 I²C2 总线、0x1A 地址冲突拦截及 JSON 往返持久化")
+    var i2cConflict = ModuleSpec.template(.i2c); i2cConflict.address = 0x1A
+    try check((try? WiringValidator.validate([i2sMod1, wmMod1, i2cConflict])) == nil,
+              "WM8978 拦截与通用 I²C2 从机在同一地址 0x1A 的总线冲突")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

@@ -49,6 +49,7 @@ public struct BoardOptions: Sendable {
     public var modbusTCPServers: [ModbusTCPAttachment] = []
     public var i2sControllers: [I2SAttachment] = []
     public var inmp441Mics: [INMP441Attachment] = []
+    public var wm8978Codecs: [WM8978Attachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -230,6 +231,7 @@ public extension LabSession {
         try mountModbusTCPServers()
         try mountI2SControllers()
         try mountINMP441Mics()
+        try mountWM8978Codecs()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -2105,6 +2107,109 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
         }
         try command("sysbus.\(mic.device) Reset")
+    }
+    internal func mountWM8978Codecs() throws {
+        guard !settings.wm8978Codecs.isEmpty else { return }
+        var definitions = [String]()
+        for codec in settings.wm8978Codecs {
+            let cfg = try codec.config.checked()
+            definitions.append("\(codec.device): Lab.XYDWM8978 @ i2c2 \(cfg.i2cAddress)")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("wm8978.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @wm8978.repl")
+        for codec in settings.wm8978Codecs {
+            let cfg = try codec.config.checked()
+            if let parentI2S = settings.i2sControllers.first(where: { $0.config.bus == cfg.bus }) {
+                try command("sysbus.i2c2.\(codec.device) AttachI2S sysbus.\(parentI2S.device)")
+            }
+            let eq = cfg.eqBandDb
+            try command("sysbus.i2c2.\(codec.device) ConfigureDefaults \"\(cfg.codecName)\" \(cfg.bus.rawValue) \"\(cfg.audioFormat.rawValue)\" \(cfg.wordLength.rawValue) \(cfg.dacEnabled ? "true" : "false") \(cfg.adcEnabled ? "true" : "false") \(cfg.headphoneEnabled ? "true" : "false") \(cfg.speakerEnabled ? "true" : "false") \(cfg.headphoneVolume) \(cfg.speakerVolume) \(cfg.micGain) \"\(cfg.inputSource.rawValue)\" \(cfg.loopbackEnabled ? "true" : "false") \(cfg.muted ? "true" : "false") \(cfg.threeDDepth) \(eq[0]) \(eq[1]) \(eq[2]) \(eq[3]) \(eq[4])")
+        }
+    }
+    func wm8978Snapshot(_ id: UUID) throws -> WM8978Snapshot {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(codec.device) Snapshot", "WM8978_")
+        return try WM8978Snapshot.parse(raw)
+    }
+    func wm8978WriteRegister(_ id: UUID, register: Int, value: UInt16) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard (0..<58).contains(register) else {
+            throw LabFailure("WM8978 寄存器地址须在 R0–R57 之间。")
+        }
+        let res = try tagged("sysbus.i2c2.\(codec.device) WriteRegister \(register) \(value & 0x1FF)", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("写入 WM8978 寄存器 R\(register) 失败（\(res)）。") }
+    }
+    func wm8978ReadRegister(_ id: UUID, register: Int) throws -> UInt16 {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard (0..<58).contains(register) else {
+            throw LabFailure("WM8978 寄存器地址须在 R0–R57 之间。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(codec.device) ReadRegister \(register)", "WM8978REG_")
+        guard let val = UInt16(raw, radix: 16) else {
+            throw LabFailure("读取 WM8978 寄存器 R\(register) 格式无效（\(raw)）。")
+        }
+        return val & 0x1FF
+    }
+    func wm8978SetVolumes(_ id: UUID, headphoneVolume: Int, speakerVolume: Int, micGain: Int, muted: Bool) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard (0...63).contains(headphoneVolume), (0...63).contains(speakerVolume), (0...63).contains(micGain) else {
+            throw LabFailure("WM8978 音量与增益步进须在 0–63 之间。")
+        }
+        let res = try tagged("sysbus.i2c2.\(codec.device) SetVolumes \(headphoneVolume) \(speakerVolume) \(micGain) \(muted ? "true" : "false")", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("更新 WM8978 音量与静音状态失败（\(res)）。") }
+    }
+    func wm8978SetPaths(_ id: UUID, dacEnabled: Bool, adcEnabled: Bool, headphoneEnabled: Bool, speakerEnabled: Bool, inputSource: WM8978InputSource, loopback: Bool) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        let res = try tagged("sysbus.i2c2.\(codec.device) SetPaths \(dacEnabled ? "true" : "false") \(adcEnabled ? "true" : "false") \(headphoneEnabled ? "true" : "false") \(speakerEnabled ? "true" : "false") \"\(inputSource.rawValue)\" \(loopback ? "true" : "false")", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("更新 WM8978 音频通路失败（\(res)）。") }
+    }
+    func wm8978SetEffects(_ id: UUID, eqBandDb: [Int], threeDDepth: Int) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard eqBandDb.count == 5, eqBandDb.allSatisfy({ (-12...12).contains($0) }), (0...15).contains(threeDDepth) else {
+            throw LabFailure("WM8978 5 段 EQ (-12..12 dB) 或 3D 深度 (0..15) 超出范围。")
+        }
+        let res = try tagged("sysbus.i2c2.\(codec.device) SetEffects \(eqBandDb[0]) \(eqBandDb[1]) \(eqBandDb[2]) \(eqBandDb[3]) \(eqBandDb[4]) \(threeDDepth)", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("更新 WM8978 EQ/3D 音效失败（\(res)）。") }
+    }
+    func wm8978ProcessPlayback(_ id: UUID, frames: Int = 256, fallbackFreqHz: Int = 1000) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard (1...4096).contains(frames) else { throw LabFailure("播放帧数须在 1–4096 之间。") }
+        let res = try tagged("sysbus.i2c2.\(codec.device) ProcessPlayback \(frames) \(fallbackFreqHz)", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("WM8978 DAC 播放处理失败（\(res)）。") }
+    }
+    func wm8978CaptureAdc(_ id: UUID, frames: Int = 256, freqHz: Int = 1000) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        guard (1...4096).contains(frames) else { throw LabFailure("录音帧数须在 1–4096 之间。") }
+        let res = try tagged("sysbus.i2c2.\(codec.device) CaptureAdcFrames \(frames) \(freqHz)", "WM8978ACT_")
+        guard res == "OK" else { throw LabFailure("WM8978 ADC 录音采集失败（\(res)）。") }
+    }
+    func wm8978ClearLog(_ id: UUID) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        try command("sysbus.i2c2.\(codec.device) ClearLog")
+    }
+    func wm8978Reset(_ id: UUID) throws {
+        guard let codec = settings.wm8978Codecs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
+        }
+        try command("sysbus.i2c2.\(codec.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.19.2 · 开发中 · [发布说明](docs/releases/v0.19.2.md)
+
+- **Build 92**　新增 **WM8978（音频编解码、I²C 控制 + I²S 全双工录放、功放、5 段 EQ 与 3D 音效）**：挂载于板载 `I²C2`（`PB10/SCL`、`PB11/SDA`，固定 7 位地址 `0x1A` / 写地址 `0x34`，可与 TMP102/INA219/ADXL345/MPU6050 共享总线）与已启用的 `I²S2`/`I²S3` 音频控制器（单总线唯一）；Renode 端新增 `XYDWM8978.cs`（`Lab.XYDWM8978 : II2CPeripheral`），完整实现 58 个 9 位控制寄存器（`R0–R57`，标准 2 字节 I²C 写入 `(reg << 1) | ((val >> 8) & 1), val & 0xFF`）、DAC 放音（从 `XYDI2SController` 拉取 TX 样本经 5 段 EQ、3D 环绕与耳机/扬声器功放音量处理）与 ADC 录音（MIC PGA 增益 + 可选 DAC→ADC 数字环回，经 `FeedExternalRxSamples` 推送到 I²S RX 缓冲）、耳机/扬声器独立音量（`0–63` = `-57..+6 dB`）、静音、64 条环形事件日志及 `WM8978_` 24 字段状态快照；新增纯 Swift `WM8978CodecModel`、`WM8978Snapshot` 解析器、`WM8978Card` 交互卡片、`Modules/wm8978-audio-codec.json`、`WM8978Tests` 与 `stm32-lab-check --wm8978`。
+
 ## v0.19.1 · 开发中 · [发布说明](docs/releases/v0.19.1.md)
 
 - **Build 91**　新增 **INMP441（数字麦克风、音频输入）**：挂载于已启用的 `I²S2`/`I²S3` 音频控制器，零额外 GPIO 占用，支持 `L/R = GND`（左声道）与 `L/R = VDD`（右声道）双麦立体声同总线共存（按 `(bus, channel)` 唯一性校验）；Renode 端新增 `XYDINMP441.cs`（`Lab.XYDINMP441 : IPeripheral`），真实建模 `-26 dBFS @ 94 dB SPL` 灵敏度、`120 dB SPL` AOP 削波上限、`-87 dBFS` 本底噪声、24-bit MSB 左对齐 I²S 帧格式与一阶高通直流阻断滤波器，支持 7 种输入声源（正弦 / 双音 / 扫频 / 人声共振峰 / 白噪声 / 脉冲 / 静音）、声压级与数字增益实时调节、静音、瞬态拍手注入、64 条环形事件日志与 `INMP441_` 20 字段快照，并通过 `FeedExternalRxSamples` 实时向 `XYDI2SController` 推送音频流；新增纯 Swift `INMP441AcousticModel`、`INMP441Snapshot` 解析器、`INMP441Card` 交互卡片、`Modules/inmp441-digital-mic.json`、`INMP441Tests` 与 `stm32-lab-check --inmp441`。

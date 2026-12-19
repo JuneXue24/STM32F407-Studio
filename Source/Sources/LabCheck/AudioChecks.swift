@@ -83,3 +83,47 @@ func checkINMP441(install: RenodeInstallation, firmware: Firmware) throws {
     try check(snapOv.isOverloaded && snapOv.clippedSamples > 0,
               "声压级超过 120 dB SPL 声学过载点 (AOP) 触发削波保护与过载计数")
 }
+
+func checkWM8978(install: RenodeInstallation, firmware: Firmware) throws {
+    let i2sId = UUID()
+    let codecId = UUID()
+    var i2sCfg = I2SConfiguration()
+    i2sCfg.mode = .masterTx
+    var codecCfg = WM8978Configuration()
+    codecCfg.bus = .i2s3
+    codecCfg.headphoneVolume = 50
+    codecCfg.speakerVolume = 45
+    codecCfg.micGain = 40
+
+    var options = BoardOptions()
+    options.i2sControllers = [I2SAttachment(id: i2sId, name: "I²S3 音频控制器", config: i2sCfg)]
+    options.wm8978Codecs = [WM8978Attachment(id: codecId, name: "WM8978 音频编解码器", config: codecCfg)]
+
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.wm8978Snapshot(codecId)
+    try check(initSnap.linkedToI2S && initSnap.i2cAddress == 0x1A && initSnap.dacEnabled && initSnap.adcEnabled
+              && initSnap.headphoneVolume == 50 && initSnap.speakerVolume == 45,
+              "WM8978 挂载至 I²C2 (0x1A) 并自动绑定至 I²S3 音频控制器")
+
+    try lab.wm8978WriteRegister(codecId, register: 52, value: 0x13A)
+    let r52 = try lab.wm8978ReadRegister(codecId, register: 52)
+    try check(r52 == 0x13A, "WM8978 9 位控制寄存器 (R52) 读写一致")
+
+    try lab.wm8978SetEffects(codecId, eqBandDb: [6, 3, 0, -3, 6], threeDDepth: 10)
+    let fxSnap = try lab.wm8978Snapshot(codecId)
+    try check(fxSnap.eqBandDb == [6, 3, 0, -3, 6] && fxSnap.threeDDepth == 10,
+              "WM8978 5 段均衡器与 3D 环绕音效寄存器更新生效")
+
+    try lab.wm8978SetPaths(codecId, dacEnabled: true, adcEnabled: true, headphoneEnabled: true, speakerEnabled: true, inputSource: .dacLoopback, loopback: true)
+    try lab.i2sPushTone(i2sId, tone: .sine, freqHz: 1000, frames: 256, amplitudePermille: 800)
+    try lab.wm8978ProcessPlayback(codecId, frames: 256, fallbackFreqHz: 1000)
+    let playSnap = try lab.wm8978Snapshot(codecId)
+    let i2sSnap = try lab.i2sSnapshot(i2sId)
+    try check(playSnap.playedFrames == 256 && playSnap.recordedFrames == 256 && playSnap.dacPeakLeft > 1000 && i2sSnap.rxFrames == 256,
+              "WM8978 DAC 播放消耗 I²S TX 音频帧并在环回模式下回灌 I²S RX")
+
+    try lab.wm8978CaptureAdc(codecId, frames: 128, freqHz: 1500)
+    let recSnap = try lab.wm8978Snapshot(codecId)
+    try check(recSnap.recordedFrames == 384 && recSnap.adcPeakLeft > 1000,
+              "WM8978 ADC 麦克风通道录音采集 128 帧并更新峰值计量")
+}

@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "A9780001-0001-4000-8000-000000000001",
+      "name": "I²S3 音频控制器",
+      "kind": "i2sController",
+      "enabled": true,
+      "pin": "PA15",
+      "i2sController": {
+        "controllerName": "I2S3-WM8978",
+        "bus": 3,
+        "mode": "master_tx",
+        "standard": "philips",
+        "dataFormat": 16,
+        "sampleRate": 48000,
+        "mckEnabled": true,
+        "wsPin": "PA15",
+        "ckPin": "PC10",
+        "sdPin": "PC12",
+        "mckPin": "PC9",
+        "dmaEnabled": true,
+        "dmaMode": "circular",
+        "dmaBufferAddress": 536887296,
+        "dmaBufferFrames": 256,
+        "autoStart": true
+      }
+    },
+    {
+      "id": "A9780001-0001-4000-8000-000000000002",
+      "name": "WM8978 音频编解码器",
+      "kind": "wm8978",
+      "enabled": true,
+      "address": 26,
+      "wm8978": {
+        "codecName": "WM8978-Codec",
+        "bus": 3,
+        "i2cAddress": 26,
+        "audioFormat": "philips",
+        "wordLength": 16,
+        "dacEnabled": true,
+        "adcEnabled": true,
+        "headphoneEnabled": true,
+        "speakerEnabled": true,
+        "headphoneVolume": 48,
+        "speakerVolume": 42,
+        "micGain": 35,
+        "inputSource": "mic",
+        "eqBandDb": [0, 0, 0, 0, 0],
+        "threeDDepth": 4,
+        "loopbackEnabled": false,
+        "muted": false
+      }
+    }
+  ]
+}
