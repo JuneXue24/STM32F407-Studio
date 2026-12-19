@@ -46,6 +46,13 @@ public enum WiringValidator {
                 let checked = try (m.tmp102 ?? TMP102Configuration()).checked()
                 m.tmp102 = checked
                 m.address = checked.address
+            } else if m.kind == .ina180 {
+                let checked = try (m.ina180 ?? INA180Configuration()).checked()
+                if m.enabled, analogExclusions.contains(checked.outputPin) {
+                    throw LabFailure("\(checked.outputPin) 已连接板载存储或显示电路。")
+                }
+                m.ina180 = checked
+                m.pin = checked.outputPin
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description

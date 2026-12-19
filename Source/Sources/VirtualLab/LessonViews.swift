@@ -27,7 +27,7 @@ struct TemplateBrowser:View {
     @StudioState private var category=0
     static func group(_ kind: ModuleKind) -> Int {
         switch kind {
-        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102: return 1
+        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
         case .rgb, .servo: return 3
         default: return 4
@@ -55,6 +55,7 @@ struct TemplateBrowser:View {
         case .usbCAN:return "上位机报文收发 · 验收过滤器 · 总线监控"
         case .virtualCANNode:return "多节点通信 · ID 仲裁竞争 · 错误帧与 Bus-Off 诊断"
         case .tmp102:return "I²C2 数字温度传感器 · 12/13 位采集与 ALERT 阈值告警"
+        case .ina180:return "电流检测放大器 · 20/50/100/200 V/V 增益与 ADC1 联动"
         }
     }
     var body:some View{

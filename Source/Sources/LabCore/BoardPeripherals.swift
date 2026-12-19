@@ -26,6 +26,7 @@ public struct BoardOptions: Sendable {
     public var usbCANAdapters: [USBCANAttachment] = []
     public var virtualCANNodes: [VirtualCANNodeAttachment] = []
     public var tmp102Sensors: [TMP102Attachment] = []
+    public var ina180Sensors: [INA180Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -480,7 +481,7 @@ public extension LabSession {
         try command("sysbus.\(node.device) Reset")
     }
     internal func mountSensors() throws {
-        guard !settings.tmp102Sensors.isEmpty else { return }
+        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty else { return }
         var definitions = [String]()
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
@@ -495,6 +496,24 @@ public extension LabSession {
             if let alertPin = Pin(cfg.alertPin) {
                 definitions.append("    Alert -> gpioPort\(alertPin.port)@\(alertPin.number)")
             }
+        }
+        for sensor in settings.ina180Sensors {
+            let cfg = try sensor.config.checked()
+            guard let pin = Pin(cfg.outputPin), let channel = LessonConfiguration.adc1Channel(for: pin) else {
+                throw LabFailure("INA180 的 OUT 引脚无法映射到 ADC1。")
+            }
+            let tracePin = Int((pin.gpioBase - 0x40020000) / 0x400) * 16 + pin.number
+            definitions += [
+                "\(sensor.device): Lab.XYDINA180 @ sysbus",
+                "    adc: adc1",
+                "    trace: trace",
+                "    channel: \(channel)",
+                "    tracePin: \(tracePin)",
+                "    gain: \(cfg.gain.rawValue)",
+                "    shuntMilliOhm: \(cfg.shuntMilliOhm)",
+                "    currentMA: \(cfg.currentMA)",
+                "    vrefMV: \(cfg.vrefMV)"
+            ]
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @sensors.repl")
@@ -529,6 +548,43 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 TMP102 温度传感器。")
         }
         try command("sysbus.i2c2.\(sensor.device) Reset")
+    }
+    func ina180Snapshot(_ id: UUID) throws -> INA180Snapshot {
+        guard let sensor = settings.ina180Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
+        }
+        let raw = try tagged("sysbus.\(sensor.device) Snapshot", "INA180_")
+        return try INA180Snapshot.parse(raw)
+    }
+    func ina180SetCurrent(_ id: UUID, currentMA: Int) throws {
+        guard let sensor = settings.ina180Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
+        }
+        guard (0...50_000).contains(currentMA) else {
+            throw LabFailure("负载电流须在 0–50,000 mA 之间。")
+        }
+        try command("sysbus.\(sensor.device) SetCurrentMA \(currentMA)")
+    }
+    func ina180SetGain(_ id: UUID, gain: INA180Gain) throws {
+        guard let sensor = settings.ina180Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
+        }
+        try command("sysbus.\(sensor.device) SetGain \(gain.rawValue)")
+    }
+    func ina180SetShunt(_ id: UUID, milliOhm: Int) throws {
+        guard let sensor = settings.ina180Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
+        }
+        guard (1...10_000).contains(milliOhm) else {
+            throw LabFailure("采样电阻须在 1–10,000 mΩ 之间。")
+        }
+        try command("sysbus.\(sensor.device) SetShuntMilliOhm \(milliOhm)")
+    }
+    func ina180Reset(_ id: UUID) throws {
+        guard let sensor = settings.ina180Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
+        }
+        try command("sysbus.\(sensor.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

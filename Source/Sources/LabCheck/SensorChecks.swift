@@ -59,3 +59,46 @@ func checkTMP102(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.temperatureDeciC == 250 && !resetSnap.alertActive && resetSnap.alertTransitions == 0,
               "TMP102 复位后恢复初始温度、默认阈值与计数器清零")
 }
+
+/// INA180 电流检测放大器端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 ADC1 (PA4 / ADC1_IN4) 的 XYDINA180：线性电流放大、增益切换、饱和钳位与复位联动。
+func checkINA180(install: RenodeInstallation, firmware: Firmware) throws {
+    let sensorId = UUID()
+    let config = INA180Configuration(outputPin: "PA4", gain: .a1, shuntMilliOhm: 100, currentMA: 500, vrefMV: 3300)
+    var options = BoardOptions()
+    options.ina180Sensors = [INA180Attachment(id: sensorId, config: config)]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.advance(milliseconds: 10)
+
+    let initial = try session.ina180Snapshot(sensorId)
+    try check(initial.currentMA == 500 && initial.outputMV == 1000 && initial.adcRaw == 1241 && !initial.saturated,
+              "INA180A1 (20 V/V, 100 mΩ) 在 500 mA 时输出 1000 mV，ADC1 原始值 1241")
+
+    // 切换至 INA180A2 (50 V/V)：500 mA * 100 mΩ * 50 = 2500 mV
+    try session.ina180SetGain(sensorId, gain: .a2)
+    try session.advance(milliseconds: 2)
+    let gainSnap = try session.ina180Snapshot(sensorId)
+    try check(gainSnap.gain == .a2 && gainSnap.outputMV == 2500 && gainSnap.adcRaw == 3102 && !gainSnap.saturated,
+              "在线切换至 INA180A2 (50 V/V) 后输出 2500 mV，ADC1 同步更新至 3102")
+
+    // 增大电流至 1000 mA：1000 mA * 100 mΩ * 50 = 5000 mV -> 饱和钳位至 3300 mV / 4095
+    try session.ina180SetCurrent(sensorId, currentMA: 1000)
+    try session.advance(milliseconds: 2)
+    let satSnap = try session.ina180Snapshot(sensorId)
+    try check(satSnap.saturated && satSnap.outputMV == 3300 && satSnap.adcRaw == 4095,
+              "超量程电流 1000 mA 触发输出饱和，钳位至 3300 mV (ADC1 = 4095)")
+
+    // 更换小阻值采样电阻 20 mΩ：1000 mA * 20 mΩ * 50 = 1000 mV -> 退出饱和
+    try session.ina180SetShunt(sensorId, milliOhm: 20)
+    try session.advance(milliseconds: 2)
+    let shuntSnap = try session.ina180Snapshot(sensorId)
+    try check(!shuntSnap.saturated && shuntSnap.outputMV == 1000 && shuntSnap.adcRaw == 1241,
+              "更换为 20 mΩ 采样电阻后退出饱和，输出回落至 1000 mV")
+
+    try session.ina180Reset(sensorId)
+    try session.advance(milliseconds: 2)
+    let resetSnap = try session.ina180Snapshot(sensorId)
+    try check(resetSnap.currentMA == 500 && resetSnap.gain == .a1 && resetSnap.shuntMilliOhm == 100 && resetSnap.updates == 0,
+              "INA180 复位后恢复初始电流、增益与采样电阻配置")
+}

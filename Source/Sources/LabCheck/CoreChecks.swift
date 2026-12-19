@@ -111,6 +111,25 @@ func checkCore(fixture: URL) throws {
     try check(tmpSnap.temperatureText == "42.5 °C" && tmpSnap.alertActive && !tmpSnap.alertPinHigh && tmpSnap.alertTransitions == 2,
               "TMP102 温度、阈值与 ALERT 告警状态快照解析")
 
+    let inaOut = INA180Model.outputMV(currentMA: 500, shuntMilliOhm: 100, gain: .a1, vrefMV: 3300)
+    let inaRaw = INA180Model.adcRaw12Bit(outputMV: inaOut, vrefMV: 3300)
+    let inaSat = INA180Model.isSaturated(currentMA: 2000, shuntMilliOhm: 100, gain: .a1, vrefMV: 3300)
+    let inaMax = INA180Model.maxLinearCurrentMA(shuntMilliOhm: 100, gain: .a1, vrefMV: 3300)
+    try check(inaOut == 1000 && inaRaw == 1241 && inaSat && inaMax == 1650,
+              "INA180 电流采样压降、四档增益放大、饱和判据与 12 位 ADC 换算")
+    try check((try? INA180Configuration(outputPin: "PE1").checked()) == nil,
+              "拒绝将 INA180 输出连接至非 ADC1 支持引脚")
+    var inaMod = ModuleSpec.template(.ina180)
+    inaMod.ina180?.outputPin = "PA5"
+    try check((try? WiringValidator.validate([inaMod])) == nil,
+              "拒绝将 INA180 输出连接至板载存储/显示占用的模拟引脚 (PA5)")
+    inaMod.ina180?.outputPin = "PA4"
+    try check((try? WiringValidator.validate([inaMod]))?.count == 1,
+              "允许 INA180 挂载至空闲 ADC1 通道引脚 (PA4 / ADC1_IN4)")
+    let inaSnap = try INA180Snapshot.parse("1200 50 100 3300 120000 3300 4095 1 4")
+    try check(inaSnap.currentText == "1.200 A" && inaSnap.gain == .a2 && inaSnap.saturated && inaSnap.adcRaw == 4095,
+              "INA180 电流、增益、饱和与 ADC 原始值快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

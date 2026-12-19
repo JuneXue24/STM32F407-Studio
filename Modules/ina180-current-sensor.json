@@ -1,0 +1,20 @@
+{
+  "modules": [
+    {
+      "enabled": true,
+      "id": "A7E4C210-1401-4F07-9A10-000000000180",
+      "ina180": {
+        "currentMA": 500,
+        "gain": 20,
+        "outputPin": "PA4",
+        "shuntMilliOhm": 100,
+        "vrefMV": 3300
+      },
+      "kind": "ina180",
+      "name": "INA180 电流检测放大器",
+      "notes": "OUT 接 PA4 (ADC1_IN4) · INA180A1 (20 V/V) · 100 mΩ 采样电阻 · 线性满量程 1.65 A",
+      "pin": "PA4"
+    }
+  ],
+  "version": 1
+}

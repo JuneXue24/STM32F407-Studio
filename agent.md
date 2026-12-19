@@ -362,3 +362,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `TMP102Configuration.swift`（`TMP102Codec`、`TMP102Configuration`、`TMP102Attachment`、`TMP102Snapshot`）、`ModuleKind.tmp102` 与 `ModuleSpec.tmp102`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 升级支持多颗不同 7 位地址的 I²C2 设备共享 `PB10`/`PB11` 总线，同时拒绝同地址冲突及 `ALERT` 引脚占用冲突。
 - **界面、模板与回归**：新增 `TMP102Card.swift`（实时温度滑块、快捷预设、在线阈值调整、告警徽章与 I²C 诊断计数）、`Modules/tmp102-sensor.json`、`TMP102Tests.swift` 与 `stm32-lab-check --tmp102`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 48 项通过（含 5 项新增 TMP102 12/13 位正负温度编解码、多传感器 I²C2 共存与地址/ALERT 冲突校验及状态快照解析）与 `Modules/tmp102-sensor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--tmp102` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.14.1 Build 69 · INA180 电流检测放大器（电流采集、增益、ADC 联动）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第二阶段「工业传感器」开发：
+
+- **Renode 外设模型**：在 `XYDSensors.cs` 中新增 `XYDINA180 : IPeripheral`，支持 `INA180A1/A2/A3/A4`（`20/50/100/200 V/V`）、采样电阻 `1–10,000 mΩ` 与负载电流 `0–50,000 mA`。每次参数变化或复位均实时计算采样压降、输出电压、满量程饱和钳位与 12 位 ADC 编码，直接调用 `adc.FeedSample` 驱动 STM32F407 `ADC1` 并调用 `trace.Analog` 同步虚拟示波器，只读快照不触碰 `ADC_DR`。
+- **核心模型与接线校验**：新增 `INA180Configuration.swift`（`INA180Gain`、`INA180Model`、`INA180Configuration`、`INA180Attachment`、`INA180Snapshot`）、`ModuleKind.ina180` 与 `ModuleSpec.ina180`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 分配 `.analogInput` 角色，`WiringValidator` 校验 `ADC1` 通道合法性及 `analogExclusions` 冲突拦截。
+- **界面、模板与回归**：新增 `INA180Card.swift`（实时电流滑块、快捷电流按钮、在线增益/采样电阻切换、饱和徽章、压降/输出/ADC/功耗实时显示）、`Modules/ina180-current-sensor.json`、`INA180Tests.swift` 与 `stm32-lab-check --ina180`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 53 项通过（含 5 项新增 INA180 物理放大/饱和/ADC12 换算、非 ADC1 及板载占用引脚拦截与状态快照解析）与 `Modules/ina180-current-sensor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--ina180` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

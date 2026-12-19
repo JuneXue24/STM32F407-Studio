@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Analog;
 using Antmicro.Renode.Peripherals.I2C;
 
 namespace Antmicro.Renode.Peripherals.Lab
@@ -204,6 +205,110 @@ namespace Antmicro.Renode.Peripherals.Lab
                 alertActive = false;
                 readCount = writeCount = alertTransitions = 0;
                 EvaluateAlertLocked();
+            }
+        }
+    }
+
+    // Texas Instruments INA180 High- or Low-Side Current-Sense Amplifier (A1=20, A2=50, A3=100, A4=200 V/V).
+    // Computes V_out = clamp(I_load * R_shunt * Gain, 0, V_ref) and directly feeds STM32 ADC1 + XYDTrace scope.
+    public sealed class XYDINA180 : IPeripheral
+    {
+        public XYDINA180(STM32_ADC adc, XYDTrace trace, int channel, int tracePin,
+            int gain = 20, int shuntMilliOhm = 100, int currentMA = 500, int vrefMV = 3300)
+        {
+            this.adc = adc;
+            this.trace = trace;
+            this.channel = (uint)channel;
+            this.tracePin = tracePin;
+            this.initialGain = NormalizeGain(gain);
+            this.initialShuntMilliOhm = ClampShunt(shuntMilliOhm);
+            this.initialCurrentMA = ClampCurrent(currentMA);
+            this.vrefMV = Math.Max(1800, Math.Min(3300, vrefMV));
+            Reset();
+        }
+
+        private readonly STM32_ADC adc;
+        private readonly XYDTrace trace;
+        private readonly uint channel;
+        private readonly int tracePin;
+        private readonly int initialGain;
+        private readonly int initialShuntMilliOhm;
+        private readonly int initialCurrentMA;
+        private readonly int vrefMV;
+        private readonly object gate = new object();
+
+        private int gain;
+        private int shuntMilliOhm;
+        private int currentMA;
+        private long shuntUV;
+        private int outputMV;
+        private uint adcRaw;
+        private bool saturated;
+        private long updates;
+
+        private static int NormalizeGain(int g) => (g == 20 || g == 50 || g == 100 || g == 200) ? g : 20;
+        private static int ClampShunt(int mOhm) => Math.Max(1, Math.Min(10000, mOhm));
+        private static int ClampCurrent(int mA) => Math.Max(0, Math.Min(50000, mA));
+
+        private void ApplyLocked()
+        {
+            shuntUV = (long)currentMA * shuntMilliOhm;
+            double idealMV = shuntUV * (double)gain / 1000.0;
+            saturated = idealMV >= vrefMV;
+            outputMV = (int)Math.Round(Math.Max(0.0, Math.Min(vrefMV, idealMV)), MidpointRounding.AwayFromZero);
+            adcRaw = (uint)Math.Max(0, Math.Min(4095, (int)Math.Round(outputMV * 4095.0 / vrefMV, MidpointRounding.AwayFromZero)));
+            adc.FeedSample(adcRaw, channel, -1);
+            trace.Analog(tracePin, outputMV);
+        }
+
+        public void SetCurrentMA(int mA)
+        {
+            lock(gate)
+            {
+                currentMA = ClampCurrent(mA);
+                updates++;
+                ApplyLocked();
+            }
+        }
+
+        public void SetGain(int newGain)
+        {
+            lock(gate)
+            {
+                gain = NormalizeGain(newGain);
+                updates++;
+                ApplyLocked();
+            }
+        }
+
+        public void SetShuntMilliOhm(int mOhm)
+        {
+            lock(gate)
+            {
+                shuntMilliOhm = ClampShunt(mOhm);
+                updates++;
+                ApplyLocked();
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                return FormattableString.Invariant(
+                    $"INA180_{currentMA} {gain} {shuntMilliOhm} {vrefMV} {shuntUV} {outputMV} {adcRaw} {(saturated ? 1 : 0)} {updates}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                gain = initialGain;
+                shuntMilliOhm = initialShuntMilliOhm;
+                currentMA = initialCurrentMA;
+                updates = 0;
+                ApplyLocked();
             }
         }
     }

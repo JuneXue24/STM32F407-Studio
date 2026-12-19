@@ -28,6 +28,7 @@ extension LabModel {
         v.usbCANAdapters=modules.compactMap{m in guard m.enabled,m.kind == .usbCAN else{return nil};return USBCANAttachment(id:m.id,config:m.usbCAN ?? USBCANConfiguration())}
         v.virtualCANNodes=modules.compactMap{m in guard m.enabled,m.kind == .virtualCANNode else{return nil};return VirtualCANNodeAttachment(id:m.id,config:m.canNode ?? VirtualCANNodeConfiguration())}
         v.tmp102Sensors=modules.compactMap{m in guard m.enabled,m.kind == .tmp102 else{return nil};return TMP102Attachment(id:m.id,config:m.tmp102 ?? TMP102Configuration())}
+        v.ina180Sensors=modules.compactMap{m in guard m.enabled,m.kind == .ina180 else{return nil};return INA180Attachment(id:m.id,config:m.ina180 ?? INA180Configuration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {
