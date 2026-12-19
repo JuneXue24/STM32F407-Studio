@@ -120,6 +120,7 @@ final class LabModel: ObservableObject {
     @Published var recoveryError: String?
     @Published var boardNetwork = BoardNetwork()
     @Published var networkReport = ""
+    @Published var industrialReport = ""
     @Published var projectURL: URL?
     @Published var notes = ""
     @Published var selectedModule: UUID?

@@ -1872,7 +1872,7 @@ public extension LabSession {
         }
         let hex = request.map { String(format: "%02X", $0) }.joined()
         let raw = try tagged("sysbus.\(srv.device) ExecuteMBAPHex \"\(hex)\" \"\(clientEndpoint)\"", "MBTCP_RES_")
-        if raw == "DROP" || raw == "-" { return Data() }
+        if raw == "DROP" || raw == "DROPPED" || raw == "-" { return Data() }
         return try LineEnding.none.decodeHex(raw, maximum: 260)
     }
     func modbusTCPSetCoil(_ id: UUID, address: Int, value: Bool) throws {

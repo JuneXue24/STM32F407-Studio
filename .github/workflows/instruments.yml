@@ -66,6 +66,7 @@ jobs:
           "$helper" --self-test Source/Firmware/board-fixture.elf
           "$helper" "$renode" Source/Firmware/mini103.elf --mini103
           "$helper" "$renode" Source/Firmware/mini103.elf --multi-mcu Source/Firmware/link407.elf
+          "$helper" "$renode" Source/Firmware/board-fixture.elf --faults Modules/joint-motor-telemetry.json
           python3 Source/Scripts/check-industrial.py "$renode" --helper "$helper" --logs "$RUNNER_TEMP/industrial"
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/spl-tx.elf" Source/Tests/Fixtures/spl-tx.S
           "$helper" "$renode" "$RUNNER_TEMP/spl-tx.elf" --spl-dual

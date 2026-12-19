@@ -323,6 +323,7 @@ struct ProjectPane: View {
                     Button("另存为…") { model.saveProject(asCopy: true) }
                 }
                 BoardNetworkPane(model: model)
+                IndustrialPane(model: model)
                 Toggle("将主工作台固件副本嵌入工程", isOn: $model.embedFirmware)
                 Text("仅保存配置和备注。每个工程使用同目录下独立的 .media 文件夹，另存时从空白介质开始。").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $model.notes).frame(height: 120)
