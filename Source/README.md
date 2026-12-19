@@ -237,3 +237,25 @@ swift run -c release stm32-lab-check /Applications/Renode.app "$KEIL_AXF" --spl-
 [RTOSTaskWatch](Sources/LabCore/RTOSTaskWatch.swift) 单独解码、校验、导出，不向 StudioTrace 或样本列表追加数据。仅当 PC 落在唯一、非空、范围有效的 vTaskSwitchContext 函数符号内时才标注。详见[操作步骤](../使用说明.md#rtos-watch)。
 
 在 Source 下运行 swift test -c release --filter RTOSTests。用 stm32-lab-check /Applications/Renode.app Firmware/PlainRTOS/plain.axf --plain-rtos 核对 PendSV 中断时间范围、重新开始、无调试类型与采样隔离。再用 Firmware/sync-demo.elf --sync-rtos 验证同 Tick 多次切换。
+
+## Linux headless 构建回归（Build 93 维护）
+
+在仓库根目录运行，无需 Swift 或 Xcode。Debian/Ubuntu 依赖为 `clang binutils
+python3-numpy python3-pil fonts-dejavu-core fonts-noto-cjk`；Python 至少 3.10。
+使用安装了上述 Python 包的解释器，例如 `/usr/bin/python3`。
+
+```sh
+python3 -m unittest discover -s Source/Tests/Headless -v
+python3 Source/Scripts/build-fixture.py /tmp/board-fixture.elf Source/Firmware/board-fixture.S
+python3 Source/Model/build.py /tmp/studio-board-model
+```
+
+`STUDIO_CLANG` 可指定 Clang 可执行文件（单一路径，不含命令参数）。macOS 默认仍使用
+`xcrun clang`。模型默认使用 Mac 原字体或 Linux DejaVu/Noto CJK；自定义字体可分别通过
+`STUDIO_FONT_REGULAR`、`STUDIO_FONT_BOLD`、`STUDIO_FONT_NARROW`、`STUDIO_FONT_CN`
+设置实际字体文件路径。字体影响烘焙标签的字形与 PNG，跨系统不承诺像素一致；不要用
+Linux 生成物覆盖正式 Mac 包的资源。几何与 LED/按键标记会对照已有默认板模型验证。
+
+这些测试实际编译 ARM ELF 并生成模型，检查容器、符号/行号、边界、三角形绕序、
+离线嵌入和重复生成。它们不执行 ARM 固件，不替代 `swift test -c release`、Renode、
+Xcode 原生窗口或实物板验收。详细证据见[夜间记录](../docs/development/nightly-20261220.md)。

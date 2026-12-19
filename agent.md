@@ -592,3 +592,7 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 任务分支 `codex/nightly-studio-20261220` 基于 `9e09cf0`。新增 Linux Clang 固件入口，
 修复优化 Python 跳过校验和静默丢失分配段问题；23 份汇编与调试 ELF 真实构建通过。
 本地命令、失败复现、CI 与未测边界见 [夜间开发记录](docs/development/nightly-20261220.md)。
+
+同轮第二切片补齐模型字体选择与完整 GLB/离线资源回归，默认板几何字节与原资源一致。
+完整本地 headless 套件通过 11 个测试方法；第一切片独立 Linux CI 已通过。
+原生 XCTest、GUI、Renode 与硬件仍按夜间记录列为未测。
