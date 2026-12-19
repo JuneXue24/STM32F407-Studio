@@ -39,6 +39,9 @@ public enum WiringValidator {
             } else if m.kind == .usbCAN {
                 let checked = try (m.usbCAN ?? USBCANConfiguration()).checked()
                 m.usbCAN = checked
+            } else if m.kind == .virtualCANNode {
+                let checked = try (m.canNode ?? VirtualCANNodeConfiguration()).checked()
+                m.canNode = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -99,6 +102,17 @@ public enum WiringValidator {
                 throw LabFailure("虚拟 CAN 总线「\(cfg.busName)」已接入 USB-CAN 分析仪（\(existing)），请勿重复接入。")
             }
             usbCANBuses[cfg.busName] = m.name
+        }
+        var canNodeNames = [String: [String: String]]()
+        for m in result where m.enabled && m.kind == .virtualCANNode {
+            let cfg = m.canNode ?? VirtualCANNodeConfiguration()
+            guard activeCANBuses.contains(cfg.busName) else {
+                throw LabFailure("\(m.name) 需先在虚拟总线「\(cfg.busName)」上接入已启用的 CAN 收发器（CAN1 或 CAN2）。")
+            }
+            if let existing = canNodeNames[cfg.busName]?[cfg.nodeName] {
+                throw LabFailure("虚拟 CAN 总线「\(cfg.busName)」上节点名称「\(cfg.nodeName)」冲突（\(existing) 与 \(m.name)）。")
+            }
+            canNodeNames[cfg.busName, default: [:]][cfg.nodeName] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

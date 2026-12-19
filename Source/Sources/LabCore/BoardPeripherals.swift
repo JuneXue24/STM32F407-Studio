@@ -24,6 +24,7 @@ public struct BoardOptions: Sendable {
     public var usbRS485Masters: [USBRS485Attachment] = []
     public var canTransceivers: [CANAttachment] = []
     public var usbCANAdapters: [USBCANAttachment] = []
+    public var virtualCANNodes: [VirtualCANNodeAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -308,7 +309,7 @@ public extension LabSession {
         try command("sysbus.\(mod.device) Reset")
     }
     internal func mountCAN() throws {
-        guard !settings.canTransceivers.isEmpty || !settings.usbCANAdapters.isEmpty else { return }
+        guard !settings.canTransceivers.isEmpty || !settings.usbCANAdapters.isEmpty || !settings.virtualCANNodes.isEmpty else { return }
         var definitions = [String]()
         var busDeclared = Set<String>()
         let sorted = settings.canTransceivers.sorted { $0.config.controller < $1.config.controller }
@@ -350,6 +351,27 @@ public extension LabSession {
                 "    bus: \(adapter.busDevice)",
                 "    bitrateKbps: \(cfg.bitrateKbps)",
                 "    listenOnly: \(cfg.listenOnly ? "true" : "false")"
+            ]
+        }
+        for node in settings.virtualCANNodes {
+            let cfg = try node.config.checked()
+            guard busDeclared.contains(node.busDevice) else {
+                throw LabFailure("虚拟 CAN 总线「\(cfg.busName)」未挂载 CAN 收发器，无法接入虚拟 CAN 节点。")
+            }
+            let txHex = cfg.payloadHex.replacingOccurrences(of: " ", with: "")
+            let rxHex = cfg.responseHex.replacingOccurrences(of: " ", with: "")
+            definitions += [
+                "\(node.device): Lab.XYDVirtualCANNode @ sysbus",
+                "    bus: \(node.busDevice)",
+                "    nodeName: \"\(cfg.nodeName)\"",
+                "    txId: \(cfg.txId)",
+                "    extended: \(cfg.extended ? "true" : "false")",
+                "    periodMS: \(cfg.periodMS)",
+                "    payloadHex: \"\(txHex.isEmpty ? "-" : txHex)\"",
+                "    autoRespond: \(cfg.autoRespond ? "true" : "false")",
+                "    respondToId: \(cfg.respondToId)",
+                "    responseId: \(cfg.responseId)",
+                "    responseHex: \"\(rxHex.isEmpty ? "-" : rxHex)\""
             ]
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("can.repl"), atomically: true, encoding: .utf8)
@@ -404,6 +426,56 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
         }
         try command("sysbus.\(adapter.device) Reset")
+    }
+    func virtualCANNodeSnapshot(_ id: UUID) throws -> VirtualCANNodeSnapshot {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        let raw = try tagged("sysbus.\(node.device) Snapshot", "CANNODE_")
+        return try VirtualCANNodeSnapshot.parse(raw)
+    }
+    func virtualCANNodeSend(_ id: UUID, identifier: UInt32, extended: Bool, remote: Bool = false, data: Data) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        guard data.count <= 8 else { throw LabFailure("经典 CAN 2.0 报文数据长度最多 8 字节。") }
+        let maskedId = extended ? (identifier & 0x1FFFFFFF) : (identifier & 0x7FF)
+        let hexText = data.isEmpty ? "-" : data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(node.device) SendNow \(maskedId) \(extended ? "true" : "false") \(remote ? "true" : "false") \"\(hexText)\"")
+    }
+    func virtualCANNodeContend(_ id: UUID, peerId: UInt32, peerData: Data) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        guard peerData.count <= 8 else { throw LabFailure("竞争对端报文数据长度最多 8 字节。") }
+        let hexText = peerData.isEmpty ? "-" : peerData.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(node.device) TriggerContention \(peerId & 0x1FFFFFFF) \"\(hexText)\"")
+    }
+    func virtualCANNodeInjectError(_ id: UUID, errorType: CANErrorType, repeatCount: Int = 1) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        guard errorType != .none else { throw LabFailure("请选择要注入的 CAN 总线错误类型。") }
+        guard (1...40).contains(repeatCount) else { throw LabFailure("单次错误注入次数须在 1–40 之间。") }
+        try command("sysbus.\(node.device) InjectError \"\(errorType.rawValue)\" \(repeatCount)")
+    }
+    func virtualCANNodeRecoverBusOff(_ id: UUID) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        try command("sysbus.\(node.device) RecoverBusOff")
+    }
+    func virtualCANNodeSetOnline(_ id: UUID, online: Bool) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        try command("sysbus.\(node.device) SetOnline \(online ? "true" : "false")")
+    }
+    func virtualCANNodeReset(_ id: UUID) throws {
+        guard let node = settings.virtualCANNodes.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟 CAN 节点。")
+        }
+        try command("sysbus.\(node.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

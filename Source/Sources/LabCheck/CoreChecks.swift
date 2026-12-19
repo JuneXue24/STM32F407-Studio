@@ -75,6 +75,23 @@ func checkCore(fixture: URL) throws {
               && usbCanSnap.idStats.count == 2 && usbCanSnap.frames.count == 2 && usbCanSnap.frames[0].source == "CAN1",
               "USB-CAN 总线负载、ID 统计与监控报文快照解析")
 
+    try check(CANArbitration.compare(lhsId: 0x100, lhsExtended: false, lhsRemote: false, rhsId: 0x181, rhsExtended: false, rhsRemote: false) < 0
+              && CANArbitration.compare(lhsId: 0x123, lhsExtended: false, lhsRemote: false, rhsId: 0x123, rhsExtended: false, rhsRemote: true) < 0
+              && CANArbitration.compare(lhsId: 0x123, lhsExtended: false, lhsRemote: true, rhsId: (0x123 << 18), rhsExtended: true, rhsRemote: false) < 0,
+              "CAN 2.0 逐位非破坏性仲裁优先级（低 ID、数据帧优先远程帧、标准帧优先扩展帧）")
+    let nodeCfg = try VirtualCANNodeConfiguration(busName: "CAN-Bus-1", nodeName: "Node-A", txId: 0x181, periodMS: 100, autoRespond: true, respondToId: 0x123, responseId: 0x581).checked()
+    try check(nodeCfg.nodeName == "Node-A" && nodeCfg.periodMS == 100, "虚拟 CAN 节点配置与载荷校验")
+    let nodeA = ModuleSpec.template(.virtualCANNode)
+    var nodeB = ModuleSpec.template(.virtualCANNode); nodeB.name = "虚拟节点 B"; nodeB.canNode?.nodeName = "Node-A"
+    try check((try? WiringValidator.validate([nodeA])) == nil, "拒绝未接入 CAN 收发器时挂载虚拟 CAN 节点")
+    try check((try? WiringValidator.validate([can1Mod, nodeA, nodeB])) == nil, "拒绝同虚拟 CAN 总线节点重名")
+    nodeB.canNode?.nodeName = "Node-B"; nodeB.canNode?.txId = 0x281
+    try check((try? WiringValidator.validate([can1Mod, usbCanMod, nodeA, nodeB]))?.count == 4, "允许同总线挂载 CAN1 + USB-CAN + 多台虚拟 CAN 节点组网")
+    let nodeSnap = try VirtualCANNodeSnapshot.parse("Node-A 1 errorPassive 136 12 3 5 4 1 2 1 17|1 500000 ARB_LOST 181 vs_0x100|2 600000 ERR_ACK 181 TEC=136")
+    try check(nodeSnap.errorState == .errorPassive && nodeSnap.tec == 136 && nodeSnap.lastError == .ack
+              && nodeSnap.arbitrationWon == 2 && nodeSnap.arbitrationLost == 1 && nodeSnap.events.count == 2,
+              "虚拟 CAN 节点仲裁计数、错误界定状态机与事件日志快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

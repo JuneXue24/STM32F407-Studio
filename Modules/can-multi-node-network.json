@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "CAN1 收发器 (TJA1050)",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "STM32F407 CAN1 (PA12/PA11, AF9) 作为主控节点接入 CAN-Bus-1",
+      "can": {
+        "controller": 1,
+        "chip": "TJA1050",
+        "busName": "CAN-Bus-1",
+        "txPin": "PA12",
+        "rxPin": "PA11",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "USB-CAN 总线分析仪",
+      "kind": "usbCAN",
+      "enabled": true,
+      "notes": "实时监控 CAN-Bus-1 多节点流量、ID 分布与总线负载",
+      "usbCAN": {
+        "busName": "CAN-Bus-1",
+        "bitrateKbps": 500,
+        "listenOnly": false,
+        "filterEnabled": false,
+        "filters": []
+      }
+    },
+    {
+      "name": "虚拟 CAN 节点 · 电机控制器",
+      "kind": "virtualCANNode",
+      "enabled": true,
+      "notes": "高优先级节点 (0x181)，监听 0x123 并自动应答 0x581",
+      "canNode": {
+        "busName": "CAN-Bus-1",
+        "nodeName": "Node-Motor",
+        "txId": 385,
+        "extended": false,
+        "payloadHex": "01 02 03 04",
+        "periodMS": 0,
+        "autoRespond": true,
+        "respondToId": 291,
+        "responseId": 1409,
+        "responseHex": "AA 55 00 01"
+      }
+    },
+    {
+      "name": "虚拟 CAN 节点 · 传感器采集板",
+      "kind": "virtualCANNode",
+      "enabled": true,
+      "notes": "低优先级节点 (0x281)，周期 200ms 广播状态帧并支持仲裁/错误注入实验",
+      "canNode": {
+        "busName": "CAN-Bus-1",
+        "nodeName": "Node-Sensor",
+        "txId": 641,
+        "extended": false,
+        "payloadHex": "10 20 30 40",
+        "periodMS": 200,
+        "autoRespond": false,
+        "respondToId": 291,
+        "responseId": 1410,
+        "responseHex": "55 AA 00 02"
+      }
+    }
+  ]
+}

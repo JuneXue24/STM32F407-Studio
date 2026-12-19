@@ -5,6 +5,8 @@ using System.Linq;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.CPU;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
@@ -19,7 +21,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         public long TimeNS;
     }
 
-    // Virtual CAN differential bus (CAN_H / CAN_L) connecting CAN1, CAN2, USB-CAN adapters, and future virtual nodes.
+    // Virtual CAN differential bus (CAN_H / CAN_L) connecting CAN1, CAN2, USB-CAN adapters, and virtual CAN nodes.
+    // Implements ISO 11898-1 bitwise arbitration ordering and bus-wide error frame propagation.
     public sealed class XYDCANBus : IPeripheral
     {
         public XYDCANBus(IMachine machine, string busName)
@@ -33,8 +36,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly object gate = new object();
         private readonly List<XYDBxCAN> controllers = new List<XYDBxCAN>();
         private readonly List<XYDUSBCAN> hostAdapters = new List<XYDUSBCAN>();
+        private readonly List<XYDVirtualCANNode> virtualNodes = new List<XYDVirtualCANNode>();
         private readonly Queue<string> frameLog = new Queue<string>();
-        private long totalFrames, sequence;
+        private long totalFrames, totalErrors, arbitrationRounds, sequence;
 
         internal long TotalFrames
         {
@@ -63,10 +67,42 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        internal void Broadcast(XYDCANFrame frame, XYDBxCAN sender, XYDUSBCAN hostSender = null)
+        internal void RegisterVirtualNode(XYDVirtualCANNode node)
+        {
+            lock(gate)
+            {
+                if(!virtualNodes.Contains(node)) virtualNodes.Add(node);
+            }
+        }
+
+        // ISO 11898-1 bitwise arbitration comparison: returns < 0 if frame a wins over frame b.
+        internal static int CompareArbitrationPriority(XYDCANFrame a, XYDCANFrame b)
+        {
+            uint baseA = a.Extended ? ((a.Id >> 18) & 0x7FFu) : (a.Id & 0x7FFu);
+            uint baseB = b.Extended ? ((b.Id >> 18) & 0x7FFu) : (b.Id & 0x7FFu);
+            if(baseA != baseB) return baseA < baseB ? -1 : 1;
+
+            // After 11-bit base ID: standard frame has RTR (0=Data, 1=Remote) then IDE=0;
+            // extended frame has SRR=1 then IDE=1. Dominant (0) beats Recessive (1).
+            int rankA = a.Extended ? 2 : (a.Remote ? 1 : 0);
+            int rankB = b.Extended ? 2 : (b.Remote ? 1 : 0);
+            if(rankA != rankB) return rankA < rankB ? -1 : 1;
+
+            if(a.Extended && b.Extended)
+            {
+                uint extA = a.Id & 0x3FFFFu;
+                uint extB = b.Id & 0x3FFFFu;
+                if(extA != extB) return extA < extB ? -1 : 1;
+                if(a.Remote != b.Remote) return !a.Remote ? -1 : 1;
+            }
+            return 0;
+        }
+
+        internal void Broadcast(XYDCANFrame frame, XYDBxCAN sender, XYDUSBCAN hostSender = null, XYDVirtualCANNode nodeSender = null)
         {
             XYDBxCAN[] ctrlTargets;
             XYDUSBCAN[] hostTargets;
+            XYDVirtualCANNode[] nodeTargets;
             lock(gate)
             {
                 frame.TimeNS = NowNS();
@@ -74,6 +110,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 RecordLocked(frame);
                 ctrlTargets = controllers.ToArray();
                 hostTargets = hostAdapters.ToArray();
+                nodeTargets = virtualNodes.ToArray();
             }
             foreach(var ctrl in ctrlTargets)
             {
@@ -84,6 +121,55 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 if(ReferenceEquals(host, hostSender)) continue;
                 host.ReceiveFromBus(frame);
+            }
+            foreach(var node in nodeTargets)
+            {
+                if(ReferenceEquals(node, nodeSender)) continue;
+                node.ReceiveFromBus(frame);
+            }
+        }
+
+        internal bool RunArbitration(XYDCANFrame primary, XYDVirtualCANNode primaryNode, XYDCANFrame contender)
+        {
+            lock(gate)
+            {
+                arbitrationRounds++;
+            }
+            int cmp = CompareArbitrationPriority(primary, contender);
+            bool primaryWon = cmp <= 0;
+            if(primaryWon)
+            {
+                primaryNode.RecordArbitrationOutcome(true, primary.Id, contender.Id);
+                Broadcast(primary, null, null, primaryNode);
+                Broadcast(contender, null, null, null);
+            }
+            else
+            {
+                primaryNode.RecordArbitrationOutcome(false, primary.Id, contender.Id);
+                Broadcast(contender, null, null, null);
+                Broadcast(primary, null, null, primaryNode);
+            }
+            return primaryWon;
+        }
+
+        internal void BroadcastError(int lecCode, string errorName, string sourceNode, XYDVirtualCANNode faultSender)
+        {
+            XYDBxCAN[] ctrlTargets;
+            XYDVirtualCANNode[] nodeTargets;
+            lock(gate)
+            {
+                totalErrors++;
+                ctrlTargets = controllers.ToArray();
+                nodeTargets = virtualNodes.ToArray();
+            }
+            foreach(var ctrl in ctrlTargets)
+            {
+                ctrl.ReceiveBusError(lecCode);
+            }
+            foreach(var node in nodeTargets)
+            {
+                if(ReferenceEquals(node, faultSender)) continue;
+                node.ReceiveBusError(lecCode, errorName, sourceNode);
             }
         }
 
@@ -112,14 +198,15 @@ namespace Antmicro.Renode.Peripherals.Lab
                 Data = trimmed,
                 Source = "BUS"
             };
-            Broadcast(frame, null, null);
+            Broadcast(frame, null, null, null);
         }
 
         public string Snapshot()
         {
             lock(gate)
             {
-                string header = FormattableString.Invariant($"CANBUS_{busName} {controllers.Count} {totalFrames}");
+                string header = FormattableString.Invariant(
+                    $"CANBUS_{busName} {controllers.Count} {totalFrames} {virtualNodes.Count} {arbitrationRounds} {totalErrors}");
                 return frameLog.Count == 0 ? header : header + "|" + string.Join("|", frameLog);
             }
         }
@@ -129,8 +216,341 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 totalFrames = 0;
+                totalErrors = 0;
+                arbitrationRounds = 0;
                 sequence = 0;
                 frameLog.Clear();
+            }
+        }
+    }
+
+    // Virtual CAN Bus Node: periodic telemetry, ID-triggered auto-response, bitwise arbitration contention,
+    // and ISO 11898-1 error confinement state machine (Error Active / Error Passive / Bus-Off).
+    public sealed class XYDVirtualCANNode : IPeripheral
+    {
+        public XYDVirtualCANNode(IMachine machine, XYDCANBus bus, string nodeName, uint txId, bool extended,
+            int periodMS = 0, string payloadHex = "01020304", bool autoRespond = true,
+            uint respondToId = 0x123, uint responseId = 0x581, string responseHex = "AA550001")
+        {
+            this.machine = machine;
+            this.bus = bus;
+            this.nodeName = string.IsNullOrWhiteSpace(nodeName) ? "Node-A" : nodeName.Trim();
+            this.extended = extended;
+            this.txId = extended ? (txId & 0x1FFFFFFFu) : (txId & 0x7FFu);
+            this.periodMS = periodMS >= 10 ? Math.Min(5000, periodMS) : 0;
+            this.payload = DecodeHex(payloadHex);
+            this.autoRespond = autoRespond;
+            this.respondToId = respondToId & 0x1FFFFFFFu;
+            this.responseId = extended ? (responseId & 0x1FFFFFFFu) : (responseId & 0x7FFu);
+            this.responsePayload = DecodeHex(responseHex);
+
+            if(this.periodMS > 0)
+            {
+                periodicTimer = new LimitTimer(machine.ClockSource, 1000, this, "CANNodePeriodic",
+                    (ulong)this.periodMS, Direction.Ascending, enabled: true, workMode: WorkMode.Periodic, eventEnabled: true);
+                periodicTimer.LimitReached += OnPeriodicTick;
+            }
+
+            this.bus.RegisterVirtualNode(this);
+        }
+
+        private readonly IMachine machine;
+        private readonly XYDCANBus bus;
+        private readonly string nodeName;
+        private readonly bool extended;
+        private readonly uint txId;
+        private readonly int periodMS;
+        private readonly bool autoRespond;
+        private readonly uint respondToId;
+        private readonly uint responseId;
+        private readonly byte[] responsePayload;
+        private readonly LimitTimer periodicTimer;
+        private readonly object gate = new object();
+        private readonly Queue<string> eventLog = new Queue<string>();
+
+        private byte[] payload;
+        private bool online = true;
+        private int tec;
+        private int rec;
+        private int lastErrorCode;
+        private long txCount, rxCount, autoReplyCount, arbWon, arbLost, errorCount, sequence;
+
+        private static byte[] DecodeHex(string hex)
+        {
+            if(string.IsNullOrWhiteSpace(hex) || hex == "-") return Array.Empty<byte>();
+            string clean = new string(hex.Where(c => !char.IsWhiteSpace(c)).ToArray());
+            if(clean.Length == 0 || clean.Length % 2 != 0) return Array.Empty<byte>();
+            byte[] raw = Convert.FromHexString(clean);
+            if(raw.Length <= 8) return raw;
+            var trimmed = new byte[8];
+            Buffer.BlockCopy(raw, 0, trimmed, 0, 8);
+            return trimmed;
+        }
+
+        private string ErrorStateLocked()
+        {
+            if(tec >= 256) return "busOff";
+            if(tec >= 128 || rec >= 128) return "errorPassive";
+            return "errorActive";
+        }
+
+        private void RecordEventLocked(string kind, uint id, string detail)
+        {
+            if(eventLog.Count == 32) eventLog.Dequeue();
+            string safeDetail = string.IsNullOrWhiteSpace(detail) ? "-" : detail.Replace(' ', '_').Replace('|', '_');
+            eventLog.Enqueue(FormattableString.Invariant(
+                $"{++sequence} {bus.NowNS()} {kind} {id:X} {safeDetail}"));
+        }
+
+        private void OnPeriodicTick()
+        {
+            XYDCANFrame frame = null;
+            lock(gate)
+            {
+                if(!online || tec >= 256) return;
+                frame = new XYDCANFrame
+                {
+                    Id = txId,
+                    Extended = extended,
+                    Remote = false,
+                    Dlc = payload.Length,
+                    Data = (byte[])payload.Clone(),
+                    Source = nodeName,
+                    TimeNS = bus.NowNS()
+                };
+                txCount++;
+                if(tec > 0) tec--;
+                RecordEventLocked("TX_PERIODIC", frame.Id, frame.Data.Length == 0 ? "-" : Convert.ToHexString(frame.Data));
+            }
+            if(frame != null) bus.Broadcast(frame, null, null, this);
+        }
+
+        public void SetOnline(bool isOnline)
+        {
+            lock(gate)
+            {
+                online = isOnline;
+                RecordEventLocked(isOnline ? "ONLINE" : "OFFLINE", txId, "-");
+            }
+        }
+
+        public void SetPayload(string hex)
+        {
+            lock(gate)
+            {
+                payload = DecodeHex(hex);
+            }
+        }
+
+        public void SendNow(uint id, bool isExtended, bool isRemote, string hex)
+        {
+            byte[] data = isRemote ? Array.Empty<byte>() : DecodeHex(hex);
+            XYDCANFrame frame = null;
+            lock(gate)
+            {
+                if(!online || tec >= 256)
+                {
+                    RecordEventLocked("TX_BLK", id, tec >= 256 ? "BUS_OFF" : "OFFLINE");
+                    return;
+                }
+                uint masked = isExtended ? (id & 0x1FFFFFFFu) : (id & 0x7FFu);
+                frame = new XYDCANFrame
+                {
+                    Id = masked,
+                    Extended = isExtended,
+                    Remote = isRemote,
+                    Dlc = data.Length,
+                    Data = data,
+                    Source = nodeName,
+                    TimeNS = bus.NowNS()
+                };
+                txCount++;
+                if(tec > 0) tec--;
+                RecordEventLocked("TX", masked, data.Length == 0 ? "-" : Convert.ToHexString(data));
+            }
+            if(frame != null) bus.Broadcast(frame, null, null, this);
+        }
+
+        public void TriggerContention(uint peerId, string peerHex)
+        {
+            XYDCANFrame ownFrame = null;
+            XYDCANFrame peerFrame = null;
+            lock(gate)
+            {
+                if(!online || tec >= 256)
+                {
+                    RecordEventLocked("ARB_BLK", txId, tec >= 256 ? "BUS_OFF" : "OFFLINE");
+                    return;
+                }
+                ownFrame = new XYDCANFrame
+                {
+                    Id = txId,
+                    Extended = extended,
+                    Remote = false,
+                    Dlc = payload.Length,
+                    Data = (byte[])payload.Clone(),
+                    Source = nodeName,
+                    TimeNS = bus.NowNS()
+                };
+                byte[] peerData = DecodeHex(peerHex);
+                bool peerExt = peerId > 0x7FFu;
+                peerFrame = new XYDCANFrame
+                {
+                    Id = peerExt ? (peerId & 0x1FFFFFFFu) : (peerId & 0x7FFu),
+                    Extended = peerExt,
+                    Remote = false,
+                    Dlc = peerData.Length,
+                    Data = peerData,
+                    Source = "PEER",
+                    TimeNS = bus.NowNS()
+                };
+                txCount++;
+                if(tec > 0) tec--;
+            }
+            bus.RunArbitration(ownFrame, this, peerFrame);
+        }
+
+        internal void RecordArbitrationOutcome(bool won, uint ownId, uint peerId)
+        {
+            lock(gate)
+            {
+                if(won)
+                {
+                    arbWon++;
+                    RecordEventLocked("ARB_WIN", ownId, FormattableString.Invariant($"vs_0x{peerId:X}"));
+                }
+                else
+                {
+                    arbLost++;
+                    RecordEventLocked("ARB_LOST", ownId, FormattableString.Invariant($"vs_0x{peerId:X}"));
+                }
+            }
+        }
+
+        public void InjectError(string errorType, int repeatCount = 1)
+        {
+            int lec = ParseErrorCode(errorType, out string normalized);
+            if(lec == 0) return;
+            int reps = Math.Max(1, Math.Min(40, repeatCount));
+            for(int i = 0; i < reps; i++)
+            {
+                bool shouldBroadcast;
+                lock(gate)
+                {
+                    if(!online) return;
+                    if(tec >= 256)
+                    {
+                        RecordEventLocked("BUS_OFF", txId, normalized);
+                        return;
+                    }
+                    lastErrorCode = lec;
+                    errorCount++;
+                    tec = Math.Min(256, tec + 8);
+                    RecordEventLocked("ERR_" + normalized.ToUpperInvariant(), txId, FormattableString.Invariant($"TEC={tec}"));
+                    if(tec >= 256) RecordEventLocked("BUS_OFF", txId, "TEC>=256");
+                    shouldBroadcast = true;
+                }
+                if(shouldBroadcast)
+                {
+                    bus.BroadcastError(lec, normalized, nodeName, this);
+                }
+            }
+        }
+
+        public void RecoverBusOff()
+        {
+            lock(gate)
+            {
+                tec = 0;
+                rec = 0;
+                lastErrorCode = 0;
+                RecordEventLocked("RECOVER", txId, "ErrorActive");
+            }
+        }
+
+        internal void ReceiveFromBus(XYDCANFrame frame)
+        {
+            XYDCANFrame reply = null;
+            lock(gate)
+            {
+                if(!online || tec >= 256) return;
+                rxCount++;
+                if(rec > 0) rec--;
+                RecordEventLocked("RX", frame.Id, frame.Source);
+                if(autoRespond && frame.Id == respondToId)
+                {
+                    reply = new XYDCANFrame
+                    {
+                        Id = responseId,
+                        Extended = extended,
+                        Remote = false,
+                        Dlc = responsePayload.Length,
+                        Data = (byte[])responsePayload.Clone(),
+                        Source = nodeName,
+                        TimeNS = bus.NowNS()
+                    };
+                    autoReplyCount++;
+                    txCount++;
+                    RecordEventLocked("REPLY", reply.Id, reply.Data.Length == 0 ? "-" : Convert.ToHexString(reply.Data));
+                }
+            }
+            if(reply != null)
+            {
+                bus.Broadcast(reply, null, null, this);
+            }
+        }
+
+        internal void ReceiveBusError(int lecCode, string errorName, string sourceNode)
+        {
+            lock(gate)
+            {
+                if(!online || tec >= 256) return;
+                lastErrorCode = lecCode;
+                errorCount++;
+                rec = Math.Min(128, rec + 1);
+                RecordEventLocked("RX_ERR", txId, FormattableString.Invariant($"{errorName}:{sourceNode}"));
+            }
+        }
+
+        private static int ParseErrorCode(string errorType, out string normalized)
+        {
+            string key = (errorType ?? "none").Trim().ToLowerInvariant();
+            switch(key)
+            {
+                case "stuff": normalized = "stuff"; return 1;
+                case "form": normalized = "form"; return 2;
+                case "ack": normalized = "ack"; return 3;
+                case "bitrecessive":
+                case "bit_recessive": normalized = "bitRecessive"; return 4;
+                case "bitdominant":
+                case "bit_dominant": normalized = "bitDominant"; return 5;
+                case "crc": normalized = "crc"; return 6;
+                default: normalized = "none"; return 0;
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                string safeName = nodeName.Replace(' ', '_');
+                string state = ErrorStateLocked();
+                string header = FormattableString.Invariant(
+                    $"CANNODE_{safeName} {(online ? 1 : 0)} {state} {tec} {rec} {lastErrorCode} {txCount} {rxCount} {autoReplyCount} {arbWon} {arbLost} {errorCount}");
+                return eventLog.Count == 0 ? header : header + "|" + string.Join("|", eventLog);
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                online = true;
+                tec = 0;
+                rec = 0;
+                lastErrorCode = 0;
+                txCount = rxCount = autoReplyCount = arbWon = arbLost = errorCount = sequence = 0;
+                eventLog.Clear();
             }
         }
     }
@@ -261,7 +681,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
                 if(shouldBroadcast)
                 {
-                    bus.Broadcast(frame, null, this);
+                    bus.Broadcast(frame, null, this, null);
                 }
             }
         }
@@ -358,7 +778,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
     // STM32F407 bxCAN controller (CAN1 @ 0x40006400, CAN2 @ 0x40006800) with 3 TX mailboxes,
     // 2x3-deep RX FIFOs, 28 shared filter banks (on CAN1), loopback/silent modes, transceiver mode gating,
-    // and NVIC TX/RX0/RX1/SCE interrupts.
+    // error status register (ESR) diagnostics, and NVIC TX/RX0/RX1/SCE interrupts.
     public sealed class XYDBxCAN : IDoubleWordPeripheral, IKnownSize
     {
         public XYDBxCAN(IMachine machine, XYDCANBus bus, int controllerIndex, string chip, string transceiverMode,
@@ -470,6 +890,24 @@ namespace Antmicro.Renode.Peripherals.Lab
             uint tq = 1u + ts1 + ts2;
             ulong bps = 42_000_000UL / ((ulong)brp * (ulong)tq);
             return (uint)Math.Max(1UL, bps / 1000UL);
+        }
+
+        internal void ReceiveBusError(int lecCode)
+        {
+            lock(gate)
+            {
+                if((msr & 3u) != 0 || transceiverMode == "standby") return;
+                uint recVal = (esr >> 24) & 0xFFu;
+                uint tecVal = (esr >> 16) & 0xFFu;
+                recVal = Math.Min(255u, recVal + 8u);
+                uint flags = 0;
+                if(recVal >= 96u || tecVal >= 96u) flags |= 1u;   // EWGF
+                if(recVal >= 128u || tecVal >= 128u) flags |= 2u; // EPVF
+                if(tecVal >= 255u) flags |= 4u;                   // BOFF
+                esr = (recVal << 24) | (tecVal << 16) | (((uint)lecCode & 0x7u) << 4) | flags;
+                msr |= (1u << 2); // ERRI
+                UpdateIrqsLocked();
+            }
         }
 
         public uint ReadDoubleWord(long offset)
@@ -617,7 +1055,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
             if(broadcastFrame != null)
             {
-                bus.Broadcast(broadcastFrame, this, null);
+                bus.Broadcast(broadcastFrame, this, null, null);
             }
         }
 

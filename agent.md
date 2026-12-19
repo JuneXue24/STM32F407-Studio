@@ -343,4 +343,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **界面、模板与回归**：新增 `USBCANCard.swift`（报文单发/批量发送、实时过滤规则编辑、只听模式切换、总线负载与 ID 统计及按关键字过滤的报文监控表）、`Modules/usb-can-monitor.json`、`USBCANTests.swift` 与 `stm32-lab-check --usb-can`（`CANChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 37 项通过（含 6 项新增 USB-CAN 过滤匹配、边界校验、总线依赖与重复拦截及快照解析）与 `Modules/usb-can-monitor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--usb-can` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
 
+## v0.13.2 Build 67 · 虚拟 CAN 节点（多节点通信、仲裁及错误诊断）
+
+承接 `feature/v0.12.2-usb-rs485`，完成第一阶段「工业通信」全部里程碑（`v0.12.0`–`v0.13.2`）：
+
+- **Renode 外设模型**：在 `XYDCAN.cs` 中扩展 `XYDCANBus` 实现 ISO 11898-1 逐位仲裁排序（`CompareArbitrationPriority` / `RunArbitration`）与全总线错误广播（`BroadcastError`），同步联动 `XYDBxCAN.ReceiveBusError` 更新 `CAN_ESR`（`LEC`/`REC`/`EWGF`/`EPVF`/`BOFF`）并触发 `SceIRQ`；新增 `XYDVirtualCANNode` 实现多节点挂接、`LimitTimer` 周期广播、ID 匹配自动应答、同步抢总线仲裁统计与 `Error Active → Error Passive → Bus-Off` 状态机及恢复。
+- **核心模型与接线校验**：新增 `VirtualCANNodeConfiguration.swift`（`CANErrorType`、`CANErrorState`、`CANArbitration`、`VirtualCANNodeConfiguration`、`VirtualCANNodeAttachment`、`VirtualCANNodeEvent`、`VirtualCANNodeSnapshot`）、`ModuleKind.virtualCANNode` 与 `ModuleSpec.canNode`（兼容 `ModuleFile.version = 1`）。`WiringValidator` 要求启用的虚拟节点挂载至已有启用 CAN 收发器的总线，且同总线节点名称唯一。
+- **界面、模板与回归**：新增 `VirtualCANNodeCard.swift`（在线开关、TEC/REC 与状态机徽章、仲裁竞争测试、错误注入、Bus-Off 恢复及事件日志）、`Modules/can-multi-node-network.json`、`VirtualCANNodeTests.swift` 与 `stm32-lab-check --can-node`（`CANChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 43 项通过（含 6 项新增 CAN 2.0 仲裁优先级、节点配置校验、多节点共存与重名拦截及错误状态快照解析）与 `Modules/can-multi-node-network.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--can-node` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
 

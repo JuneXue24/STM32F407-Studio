@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.13.2 · 开发中 · [发布说明](docs/releases/v0.13.2.md)
+
+- **Build 67**　新增虚拟 CAN 节点（多节点通信、仲裁及错误诊断），完成第一阶段「工业通信」全部里程碑：支持在同一虚拟 CAN 总线上挂载多台独立命名的虚拟节点（周期广播、ID 匹配自动应答、在线/离线切换）；实现 ISO 11898-1 逐位非破坏性仲裁竞争模拟（低 ID / 数据帧 / 标准帧优先）与错误帧注入（Stuff / Form / ACK / Bit / CRC），联动 STM32 `CAN_ESR`（`LEC`/`REC`/`EWGF`/`EPVF`/`BOFF` 与 `SceIRQ`）及节点 `Error Active → Error Passive → Bus-Off` 状态机和一键 Bus-Off 恢复；配套 `Modules/can-multi-node-network.json` 与 `stm32-lab-check --can-node`。
+
 ## v0.13.1 · 开发中 · [发布说明](docs/releases/v0.13.1.md)
 
 - **Build 66**　新增 USB-CAN 总线分析仪（报文收发、验收过滤器、总线监控）：支持挂载至与 CAN1/CAN2 同名的虚拟 CAN 总线，在宿主机端构造并单发/批量发送标准（11 位）与扩展（29 位）数据帧或远程帧（RTR）；内置最多 8 条 ID/掩码验收过滤规则（全部帧 / 仅标准帧 / 仅扩展帧）与只听监控模式，实时统计总线负载率、各 ID 帧频次与带发送源标识的 64 帧总线监控日志；配套 `Modules/usb-can-monitor.json` 与 `stm32-lab-check --usb-can`。

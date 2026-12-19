@@ -79,3 +79,48 @@ func checkUSBCAN(install: RenodeInstallation, firmware: Firmware) throws {
     let listenSnap = try session.usbCANSnapshot(usbID)
     try check(listenSnap.listenOnly && listenSnap.blockedTx == 1, "USB-CAN 只听模式屏蔽上位机发帧并记录统计")
 }
+
+func checkVirtualCANNode(install: RenodeInstallation, firmware: Firmware) throws {
+    let can1ID = UUID(), nodeAID = UUID(), nodeBID = UUID()
+    var options = BoardOptions()
+    options.canTransceivers = [
+        CANAttachment(id: can1ID, config: CANConfiguration(controller: 1, chip: .tja1050, busName: "CAN-Bus-1", txPin: "PA12", rxPin: "PA11", bitrateKbps: 500))
+    ]
+    options.virtualCANNodes = [
+        VirtualCANNodeAttachment(id: nodeAID, config: VirtualCANNodeConfiguration(
+            busName: "CAN-Bus-1", nodeName: "Node-A", txId: 0x181, extended: false,
+            payloadHex: "01 02 03 04", periodMS: 0, autoRespond: true,
+            respondToId: 0x123, responseId: 0x581, responseHex: "AA 55 00 01")),
+        VirtualCANNodeAttachment(id: nodeBID, config: VirtualCANNodeConfiguration(
+            busName: "CAN-Bus-1", nodeName: "Node-B", txId: 0x281, extended: false,
+            payloadHex: "10 20", periodMS: 0, autoRespond: false))
+    ]
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.advance(milliseconds: 20)
+
+    let snapA = try session.virtualCANNodeSnapshot(nodeAID)
+    let snapB = try session.virtualCANNodeSnapshot(nodeBID)
+    try check(snapA.rxCount >= 1 && snapA.autoReplyCount == 1 && snapB.rxCount >= 2,
+              "多节点总线通信：Node-A 收到 CAN1 的 0x123 并自动应答 0x581，Node-B 同步监听两帧")
+
+    // 仲裁竞争：0x181 vs 0x100（失利）与 0x181 vs 0x300（胜出）
+    try session.virtualCANNodeContend(nodeAID, peerId: 0x100, peerData: Data([0x11]))
+    try session.virtualCANNodeContend(nodeAID, peerId: 0x300, peerData: Data([0x22]))
+    try session.advance(milliseconds: 5)
+    let arbSnap = try session.virtualCANNodeSnapshot(nodeAID)
+    try check(arbSnap.arbitrationLost == 1 && arbSnap.arbitrationWon == 1,
+              "CAN 2.0 仲裁竞争：0x181 败于 0x100、胜于 0x300")
+
+    // 错误注入与 Bus-Off 诊断：连续 32 次 ACK 错误将 Node-A 推入 Bus-Off (TEC=256)
+    try session.virtualCANNodeInjectError(nodeAID, errorType: .ack, repeatCount: 32)
+    try session.advance(milliseconds: 5)
+    let errSnap = try session.virtualCANNodeSnapshot(nodeAID)
+    try check(errSnap.errorState == .busOff && errSnap.tec == 256 && errSnap.lastError == .ack,
+              "错误诊断：连续 32 次 ACK 错误触发 TEC=256 并进入 Bus-Off 状态")
+
+    // 验证 Bus-Off 恢复
+    try session.virtualCANNodeRecoverBusOff(nodeAID)
+    let recovered = try session.virtualCANNodeSnapshot(nodeAID)
+    try check(recovered.errorState == .errorActive && recovered.tec == 0 && recovered.rec == 0,
+              "Bus-Off 恢复后节点重新进入 Error Active 状态")
+}

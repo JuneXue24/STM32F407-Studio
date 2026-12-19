@@ -53,6 +53,7 @@ struct TemplateBrowser:View {
         case .usbRS485:return "虚拟主站 · 多设备组网与异常注入"
         case .canTransceiver:return "TJA1050 / SN65HVD230 · CAN1/CAN2 虚拟总线"
         case .usbCAN:return "上位机报文收发 · 验收过滤器 · 总线监控"
+        case .virtualCANNode:return "多节点通信 · ID 仲裁竞争 · 错误帧与 Bus-Off 诊断"
         }
     }
     var body:some View{
