@@ -50,6 +50,7 @@ struct TemplateBrowser:View {
         case .uart:return "USART1 或 USART2"
         case .rs485:return "MAX3485 / SP3485 · 半双工 DE/RE"
         case .modbusTempHumidity:return "Modbus RTU 从站 · 温湿度与寄存器"
+        case .usbRS485:return "虚拟主站 · 多设备组网与异常注入"
         }
     }
     var body:some View{

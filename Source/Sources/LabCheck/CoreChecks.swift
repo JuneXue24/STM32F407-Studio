@@ -32,6 +32,19 @@ func checkCore(fixture: URL) throws {
     let mbSnap = try ModbusSlaveSnapshot.parse("1 -55 420 2 2 0 0 01A4,FFC9,0001,0006,0000,0000,1234,0000,0000,0000,0000,0000,0000,0000,0000,0000|1 500000 REQ_FC 3")
     try check(mbSnap.temperatureText == "-5.5 °C" && mbSnap.humidityText == "42.0 %RH" && mbSnap.registers[6] == 0x1234, "Modbus RTU 从站快照解析")
 
+    let usbCfg = try USBRS485Configuration(uart: 2, baudRate: 115200, responseTimeoutUS: 20000, faultMode: .crc, faultOneShot: true, faultDelayUS: 5000, faultNoiseByte: 0xAA).checked()
+    try check(usbCfg.faultMode == .crc && usbCfg.faultNoiseByte == 0xAA, "USB-RS485 配置与异常注入参数校验")
+    let fc03 = try ModbusMasterFrameBuilder.readHoldingRegisters(slave: 1, start: 0, count: 2)
+    let fc10 = try ModbusMasterFrameBuilder.writeMultipleRegisters(slave: 2, start: 6, values: [0x1122, 0x3344])
+    try check(fc03 == Data([0x01, 0x03, 0x00, 0x00, 0x00, 0x02, 0xC4, 0x0B]) && ModbusCRC16.verify(fc10), "USB-RS485 虚拟主站 Modbus 帧构造与 CRC-16 校验")
+    let usbMaster1 = ModuleSpec.template(.usbRS485)
+    var usbMaster2 = ModuleSpec.template(.usbRS485); usbMaster2.name = "USB-RS485 #2"
+    try check((try? WiringValidator.validate([usbMaster1])) == nil, "拒绝未接入 RS485 收发器时挂载 USB-RS485 主站")
+    try check((try? WiringValidator.validate([rsA, usbMaster1, usbMaster2])) == nil, "拒绝同 RS485 总线重复挂载多个 USB-RS485 主站")
+    try check((try? WiringValidator.validate([rsA, usbMaster1, mbSlave1, mbSlave2]))?.count == 4, "允许同 RS485 总线挂载 1 收发器 + 1 虚拟主站 + 多从站组网")
+    let usbSnap = try USBRS485Snapshot.parse("2 2 1 1 2 noise 1 5000 255 1,2|1 100000 MASTER 1 010300000002C40B|2 650000 SLAVE 1 010304022600FA3B91")
+    try check(usbSnap.activeNodes == [1, 2] && usbSnap.faultMode == .noise && usbSnap.frames.count == 2, "USB-RS485 多设备在线节点与帧日志快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

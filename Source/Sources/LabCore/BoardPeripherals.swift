@@ -21,6 +21,7 @@ public struct BoardOptions: Sendable {
     public var lessons: [LessonAttachment] = []
     public var rs485: [RS485Attachment] = []
     public var modbusSlaves: [ModbusSlaveAttachment] = []
+    public var usbRS485Masters: [USBRS485Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -238,6 +239,17 @@ public extension LabSession {
                 "    responseDelayUS: \(cfg.responseDelayUS)"
             ]
         }
+        for master in settings.usbRS485Masters {
+            let cfg = try master.config.checked()
+            guard let busDevice = portDevices[cfg.uart] else {
+                throw LabFailure("USART\(cfg.uart) 未挂载 RS485 收发器，无法接入 USB-RS485 虚拟主站。")
+            }
+            definitions += [
+                "\(master.device): Lab.XYDUSBRS485Master @ sysbus",
+                "    bus: \(busDevice)",
+                "    responseTimeoutUS: \(cfg.responseTimeoutUS)"
+            ]
+        }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("rs485.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @rs485.repl")
@@ -246,6 +258,51 @@ public extension LabSession {
                 try command("sysbus.\(slave.device) SetRegister \(reg) \(value)")
             }
         }
+        for master in settings.usbRS485Masters {
+            let cfg = master.config
+            if cfg.faultMode != .none {
+                try command("sysbus.\(master.device) SetFault \"\(cfg.faultMode.rawValue)\" \(cfg.faultOneShot ? "true" : "false") \(cfg.faultDelayUS) \(cfg.faultNoiseByte)")
+            }
+        }
+    }
+    func usbRS485Snapshot(_ id: UUID) throws -> USBRS485Snapshot {
+        guard let mod = settings.usbRS485Masters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
+        }
+        let raw = try tagged("sysbus.\(mod.device) Snapshot", "USBRS485_")
+        return try USBRS485Snapshot.parse(raw)
+    }
+    func usbRS485Send(_ id: UUID, data: Data) throws {
+        guard let mod = settings.usbRS485Masters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
+        }
+        guard !data.isEmpty, data.count <= 256 else {
+            throw LabFailure("USB-RS485 单帧发送长度须在 1–256 字节之间。")
+        }
+        let hexText = data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(mod.device) SendFrame \"\(hexText)\"")
+    }
+    func usbRS485SetFault(_ id: UUID, mode: RS485FaultMode, oneShot: Bool, delayUS: Int = 5000, noiseByte: Int = 0xFF) throws {
+        guard let mod = settings.usbRS485Masters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
+        }
+        guard (100...500000).contains(delayUS) else { throw LabFailure("异常延迟须在 100–500,000 µs 之间。") }
+        guard (0...255).contains(noiseByte) else { throw LabFailure("噪声字节须在 0x00–0xFF 之间。") }
+        try command("sysbus.\(mod.device) SetFault \"\(mode.rawValue)\" \(oneShot ? "true" : "false") \(delayUS) \(noiseByte)")
+    }
+    func usbRS485InjectNoise(_ id: UUID, data: Data) throws {
+        guard let mod = settings.usbRS485Masters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
+        }
+        guard !data.isEmpty, data.count <= 64 else { throw LabFailure("噪声注入长度须在 1–64 字节之间。") }
+        let hexText = data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(mod.device) InjectNoise \"\(hexText)\"")
+    }
+    func usbRS485Reset(_ id: UUID) throws {
+        guard let mod = settings.usbRS485Masters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-RS485 虚拟主站。")
+        }
+        try command("sysbus.\(mod.device) Reset")
     }
     func modbusSlaveSnapshot(_ id: UUID) throws -> ModbusSlaveSnapshot {
         guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {

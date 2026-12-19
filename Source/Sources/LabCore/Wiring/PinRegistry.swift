@@ -26,7 +26,7 @@ extension ModuleSpec {
             let r = rs485 ?? RS485Configuration()
             names = r.uartPins + r.controlPins
             signals = ["DI/TX", "RO/RX"] + (r.sharedRe ? ["DE+/RE"] : ["DE", "/RE"])
-        case .modbusTempHumidity:
+        case .modbusTempHumidity, .usbRS485:
             names = []; signals = []
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]

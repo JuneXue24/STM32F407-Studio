@@ -15,18 +15,20 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var encoder: EncoderConfiguration?
     public var rs485: RS485Configuration?
     public var modbusSlave: ModbusSlaveConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave }
+    public var usbRS485: USBRS485Configuration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485 }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
-            .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器"]
+            .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
                     lesson: kind.lesson.map(LessonConfiguration.init),
                     encoder: kind == .rotaryEncoder ? EncoderConfiguration() : nil,
                     rs485: kind == .rs485 ? RS485Configuration() : nil,
-                    modbusSlave: kind == .modbusTempHumidity ? ModbusSlaveConfiguration() : nil)
+                    modbusSlave: kind == .modbusTempHumidity ? ModbusSlaveConfiguration() : nil,
+                    usbRS485: kind == .usbRS485 ? USBRS485Configuration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -54,6 +56,9 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
             let m = modbusSlave ?? ModbusSlaveConfiguration()
             return String(format: "RS485 (USART%d) · 从站 0x%02X · %.1f °C / %.1f%%RH",
                           m.uart, m.slaveAddress, Double(m.temperatureDeciC) / 10.0, Double(m.humidityDeciRH) / 10.0)
+        case .usbRS485:
+            let u = usbRS485 ?? USBRS485Configuration()
+            return "RS485 (USART\(u.uart)) · \(u.baudRate) bps · 虚拟主站 · \(u.faultMode.title)"
         }
     }
 }
@@ -65,6 +70,7 @@ extension ModuleSpec {
         if kind == .rotaryEncoder { encoder = try c.decodeIfPresent(EncoderConfiguration.self, forKey: .encoder) ?? EncoderConfiguration() }
         if kind == .rs485 { rs485 = try c.decodeIfPresent(RS485Configuration.self, forKey: .rs485) ?? RS485Configuration() }
         if kind == .modbusTempHumidity { modbusSlave = try c.decodeIfPresent(ModbusSlaveConfiguration.self, forKey: .modbusSlave) ?? ModbusSlaveConfiguration() }
+        if kind == .usbRS485 { usbRS485 = try c.decodeIfPresent(USBRS485Configuration.self, forKey: .usbRS485) ?? USBRS485Configuration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "MAX3485 收发器",
+      "kind": "rs485",
+      "uart": 2,
+      "enabled": true,
+      "notes": "RS485 多设备组网总线（USART2 PA2/PA3，DE+/RE=PB8，120 Ω 终端电阻）",
+      "rs485": {
+        "chip": "MAX3485",
+        "uart": 2,
+        "dePin": "PB8",
+        "rePin": "",
+        "terminationEnabled": true,
+        "turnaroundUS": 50
+      }
+    },
+    {
+      "name": "USB-RS485 虚拟主站",
+      "kind": "usbRS485",
+      "uart": 2,
+      "enabled": true,
+      "notes": "宿主机 USB-RS485 适配器，支持主动轮询多台从站、总线监控与异常注入",
+      "usbRS485": {
+        "uart": 2,
+        "baudRate": 115200,
+        "responseTimeoutUS": 20000,
+        "faultMode": "none",
+        "faultOneShot": true,
+        "faultDelayUS": 5000,
+        "faultNoiseByte": 255
+      }
+    },
+    {
+      "name": "机房前区温湿度变送器",
+      "kind": "modbusTempHumidity",
+      "uart": 2,
+      "address": 1,
+      "enabled": true,
+      "notes": "Modbus RTU 从站 0x01（默认 23.5 °C / 48.0%RH）",
+      "modbusSlave": {
+        "uart": 2,
+        "slaveAddress": 1,
+        "temperatureDeciC": 235,
+        "humidityDeciRH": 480,
+        "responseDelayUS": 500
+      }
+    },
+    {
+      "name": "机房后区温湿度变送器",
+      "kind": "modbusTempHumidity",
+      "uart": 2,
+      "address": 2,
+      "enabled": true,
+      "notes": "Modbus RTU 从站 0x02（默认 26.8 °C / 54.5%RH）",
+      "modbusSlave": {
+        "uart": 2,
+        "slaveAddress": 2,
+        "temperatureDeciC": 268,
+        "humidityDeciRH": 545,
+        "responseDelayUS": 500
+      }
+    }
+  ]
+}

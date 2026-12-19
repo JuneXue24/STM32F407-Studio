@@ -76,3 +76,43 @@ func checkModbusSlave(install: RenodeInstallation, firmware: Firmware) throws {
     let updated = try session.modbusSlaveSnapshot(slaveID)
     try check(updated.temperatureDeciC == -55 && updated.humidityDeciRH == 720, "运行中修改负温与湿度即时更新从站寄存器")
 }
+
+func checkUSBRS485(install: RenodeInstallation, firmware: Firmware) throws {
+    let rsID = UUID(), masterID = UUID(), slave1ID = UUID(), slave2ID = UUID()
+    var options = BoardOptions()
+    options.rs485 = [RS485Attachment(id: rsID, config: RS485Configuration(chip: .max3485, uart: 2, dePin: "PA4", rePin: ""))]
+    options.modbusSlaves = [
+        ModbusSlaveAttachment(id: slave1ID, config: ModbusSlaveConfiguration(uart: 2, slaveAddress: 1, temperatureDeciC: 235, humidityDeciRH: 480, responseDelayUS: 500)),
+        ModbusSlaveAttachment(id: slave2ID, config: ModbusSlaveConfiguration(uart: 2, slaveAddress: 2, temperatureDeciC: 268, humidityDeciRH: 545, responseDelayUS: 500))
+    ]
+    options.usbRS485Masters = [
+        USBRS485Attachment(id: masterID, config: USBRS485Configuration(uart: 2, baudRate: 115200, responseTimeoutUS: 10000))
+    ]
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.advance(milliseconds: 20)
+
+    // 1. 虚拟主站轮询多台从站（0x01 与 0x02）
+    let req1 = try ModbusMasterFrameBuilder.readHoldingRegisters(slave: 1, start: 0, count: 2)
+    let req2 = try ModbusMasterFrameBuilder.readHoldingRegisters(slave: 2, start: 0, count: 2)
+    try session.usbRS485Send(masterID, data: req1)
+    try session.advance(milliseconds: 8)
+    try session.usbRS485Send(masterID, data: req2)
+    try session.advance(milliseconds: 8)
+    let netSnap = try session.usbRS485Snapshot(masterID)
+    try check(netSnap.activeNodes.contains(1) && netSnap.activeNodes.contains(2), "USB-RS485 多设备组网轮询识别在线从站 0x01 与 0x02")
+    try check(netSnap.txFrames >= 2 && netSnap.rxFrames >= 2, "USB-RS485 主站成功收发多从站 Modbus RTU 帧")
+
+    // 2. 注入单次 CRC 篡改异常
+    try session.usbRS485SetFault(masterID, mode: .crc, oneShot: true)
+    try session.usbRS485Send(masterID, data: req1)
+    try session.advance(milliseconds: 12)
+    let crcSnap = try session.usbRS485Snapshot(masterID)
+    try check(crcSnap.injectedFaults >= 1 && crcSnap.faultMode == .none, "单次 CRC 篡改异常触发后自动恢复正常模式")
+
+    // 3. 注入静默超时异常
+    try session.usbRS485SetFault(masterID, mode: .timeout, oneShot: true)
+    try session.usbRS485Send(masterID, data: req2)
+    try session.advance(milliseconds: 15)
+    let timeoutSnap = try session.usbRS485Snapshot(masterID)
+    try check(timeoutSnap.timeouts >= 1, "静默丢帧异常触发 USB-RS485 响应超时计数")
+}

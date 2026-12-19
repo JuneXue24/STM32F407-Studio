@@ -316,4 +316,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **界面、模板与固件**：新增 `ModbusSlaveCard.swift`、`Modules/rs485-th-sensor.json`、`Source/Firmware/modbus-rtu-demo.S/.elf`、`ModbusSlaveTests.swift` 与 `stm32-lab-check --modbus-slave`。
 - **本地验证**：完成 `modbus-rtu-demo.elf` 编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 20 项通过（含 CRC-16、总线依赖与重复地址拦截、多从站共存及负温快照解析）及组合模板 JSON 校验；完整 `VirtualLab`/`XCTest`/`--modbus-slave` 待 Xcode 27 + Renode 环境或 CI 节点回归。
 
+## v0.12.2 Build 64 · USB-RS485（虚拟主站、多设备组网与异常注入）
+
+从本地 `v0.12.1 Build 63`（`4ec0315`）切出 `feature/v0.12.2-usb-rs485`，完成 RS485 工业通信子阶段收官：
+
+- **Renode 外设模型**：在 `XYDRS485.cs` 中扩展 `XYDRS485Transceiver` 支持注册 `XYDUSBRS485Master`、主站双向广播（`BroadcastFromMaster`）与从站应答拦截转发（`DeliverFromSlave`）。新增 `XYDUSBRS485Master`，基于 `LimitTimer` 实现 MCU 帧 `t3.5` 监听、响应超时检测、延迟注入及 5 类总线异常注入（`crc` / `timeout` / `noise` / `collision` / `delay`，支持单次触发自动恢复或持续启用），只读快照输出在线节点表与最近 32 条带 CRC 状态的帧日志。
+- **核心模型与接线校验**：新增 `USBRS485Configuration.swift`（含 `RS485FaultMode`、`USBRS485Configuration`、`ModbusMasterFrameBuilder`、`USBRS485Snapshot`）、`ModuleKind.usbRS485` 与 `ModuleSpec.usbRS485`（保持 `ModuleFile.version = 1` 兼容）；`WiringValidator` 校验同 USART 必须存在已启用的 RS485 收发器且每条总线最多挂载 1 个 USB-RS485 虚拟主站，允许同总线多台不同地址从站组网。
+- **界面、模板与回归**：新增 `USBRS485Card.swift`（虚拟主站发帧、多从站一键轮询、异常注入面板与总线帧监控）、`Modules/usb-rs485-network.json`（1 收发器 + 1 虚拟主站 + 2 台温湿度从站）、`USBRS485Tests.swift` 与 `stm32-lab-check --usb-rs485`（`RS485Checks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 26 项通过（含 6 项新增 USB-RS485 配置、Modbus 主站帧构造、多设备总线校验及快照解析检查）与 `Modules/usb-rs485-network.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--usb-rs485` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
 

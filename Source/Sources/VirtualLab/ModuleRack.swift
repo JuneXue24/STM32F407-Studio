@@ -148,6 +148,7 @@ private struct ModuleRow: View {
                 case .uart: SerialPane(model:model,uart:module.uart,fields:model.terminals[module.uart - 1]).frame(height:160)
                 case .rs485: RS485Card(model: model, module: module)
                 case .modbusTempHumidity: ModbusSlaveCard(model: model, module: module)
+                case .usbRS485: USBRS485Card(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -197,6 +198,8 @@ private struct ModuleEditor:View {
                 RS485Fields(config: Binding(get: { draft.rs485 ?? RS485Configuration() }, set: { draft.rs485 = $0; draft.uart = $0.uart }))
             }else if draft.kind == .modbusTempHumidity{
                 ModbusSlaveFields(config: Binding(get: { draft.modbusSlave ?? ModbusSlaveConfiguration() }, set: { draft.modbusSlave = $0; draft.uart = $0.uart; draft.address = $0.slaveAddress }))
+            }else if draft.kind == .usbRS485{
+                USBRS485Fields(config: Binding(get: { draft.usbRS485 ?? USBRS485Configuration() }, set: { draft.usbRS485 = $0; draft.uart = $0.uart }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

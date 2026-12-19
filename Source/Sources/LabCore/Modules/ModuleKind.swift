@@ -2,7 +2,7 @@ import Foundation
 
 public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case flameSensor, infraredSensor, rotaryEncoder, ultrasonic, rgb, servo, photoresistor, mq2
-    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity
+    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485
 
     public var id: Self { self }
     public var lesson: LessonKind? { LessonKind(rawValue: rawValue) }
@@ -28,6 +28,7 @@ public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .uart: return ("UART 终端", "terminal")
         case .rs485: return ("RS485 收发器", "cable.connector.horizontal")
         case .modbusTempHumidity: return ("RS485 温湿度变送器", "thermometer.medium")
+        case .usbRS485: return ("USB-RS485 虚拟主站", "point.3.connected.trianglepath.dotted")
         }
     }
 }

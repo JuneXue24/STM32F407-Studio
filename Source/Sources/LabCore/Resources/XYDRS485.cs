@@ -10,8 +10,8 @@ using Antmicro.Renode.Time;
 namespace Antmicro.Renode.Peripherals.Lab
 {
     // Half-duplex RS485 transceiver model (MAX3485 / SP3485) with DE and /RE
-    // direction gating, early-DE-drop truncation detection, local echo, bus collision tracking
-    // and attached virtual RS485 bus slaves.
+    // direction gating, early-DE-drop truncation detection, local echo, bus collision tracking,
+    // attached virtual RS485 bus slaves and optional USB-RS485 virtual master / fault injector.
     public sealed class XYDRS485Transceiver : IPeripheral, IGPIOReceiver
     {
         public XYDRS485Transceiver(IMachine machine, STM32_UART uart, XYDTrace trace,
@@ -39,6 +39,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Queue<byte> busPreview = new Queue<byte>();
         private readonly Queue<string> events = new Queue<string>();
         private readonly List<XYDModbusSlave> slaves = new List<XYDModbusSlave>();
+        private XYDUSBRS485Master master;
 
         private bool deHigh;
         private bool reEnabled;
@@ -53,6 +54,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 if(!slaves.Contains(slave)) slaves.Add(slave);
+            }
+        }
+
+        internal void RegisterMaster(XYDUSBRS485Master usbMaster)
+        {
+            lock(gate)
+            {
+                master = usbMaster;
             }
         }
 
@@ -108,6 +117,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             bool echo = false;
             XYDModbusSlave[] targets = null;
+            XYDUSBRS485Master activeMaster = null;
             ulong baud = 115200UL;
             lock(gate)
             {
@@ -126,12 +136,17 @@ namespace Antmicro.Renode.Peripherals.Lab
                 txBusyUntilNS = Math.Max(txBusyUntilNS, now) + charNS + (long)turnaroundUS * 1000L;
                 Record(now, "TX", value);
                 if(slaves.Count > 0) targets = slaves.ToArray();
+                activeMaster = master;
                 if(reEnabled)
                 {
                     echoBytes++;
                     Record(now, "ECHO", value);
                     echo = true;
                 }
+            }
+            if(activeMaster != null)
+            {
+                activeMaster.ObserveMcuByte(value, baud);
             }
             if(targets != null)
             {
@@ -141,6 +156,40 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 uart.WriteChar(value);
             }
+        }
+
+        // Broadcast bytes from USB-RS485 virtual master onto A/B bus (both MCU RX and all virtual slaves).
+        internal void BroadcastFromMaster(byte[] bytes, ulong baud)
+        {
+            if(bytes == null || bytes.Length == 0) return;
+            XYDModbusSlave[] targets;
+            lock(gate)
+            {
+                targets = slaves.Count > 0 ? slaves.ToArray() : null;
+            }
+            DeliverFromBus(bytes);
+            if(targets != null)
+            {
+                ulong effectiveBaud = baud > 0 ? baud : CurrentBaudRate;
+                foreach(var b in bytes)
+                {
+                    foreach(var slave in targets) slave.ReceiveBusByte(b, effectiveBaud);
+                }
+            }
+        }
+
+        // Called by attached virtual slaves when transmitting a response onto the A/B bus.
+        internal void DeliverFromSlave(int slaveAddress, byte[] bytes)
+        {
+            if(bytes == null || bytes.Length == 0) return;
+            XYDUSBRS485Master activeMaster;
+            lock(gate) { activeMaster = master; }
+            if(activeMaster != null)
+            {
+                activeMaster.HandleSlaveReply(slaveAddress, bytes);
+                return;
+            }
+            DeliverFromBus(bytes);
         }
 
         internal void DeliverFromBus(byte[] bytes)
@@ -252,7 +301,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private byte[] pendingReply;
         private long requests, responses, crcErrors, exceptions, sequence;
 
-        private static ushort Crc16(byte[] data, int length)
+        internal static ushort Crc16(byte[] data, int length)
         {
             ushort crc = 0xFFFF;
             for(int i = 0; i < length; i++)
@@ -470,15 +519,17 @@ namespace Antmicro.Renode.Peripherals.Lab
         private void OnReplyReady()
         {
             byte[] reply;
+            int myAddr;
             lock(gate)
             {
                 reply = pendingReply;
                 pendingReply = null;
+                myAddr = registers[2] & 0xFF;
                 if(reply == null) return;
                 responses++;
                 Record("RESP", reply.Length);
             }
-            bus.DeliverFromBus(reply);
+            bus.DeliverFromSlave(myAddr, reply);
         }
 
         public void SetEnvironment(int temperatureDeciC, int humidityDeciRH)
@@ -534,6 +585,321 @@ namespace Antmicro.Renode.Peripherals.Lab
                 registers[2] = (ushort)initialAddress;
                 registers[3] = 6; // 115200 baud default
                 requests = responses = crcErrors = exceptions = sequence = 0;
+            }
+        }
+    }
+
+    // Virtual USB-RS485 adapter acting as bus master, multi-device network monitor,
+    // and configurable RS485 fault injector (CRC error, timeout drop, bus noise, collision, delay).
+    public sealed class XYDUSBRS485Master : IPeripheral
+    {
+        public XYDUSBRS485Master(IMachine machine, XYDRS485Transceiver bus, int responseTimeoutUS)
+        {
+            this.machine = machine;
+            this.bus = bus;
+            this.responseTimeoutUS = Math.Max(1000, Math.Min(500000, responseTimeoutUS));
+            mcuFrameTimer = new LimitTimer(machine.ClockSource, 1000000, this, "usbRs485McuFrame",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            mcuFrameTimer.LimitReached += OnMcuFrameComplete;
+            timeoutTimer = new LimitTimer(machine.ClockSource, 1000000, this, "usbRs485Timeout",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            timeoutTimer.LimitReached += OnResponseTimeout;
+            delayTimer = new LimitTimer(machine.ClockSource, 1000000, this, "usbRs485Delay",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            delayTimer.LimitReached += OnDelayedDeliver;
+            Reset();
+            bus.RegisterMaster(this);
+        }
+
+        private readonly IMachine machine;
+        private readonly XYDRS485Transceiver bus;
+        private readonly int responseTimeoutUS;
+        private readonly LimitTimer mcuFrameTimer;
+        private readonly LimitTimer timeoutTimer;
+        private readonly LimitTimer delayTimer;
+        private readonly object gate = new object();
+        private readonly List<byte> mcuRx = new List<byte>();
+        private readonly Queue<string> frames = new Queue<string>();
+        private readonly SortedSet<int> activeNodes = new SortedSet<int>();
+
+        private long txFrames, rxFrames, timeouts, crcErrors, injectedFaults, sequence;
+        private string faultMode = "none";
+        private bool faultOneShot = true;
+        private int faultDelayUS = 5000;
+        private int faultNoiseByte = 0xFF;
+        private byte[] delayedPayload;
+        private bool awaitingReply;
+
+        private static bool VerifyCrc(byte[] data)
+        {
+            if(data == null || data.Length < 4) return false;
+            ushort expected = XYDModbusSlave.Crc16(data, data.Length - 2);
+            ushort actual = (ushort)(data[data.Length - 2] | (data[data.Length - 1] << 8));
+            return expected == actual;
+        }
+
+        private void RecordFrame(string source, byte[] data, bool crcOk)
+        {
+            long now = bus.NowNS();
+            if(frames.Count == 32) frames.Dequeue();
+            string hex = data == null || data.Length == 0 ? "-" : Convert.ToHexString(data);
+            frames.Enqueue(FormattableString.Invariant($"{++sequence} {now} {source} {(crcOk ? 1 : 0)} {hex}"));
+        }
+
+        private string ConsumeFaultModeLocked()
+        {
+            string active = faultMode;
+            if(active != "none")
+            {
+                injectedFaults++;
+                if(faultOneShot) faultMode = "none";
+            }
+            return active;
+        }
+
+        internal void ObserveMcuByte(byte value, ulong baud)
+        {
+            bool injectCollision = false;
+            byte collisionByte = 0xFF;
+            lock(gate)
+            {
+                if(mcuRx.Count == 0 && faultMode == "collision")
+                {
+                    ConsumeFaultModeLocked();
+                    injectCollision = true;
+                    collisionByte = (byte)(faultNoiseByte & 0xFF);
+                    RecordFrame("FAULT", new[] { collisionByte }, false);
+                }
+                if(mcuRx.Count < 256) mcuRx.Add(value);
+                ulong t35 = baud > 19200UL ? 1750UL : Math.Max(1750UL, (38_500_000UL + baud - 1UL) / baud);
+                mcuFrameTimer.Enabled = false;
+                mcuFrameTimer.Limit = t35;
+                mcuFrameTimer.ResetValue();
+                mcuFrameTimer.Enabled = true;
+            }
+            if(injectCollision)
+            {
+                bus.DeliverFromBus(new[] { collisionByte });
+            }
+        }
+
+        private void OnMcuFrameComplete()
+        {
+            byte[] data;
+            lock(gate)
+            {
+                if(mcuRx.Count == 0) return;
+                data = mcuRx.ToArray();
+                mcuRx.Clear();
+                bool crcOk = VerifyCrc(data);
+                rxFrames++;
+                if(!crcOk && data.Length >= 4) crcErrors++;
+                if(crcOk && data[0] >= 1 && data[0] <= 247) activeNodes.Add(data[0]);
+                if(awaitingReply)
+                {
+                    awaitingReply = false;
+                    timeoutTimer.Enabled = false;
+                }
+                RecordFrame("MCU", data, crcOk);
+            }
+        }
+
+        internal void HandleSlaveReply(int slaveAddress, byte[] reply)
+        {
+            byte[] forward = reply;
+            bool scheduleDelay = false;
+            int delay = 0;
+            lock(gate)
+            {
+                if(slaveAddress >= 1 && slaveAddress <= 247) activeNodes.Add(slaveAddress);
+                string activeFault = ConsumeFaultModeLocked();
+                if(activeFault == "timeout")
+                {
+                    RecordFrame("FAULT", reply, false);
+                    return;
+                }
+                if(activeFault == "crc" && reply.Length >= 2)
+                {
+                    forward = (byte[])reply.Clone();
+                    forward[forward.Length - 1] ^= 0xFF;
+                    crcErrors++;
+                    RecordFrame("FAULT", forward, false);
+                }
+                else if(activeFault == "noise")
+                {
+                    forward = new byte[reply.Length + 1];
+                    forward[0] = (byte)(faultNoiseByte & 0xFF);
+                    Buffer.BlockCopy(reply, 0, forward, 1, reply.Length);
+                    RecordFrame("FAULT", forward, false);
+                }
+                else if(activeFault == "delay")
+                {
+                    delayedPayload = reply;
+                    delay = faultDelayUS;
+                    scheduleDelay = true;
+                    RecordFrame("FAULT", reply, true);
+                }
+
+                if(!scheduleDelay)
+                {
+                    bool crcOk = VerifyCrc(forward);
+                    rxFrames++;
+                    if(awaitingReply)
+                    {
+                        awaitingReply = false;
+                        timeoutTimer.Enabled = false;
+                    }
+                    RecordFrame("SLAVE", forward, crcOk);
+                }
+            }
+            if(scheduleDelay)
+            {
+                lock(gate)
+                {
+                    delayTimer.Enabled = false;
+                    delayTimer.Limit = (ulong)delay;
+                    delayTimer.ResetValue();
+                    delayTimer.Enabled = true;
+                }
+                return;
+            }
+            bus.DeliverFromBus(forward);
+        }
+
+        private void OnDelayedDeliver()
+        {
+            byte[] payload;
+            lock(gate)
+            {
+                payload = delayedPayload;
+                delayedPayload = null;
+                if(payload == null) return;
+                bool crcOk = VerifyCrc(payload);
+                rxFrames++;
+                if(awaitingReply)
+                {
+                    awaitingReply = false;
+                    timeoutTimer.Enabled = false;
+                }
+                RecordFrame("SLAVE", payload, crcOk);
+            }
+            bus.DeliverFromBus(payload);
+        }
+
+        private void OnResponseTimeout()
+        {
+            lock(gate)
+            {
+                if(!awaitingReply) return;
+                awaitingReply = false;
+                timeouts++;
+                RecordFrame("TIMEOUT", Array.Empty<byte>(), false);
+            }
+        }
+
+        public void SetFault(string mode, bool oneShot, int delayUS, int noiseByte)
+        {
+            lock(gate)
+            {
+                string normalized = (mode ?? "none").Trim().ToLowerInvariant();
+                if(normalized != "none" && normalized != "crc" && normalized != "timeout"
+                    && normalized != "noise" && normalized != "collision" && normalized != "delay")
+                {
+                    normalized = "none";
+                }
+                faultMode = normalized;
+                faultOneShot = oneShot;
+                faultDelayUS = Math.Max(100, Math.Min(500000, delayUS));
+                faultNoiseByte = noiseByte & 0xFF;
+            }
+        }
+
+        public void SendFrame(string hex)
+        {
+            var raw = Convert.FromHexString(hex);
+            if(raw.Length == 0) return;
+            byte[] payload = raw;
+            bool drop = false;
+            lock(gate)
+            {
+                if(faultMode == "timeout")
+                {
+                    ConsumeFaultModeLocked();
+                    drop = true;
+                    RecordFrame("FAULT", raw, false);
+                }
+                else if(faultMode == "crc" && raw.Length >= 2)
+                {
+                    ConsumeFaultModeLocked();
+                    payload = (byte[])raw.Clone();
+                    payload[payload.Length - 1] ^= 0xFF;
+                    RecordFrame("FAULT", payload, false);
+                }
+                else if(faultMode == "noise")
+                {
+                    ConsumeFaultModeLocked();
+                    payload = new byte[raw.Length + 1];
+                    payload[0] = (byte)(faultNoiseByte & 0xFF);
+                    Buffer.BlockCopy(raw, 0, payload, 1, raw.Length);
+                    RecordFrame("FAULT", payload, false);
+                }
+                txFrames++;
+                RecordFrame("MASTER", payload, VerifyCrc(payload));
+                if(raw[0] != 0)
+                {
+                    awaitingReply = true;
+                    timeoutTimer.Enabled = false;
+                    timeoutTimer.Limit = (ulong)responseTimeoutUS;
+                    timeoutTimer.ResetValue();
+                    timeoutTimer.Enabled = true;
+                }
+            }
+            if(!drop)
+            {
+                bus.BroadcastFromMaster(payload, bus.CurrentBaudRate);
+            }
+        }
+
+        public void InjectNoise(string hex)
+        {
+            var raw = Convert.FromHexString(hex);
+            if(raw.Length == 0) return;
+            lock(gate)
+            {
+                injectedFaults++;
+                RecordFrame("FAULT", raw, false);
+            }
+            bus.BroadcastFromMaster(raw, bus.CurrentBaudRate);
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                string nodes = activeNodes.Count == 0 ? "-" : string.Join(",", activeNodes);
+                string header = FormattableString.Invariant(
+                    $"USBRS485_{txFrames} {rxFrames} {timeouts} {crcErrors} {injectedFaults} {faultMode} {(faultOneShot ? 1 : 0)} {faultDelayUS} {faultNoiseByte} {nodes}");
+                return frames.Count == 0 ? header : header + "|" + string.Join("|", frames);
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                mcuFrameTimer.Enabled = false;
+                timeoutTimer.Enabled = false;
+                delayTimer.Enabled = false;
+                delayedPayload = null;
+                awaitingReply = false;
+                mcuRx.Clear();
+                frames.Clear();
+                activeNodes.Clear();
+                txFrames = rxFrames = timeouts = crcErrors = injectedFaults = sequence = 0;
+                faultMode = "none";
+                faultOneShot = true;
+                faultDelayUS = 5000;
+                faultNoiseByte = 0xFF;
             }
         }
     }
