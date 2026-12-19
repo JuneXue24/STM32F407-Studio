@@ -118,6 +118,8 @@ final class LabModel: ObservableObject {
     @Published private(set) var install: RenodeInstallation?
     @Published var runtime = ModuleRuntimeState()
     @Published var recoveryError: String?
+    @Published var boardNetwork = BoardNetwork()
+    @Published var networkReport = ""
     @Published var projectURL: URL?
     @Published var notes = ""
     @Published var selectedModule: UUID?

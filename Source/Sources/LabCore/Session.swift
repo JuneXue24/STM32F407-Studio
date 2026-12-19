@@ -70,6 +70,7 @@ public final class LabSession {
 
     /// A session is confined to the caller's serial executor.
     public init(install: RenodeInstallation, firmware: Firmware, options: BoardOptions = .init(), log progress: (String) -> Void = { _ in }) throws {
+        guard firmware.profile == .xyd407 else { throw LabFailure("主工作台需要信盈达 F407 固件。其他型号请使用多开发板实验。") }
         self.settings = options
         self.rtosImage = firmware
         let fm = FileManager.default

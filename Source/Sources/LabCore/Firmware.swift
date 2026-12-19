@@ -9,6 +9,7 @@ public struct LabFailure: LocalizedError, Equatable {
 }
 
 public struct Firmware: Sendable {
+    public let profile: BoardProfile
     public let url: URL
     public let entry: UInt32
     public let stackPointer: UInt32
@@ -21,15 +22,16 @@ public struct Firmware: Sendable {
     public let sha256: String
     #endif
 
-    public init(url: URL) throws {
+    public init(url: URL, profile: BoardProfile = .xyd407) throws {
         let fileInfo = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard fileInfo.isRegularFile == true, let size = fileInfo.fileSize, (52...32_000_000).contains(size) else {
             throw LabFailure("请选择有效的 AXF 或 ELF 文件，最大 32 MB。")
         }
-        try self.init(data: Data(contentsOf: url), url: url)
+        try self.init(data: Data(contentsOf: url), url: url, profile: profile)
     }
 
-    init(data: Data, url: URL) throws {
+    init(data: Data, url: URL, profile: BoardProfile = .xyd407) throws {
+        self.profile = profile
         self.url = url
         self.data = data
         let bytes = [UInt8](data)
@@ -62,16 +64,16 @@ public struct Firmware: Sendable {
             let memorySize = Int(word(header + 20))
             guard memorySize > 0 else { continue }
             guard fileSize <= memorySize, offset + fileSize <= bytes.count,
-                  [Board.flash, Board.sram, Board.ccm].contains(where: { inMemory(address, fileSize, $0) }),
-                  [Board.flash, Board.sram, Board.ccm].contains(where: { inMemory(virtual, memorySize, $0) }) else {
-                throw LabFailure(String(format: "加载段 0x%08X 超出 STM32F407VG 的内存范围或文件已截断。", address))
+                  ([profile.flash] + profile.ramBanks).contains(where: { inMemory(address, fileSize, $0) }),
+                  ([profile.flash] + profile.ramBanks).contains(where: { inMemory(virtual, memorySize, $0) }) else {
+                throw LabFailure(String(format: "加载段 0x%08X 超出 \(profile.name) 的内存范围或文件已截断。", address))
             }
             loadBytes += fileSize
-            if fileSize >= 8, (Board.flash.contains(address) || Board.sram.contains(address)), address & 0x1ff == 0 {
+            if fileSize >= 8, (profile.flash.contains(address) || profile.sram.contains(address)), address & 0x1ff == 0 {
                 let stack = word(offset)
                 let reset = word(offset + 4)
-                let stackValid = [Board.sram, Board.ccm].contains { stack > $0.lowerBound && stack <= $0.upperBound }
-                if stackValid, stack & 7 == 0, reset & 1 == 1, (Board.flash.contains(reset & ~1) || Board.sram.contains(reset & ~1)),
+                let stackValid = profile.ramBanks.contains { stack > $0.lowerBound && stack <= $0.upperBound }
+                if stackValid, stack & 7 == 0, reset & 1 == 1, (profile.flash.contains(reset & ~1) || profile.sram.contains(reset & ~1)),
                    vector.map({ address < $0.0 }) ?? true {
                     vector = (address, stack, reset)
                 }

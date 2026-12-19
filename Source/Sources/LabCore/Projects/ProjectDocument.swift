@@ -83,6 +83,7 @@ public struct WorkspaceSettings: Codable {
 
 #if canImport(CryptoKit)
 public struct ProjectDocument {
+    public var network = BoardNetwork()
     public var manifest = ProjectManifest()
     public var modules: [ModuleSpec] = []
     public var instruments = InstrumentSettings()
@@ -98,8 +99,14 @@ public struct ProjectDocument {
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: staging) }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         var info = manifest
+        guard firmware == nil || firmware?.profile == .xyd407 else { throw LabFailure("主固件必须匹配 F407。") }
+        try network.validate()
+        info.version = network.nodes.isEmpty ? 1 : 2
+        if info.version == 2 {
+            try encoder.encode(network).write(to: staging.appendingPathComponent("boards.json"))
+        }
         info.firmwareHash = firmware?.sha256
         info.externalPath = embed ? nil : firmware?.url.path
         if !embed, let firmware {
@@ -118,10 +125,12 @@ public struct ProjectDocument {
         try encoder.encode(workspace).write(to: staging.appendingPathComponent("workspace.json"))
         try Data(notes.utf8).write(to: staging.appendingPathComponent("notes.md"))
         if fm.fileExists(atPath: url.path) {
-            let known: Set<String> = ["manifest.json", "modules.json", "instruments.json", "workspace.json", "notes.md", "Firmware", ".DS_Store"]
+            var known: Set<String> = ["manifest.json", "modules.json", "instruments.json", "workspace.json", "notes.md", "Firmware", ".DS_Store"]
             let existing = try fm.contentsOfDirectory(atPath: url.path)
+            let old = try Self.readInfo(url)
+            if old.version == 2 { known.insert("boards.json") }
             guard Set(existing).isSubset(of: known), existing.contains("manifest.json"),
-                  try Self.readInfo(url).version == 1 else { throw LabFailure("目标包含其他数据，请另存新工程。") }
+                  (1...2).contains(old.version) else { throw LabFailure("目标包含其他数据，请另存新工程。") }
             if existing.contains("Firmware") {
                 let files = try fm.contentsOfDirectory(atPath: url.appendingPathComponent("Firmware").path)
                 guard Set(files).isSubset(of: ["firmware.axf", ".DS_Store"]) else { throw LabFailure("固件目录含额外文件，请另存。") }
@@ -139,7 +148,16 @@ public struct ProjectDocument {
         let decoder = JSONDecoder()
         var result = Self()
         let info = try readInfo(url)
-        guard info.version == 1, LessonClock(rawValue: info.clock) != nil else { throw LabFailure("不支持该实验工程版本或时钟。") }
+        guard (1...2).contains(info.version), LessonClock(rawValue: info.clock) != nil else { throw LabFailure("不支持该实验工程版本或时钟。") }
+        if info.version == 2 {
+            let file = url.appendingPathComponent("boards.json")
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true,
+                  let size = values.fileSize, size <= 190_000_000 else { throw LabFailure("多板配置文件无效。") }
+            result.network = try decoder.decode(BoardNetwork.self, from: Data(contentsOf: file))
+            guard !result.network.nodes.isEmpty else { throw LabFailure("多板工程没有节点。") }
+            try result.network.validate()
+        }
         result.manifest = info
         result.modules = try ModuleMigration.decode(Data(contentsOf: url.appendingPathComponent("modules.json")))
         result.instruments = try decoder.decode(InstrumentSettings.self, from: Data(contentsOf: url.appendingPathComponent("instruments.json")))

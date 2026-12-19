@@ -100,7 +100,7 @@ extension LabModel {
     }
 
     func confirmChanges() -> Bool {
-        if projectURL == nil && notes.isEmpty { return true }
+        if projectURL == nil && notes.isEmpty && boardNetwork.nodes.isEmpty { return true }
         if let lastSaved, lastSaved == signature() { return true }
         let alert = NSAlert()
         alert.messageText = "是否保存当前实验的配置和备注？"
@@ -174,7 +174,7 @@ extension LabModel {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         do {
-            return try encoder.encode([encoder.encode(doc.modules), encoder.encode(doc.workspace),
+            return try encoder.encode([encoder.encode(doc.network), encoder.encode(doc.modules), encoder.encode(doc.workspace),
                                        encoder.encode(doc.manifest), encoder.encode(doc.instruments),
                                        encoder.encode(doc.notes), encoder.encode(doc.firmware?.sha256),
                                        encoder.encode(doc.firmware?.url), encoder.encode(embedFirmware)])
@@ -183,6 +183,7 @@ extension LabModel {
 
     private func currentDocument() -> ProjectDocument {
         var doc = ProjectDocument()
+        doc.network = boardNetwork
         doc.modules = modules
         doc.notes = notes
         doc.workspace = workspace
@@ -206,6 +207,8 @@ extension LabModel {
     private func apply(_ doc: ProjectDocument, at url: URL?) {
         clearSnapshots()
         projectURL = url
+        boardNetwork = doc.network
+        networkReport = ""
         selectedModule = nil
         firmware = doc.firmware
         state = firmware == nil ? .empty : .chosen
@@ -319,7 +322,8 @@ struct ProjectPane: View {
                     Button("保存") { model.saveProject() }
                     Button("另存为…") { model.saveProject(asCopy: true) }
                 }
-                Toggle("将固件副本嵌入工程", isOn: $model.embedFirmware)
+                BoardNetworkPane(model: model)
+                Toggle("将主工作台固件副本嵌入工程", isOn: $model.embedFirmware)
                 Text("仅保存配置和备注。每个工程使用同目录下独立的 .media 文件夹，另存时从空白介质开始。").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $model.notes).frame(height: 120)
                 Button("回到本机模块") { model.localWorkspace() }
