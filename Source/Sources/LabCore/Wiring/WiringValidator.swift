@@ -130,6 +130,9 @@ public enum WiringValidator {
                 let checked = try (m.wm8978 ?? WM8978Configuration()).checked()
                 m.wm8978 = checked
                 m.address = checked.i2cAddress
+            } else if m.kind == .spectrumAnalyzer {
+                let checked = try (m.spectrumAnalyzer ?? SpectrumAnalyzerConfiguration()).checked()
+                m.spectrumAnalyzer = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -344,6 +347,13 @@ public enum WiringValidator {
             guard i2sBuses[cfg.bus] != nil else {
                 throw LabFailure("\(m.name) 需先在 \(cfg.bus.shortLabel) 接入已启用的 I²S 音频控制器。")
             }
+        }
+        var activeSpectrum: String?
+        for m in result where m.enabled && m.kind == .spectrumAnalyzer {
+            if let existing = activeSpectrum {
+                throw LabFailure("实验台已接入频谱分析仪（\(existing)），请勿重复接入多个实例。")
+            }
+            activeSpectrum = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

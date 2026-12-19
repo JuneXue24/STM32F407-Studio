@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "I²S3 音频控制器",
+      "kind": "i2sController",
+      "pin": "PA15",
+      "enabled": true,
+      "notes": "I²S3 主接收 48 kHz 16-bit Philips + DMA 循环双缓冲，驱动音频采集与频谱分析",
+      "i2sController": {
+        "controllerName": "I2S3-Audio",
+        "bus": 3,
+        "mode": "master_rx",
+        "standard": "philips",
+        "dataFormat": 16,
+        "sampleRate": 48000,
+        "wsPin": "PA15",
+        "ckPin": "PC10",
+        "sdPin": "PC12",
+        "mckEnabled": true,
+        "mckPin": "PC9",
+        "dmaEnabled": true,
+        "dmaMode": "circular",
+        "dmaBufferAddress": 536887296,
+        "dmaBufferFrames": 256,
+        "autoStart": true
+      }
+    },
+    {
+      "name": "INMP441 数字麦克风",
+      "kind": "inmp441",
+      "enabled": true,
+      "notes": "挂载于 I²S3 左声道，1 kHz + 2.5 kHz 双音激励用于音频 FFT 频谱验证",
+      "inmp441": {
+        "micName": "INMP441-L",
+        "bus": 3,
+        "channel": "left",
+        "source": "dual_tone",
+        "splDb": 94.0,
+        "frequencyHz": 1000,
+        "secondaryFrequencyHz": 2500,
+        "digitalGainDb": 0.0,
+        "noiseFloorEnabled": true,
+        "highPassEnabled": true,
+        "muted": false
+      }
+    },
+    {
+      "name": "FFT 频谱分析仪",
+      "kind": "spectrumAnalyzer",
+      "enabled": true,
+      "notes": "512 点 Hann 窗实时 FFT 频谱分析仪，支持音频 I²S 与振动加速度双模式及 THD/SNR 计量",
+      "spectrumAnalyzer": {
+        "analyzerName": "FFT-Spectrum-0",
+        "source": "audio_i2s",
+        "i2sBus": 3,
+        "fftSize": 512,
+        "windowFunction": "hann",
+        "sampleRateHz": 48000,
+        "primaryFreqHz": 1000.0,
+        "secondaryFreqHz": 3000.0,
+        "harmonicRatioPermille": 250,
+        "noiseFloorDb": -80.0,
+        "peakHoldEnabled": true
+      }
+    }
+  ]
+}

@@ -127,3 +127,47 @@ func checkWM8978(install: RenodeInstallation, firmware: Firmware) throws {
     try check(recSnap.recordedFrames == 384 && recSnap.adcPeakLeft > 1000,
               "WM8978 ADC 麦克风通道录音采集 128 帧并更新峰值计量")
 }
+
+func checkSpectrumAnalyzer(install: RenodeInstallation, firmware: Firmware) throws {
+    let i2sId = UUID()
+    let specId = UUID()
+    var i2sCfg = I2SConfiguration()
+    i2sCfg.mode = .masterTx
+    var specCfg = SpectrumAnalyzerConfiguration()
+    specCfg.source = .audioI2S
+    specCfg.i2sBus = .i2s3
+    specCfg.fftSize = .n512
+    specCfg.windowFunction = .hann
+    specCfg.sampleRateHz = 48_000
+    specCfg.primaryFreqHz = 1000.0
+    specCfg.secondaryFreqHz = 3000.0
+    specCfg.harmonicRatioPermille = 250
+
+    var options = BoardOptions()
+    options.i2sControllers = [I2SAttachment(id: i2sId, name: "I²S3 音频控制器", config: i2sCfg)]
+    options.spectrumAnalyzers = [SpectrumAnalyzerAttachment(id: specId, name: "FFT 频谱分析仪", config: specCfg)]
+
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.spectrumSnapshot(specId)
+    try check(initSnap.linkedToI2S && initSnap.fftSize == .n512 && initSnap.windowFunction == .hann
+              && initSnap.spectrumBarsDb.count == 64 && initSnap.peakHoldBarsDb.count == 64,
+              "频谱分析仪挂载成功并绑定至 I²S3 控制器，64 段频谱与峰值保持缓冲就绪")
+
+    try lab.i2sPushTone(i2sId, tone: .sine, freqHz: 2000, frames: 512, amplitudePermille: 800)
+    try lab.spectrumAnalyzeFrame(specId)
+    let audioSnap = try lab.spectrumSnapshot(specId)
+    try check(audioSnap.analyzedFrames == 1 && abs(audioSnap.dominantFreqHz - 2000.0) < 120.0 && audioSnap.peakDb > -15.0,
+              "频谱分析仪从 I²S3 音频流拉取 512 点并准确锁定 2 kHz 主峰")
+
+    try lab.spectrumSetSource(specId, source: .vibrationAccel, sampleRateHz: 800)
+    try lab.spectrumSetTestSignal(specId, primaryFreqHz: 50.0, secondaryFreqHz: 150.0, harmonicRatioPermille: 350, noiseFloorDb: -70.0)
+    try lab.spectrumAnalyzeFrame(specId)
+    let vibSnap = try lab.spectrumSnapshot(specId)
+    try check(vibSnap.source == .vibrationAccel && abs(vibSnap.dominantFreqHz - 50.0) < 4.0 && vibSnap.thdPercent > 20.0,
+              "频谱分析仪切换至 800 Hz 振动模式并检出 50 Hz 基频与 150 Hz 谐波失真")
+
+    try lab.spectrumClearPeakHold(specId)
+    let clearedSnap = try lab.spectrumSnapshot(specId)
+    try check(clearedSnap.events.contains(where: { $0.eventType == "CLR_PEAK" }),
+              "频谱分析仪峰值保持清除与分析日志记录正常")
+}

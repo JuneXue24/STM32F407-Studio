@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.19.3 · 开发中 · [发布说明](docs/releases/v0.19.3.md)
+
+- **Build 93**　新增 **频谱分析仪（FFT、声音及振动频谱分析）**，完成第六阶段「音频与信号采集」（`v0.19.0`–`v0.19.3`）及全部六阶段工业/嵌入式外设路线图收官：支持 `音频频谱（I²S / INMP441 / WM8978）` 与 `振动频谱（ADXL345 / MPU6050）` 双域分析、5 档基-2 FFT 点数（`128 / 256 / 512 / 1024 / 2048`）、4 种窗函数（`Hann` / `Hamming` / `Blackman` / `Rectangular`）、6 种内置测试激励（`正弦波` / `双音` / `基波+二次+三次谐波` / `多谐波方波近似` / `粉红/白噪声` / `低频+高频复合振动`）以及自定义 PCM16 样本直传分析；Renode 端新增 `XYDSpectrum.cs`（`Lab.XYDSpectrumAnalyzer : IPeripheral`），通过 `AttachI2S` 实时拉取同总线 `XYDI2SController` 样本或合成测试信号，原生执行基-2 Cooley-Tukey FFT，实时输出 64 段归一化幅度谱与峰值保持（Peak Hold）、Top-5 峰值频率与幅值、主频、RMS/峰值 dBFS、总谐波失真（THD %）、信噪比（SNR dB）、频谱质心、低/中/高频三频段能量占比及 64 条环形事件日志（`SPEC_` 19 字段头部快照）；零额外 GPIO 占用，单实验台最多启用 1 台频谱分析仪并与全部音频/传感器/通信模块零冲突共存；新增纯 Swift `SpectrumFFTEngine`（基-2 FFT、窗函数、THD/SNR/质心与三频段能量计算）、`SpectrumAnalyzerSnapshot` 解析器、`SpectrumAnalyzerCard` 64 柱实时频谱图与峰值保持交互卡片、`Modules/spectrum-analyzer-fft.json`、`SpectrumAnalyzerTests` 与 `stm32-lab-check --spectrum`。
+
 ## v0.19.2 · 开发中 · [发布说明](docs/releases/v0.19.2.md)
 
 - **Build 92**　新增 **WM8978（音频编解码、I²C 控制 + I²S 全双工录放、功放、5 段 EQ 与 3D 音效）**：挂载于板载 `I²C2`（`PB10/SCL`、`PB11/SDA`，固定 7 位地址 `0x1A` / 写地址 `0x34`，可与 TMP102/INA219/ADXL345/MPU6050 共享总线）与已启用的 `I²S2`/`I²S3` 音频控制器（单总线唯一）；Renode 端新增 `XYDWM8978.cs`（`Lab.XYDWM8978 : II2CPeripheral`），完整实现 58 个 9 位控制寄存器（`R0–R57`，标准 2 字节 I²C 写入 `(reg << 1) | ((val >> 8) & 1), val & 0xFF`）、DAC 放音（从 `XYDI2SController` 拉取 TX 样本经 5 段 EQ、3D 环绕与耳机/扬声器功放音量处理）与 ADC 录音（MIC PGA 增益 + 可选 DAC→ADC 数字环回，经 `FeedExternalRxSamples` 推送到 I²S RX 缓冲）、耳机/扬声器独立音量（`0–63` = `-57..+6 dB`）、静音、64 条环形事件日志及 `WM8978_` 24 字段状态快照；新增纯 Swift `WM8978CodecModel`、`WM8978Snapshot` 解析器、`WM8978Card` 交互卡片、`Modules/wm8978-audio-codec.json`、`WM8978Tests` 与 `stm32-lab-check --wm8978`。

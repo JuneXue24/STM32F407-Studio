@@ -52,6 +52,7 @@ extension LabModel {
         v.i2sControllers=modules.compactMap{m in guard m.enabled,m.kind == .i2sController else{return nil};return I2SAttachment(id:m.id,name:m.name,config:m.i2sController ?? I2SConfiguration())}
         v.inmp441Mics=modules.compactMap{m in guard m.enabled,m.kind == .inmp441 else{return nil};return INMP441Attachment(id:m.id,name:m.name,config:m.inmp441 ?? INMP441Configuration())}
         v.wm8978Codecs=modules.compactMap{m in guard m.enabled,m.kind == .wm8978 else{return nil};return WM8978Attachment(id:m.id,name:m.name,config:m.wm8978 ?? WM8978Configuration())}
+        v.spectrumAnalyzers=modules.compactMap{m in guard m.enabled,m.kind == .spectrumAnalyzer else{return nil};return SpectrumAnalyzerAttachment(id:m.id,name:m.name,config:m.spectrumAnalyzer ?? SpectrumAnalyzerConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

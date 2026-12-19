@@ -24,7 +24,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDModbusTCP", "cs") != nil
               && Board.asset("XYDI2S", "cs") != nil
               && Board.asset("XYDINMP441", "cs") != nil
-              && Board.asset("XYDWM8978", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDWM8978", "cs") != nil
+              && Board.asset("XYDSpectrum", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -882,6 +883,43 @@ func checkCore(fixture: URL) throws {
     var i2cConflict = ModuleSpec.template(.i2c); i2cConflict.address = 0x1A
     try check((try? WiringValidator.validate([i2sMod1, wmMod1, i2cConflict])) == nil,
               "WM8978 拦截与通用 I²C2 从机在同一地址 0x1A 的总线冲突")
+
+    let specCfg = try SpectrumAnalyzerConfiguration().checked()
+    var specBadRate = SpectrumAnalyzerConfiguration(); specBadRate.sampleRateHz = 50
+    var specBadNyq = SpectrumAnalyzerConfiguration(); specBadNyq.sampleRateHz = 800; specBadNyq.primaryFreqHz = 500.0
+    var specBadHarm = SpectrumAnalyzerConfiguration(); specBadHarm.harmonicRatioPermille = 1200
+    try check(specCfg.fftSize == .n512 && abs(specCfg.binResolutionHz - 93.75) < 0.01
+              && (try? specBadRate.checked()) == nil
+              && (try? specBadNyq.checked()) == nil
+              && (try? specBadHarm.checked()) == nil,
+              "频谱分析仪采样率、奈奎斯特主频与谐波比例边界校验")
+    let specAudioSamples = SpectrumFFTProcessor.synthesizeTestSignal(sampleRateHz: 48_000, count: 1024, primaryFreqHz: 1500.0, secondaryFreqHz: 4500.0, harmonicRatioPermille: 250, noiseFloorDb: -90.0)
+    let specAudioRes = SpectrumFFTProcessor.analyze(samples: specAudioSamples, sampleRateHz: 48_000, window: .hann, isVibration: false)
+    try check(abs(specAudioRes.dominantFreqHz - 1500.0) < 20.0 && specAudioRes.peakDb > -10.0
+              && specAudioRes.thdPercent > 20.0 && specAudioRes.thdPercent < 32.0 && specAudioRes.snrDb > 25.0,
+              "纯 Swift 基-2 FFT 音频双音 (1.5 kHz + 4.5 kHz) 频率精度、THD 与 SNR 计算")
+    let specVibSamples = SpectrumFFTProcessor.synthesizeTestSignal(sampleRateHz: 800, count: 512, primaryFreqHz: 50.0, secondaryFreqHz: 150.0, harmonicRatioPermille: 300, noiseFloorDb: -80.0)
+    let specVibRes = SpectrumFFTProcessor.analyze(samples: specVibSamples, sampleRateHz: 800, window: .blackman, isVibration: true)
+    try check(abs(specVibRes.dominantFreqHz - 50.0) < 1.5 && specVibRes.midBandDb > specVibRes.lowBandDb
+              && specVibRes.topPeaks.count >= 2,
+              "振动加速度 800 Hz 采样 Blackman 窗 FFT 主频 (50 Hz) 与三频段能量分布")
+    let specBars = Array(repeating: "-600", count: 64).joined(separator: ";")
+    let specRaw = "SPEC_FFT-Spectrum-0,audio_i2s,3,1,512,hann,48000,1,3,10000,-32,2500,485,18500,-420,-85,-350,10000,30000|\(specBars)|\(specBars)|10000:-32;30000:-152|1,FFT,f=1000.0Hz;2,CLR_PEAK,OK"
+    let specSnap = try SpectrumAnalyzerSnapshot.parse(specRaw)
+    let specClrEv = SpectrumFFTProcessor.filterEvents(specSnap.events, typeFilter: "CLR_PEAK")
+    try check(specSnap.analyzerName == "FFT-Spectrum-0" && specSnap.linkedToI2S && specSnap.analyzedFrames == 3
+              && abs(specSnap.dominantFreqHz - 1000.0) < 0.1 && specSnap.spectrumBarsDb.count == 64
+              && specSnap.topPeaks.count == 2 && specClrEv.count == 1
+              && (try? SpectrumAnalyzerSnapshot.parse("BAD")) == nil,
+              "频谱分析仪 19 字段头部、64 段频谱/峰值保持、Top 峰值与事件日志快照解析")
+    let specMod1 = ModuleSpec.template(.spectrumAnalyzer)
+    var specMod2 = ModuleSpec.template(.spectrumAnalyzer); specMod2.name = "频谱分析仪副本"
+    let specRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(specMod1))
+    try check((try? WiringValidator.validate([specMod1]))?.count == 1
+              && (try? WiringValidator.validate([i2sMod1, micModL, wmMod1, specMod1]))?.count == 4
+              && (try? WiringValidator.validate([specMod1, specMod2])) == nil
+              && specRT.spectrumAnalyzer == specMod1.spectrumAnalyzer,
+              "频谱分析仪零引脚共存、单实例互斥约束及 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

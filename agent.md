@@ -577,3 +577,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `WM8978Configuration.swift`（`WM8978CodecModel`、`WM8978Configuration`、`WM8978Attachment`、`WM8978Snapshot`），接入 `ModuleKind.wm8978`、`ModuleSpec.wm8978`、`BoardOptions.wm8978Codecs` 与 `BoardPeripherals.mountWM8978Codecs()`；`PinRegistry` 为 `PB10/SCL`、`PB11/SDA` 分配 `.busSignal` 角色，支持与 TMP102/INA219/ADXL345/MPU6050 共享 `I²C2` 总线，`WiringValidator` 校验地址 `0x1A` 唯一性与所挂 `I²S2`/`I²S3` 控制器依赖且单总线唯一。
 - **界面、模板与回归**：新增 `WM8978Card.swift`（耳机/扬声器/MIC 增益滑块、DAC/ADC/环回/静音开关、5 段 EQ 与 3D 音效调节、放音/录音推进、I²C 9 位寄存器直写/直读与事件日志）、`Modules/wm8978-audio-codec.json`、`WM8978Tests.swift`、`stm32-lab-check --wm8978`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **169/169 项通过** 及 `Modules/wm8978-audio-codec.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--wm8978` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.19.3 Build 93 · 频谱分析仪（FFT、声音及振动频谱分析）
+
+承接 `feature/v0.12.2-usb-rs485`，完成第六阶段「音频与信号采集」（`v0.19.0`–`v0.19.3`）全部里程碑：
+
+- **Renode 外设模型**：新增 `XYDSpectrum.cs`（`Lab.XYDSpectrumAnalyzer : IPeripheral`），由 `Renode.swift` 拷贝并在存在启用的频谱分析仪时由 `Session.swift` 按需 `include`（同时确保 `XYDI2S.cs` 加载）。支持通过 `AttachI2S` 绑定同总线 `XYDI2SController` 实时拉取音频样本，亦支持音频/振动内置测试激励与 `AnalyzeCustomPCM16` 直传分析；原生执行基-2 Cooley-Tukey FFT（`128/256/512/1024/2048` 点，`Hann`/`Hamming`/`Blackman`/`Rectangular` 窗），输出 64 段谱线与峰值保持、Top-5 峰值、主频、RMS/峰值 dBFS、THD (%)、SNR (dB)、频谱质心、低/中/高频三频段能量占比、64 条环形事件日志及 `SPEC_` 19 字段快照。
+- **核心模型与接线校验**：新增 `SpectrumAnalyzerConfiguration.swift`（`SpectrumInputSource`、`SpectrumFFTSize`、`SpectrumWindowFunction`、`SpectrumTestSignal`、`SpectrumFFTEngine`、`SpectrumAnalyzerConfiguration`、`SpectrumAnalyzerAttachment`、`SpectrumAnalyzerSnapshot`），接入 `ModuleKind.spectrumAnalyzer`、`ModuleSpec.spectrumAnalyzer`、`BoardOptions.spectrumAnalyzers` 与 `BoardPeripherals.mountSpectrumAnalyzers()`；零额外 GPIO 占用，`WiringValidator` 校验采样率与奈奎斯特主频边界并限制同一实验台最多启用 1 台频谱分析仪。
+- **界面、模板与回归**：新增 `SpectrumAnalyzerCard.swift`（64 柱频谱与峰值保持图、源/点数/窗/激励切换、THD/SNR/质心/三频段能量仪表、Top-5 峰值与事件日志）、`Modules/spectrum-analyzer-fft.json`（I²S3 + INMP441 + FFT 频谱分析仪组合模板）、`SpectrumAnalyzerTests.swift`、`stm32-lab-check --spectrum`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **174/174 项通过** 及 `Modules/spectrum-analyzer-fft.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--spectrum` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

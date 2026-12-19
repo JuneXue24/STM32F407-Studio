@@ -50,6 +50,7 @@ public struct BoardOptions: Sendable {
     public var i2sControllers: [I2SAttachment] = []
     public var inmp441Mics: [INMP441Attachment] = []
     public var wm8978Codecs: [WM8978Attachment] = []
+    public var spectrumAnalyzers: [SpectrumAnalyzerAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -232,6 +233,7 @@ public extension LabSession {
         try mountI2SControllers()
         try mountINMP441Mics()
         try mountWM8978Codecs()
+        try mountSpectrumAnalyzers()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -2210,6 +2212,105 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 WM8978 音频编解码器。")
         }
         try command("sysbus.i2c2.\(codec.device) Reset")
+    }
+    internal func mountSpectrumAnalyzers() throws {
+        guard !settings.spectrumAnalyzers.isEmpty else { return }
+        var definitions = [String]()
+        for spec in settings.spectrumAnalyzers {
+            _ = try spec.config.checked()
+            definitions.append("\(spec.device): Lab.XYDSpectrumAnalyzer @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("spectrum.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @spectrum.repl")
+        for spec in settings.spectrumAnalyzers {
+            let cfg = try spec.config.checked()
+            if let parentI2S = settings.i2sControllers.first(where: { $0.config.bus == cfg.i2sBus }) {
+                try command("sysbus.\(spec.device) AttachI2S sysbus.\(parentI2S.device)")
+            }
+            let primDeci = Int((cfg.primaryFreqHz * 10.0).rounded())
+            let secDeci = Int((cfg.secondaryFreqHz * 10.0).rounded())
+            let noiseDb = Int(cfg.noiseFloorDb.rounded())
+            try command("sysbus.\(spec.device) ConfigureDefaults \"\(cfg.analyzerName)\" \"\(cfg.source.rawValue)\" \(cfg.i2sBus.rawValue) \(cfg.fftSize.rawValue) \"\(cfg.windowFunction.rawValue)\" \(cfg.sampleRateHz) \(primDeci) \(secDeci) \(cfg.harmonicRatioPermille) \(noiseDb) \(cfg.peakHoldEnabled ? "true" : "false")")
+        }
+    }
+    func spectrumSnapshot(_ id: UUID) throws -> SpectrumAnalyzerSnapshot {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        let raw = try tagged("sysbus.\(spec.device) Snapshot", "SPEC_")
+        return try SpectrumAnalyzerSnapshot.parse(raw)
+    }
+    func spectrumSetSource(_ id: UUID, source: SpectrumSignalSource, sampleRateHz: Int) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        guard (100...96_000).contains(sampleRateHz) else {
+            throw LabFailure("频谱分析仪采样率须在 100–96,000 Hz 之间。")
+        }
+        let res = try tagged("sysbus.\(spec.device) SetSource \"\(source.rawValue)\" \(sampleRateHz)", "SPECACT_")
+        guard res == "OK" else { throw LabFailure("切换频谱分析仪信号源失败（\(res)）。") }
+    }
+    func spectrumSetFFTConfig(_ id: UUID, fftSize: SpectrumFFTSize, window: SpectrumWindowFunction, peakHold: Bool) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        let res = try tagged("sysbus.\(spec.device) SetFFTConfig \(fftSize.rawValue) \"\(window.rawValue)\" \(peakHold ? "true" : "false")", "SPECACT_")
+        guard res == "OK" else { throw LabFailure("更新频谱分析仪 FFT 配置失败（\(res)）。") }
+    }
+    func spectrumSetTestSignal(_ id: UUID, primaryFreqHz: Double, secondaryFreqHz: Double, harmonicRatioPermille: Int, noiseFloorDb: Double) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        guard (0...1000).contains(harmonicRatioPermille), (-120.0 ... -20.0).contains(noiseFloorDb) else {
+            throw LabFailure("频谱分析仪测试信号参数超出范围。")
+        }
+        let primDeci = Int((primaryFreqHz * 10.0).rounded())
+        let secDeci = Int((secondaryFreqHz * 10.0).rounded())
+        let noiseDb = Int(noiseFloorDb.rounded())
+        let res = try tagged("sysbus.\(spec.device) SetTestSignal \(primDeci) \(secDeci) \(harmonicRatioPermille) \(noiseDb)", "SPECACT_")
+        guard res == "OK" else { throw LabFailure("更新频谱分析仪测试信号失败（\(res)）。") }
+    }
+    func spectrumAnalyzeFrame(_ id: UUID) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        let res = try tagged("sysbus.\(spec.device) AnalyzeFrame", "SPECACT_")
+        guard res == "OK" else { throw LabFailure("执行单帧 FFT 分析失败（\(res)）。") }
+    }
+    func spectrumAnalyzeCustomPCM16(_ id: UUID, samples: [Int16]) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        guard !samples.isEmpty, samples.count <= 2048 else {
+            throw LabFailure("自定义 PCM16 样本长度须在 1–2048 之间。")
+        }
+        var bytes = Data(capacity: samples.count * 2)
+        for s in samples {
+            let u = UInt16(bitPattern: s)
+            bytes.append(UInt8(u & 0xFF))
+            bytes.append(UInt8((u >> 8) & 0xFF))
+        }
+        let hex = bytes.map { String(format: "%02X", $0) }.joined()
+        let res = try tagged("sysbus.\(spec.device) AnalyzeCustomHex \"\(hex)\"", "SPECACT_")
+        guard res == "OK" else { throw LabFailure("自定义样本 FFT 分析失败（\(res)）。") }
+    }
+    func spectrumClearPeakHold(_ id: UUID) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        try command("sysbus.\(spec.device) ClearPeakHold")
+    }
+    func spectrumClearLog(_ id: UUID) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        try command("sysbus.\(spec.device) ClearLog")
+    }
+    func spectrumReset(_ id: UUID) throws {
+        guard let spec = settings.spectrumAnalyzers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的频谱分析仪。")
+        }
+        try command("sysbus.\(spec.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {
