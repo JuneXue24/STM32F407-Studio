@@ -2,6 +2,10 @@
 
 面向使用者的版本变化见 [更新日志](CHANGELOG.md)。以下记录保留各阶段当时的开发与验证环境。
 
+## v0.20.0–v0.22.0 Build 95–99 · 2026-12-19
+
+多板入口为 BoardNetworkPane，工程的节点配置见 BoardNetwork。BoardTrial 在同一个 Renode 进程内创建多台机器。IndustrialPane 使用同一 LabWorker，在没有主会话时创建临时 IndustrialTrial。两个入口均不得自动执行打开的工程。IndustrialEdge 采样与转发复用 MotorTelemetry，补传使用历史快照。R2 仅作实验设计参考。见[操作、测试记录与限制](docs/releases/v0.22.0.md)。
+
 ## v0.20.0 Build 94 · 2026-12-19
 
 从 9e09cf0 核对工业外设。工作台与联合测试共用 BoardOptions.attachModules。改动模块时在 Source 下运行 Scripts/check-industrial.py，保留 --joint 对响应失败和跨协议载荷的检查。[开发记录与验收边界](docs/releases/v0.20.0.md)。

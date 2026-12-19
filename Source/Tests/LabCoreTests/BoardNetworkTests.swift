@@ -18,6 +18,42 @@ final class BoardNetworkTests: XCTestCase {
         XCTAssertEqual(try a.firmware().profile, .xyd407)
     }
 
+    func testDemoProjectsAndTopologyLimits() throws {
+        let root = fixture.deletingLastPathComponent().deletingLastPathComponent()
+        for port in [1, 2] {
+            let url = root.appendingPathComponent("Examples/F103-F407-USART\(port).stm32lab")
+            let doc = try ProjectDocument.read(url)
+            XCTAssertEqual(doc.network.nodes.map(\.profile), [.mini103, .xyd407])
+            XCTAssertEqual(doc.network.link, port == 1 ? .uart1 : .uart2)
+            XCTAssertNil(doc.firmware)
+            for node in doc.network.nodes {
+                XCTAssertEqual(try node.firmware().stackPointer, node.profile.sram.upperBound)
+            }
+        }
+        var nodes = try (1...5).map { try BoardNode(profile: .xyd407, name: "板\($0)", url: fixture) }
+        XCTAssertThrowsError(try BoardNetwork(nodes: nodes).validate())
+        nodes.removeLast()
+        try BoardNetwork(nodes: nodes).validate()
+        XCTAssertThrowsError(try BoardNetwork(nodes: nodes, link: .uart2).validate())
+        nodes[0].name = " 板2 "
+        XCTAssertThrowsError(try BoardNetwork(nodes: nodes).validate())
+    }
+
+    func testIndustrialEdgeRack() throws {
+        let root = fixture.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("Modules/industrialedge-f407-pro.json")
+        let modules = try ModuleMigration.decode(Data(contentsOf: url))
+        XCTAssertEqual(modules.filter(\.enabled).count, 15)
+        var options = BoardOptions()
+        options.attachModules(modules)
+        XCTAssertEqual(options.inmp441Mics.first?.config.frequencyHz, 1500)
+        XCTAssertEqual(options.spectrumAnalyzers.first?.config.fftSize, .n512)
+        XCTAssertEqual(options.i2sControllers.first?.config.mode, .masterRx)
+        XCTAssertEqual(options.mqttLabs.count, 1)
+        XCTAssertEqual(options.modbusTCPServers.count, 1)
+        XCTAssertEqual(options.usbCANAdapters.count, 1)
+    }
+
     func testEmbeddedNetworkAndTamperDetection() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

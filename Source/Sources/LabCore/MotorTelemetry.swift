@@ -3,6 +3,13 @@ import Foundation
 extension LabSession {
     /// 由工作台在同一会话中采样一次，再投递到三种虚拟协议。不会访问宿主网络。
     package func publishMotorTelemetry(_ id: UUID) throws -> MotorBenchSnapshot {
+        let sample = try motorBenchSnapshot(id)
+        try forwardMotorTelemetry(sample)
+        return sample
+    }
+
+    /// 离线补传须使用采样时的快照，不能在网络恢复后重新读取仪表。
+    func forwardMotorTelemetry(_ sample: MotorBenchSnapshot) throws {
         guard let can = settings.canTransceivers.first(where: { $0.config.controller == 1 }),
               let server = settings.modbusTCPServers.first, let broker = settings.mqttLabs.first else {
             throw LabFailure("联合采样需要 CAN1 收发器、Modbus TCP 从站和 MQTT 实验环境。")
@@ -14,7 +21,6 @@ extension LabSession {
         guard plc.running, let unit = UInt8(exactly: plc.unitId) else {
             throw LabFailure("请先启动 Modbus TCP 从站。")
         }
-        let sample = try motorBenchSnapshot(id)
         // 四个大端字。转速和温度采用有符号补码，振动的最高位表示故障锁存。
         guard let speed = Int16(exactly: sample.measuredRPMDeci),
               let current = UInt16(exactly: sample.currentMA),
@@ -37,6 +43,5 @@ extension LabSession {
         }
         try canInjectFrame(can.id, identifier: 0x321, extended: false, data: payload)
         try mqttPublish(broker.id, topic: "stm32/telemetry/motor", payload: payload, qos: .qos1)
-        return sample
     }
 }

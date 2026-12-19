@@ -1,0 +1,54 @@
+{
+  "baud" : 115200,
+  "bits" : 8,
+  "csHigh" : false,
+  "decoder" : "UART",
+  "decoderPins" : [
+    null,
+    null,
+    null,
+    null
+  ],
+  "logic" : false,
+  "logicConfig" : {
+    "bufferMiB" : 32,
+    "level" : 1650,
+    "mode" : 0,
+    "pretrigger" : 50,
+    "sources" : [
+      0,
+      36
+    ],
+    "trigger" : 0,
+    "windowNS" : 100000000
+  },
+  "logicCursors" : [
+    0.3,
+    0.7
+  ],
+  "logicZoom" : 0,
+  "msb" : true,
+  "parity" : "无",
+  "scopeConfig" : {
+    "bufferMiB" : 32,
+    "level" : 1650,
+    "mode" : 0,
+    "pretrigger" : 50,
+    "sources" : [
+      36,
+      0
+    ],
+    "trigger" : 0,
+    "windowNS" : 100000000
+  },
+  "scopeCursors" : [
+    0.3,
+    0.7
+  ],
+  "scopeZoom" : 0,
+  "spiMode" : 0,
+  "stops" : 1,
+  "styles" : {
+
+  }
+}

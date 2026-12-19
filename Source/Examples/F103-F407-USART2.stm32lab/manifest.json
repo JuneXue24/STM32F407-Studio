@@ -1,0 +1,18 @@
+{
+  "battery" : true,
+  "boot" : "Flash",
+  "bridgeRX" : true,
+  "bridgeTX" : true,
+  "cardInserted" : true,
+  "cardSPI" : false,
+  "clock" : "课程 168 MHz",
+  "norModel" : "w25q64",
+  "powered" : true,
+  "sdCapacity" : "32m",
+  "shortcuts" : [
+    "LED1 ON",
+    "LED1 OFF",
+    "BEEP OFF"
+  ],
+  "version" : 2
+}

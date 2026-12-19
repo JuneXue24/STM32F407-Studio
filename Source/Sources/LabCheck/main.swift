@@ -136,15 +136,18 @@ if args.count == 3, args[2] == "--mini103" {
         exit(0)
     } catch { fputs(error.localizedDescription + "\n", stderr); exit(1) }
 }
-let joint = args.count == 4 && ["--joint","--faults"].contains(args[2])
+let joint = args.count == 4 && ["--joint","--faults","--edge"].contains(args[2])
 guard joint || args.count == 2 || (args.count == 3 && ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--dc-motor","--motor-encoder","--dc-psu","--motor-bench","--w25q128","--ext-sram","--microsd","--usb-msc","--power-cut","--w5500","--eth-phy","--eth-switch","--net-assistant","--mqtt","--modbus-tcp","--i2s","--inmp441","--wm8978","--spectrum","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2])) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--multi-mcu <F407.elf> | --mini103 | --joint <机架.json> | --faults <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--multi-mcu <F407.elf> | --mini103 | --joint <机架.json> | --faults <机架.json> | --edge <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
-    if joint && args[2] == "--faults" {
+    if joint && args[2] == "--edge" {
+        let trial = try IndustrialTrial(install: install, firmware: firmware, template: URL(fileURLWithPath: args[3]))
+        for row in try trial.runEdge() { print("PASS " + row) }
+    } else if joint && args[2] == "--faults" {
         let trial = try IndustrialTrial(install: install, firmware: firmware, template: URL(fileURLWithPath: args[3]))
         for fault in IndustrialFault.allCases {
             do { print("PASS " + (try trial.run(fault))) }

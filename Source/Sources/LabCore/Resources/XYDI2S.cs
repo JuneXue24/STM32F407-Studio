@@ -328,6 +328,20 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        // 频谱仪只观察接收缓冲区最新一段，不能提前取走 DMA 将要读取的数据。
+        public short[] ReadSpectrumSamples(int maxFrames)
+        {
+            lock (sync)
+            {
+                if (mode != "master_rx" && mode != "slave_rx") return DrainExternalTxSamples(maxFrames);
+                var all = rxFifo.ToArray();
+                var count = Math.Min(Math.Max(0, maxFrames), all.Length / 2) * 2;
+                var samples = new short[count];
+                Array.Copy(all, all.Length - count, samples, 0, count);
+                return samples;
+            }
+        }
+
         public int GetSampleRate()
         {
             lock (sync) { return sampleRate; }

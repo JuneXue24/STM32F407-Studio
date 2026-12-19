@@ -162,7 +162,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
                 if (source == "audio_i2s" && linkedI2S != null)
                 {
-                    var drained = linkedI2S.DrainExternalTxSamples(fftSize);
+                    var drained = linkedI2S.ReadSpectrumSamples(fftSize);
                     if (drained != null && drained.Length >= 32)
                     {
                         int frames = Math.Min(fftSize, drained.Length / 2);

@@ -4,11 +4,13 @@
 
 # STM32F407 Studio
 
-**开发分支 v0.20.0 Build 94** 已加入 [单板 12 模块联调和工业回归说明](docs/releases/v0.20.0.md)。下方下载链接仍指向已发布的 v0.11.0。
+**开发分支 v0.22.0 Build 99** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+
+在「实验工程」中可运行 F103 最小系统、双 MCU 串口联调、六类工业故障与 IndustrialEdge-F407-Pro 机架。综合实验使用 Studio 示例固件。下方下载链接仍指向已发布的 v0.11.0。
 
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。主工作台各窗口共享固件、接线和仿真时间。多板实验在主工作台停止后单独运行。
 
 **[下载 Mac 完整包 · v0.11.0 Build 61](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
 
