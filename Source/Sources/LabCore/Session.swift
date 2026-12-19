@@ -110,6 +110,7 @@ public final class LabSession {
             if !options.networkAssistants.isEmpty { extras.append("XYDNetDebug") }
             if !options.mqttLabs.isEmpty { extras.append("XYDMQTT") }
             if !options.modbusTCPServers.isEmpty { extras.append("XYDModbusTCP") }
+            if !options.i2sControllers.isEmpty { extras.append("XYDI2S") }
             for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")

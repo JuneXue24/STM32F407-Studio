@@ -21,7 +21,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDVirtualSwitch", "cs") != nil
               && Board.asset("XYDNetDebug", "cs") != nil
               && Board.asset("XYDMQTT", "cs") != nil
-              && Board.asset("XYDModbusTCP", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDModbusTCP", "cs") != nil
+              && Board.asset("XYDI2S", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -768,6 +769,42 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([mbtcpMod1, mbtcpMod2])) == nil
               && mbtcpRT.modbusTCP == mbtcpMod1.modbusTCP,
               "Modbus TCP 单实例约束、与第五阶段全套以太网/物联网模块共存及 JSON 往返持久化")
+
+    let i2sCfg = try I2SConfiguration().checked()
+    var i2sDupPin = I2SConfiguration(); i2sDupPin.ckPin = "PA15"
+    var i2sOddBuf = I2SConfiguration(); i2sOddBuf.dmaBufferFrames = 127
+    var i2sBadAddr = I2SConfiguration(); i2sBadAddr.dmaBufferAddress = 0x2001FE00
+    try check(i2sCfg.bus == .i2s3 && i2sCfg.wsPin == "PA15" && i2sCfg.dmaBufferBytes == 1024
+              && (try? i2sDupPin.checked()) == nil
+              && (try? i2sOddBuf.checked()) == nil
+              && (try? i2sBadAddr.checked()) == nil,
+              "I²S 控制器引脚去重、DMA 双缓冲偶数帧数与 SRAM 边界校验")
+    let i2sClk = I2SClockModel.computePrescaler(i2sClkHz: 86_000_000, sampleRateHz: 48000, channelBits: 16, mckEnabled: true)
+    let i2sCfgr = I2SClockModel.encodeI2SCFGR(mode: .masterTx, standard: .philips, dataFormat: .bits16, enabled: true)
+    try check(i2sClk.i2sdiv == 3 && i2sClk.odd && i2sClk.mclkHz == 12_288_000 && i2sClk.bclkHz == 1_536_000
+              && i2sClk.i2sprRegister == 0x0303 && i2sCfgr == 0x0E00,
+              "STM32F407 I²S 分频器 (I2SDIV/ODD/MCKOE) 与 SPI_I2SCFGR/I2SPR 寄存器编码")
+    let i2sPcm = I2SAudioCodec.generateStereoPCM16(tone: .sine, freqHz: 1000, sampleRateHz: 48000, frames: 480, amplitudePermille: 1000)
+    let i2sBytes = I2SAudioCodec.encodeInterleavedLE(i2sPcm)
+    let i2sMetrics = I2SAudioCodec.computeMetrics(interleavedStereo: i2sPcm)
+    try check(i2sPcm.count == 960 && I2SAudioCodec.decodeInterleavedLE(i2sBytes) == i2sPcm
+              && i2sMetrics.peakLeft > 32000 && i2sMetrics.dbfsLeft > -4.0 && i2sMetrics.dbfsLeft < -2.5,
+              "I²S 立体声 PCM16 测试音生成、小端字节序编解码与峰值/dBFS 计量")
+    let i2sRaw = "I2S3-Audio,3,master_tx,philips,16,48000,1,1,1,circular,20004000,256,1,0E00,0303,128,0,1,0,0,0,26214,26214,18536,18536|0:0;16384:16384;-16384:-16384|1,START,0,48000Hz;2,DMA_HT,128,0x20004000;3,UDR,0,TX_UNDERRUN"
+    let i2sSnap = try I2SSnapshot.parse(i2sRaw)
+    let i2sUdr = I2SAudioCodec.filterEvents(i2sSnap.events, eventType: "UDR")
+    try check(i2sSnap.bus == .i2s3 && i2sSnap.streaming && i2sSnap.dmaHalfCount == 1
+              && i2sSnap.previewSamples.count == 3 && i2sUdr.count == 1
+              && (try? I2SSnapshot.parse("BAD")) == nil,
+              "I²S 控制器 25 字段头部、采样预览与 DMA/故障事件日志快照解析")
+    let i2sMod1 = ModuleSpec.template(.i2sController)
+    var i2sMod2 = ModuleSpec.template(.i2sController); i2sMod2.name = "I2S3 副本"
+    i2sMod2.i2sController?.wsPin = "PA4"; i2sMod2.i2sController?.ckPin = "PB3"; i2sMod2.i2sController?.sdPin = "PB5"; i2sMod2.i2sController?.mckEnabled = false
+    let i2sRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(i2sMod1))
+    try check((try? WiringValidator.validate([i2sMod1, w5500Mod1]))?.count == 2
+              && (try? WiringValidator.validate([i2sMod1, i2sMod2])) == nil
+              && i2sRT.i2sController == i2sMod1.i2sController,
+              "I²S 控制器通道互斥约束、与 W5500 零冲突共存及 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

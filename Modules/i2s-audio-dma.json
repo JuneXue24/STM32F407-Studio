@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "I²S3 音频控制器 (DMA 循环双缓冲)",
+      "kind": "i2sController",
+      "enabled": true,
+      "notes": "STM32F407 I²S3 (SPI3 / AF6) 48 kHz 16-bit Philips 音频传输与 DMA1 双缓冲 SRAM (0x20004000) 实验模板。",
+      "i2sController": {
+        "controllerName": "I2S3-Audio",
+        "bus": 3,
+        "mode": "master_tx",
+        "standard": "philips",
+        "dataFormat": 16,
+        "sampleRate": 48000,
+        "mckEnabled": false,
+        "wsPin": "PA15",
+        "ckPin": "PC10",
+        "sdPin": "PC12",
+        "mckPin": "PC9",
+        "dmaEnabled": true,
+        "dmaMode": "circular",
+        "dmaBufferFrames": 256,
+        "dmaBufferAddress": 536887296,
+        "autoStart": true
+      }
+    }
+  ]
+}

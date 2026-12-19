@@ -43,6 +43,12 @@ extension ModuleSpec {
             let cfg = ethernetPHY ?? EthernetPHYConfiguration()
             if cfg.resetPin.isEmpty { names = []; signals = [] }
             else { names = [cfg.resetPin]; signals = ["nRST"] }
+        case .i2sController:
+            let cfg = i2sController ?? I2SConfiguration()
+            var n = [cfg.wsPin, cfg.ckPin, cfg.sdPin]
+            var s = ["WS", "CK", "SD"]
+            if cfg.mckEnabled && !cfg.mckPin.isEmpty { n.append(cfg.mckPin); s.append("MCK") }
+            names = n; signals = s
         case .canTransceiver:
             let c = can ?? CANConfiguration()
             names = [c.txPin, c.rxPin]; signals = ["CAN\(c.controller)_TX", "CAN\(c.controller)_RX"]
@@ -90,7 +96,7 @@ extension ModuleSpec {
             switch kind {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
-            case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
+            case .i2c, .spi, .canTransceiver, .ina219, .i2sController: role = .busSignal
             case .w5500:
                 if signal == "SCK" || signal == "MISO" || signal == "MOSI" { role = .busSignal }
                 else if signal == "INTn" { role = .externalInputDriver }

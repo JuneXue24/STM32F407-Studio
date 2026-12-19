@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.19.0 · 开发中 · [发布说明](docs/releases/v0.19.0.md)
+
+- **Build 90**　开启第六阶段「音频与信号采集」，新增 **I²S 音频控制器（音频数据传输、DMA）**：支持 STM32F407 `I²S2`（SPI2 / AF5，`0x40003800`）与 `I²S3`（SPI3 / AF6，`0x40003C00`，默认）双总线及 `Master/Slave TX/RX` 四种工作模式、5 种音频帧协议（Philips / MSB / LSB / PCM Short / PCM Long）、16/16Ext/24/32-bit 位宽与 `8–96 kHz` 7 档采样率；默认引脚 `PA15/WS`、`PC10/CK`、`PC12/SD`（可选 `PC9/MCK`，避开板载 LED 预留引脚并与 W5500/SPI2 零冲突共存，每条 I²S 总线最多启用 1 个控制器）；Renode 端新增 `XYDI2S.cs`（`Lab.XYDI2SController : IPeripheral`），直接对接 `SystemBus` SRAM 读写实现 DMA `Circular` 双半缓冲与 `Normal` 单次传输、自动更新 `HT`/`TC` 中断计数与左右声道 RMS/峰值 dBFS、测试正弦波发送、RX 样本注入、`Underrun`/`Overrun` 故障注入、64 条环形事件日志及 `I2S_` 状态快照，并预留跨外设音频流接口供后续 INMP441/WM8978 挂载；新增纯 Swift `I2SClockModel`（`I2SDIV`/`ODD` 分频与 `SPI_I2SCFGR`/`SPI_I2SPR` 编解码）、`I2SSnapshot` 解析器、`I2SCard` 交互卡片、`Modules/i2s-audio-dma.json`、`I2STests` 与 `stm32-lab-check --i2s`。
+
 ## v0.18.2 · 开发中 · [发布说明](docs/releases/v0.18.2.md)
 
 - **Build 89**　新增 **Modbus TCP（工业网络设备联调）**，完成第五阶段「以太网与物联网」（`v0.17.0`–`v0.18.2`）全部里程碑：在实验台内提供完整的 Modbus TCP 工业从站/PLC 服务器联调环境（默认 `PLC-ModbusTCP-0`、`192.168.1.60:502`、`Unit ID = 1`，内置 `HR[0]=5000` / `HR[1]=250` / `HR[2]=1000` 与 `Coil[0]=ON` 预设）；Renode 端新增 `XYDModbusTCP.cs`（`Lab.XYDModbusTCPServer : IPeripheral`），完整实现 7 字节 MBAP 帧头（Transaction ID / Protocol ID `0x0000` / Length / Unit ID）+ PDU 与 8 种工业功能码（`FC 0x01/0x02/0x03/0x04/0x05/0x06/0x0F/0x10`）、四类 32 点位寄存器映射区（Coils / Discrete Inputs / Holding Registers / Input Registers）、标准异常码（`0x01/0x02/0x03/0x06`）、4 种故障注入模式（`none` / `busy` / `drop` / `bad_protocol`）、64 条环形 MBAP 事务日志及 `MBTCP_` 快照/`MBTCPACT_`/`MBTCP_RES_` 回执；零额外 GPIO 占用，单实验台最多启用 1 台且可与 W5500、原生 ETH PHY、虚拟交换机、网络调试助手及 MQTT 实验环境零冲突共存；新增纯 Swift `ModbusTCPCodec`（MBAP 帧编解码、功能码构造、寄存器解析与日志过滤）、`ModbusTCPSnapshot` 解析器、`ModbusTCPCard` 交互面板、`Modules/modbus-tcp-industrial.json`、`ModbusTCPTests` 与 `stm32-lab-check --modbus-tcp`。

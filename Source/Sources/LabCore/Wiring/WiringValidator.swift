@@ -119,6 +119,10 @@ public enum WiringValidator {
             } else if m.kind == .modbusTCP {
                 let checked = try (m.modbusTCP ?? ModbusTCPConfiguration()).checked()
                 m.modbusTCP = checked
+            } else if m.kind == .i2sController {
+                let checked = try (m.i2sController ?? I2SConfiguration()).checked()
+                m.i2sController = checked
+                m.pin = checked.wsPin
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -306,6 +310,14 @@ public enum WiringValidator {
                 throw LabFailure("实验台已接入 Modbus TCP 工业联调设备（\(existing)），请勿重复接入多个实例。")
             }
             activeModbusTCP = m.name
+        }
+        var i2sBuses = [I2SBus: String]()
+        for m in result where m.enabled && m.kind == .i2sController {
+            let bus = m.i2sController?.bus ?? .i2s3
+            if let existing = i2sBuses[bus] {
+                throw LabFailure("\(bus.shortLabel) 已接入音频控制器（\(existing)），请切换另一路 I²S 或先断开其中一个。")
+            }
+            i2sBuses[bus] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

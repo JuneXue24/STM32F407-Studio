@@ -47,6 +47,7 @@ public struct BoardOptions: Sendable {
     public var networkAssistants: [NetworkAssistantAttachment] = []
     public var mqttLabs: [MQTTAttachment] = []
     public var modbusTCPServers: [ModbusTCPAttachment] = []
+    public var i2sControllers: [I2SAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -226,6 +227,7 @@ public extension LabSession {
         try mountNetworkAssistants()
         try mountMQTTLabs()
         try mountModbusTCPServers()
+        try mountI2SControllers()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1917,6 +1919,103 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
         }
         try command("sysbus.\(srv.device) Reset")
+    }
+    internal func mountI2SControllers() throws {
+        guard !settings.i2sControllers.isEmpty else { return }
+        var definitions = [String]()
+        for ctrl in settings.i2sControllers {
+            _ = try ctrl.config.checked()
+            definitions.append("\(ctrl.device): Lab.XYDI2SController @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("i2s.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @i2s.repl")
+        for ctrl in settings.i2sControllers {
+            let cfg = try ctrl.config.checked()
+            try command("sysbus.\(ctrl.device) ConfigureDefaults \"\(cfg.controllerName)\" \(cfg.bus.rawValue) \"\(cfg.mode.rawValue)\" \"\(cfg.standard.rawValue)\" \(cfg.dataFormat.rawValue) \(cfg.sampleRate.rawValue) \(cfg.mckEnabled ? "true" : "false") \(cfg.dmaEnabled ? "true" : "false") \"\(cfg.dmaMode.rawValue)\" \(cfg.dmaBufferAddress) \(cfg.dmaBufferFrames) \(cfg.autoStart ? "true" : "false")")
+        }
+    }
+    func i2sSnapshot(_ id: UUID) throws -> I2SSnapshot {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) Snapshot", "I2S_")
+        return try I2SSnapshot.parse(raw)
+    }
+    func i2sStart(_ id: UUID) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) StartStream", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("启动 I²S 音频流失败（\(res)）。") }
+    }
+    func i2sStop(_ id: UUID) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) StopStream", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("停止 I²S 音频流失败（\(res)）。") }
+    }
+    func i2sSetSampleRate(_ id: UUID, sampleRate: I2SSampleRate) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) SetSampleRate \(sampleRate.rawValue)", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("设置 I²S 采样率失败（\(res)）。") }
+    }
+    func i2sSetDMA(_ id: UUID, enabled: Bool, mode: I2SDMAMode) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) SetDMAEnabled \(enabled ? "true" : "false") \"\(mode.rawValue)\"", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("配置 I²S DMA 模式失败（\(res)）。") }
+    }
+    func i2sTransferDMAHalf(_ id: UUID, isRx: Bool, tone: I2STestTone = .sine, freqHz: Int = 1000, amplitudePermille: Int = 800) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        guard (1...48000).contains(freqHz), (0...1000).contains(amplitudePermille) else {
+            throw LabFailure("音频频率或幅值超出范围。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) TransferDMAHalf \(isRx ? "true" : "false") \"\(tone.rawValue)\" \(freqHz) \(amplitudePermille)", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("执行 I²S DMA 半缓冲传输失败（\(res)）。") }
+    }
+    func i2sPushTone(_ id: UUID, tone: I2STestTone = .sine, freqHz: Int = 1000, frames: Int = 128, amplitudePermille: Int = 800) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        guard (1...4096).contains(frames) else { throw LabFailure("推入音频帧数须在 1–4096 之间。") }
+        let res = try tagged("sysbus.\(ctrl.device) PushTxTone \"\(tone.rawValue)\" \(freqHz) \(frames) \(amplitudePermille)", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("推入 I²S TX 音频帧失败（\(res)）。") }
+    }
+    func i2sInjectRxSamples(_ id: UUID, data: Data) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        guard data.count >= 4, data.count <= 4096, data.count.isMultiple(of: 4) else {
+            throw LabFailure("注入的 PCM16 立体声数据长度须为 4 字节整数倍（4–4096 字节）。")
+        }
+        let hex = data.map { String(format: "%02X", $0) }.joined()
+        let res = try tagged("sysbus.\(ctrl.device) InjectRxSamples \"\(hex)\"", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("注入 I²S RX 音频样本失败（\(res)）。") }
+    }
+    func i2sInjectFault(_ id: UUID, fault: I2SFaultType) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let res = try tagged("sysbus.\(ctrl.device) InjectFault \"\(fault.rawValue)\"", "I2SACT_")
+        guard res == "OK" else { throw LabFailure("注入 I²S 故障失败（\(res)）。") }
+    }
+    func i2sClearLog(_ id: UUID) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        try command("sysbus.\(ctrl.device) ClearLog")
+    }
+    func i2sReset(_ id: UUID) throws {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        try command("sysbus.\(ctrl.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

@@ -172,6 +172,7 @@ private struct ModuleRow: View {
                 case .networkAssistant: NetworkAssistantCard(model: model, module: module)
                 case .mqttLab: MQTTCard(model: model, module: module)
                 case .modbusTCP: ModbusTCPCard(model: model, module: module)
+                case .i2sController: I2SCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -269,6 +270,8 @@ private struct ModuleEditor:View {
                 MQTTFields(config: Binding(get: { draft.mqttLab ?? MQTTConfiguration() }, set: { draft.mqttLab = $0 }))
             }else if draft.kind == .modbusTCP{
                 ModbusTCPFields(config: Binding(get: { draft.modbusTCP ?? ModbusTCPConfiguration() }, set: { draft.modbusTCP = $0 }))
+            }else if draft.kind == .i2sController{
+                I2SFields(config: Binding(get: { draft.i2sController ?? I2SConfiguration() }, set: { draft.i2sController = $0; draft.pin = $0.wsPin }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng || draft.kind == .motorEncoder {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
