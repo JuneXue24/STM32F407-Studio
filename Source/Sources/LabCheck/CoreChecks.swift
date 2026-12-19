@@ -150,6 +150,27 @@ func checkCore(fixture: URL) throws {
     try check(pwrSnap.busVoltageText == "12.00 V" && pwrSnap.powerText == "6.00 W" && pwrSnap.calibrationRegister == 0x1000,
               "INA219 电压、电流、功率与内部寄存器快照解析")
 
+    let raw1gFull = ADXL345Codec.encodeAxis(mg: 1000, range: .g4, fullResolution: true)
+    let raw1g10Bit = ADXL345Codec.encodeAxis(mg: 1000, range: .g4, fullResolution: false)
+    let rawNeg2g = ADXL345Codec.encodeAxis(mg: -2000, range: .g8, fullResolution: true)
+    try check(raw1gFull == 256 && raw1g10Bit == 128 && rawNeg2g == -512
+              && abs(ADXL345Codec.decodeAxisMG(raw: raw1gFull, range: .g4, fullResolution: true) - 1000.0) < 0.1
+              && abs(ADXL345Codec.magnitudeG(axMG: 600, ayMG: 800, azMG: 0) - 1.0) < 0.001,
+              "ADXL345 全分辨率/10位模式三轴加速度编解码与合加速度模长")
+    try check((try? ADXL345Configuration(address: 0x50).checked()) == nil
+              && (try? ADXL345Configuration(watermark: 32).checked()) == nil,
+              "拒绝非法 ADXL345 I²C 地址 (非 0x53/0x1D) 或越界 FIFO 水位")
+    let adxlMod = ModuleSpec.template(.adxl345)
+    try check((try? WiringValidator.validate([tmp1, ina219Mod, adxlMod]))?.count == 3,
+              "允许 ADXL345 (0x53)、INA219 (0x40) 与 TMP102 (0x48) 共享 I²C2 总线")
+    var adxlDup = ModuleSpec.template(.adxl345); adxlDup.name = "ADXL345 #2"; adxlDup.adxl345?.int1Pin = "PB4"
+    try check((try? WiringValidator.validate([adxlMod, adxlDup])) == nil,
+              "拒绝同 I²C2 总线挂载相同地址的 ADXL345")
+    let adxlSnap = try ADXL345Snapshot.parse("0 0 1000 4 1 1 2 18 16 82 1 500 25 0 12 4 0")
+    try check(adxlSnap.fifoMode == .stream && adxlSnap.fifoEntries == 18 && adxlSnap.watermarkReached
+              && adxlSnap.int1High && !adxlSnap.overrunFlag && adxlSnap.vibrationAmplitudeMG == 500,
+              "ADXL345 三轴加速度、FIFO 水位、中断与振动状态快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

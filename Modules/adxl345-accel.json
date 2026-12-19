@@ -1,0 +1,31 @@
+{
+  "modules": [
+    {
+      "activeHigh": true,
+      "address": 83,
+      "adxl345": {
+        "address": 83,
+        "axMG": 0,
+        "ayMG": 0,
+        "azMG": 1000,
+        "fifoMode": 2,
+        "fullResolution": true,
+        "int1Pin": "PB5",
+        "range": 4,
+        "vibrationAmplitudeMG": 0,
+        "vibrationAxis": 0,
+        "vibrationFreqHz": 25,
+        "watermark": 16
+      },
+      "enabled": true,
+      "id": "A1430001-3450-4000-8000-000000000001",
+      "initialActive": false,
+      "kind": "adxl345",
+      "name": "ADXL345 三轴加速度计",
+      "notes": "挂载于 J11 I²C2 (PB10/PB11)，7 位地址 0x53 (ALT=LOW)，±4g 全分辨率、32 槽 Stream FIFO (Watermark=16)，支持振动模拟与 INT1 (PB5) 中断联动。",
+      "pin": "PB5",
+      "uart": 1
+    }
+  ],
+  "version": 1
+}

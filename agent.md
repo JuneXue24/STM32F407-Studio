@@ -380,3 +380,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `INA219Configuration.swift`（`INA219Model`、`INA219Configuration`、`INA219Attachment`、`INA219Snapshot`）、`ModuleKind.ina219` 与 `ModuleSpec.ina219`（保持 `ModuleFile.version = 1` 兼容）。`WiringValidator` 将 `.ina219` 纳入 `i2c2Addresses` 统一校验，支持 INA219 与 TMP102 等不同地址器件共享 `PB10`/`PB11` 并拦截重复地址。
 - **界面、模板与回归**：新增 `INA219Card.swift`（总线电压与双向电流滑块、快捷预设、功率/压降/OVF 徽章及内部寄存器监视）、`Modules/ina219-power-monitor.json`、`INA219Tests.swift` 与 `stm32-lab-check --ina219`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 59 项通过（含 6 项新增 INA219 寄存器换算、双向负电流补码、地址越界拦截、与 TMP102 共享 I²C2 及同地址冲突拦截、快照解析）与 `Modules/ina219-power-monitor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--ina219` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.14.3 Build 71 · ADXL345 三轴加速度计（三轴加速度、FIFO、振动模拟）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第二阶段「工业传感器」开发：
+
+- **Renode 外设模型**：在 `XYDSensors.cs` 中新增 `XYDADXL345 : II2CPeripheral`，挂载于 `i2c2`（`0x53`/`0x1D`），完整实现 `DEVID (0xE5)`、`OFSX/Y/Z`、`BW_RATE`、`POWER_CTL`、`INT_ENABLE/MAP/SOURCE`、`DATA_FORMAT`（`±2/4/8/16g` 与 `FULL_RES`）、`DATAX0–DATAZ1` 6 字节连续读（自动弹出 FIFO）、32 槽位 FIFO（Bypass / FIFO / Stream / Trigger 及 Watermark / Overrun）、100 Hz `LimitTimer` 正弦振动模拟与 `Int1` GPIO 中断输出（默认 `PB5`）。
+- **核心模型与接线校验**：新增 `ADXL345Configuration.swift`（`ADXL345Range`、`ADXL345FIFOMode`、`ADXL345VibAxis`、`ADXL345Codec`、`ADXL345Configuration`、`ADXL345Attachment`、`ADXL345Snapshot`）、`ModuleKind.adxl345` 与 `ModuleSpec.adxl345`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 支持 ADXL345 与 TMP102、INA219 等不同地址器件共享 `PB10`/`PB11` I²C2 总线，同时拒绝重复地址与 `INT1` 引脚冲突。
+- **界面、模板与回归**：新增 `ADXL345Card.swift`（三轴滑块、姿态预设、正弦振动模拟面板、FIFO 水位/溢出与 `INT1` 徽章、`采样 +16` 步进）、`Modules/adxl345-accel.json`、`ADXL345Tests.swift` 与 `stm32-lab-check --adxl345`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 64 项通过（含 5 项新增 ADXL345 全分辨率/10位编解码与合加速度、非法地址/水位拦截、I²C2 三传感器共存与同地址冲突拦截、快照解析）与 `Modules/adxl345-accel.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--adxl345` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

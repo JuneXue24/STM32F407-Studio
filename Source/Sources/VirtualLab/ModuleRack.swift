@@ -155,6 +155,7 @@ private struct ModuleRow: View {
                 case .tmp102: TMP102Card(model: model, module: module)
                 case .ina180: INA180Card(model: model, module: module)
                 case .ina219: INA219Card(model: model, module: module)
+                case .adxl345: ADXL345Card(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -218,8 +219,10 @@ private struct ModuleEditor:View {
                 INA180Fields(config: Binding(get: { draft.ina180 ?? INA180Configuration() }, set: { draft.ina180 = $0; draft.pin = $0.outputPin }))
             }else if draft.kind == .ina219{
                 INA219Fields(config: Binding(get: { draft.ina219 ?? INA219Configuration() }, set: { draft.ina219 = $0; draft.address = $0.address }))
+            }else if draft.kind == .adxl345{
+                ADXL345Fields(config: Binding(get: { draft.adxl345 ?? ADXL345Configuration() }, set: { draft.adxl345 = $0; draft.address = $0.address }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
-            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 {
+            if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })
                 let free = TraceSource.pins.compactMap { Pin($0.name) }.filter { !registry.occupied($0) && PinRegistry.shared($0) == nil }
                 Text("可用引脚  " + free.prefix(6).map(\.description).joined(separator: "  ")).font(.caption.monospaced())

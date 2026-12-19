@@ -140,3 +140,57 @@ func checkINA219(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.busVoltageMV == 12_000 && resetSnap.currentMA == 500 && resetSnap.calibrationRegister == 4096,
               "INA219 复位后恢复初始电压、电流与校准寄存器")
 }
+
+/// ADXL345 三轴加速度计端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 I²C2 (0x53) 的 XYDADXL345：三轴姿态设置、FIFO 水位触发与溢出、正弦振动模拟与复位。
+func checkADXL345(install: RenodeInstallation, firmware: Firmware) throws {
+    let sensorId = UUID()
+    let config = ADXL345Configuration(
+        address: 0x53,
+        range: .g4,
+        fullResolution: true,
+        fifoMode: .stream,
+        watermark: 8,
+        axMG: 0,
+        ayMG: 0,
+        azMG: 1000,
+        vibrationAmplitudeMG: 0,
+        vibrationFreqHz: 25,
+        vibrationAxis: .z,
+        int1Pin: "PB5"
+    )
+    var options = BoardOptions()
+    options.adxl345Sensors = [ADXL345Attachment(id: sensorId, config: config)]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.advance(milliseconds: 10)
+
+    let initial = try session.adxl345Snapshot(sensorId)
+    try check(initial.azMG == 1000 && initial.range == .g4 && initial.fullResolution && initial.measuring,
+              "ADXL345 初始水平静置 Z=+1000 mg，±4g 全分辨率且处于测量模式")
+
+    // 步进 10 次采样触发 Watermark (8)
+    try session.adxl345StepSamples(sensorId, count: 10)
+    let wmSnap = try session.adxl345Snapshot(sensorId)
+    let pb5High = try session.pins([Pin("PB5")!])["PB5"]
+    try check(wmSnap.fifoEntries >= 8 && wmSnap.watermarkReached && wmSnap.int1High && pb5High == true,
+              "采样超过水位阈值 (8) 后触发 Watermark 标志并拉高 INT1 (PB5)")
+
+    // 继续步进 32 次采样触发 Stream 模式 FIFO 覆盖溢出
+    try session.adxl345StepSamples(sensorId, count: 32)
+    let ovrSnap = try session.adxl345Snapshot(sensorId)
+    try check(ovrSnap.fifoEntries == 32 && ovrSnap.overrunFlag && ovrSnap.overrunCount > 0,
+              "Stream 模式下超过 32 槽位触发 FIFO 覆盖并置位 Overrun 标志")
+
+    // 开启 Z 轴 1000 mg @ 25 Hz 振动模拟并步进采样
+    try session.adxl345SetVibration(sensorId, amplitudeMG: 1000, freqHz: 25, axis: .z)
+    try session.adxl345StepSamples(sensorId, count: 4)
+    let vibSnap = try session.adxl345Snapshot(sensorId)
+    try check(vibSnap.vibrationAmplitudeMG == 1000 && vibSnap.vibrationFreqHz == 25 && vibSnap.vibrationAxis == .z,
+              "在线开启 Z 轴 1.00g @ 25 Hz 正弦振动模拟成功")
+
+    try session.adxl345Reset(sensorId)
+    let resetSnap = try session.adxl345Snapshot(sensorId)
+    try check(resetSnap.fifoEntries == 0 && resetSnap.overrunCount == 0 && resetSnap.azMG == 1000,
+              "ADXL345 复位后清空 FIFO 队列、溢出计数并恢复初始静置姿态")
+}

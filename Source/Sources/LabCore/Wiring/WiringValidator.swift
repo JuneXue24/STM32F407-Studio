@@ -57,6 +57,10 @@ public enum WiringValidator {
                 let checked = try (m.ina219 ?? INA219Configuration()).checked()
                 m.ina219 = checked
                 m.address = checked.address
+            } else if m.kind == .adxl345 {
+                let checked = try (m.adxl345 ?? ADXL345Configuration()).checked()
+                m.adxl345 = checked
+                m.address = checked.address
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -130,9 +134,10 @@ public enum WiringValidator {
             canNodeNames[cfg.busName, default: [:]][cfg.nodeName] = m.name
         }
         var i2c2Addresses = [Int: String]()
-        for m in result where m.enabled && (m.kind == .i2c || m.kind == .tmp102 || m.kind == .ina219) {
+        for m in result where m.enabled && (m.kind == .i2c || m.kind == .tmp102 || m.kind == .ina219 || m.kind == .adxl345) {
             let addr = m.kind == .tmp102 ? (m.tmp102?.address ?? m.address)
-                : m.kind == .ina219 ? (m.ina219?.address ?? m.address) : m.address
+                : m.kind == .ina219 ? (m.ina219?.address ?? m.address)
+                : m.kind == .adxl345 ? (m.adxl345?.address ?? m.address) : m.address
             if let existing = i2c2Addresses[addr] {
                 throw LabFailure(String(format: "I²C2 总线 7 位地址 0x%02X 冲突（%@ 与 %@）。", addr, existing, m.name))
             }

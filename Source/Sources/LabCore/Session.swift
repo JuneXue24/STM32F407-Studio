@@ -89,7 +89,7 @@ public final class LabSession {
             let extras = (options.lessons.contains { !$0.kind.isAnalog } ? ["XYDLesson"] : [])
                 + (options.rs485.isEmpty ? [] : ["XYDRS485"])
                 + (options.canTransceivers.isEmpty && options.usbCANAdapters.isEmpty && options.virtualCANNodes.isEmpty ? [] : ["XYDCAN"])
-                + (options.tmp102Sensors.isEmpty && options.ina180Sensors.isEmpty && options.ina219Sensors.isEmpty ? [] : ["XYDSensors"])
+                + (options.tmp102Sensors.isEmpty && options.ina180Sensors.isEmpty && options.ina219Sensors.isEmpty && options.adxl345Sensors.isEmpty ? [] : ["XYDSensors"])
             for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")

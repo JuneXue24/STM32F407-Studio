@@ -28,6 +28,7 @@ public struct BoardOptions: Sendable {
     public var tmp102Sensors: [TMP102Attachment] = []
     public var ina180Sensors: [INA180Attachment] = []
     public var ina219Sensors: [INA219Attachment] = []
+    public var adxl345Sensors: [ADXL345Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -482,7 +483,7 @@ public extension LabSession {
         try command("sysbus.\(node.device) Reset")
     }
     internal func mountSensors() throws {
-        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty else { return }
+        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty else { return }
         var definitions = [String]()
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
@@ -525,6 +526,25 @@ public extension LabSession {
                 "    shuntMilliOhm: \(cfg.shuntMilliOhm)",
                 "    calibration: \(cfg.calibration)"
             ]
+        }
+        for sensor in settings.adxl345Sensors {
+            let cfg = try sensor.config.checked()
+            definitions += [
+                "\(sensor.device): Lab.XYDADXL345 @ i2c2 \(cfg.address)",
+                "    rangeG: \(cfg.range.rawValue)",
+                "    fullResolution: \(cfg.fullResolution ? "true" : "false")",
+                "    fifoMode: \(cfg.fifoMode.rawValue)",
+                "    watermark: \(cfg.watermark)",
+                "    axMG: \(cfg.axMG)",
+                "    ayMG: \(cfg.ayMG)",
+                "    azMG: \(cfg.azMG)",
+                "    vibrationAmplitudeMG: \(cfg.vibrationAmplitudeMG)",
+                "    vibrationFreqHz: \(cfg.vibrationFreqHz)",
+                "    vibrationAxis: \(cfg.vibrationAxis.rawValue)"
+            ]
+            if let intPin = Pin(cfg.int1Pin) {
+                definitions.append("    Int1 -> gpioPort\(intPin.port)@\(intPin.number)")
+            }
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @sensors.repl")
@@ -643,6 +663,46 @@ public extension LabSession {
     func ina219Reset(_ id: UUID) throws {
         guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
             throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) Reset")
+    }
+    func adxl345Snapshot(_ id: UUID) throws -> ADXL345Snapshot {
+        guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(sensor.device) Snapshot", "ADXL345_")
+        return try ADXL345Snapshot.parse(raw)
+    }
+    func adxl345SetAcceleration(_ id: UUID, axMG: Int, ayMG: Int, azMG: Int) throws {
+        guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
+        }
+        guard (-16_000...16_000).contains(axMG), (-16_000...16_000).contains(ayMG), (-16_000...16_000).contains(azMG) else {
+            throw LabFailure("ADXL345 三轴加速度须在 -16,000–16,000 mg 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetAccelerationMG \(axMG) \(ayMG) \(azMG)")
+    }
+    func adxl345SetVibration(_ id: UUID, amplitudeMG: Int, freqHz: Int, axis: ADXL345VibAxis) throws {
+        guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
+        }
+        guard (0...16_000).contains(amplitudeMG), (1...400).contains(freqHz) else {
+            throw LabFailure("ADXL345 振动参数超出范围（幅值 0–16,000 mg，频率 1–400 Hz）。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetVibration \(amplitudeMG) \(freqHz) \(axis.rawValue)")
+    }
+    func adxl345StepSamples(_ id: UUID, count: Int = 16) throws {
+        guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
+        }
+        guard (1...64).contains(count) else {
+            throw LabFailure("单次采样步进数须在 1–64 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) StepSamples \(count)")
+    }
+    func adxl345Reset(_ id: UUID) throws {
+        guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
         }
         try command("sysbus.i2c2.\(sensor.device) Reset")
     }

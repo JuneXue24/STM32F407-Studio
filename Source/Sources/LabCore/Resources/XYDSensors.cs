@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Analog;
 using Antmicro.Renode.Peripherals.I2C;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
@@ -492,6 +495,345 @@ namespace Antmicro.Renode.Peripherals.Lab
                 configReg = 0x399F;
                 calReg = initialCalibration;
                 readCount = writeCount = 0;
+            }
+        }
+    }
+
+    // Analog Devices ADXL345 3-Axis Digital Accelerometer over I2C2 (0x53 / 0x1D).
+    // Supports DEVID (0xE5), ±2/4/8/16g & FULL_RES, 32-slot FIFO (Bypass/FIFO/Stream/Trigger) with Watermark & Overrun,
+    // periodic sinusoidal vibration simulation, 6-byte DATAX0..DATAZ1 burst read, and INT1 GPIO output.
+    public sealed class XYDADXL345 : II2CPeripheral
+    {
+        private struct Sample
+        {
+            public int X, Y, Z;
+        }
+
+        public XYDADXL345(IMachine machine, int rangeG = 4, bool fullResolution = true,
+            int fifoMode = 2, int watermark = 16, int axMG = 0, int ayMG = 0, int azMG = 1000,
+            int vibrationAmplitudeMG = 0, int vibrationFreqHz = 25, int vibrationAxis = 0)
+        {
+            Int1 = new GPIO();
+            this.initialRangeBits = (byte)(rangeG == 2 ? 0 : rangeG == 4 ? 1 : rangeG == 8 ? 2 : 3);
+            this.initialFullRes = fullResolution;
+            this.initialFifoMode = (byte)Math.Max(0, Math.Min(3, fifoMode));
+            this.initialWatermark = (byte)Math.Max(1, Math.Min(31, watermark));
+            this.initialAxMG = ClampAccel(axMG);
+            this.initialAyMG = ClampAccel(ayMG);
+            this.initialAzMG = ClampAccel(azMG);
+            this.initialVibAmpMG = Math.Max(0, Math.Min(16000, vibrationAmplitudeMG));
+            this.initialVibFreqHz = Math.Max(1, Math.Min(400, vibrationFreqHz));
+            this.initialVibAxis = Math.Max(0, Math.Min(3, vibrationAxis));
+
+            sampleTimer = new LimitTimer(machine.ClockSource, 1000, this, "ADXL345Sample",
+                10, Direction.Ascending, enabled: true, workMode: WorkMode.Periodic, eventEnabled: true);
+            sampleTimer.LimitReached += OnSampleTick;
+
+            Reset();
+        }
+
+        public GPIO Int1 { get; }
+
+        private readonly byte initialRangeBits;
+        private readonly bool initialFullRes;
+        private readonly byte initialFifoMode;
+        private readonly byte initialWatermark;
+        private readonly int initialAxMG, initialAyMG, initialAzMG;
+        private readonly int initialVibAmpMG, initialVibFreqHz, initialVibAxis;
+        private readonly LimitTimer sampleTimer;
+        private readonly Queue<Sample> fifo = new Queue<Sample>(32);
+        private readonly object gate = new object();
+
+        private byte pointer;
+        private sbyte ofsX, ofsY, ofsZ;
+        private byte bwRate;
+        private byte powerCtl;
+        private byte intEnable;
+        private byte intMap;
+        private byte intSource;
+        private byte dataFormat;
+        private byte fifoCtl;
+        private int baseAxMG, baseAyMG, baseAzMG;
+        private int curAxMG, curAyMG, curAzMG;
+        private int vibAmpMG, vibFreqHz, vibAxis;
+        private long sampleIndex, readCount, writeCount, overrunCount;
+
+        private static int ClampAccel(int mg) => Math.Max(-16000, Math.Min(16000, mg));
+
+        private int RangeGLocked()
+        {
+            int bits = dataFormat & 0x03;
+            return bits == 0 ? 2 : bits == 1 ? 4 : bits == 2 ? 8 : 16;
+        }
+
+        private bool FullResLocked => (dataFormat & 0x08) != 0;
+        private bool MeasuringLocked => (powerCtl & 0x08) != 0;
+        private int FifoModeLocked => (fifoCtl >> 6) & 0x03;
+        private int WatermarkLocked => Math.Max(1, fifoCtl & 0x1F);
+
+        private short EncodeAxisLocked(int mg)
+        {
+            int r = RangeGLocked();
+            int maxMG = r * 1000;
+            int clamped = Math.Max(-maxMG, Math.Min(maxMG, mg));
+            bool full = FullResLocked;
+            double lsbPerG = full ? 256.0 : (r == 2 ? 256.0 : r == 4 ? 128.0 : r == 8 ? 64.0 : 32.0);
+            int raw = (int)Math.Round(clamped * lsbPerG / 1000.0, MidpointRounding.AwayFromZero);
+            int maxLim = full ? (r * 256 - 1) : 511;
+            int minLim = full ? -(r * 256) : -512;
+            return (short)Math.Max(minLim, Math.Min(maxLim, raw));
+        }
+
+        private void UpdateInterruptsLocked()
+        {
+            if(fifo.Count > 0 || MeasuringLocked) intSource |= 0x80; // DATA_READY
+            else intSource &= 0x7F;
+
+            if(FifoModeLocked != 0 && fifo.Count >= WatermarkLocked) intSource |= 0x02; // Watermark
+            else intSource &= 0xFD;
+
+            bool int1Active = ((intSource & intEnable) & ~intMap) != 0;
+            Int1.Set(int1Active);
+        }
+
+        private void PushSampleLocked()
+        {
+            sampleIndex++;
+            int dx = 0, dy = 0, dz = 0;
+            if(vibAmpMG > 0)
+            {
+                double t = sampleIndex * 0.01; // 100 Hz nominal sampling step
+                double wave = Math.Sin(2.0 * Math.PI * vibFreqHz * t);
+                int delta = (int)Math.Round(vibAmpMG * wave, MidpointRounding.AwayFromZero);
+                if(vibAxis == 0) dz = delta;
+                else if(vibAxis == 1) dx = delta;
+                else if(vibAxis == 2) dy = delta;
+                else
+                {
+                    dx = delta;
+                    dy = (int)Math.Round(vibAmpMG * Math.Cos(2.0 * Math.PI * vibFreqHz * t), MidpointRounding.AwayFromZero);
+                    dz = delta;
+                }
+            }
+            int ox = (int)Math.Round(ofsX * 15.6);
+            int oy = (int)Math.Round(ofsY * 15.6);
+            int oz = (int)Math.Round(ofsZ * 15.6);
+            curAxMG = ClampAccel(baseAxMG + ox + dx);
+            curAyMG = ClampAccel(baseAyMG + oy + dy);
+            curAzMG = ClampAccel(baseAzMG + oz + dz);
+            var s = new Sample { X = curAxMG, Y = curAyMG, Z = curAzMG };
+
+            int mode = FifoModeLocked;
+            if(mode == 0)
+            {
+                fifo.Clear();
+                fifo.Enqueue(s);
+            }
+            else if(mode == 1)
+            {
+                if(fifo.Count < 32) fifo.Enqueue(s);
+                else
+                {
+                    overrunCount++;
+                    intSource |= 0x01;
+                }
+            }
+            else
+            {
+                if(fifo.Count >= 32)
+                {
+                    fifo.Dequeue();
+                    overrunCount++;
+                    intSource |= 0x01;
+                }
+                fifo.Enqueue(s);
+            }
+            UpdateInterruptsLocked();
+        }
+
+        private void OnSampleTick()
+        {
+            lock(gate)
+            {
+                if(!MeasuringLocked) return;
+                PushSampleLocked();
+            }
+        }
+
+        public void SetAccelerationMG(int ax, int ay, int az)
+        {
+            lock(gate)
+            {
+                baseAxMG = ClampAccel(ax);
+                baseAyMG = ClampAccel(ay);
+                baseAzMG = ClampAccel(az);
+                curAxMG = baseAxMG;
+                curAyMG = baseAyMG;
+                curAzMG = baseAzMG;
+                if(MeasuringLocked) PushSampleLocked();
+            }
+        }
+
+        public void SetVibration(int amplitudeMG, int freqHz, int axis)
+        {
+            lock(gate)
+            {
+                vibAmpMG = Math.Max(0, Math.Min(16000, amplitudeMG));
+                vibFreqHz = Math.Max(1, Math.Min(400, freqHz));
+                vibAxis = Math.Max(0, Math.Min(3, axis));
+                if(MeasuringLocked) PushSampleLocked();
+            }
+        }
+
+        public void StepSamples(int count)
+        {
+            int n = Math.Max(1, Math.Min(64, count));
+            lock(gate)
+            {
+                for(int i = 0; i < n; i++) PushSampleLocked();
+            }
+        }
+
+        public void Write(byte[] data)
+        {
+            if(data == null || data.Length == 0) return;
+            lock(gate)
+            {
+                pointer = data[0];
+                for(int i = 1; i < data.Length; i++)
+                {
+                    byte reg = (byte)(pointer + i - 1);
+                    byte val = data[i];
+                    writeCount++;
+                    switch(reg)
+                    {
+                        case 0x1E: ofsX = unchecked((sbyte)val); break;
+                        case 0x1F: ofsY = unchecked((sbyte)val); break;
+                        case 0x20: ofsZ = unchecked((sbyte)val); break;
+                        case 0x2C: bwRate = (byte)(val & 0x1F); break;
+                        case 0x2D: powerCtl = (byte)(val & 0x3F); UpdateInterruptsLocked(); break;
+                        case 0x2E: intEnable = val; UpdateInterruptsLocked(); break;
+                        case 0x2F: intMap = val; UpdateInterruptsLocked(); break;
+                        case 0x31: dataFormat = val; break;
+                        case 0x38:
+                            fifoCtl = val;
+                            if(((fifoCtl >> 6) & 0x03) == 0) fifo.Clear();
+                            UpdateInterruptsLocked();
+                            break;
+                    }
+                }
+            }
+        }
+
+        private byte ReadRegisterLocked(byte reg, ref Sample activeSample, ref bool sampleLoaded, ref bool consumedFifo)
+        {
+            switch(reg)
+            {
+                case 0x00: return 0xE5; // DEVID
+                case 0x1E: return unchecked((byte)ofsX);
+                case 0x1F: return unchecked((byte)ofsY);
+                case 0x20: return unchecked((byte)ofsZ);
+                case 0x2C: return bwRate;
+                case 0x2D: return powerCtl;
+                case 0x2E: return intEnable;
+                case 0x2F: return intMap;
+                case 0x30:
+                    byte src = intSource;
+                    intSource &= 0xFE; // Clear Overrun on read
+                    UpdateInterruptsLocked();
+                    return src;
+                case 0x31: return dataFormat;
+                case 0x32:
+                case 0x33:
+                case 0x34:
+                case 0x35:
+                case 0x36:
+                case 0x37:
+                    if(!sampleLoaded)
+                    {
+                        if(fifo.Count > 0)
+                        {
+                            activeSample = FifoModeLocked == 0 ? fifo.Peek() : fifo.Dequeue();
+                            if(FifoModeLocked != 0) consumedFifo = true;
+                        }
+                        else
+                        {
+                            activeSample = new Sample { X = curAxMG, Y = curAyMG, Z = curAzMG };
+                        }
+                        sampleLoaded = true;
+                    }
+                    short rx = EncodeAxisLocked(activeSample.X);
+                    short ry = EncodeAxisLocked(activeSample.Y);
+                    short rz = EncodeAxisLocked(activeSample.Z);
+                    switch(reg)
+                    {
+                        case 0x32: return (byte)(rx & 0xFF);
+                        case 0x33: return (byte)((rx >> 8) & 0xFF);
+                        case 0x34: return (byte)(ry & 0xFF);
+                        case 0x35: return (byte)((ry >> 8) & 0xFF);
+                        case 0x36: return (byte)(rz & 0xFF);
+                        default: return (byte)((rz >> 8) & 0xFF);
+                    }
+                case 0x38: return fifoCtl;
+                case 0x39: return (byte)(fifo.Count & 0x3F);
+                default: return 0;
+            }
+        }
+
+        public byte[] Read(int count = 1)
+        {
+            int n = Math.Max(1, count);
+            var result = new byte[n];
+            lock(gate)
+            {
+                readCount++;
+                Sample activeSample = default;
+                bool sampleLoaded = false;
+                bool consumedFifo = false;
+                for(int i = 0; i < n; i++)
+                {
+                    byte reg = (byte)(pointer + i);
+                    result[i] = ReadRegisterLocked(reg, ref activeSample, ref sampleLoaded, ref consumedFifo);
+                }
+                if(consumedFifo) UpdateInterruptsLocked();
+            }
+            return result;
+        }
+
+        public void FinishTransmission() {}
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                bool int1High = ((intSource & intEnable) & ~intMap) != 0;
+                return FormattableString.Invariant(
+                    $"ADXL345_{curAxMG} {curAyMG} {curAzMG} {RangeGLocked()} {(FullResLocked ? 1 : 0)} {(MeasuringLocked ? 1 : 0)} {FifoModeLocked} {fifo.Count} {WatermarkLocked} {intSource:X2} {(int1High ? 1 : 0)} {vibAmpMG} {vibFreqHz} {vibAxis} {readCount} {writeCount} {overrunCount}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                pointer = 0;
+                ofsX = ofsY = ofsZ = 0;
+                bwRate = 0x0A;    // 100 Hz
+                powerCtl = 0x08;  // Measure enabled
+                intEnable = 0x82; // DATA_READY | Watermark
+                intMap = 0x00;    // INT1
+                intSource = 0x80; // DATA_READY
+                dataFormat = (byte)((initialFullRes ? 0x08 : 0x00) | (initialRangeBits & 0x03));
+                fifoCtl = (byte)((initialFifoMode << 6) | (initialWatermark & 0x1F));
+                baseAxMG = curAxMG = initialAxMG;
+                baseAyMG = curAyMG = initialAyMG;
+                baseAzMG = curAzMG = initialAzMG;
+                vibAmpMG = initialVibAmpMG;
+                vibFreqHz = initialVibFreqHz;
+                vibAxis = initialVibAxis;
+                fifo.Clear();
+                sampleIndex = readCount = writeCount = overrunCount = 0;
+                UpdateInterruptsLocked();
             }
         }
     }

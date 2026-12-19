@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.14.3 · 开发中 · [发布说明](docs/releases/v0.14.3.md)
+
+- **Build 71**　新增 ADXL345 三轴加速度计（三轴加速度、FIFO、振动模拟）：挂载于板载 J11 I²C2（`PB10/SCL`、`PB11/SDA`，地址 `0x53`/`0x1D`，可与 TMP102、INA219 等共享总线）；完整实现 `DEVID (0xE5)`、`OFSX/Y/Z`、`BW_RATE`、`POWER_CTL`、`INT_ENABLE/MAP/SOURCE`、`DATA_FORMAT`（`±2/4/8/16g` 与 `FULL_RES`）、`DATAX0–DATAZ1` 6 字节连续读、32 槽位硬件 FIFO（Bypass / FIFO / Stream / Trigger 及 Watermark / Overrun 状态）、正弦振动模拟与 `INT1` GPIO 中断联动（默认 `PB5`）；配套 `Modules/adxl345-accel.json` 与 `stm32-lab-check --adxl345`。
+
 ## v0.14.2 · 开发中 · [发布说明](docs/releases/v0.14.2.md)
 
 - **Build 70**　新增 INA219 I²C 功率检测传感器（电压、电流、功率检测）：挂载于板载 J11 I²C2（`PB10/SCL`、`PB11/SDA`，`0x40`–`0x4F`，支持与 TMP102 等不同地址器件共总线）；完整实现 `0x00` 配置、`0x01` 采样电压（`10 µV/LSB`）、`0x02` 总线电压（`4 mV/LSB` + `CNVR`/`OVF`）、`0x03` 功率、`0x04` 双向电流与 `0x05` 校准寄存器（支持固件实时写校准与 `RST` 软复位）；配套 `Modules/ina219-power-monitor.json` 与 `stm32-lab-check --ina219`。
