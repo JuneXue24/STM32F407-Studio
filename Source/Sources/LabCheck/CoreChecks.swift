@@ -22,7 +22,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDNetDebug", "cs") != nil
               && Board.asset("XYDMQTT", "cs") != nil
               && Board.asset("XYDModbusTCP", "cs") != nil
-              && Board.asset("XYDI2S", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDI2S", "cs") != nil
+              && Board.asset("XYDINMP441", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -805,6 +806,43 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([i2sMod1, i2sMod2])) == nil
               && i2sRT.i2sController == i2sMod1.i2sController,
               "I²S 控制器通道互斥约束、与 W5500 零冲突共存及 ModuleSpec JSON 往返持久化")
+
+    let micCfg = try INMP441Configuration().checked()
+    var micBadSpl = INMP441Configuration(); micBadSpl.splDb = 130.0
+    var micBadFreq = INMP441Configuration(); micBadFreq.frequencyHz = 20000
+    var micBadGain = INMP441Configuration(); micBadGain.digitalGainDb = 30.0
+    try check(micCfg.bus == .i2s3 && micCfg.channel == .left && micCfg.splDb == 94.0
+              && (try? micBadSpl.checked()) == nil
+              && (try? micBadFreq.checked()) == nil
+              && (try? micBadGain.checked()) == nil,
+              "INMP441 麦克风声压级 (30–125 dB SPL)、频响 (60–15000 Hz) 与数字增益边界校验")
+    let dbfs94 = INMP441AcousticModel.splToDbfs(splDb: 94.0)
+    let packed24 = INMP441AcousticModel.pack24BitI2SWord(-1234567)
+    let unpacked24 = INMP441AcousticModel.unpack24BitI2SWord(packed24)
+    try check(abs(dbfs94 - (-26.0)) < 0.001 && abs(INMP441AcousticModel.dbfsToSpl(dbfs: -26.0) - 94.0) < 0.001
+              && INMP441AcousticModel.isOverloaded(splDb: 121.0) && !INMP441AcousticModel.isOverloaded(splDb: 118.0)
+              && unpacked24 == -1234567,
+              "INMP441 声学灵敏度 (-26 dBFS @ 94 dB SPL)、120 dB AOP 过载判据与 24-bit I²S 字打包")
+    let micSamples = INMP441AcousticModel.synthesize24Bit(source: .sine, splDb: 94.0, frequencyHz: 1000, secondaryFrequencyHz: 2500, digitalGainDb: 0.0, sampleRateHz: 48000, frames: 480, noiseFloorEnabled: false, muted: false)
+    let micMetrics = INMP441AcousticModel.computeMetrics(micSamples)
+    try check(micSamples.count == 480 && micMetrics.dbfs > -27.0 && micMetrics.dbfs < -25.0 && !micMetrics.clipped,
+              "INMP441 24-bit 1 kHz 94 dB SPL 正弦声源合成与 RMS dBFS/SPL 声学计量")
+    let micRaw = "INMP441-L,3,left,sine,940,1000,2500,0,1,1,0,1,48000,256,0,593100,419400,-260,940,090C4000|0;1638;-1638|1,CAPTURE,256,SPL=94.0dB;2,CLAP,128,PEAK=118dB"
+    let micSnap = try INMP441Snapshot.parse(micRaw)
+    let micClapEvents = INMP441AcousticModel.filterEvents(micSnap.events, eventType: "CLAP")
+    try check(micSnap.micName == "INMP441-L" && micSnap.linkedToI2S && micSnap.capturedFrames == 256
+              && abs(micSnap.dbfs - (-26.0)) < 0.1 && micSnap.previewSamples.count == 3 && micClapEvents.count == 1
+              && (try? INMP441Snapshot.parse("BAD")) == nil,
+              "INMP441 20 字段声学快照、24-bit 波形预览与采集/拍手事件日志解析")
+    let micModL = ModuleSpec.template(.inmp441)
+    var micModR = ModuleSpec.template(.inmp441); micModR.name = "INMP441 右声道"; micModR.inmp441?.micName = "INMP441-R"; micModR.inmp441?.channel = .right
+    var micModLDup = ModuleSpec.template(.inmp441); micModLDup.name = "INMP441 左声道副本"
+    let micRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(micModR))
+    try check((try? WiringValidator.validate([micModL])) == nil
+              && (try? WiringValidator.validate([i2sMod1, micModL, micModR]))?.count == 3
+              && (try? WiringValidator.validate([i2sMod1, micModL, micModLDup])) == nil
+              && micRT.inmp441 == micModR.inmp441,
+              "INMP441 依赖父级 I²S 控制器、立体声 L/R 双麦共存、同声道冲突拦截及 JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

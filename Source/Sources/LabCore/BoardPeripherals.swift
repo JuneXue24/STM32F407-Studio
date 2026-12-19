@@ -48,6 +48,7 @@ public struct BoardOptions: Sendable {
     public var mqttLabs: [MQTTAttachment] = []
     public var modbusTCPServers: [ModbusTCPAttachment] = []
     public var i2sControllers: [I2SAttachment] = []
+    public var inmp441Mics: [INMP441Attachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -228,6 +229,7 @@ public extension LabSession {
         try mountMQTTLabs()
         try mountModbusTCPServers()
         try mountI2SControllers()
+        try mountINMP441Mics()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -2016,6 +2018,93 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 I²S 音频控制器。")
         }
         try command("sysbus.\(ctrl.device) Reset")
+    }
+    internal func mountINMP441Mics() throws {
+        guard !settings.inmp441Mics.isEmpty else { return }
+        var definitions = [String]()
+        for mic in settings.inmp441Mics {
+            _ = try mic.config.checked()
+            definitions.append("\(mic.device): Lab.XYDINMP441 @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("inmp441.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @inmp441.repl")
+        for mic in settings.inmp441Mics {
+            let cfg = try mic.config.checked()
+            if let parentI2S = settings.i2sControllers.first(where: { $0.config.bus == cfg.bus }) {
+                try command("sysbus.\(mic.device) AttachI2S sysbus.\(parentI2S.device)")
+            }
+            let splDeci = Int((cfg.splDb * 10.0).rounded())
+            let gainDeci = Int((cfg.digitalGainDb * 10.0).rounded())
+            try command("sysbus.\(mic.device) ConfigureDefaults \"\(cfg.micName)\" \(cfg.bus.rawValue) \"\(cfg.channel.rawValue)\" \"\(cfg.source.rawValue)\" \(splDeci) \(cfg.frequencyHz) \(cfg.secondaryFrequencyHz) \(gainDeci) \(cfg.noiseFloorEnabled ? "true" : "false") \(cfg.highPassEnabled ? "true" : "false") \(cfg.muted ? "true" : "false")")
+        }
+    }
+    func inmp441Snapshot(_ id: UUID) throws -> INMP441Snapshot {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        let raw = try tagged("sysbus.\(mic.device) Snapshot", "INMP441_")
+        return try INMP441Snapshot.parse(raw)
+    }
+    func inmp441SetSource(_ id: UUID, source: INMP441SignalSource) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        let res = try tagged("sysbus.\(mic.device) SetSource \"\(source.rawValue)\"", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("切换 INMP441 声源失败（\(res)）。") }
+    }
+    func inmp441SetAcousticParams(_ id: UUID, splDb: Double, frequencyHz: Int, secondaryFrequencyHz: Int, digitalGainDb: Double) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        guard (30.0...125.0).contains(splDb), (60...15000).contains(frequencyHz), (60...15000).contains(secondaryFrequencyHz), (-12.0...24.0).contains(digitalGainDb) else {
+            throw LabFailure("INMP441 声学参数超出允许范围。")
+        }
+        let splDeci = Int((splDb * 10.0).rounded())
+        let gainDeci = Int((digitalGainDb * 10.0).rounded())
+        let res = try tagged("sysbus.\(mic.device) SetAcousticParams \(splDeci) \(frequencyHz) \(secondaryFrequencyHz) \(gainDeci)", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("更新 INMP441 声学参数失败（\(res)）。") }
+    }
+    func inmp441SetMuted(_ id: UUID, muted: Bool) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        let res = try tagged("sysbus.\(mic.device) SetMuted \(muted ? "true" : "false")", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("切换 INMP441 静音状态失败（\(res)）。") }
+    }
+    func inmp441SetNoiseFloor(_ id: UUID, enabled: Bool, highPass: Bool) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        let res = try tagged("sysbus.\(mic.device) SetNoiseFloor \(enabled ? "true" : "false") \(highPass ? "true" : "false")", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("设置 INMP441 本底噪声与高通滤波失败（\(res)）。") }
+    }
+    func inmp441CaptureFrames(_ id: UUID, frames: Int = 256) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        guard (1...4096).contains(frames) else { throw LabFailure("采集帧数须在 1–4096 之间。") }
+        let res = try tagged("sysbus.\(mic.device) CaptureFrames \(frames)", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("INMP441 采集推送音频帧失败（\(res)）。") }
+    }
+    func inmp441InjectClap(_ id: UUID, frames: Int = 128) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        guard (1...2048).contains(frames) else { throw LabFailure("拍手瞬态脉冲帧数须在 1–2048 之间。") }
+        let res = try tagged("sysbus.\(mic.device) InjectClap \(frames)", "INMP441ACT_")
+        guard res == "OK" else { throw LabFailure("INMP441 拍手脉冲注入失败（\(res)）。") }
+    }
+    func inmp441ClearLog(_ id: UUID) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        try command("sysbus.\(mic.device) ClearLog")
+    }
+    func inmp441Reset(_ id: UUID) throws {
+        guard let mic = settings.inmp441Mics.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INMP441 数字麦克风。")
+        }
+        try command("sysbus.\(mic.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

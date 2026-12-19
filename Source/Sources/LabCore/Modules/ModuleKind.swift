@@ -2,7 +2,7 @@ import Foundation
 
 public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case flameSensor, infraredSensor, rotaryEncoder, ultrasonic, rgb, servo, photoresistor, mq2
-    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench, externalSRAM, usbFlashDrive, powerCutController, w5500, ethernetPHY, virtualSwitch, networkAssistant, mqttLab, modbusTCP, i2sController
+    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench, externalSRAM, usbFlashDrive, powerCutController, w5500, ethernetPHY, virtualSwitch, networkAssistant, mqttLab, modbusTCP, i2sController, inmp441
 
     public var id: Self { self }
     public var lesson: LessonKind? { LessonKind(rawValue: rawValue) }
@@ -53,6 +53,7 @@ public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .mqttLab: return ("MQTT 实验环境", "antenna.radiowaves.left.and.right")
         case .modbusTCP: return ("Modbus TCP 工业联调", "server.rack")
         case .i2sController: return ("I²S 音频控制器", "waveform")
+        case .inmp441: return ("INMP441 数字麦克风", "mic.fill")
         }
     }
 }

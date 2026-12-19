@@ -559,3 +559,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `I2SConfiguration.swift`（`I2SBus`、`I2SMode`、`I2SStandard`、`I2SDataFormat`、`I2SSampleRate`、`I2SDMAMode`、`I2SConfiguration`、`I2SAttachment`、`I2SSnapshot` 及纯 Swift `I2SClockModel`），接入 `ModuleKind.i2sController`、`ModuleSpec.i2sController`、`BoardOptions.i2sControllers` 与 `BoardPeripherals.mountI2SControllers()`；默认 `I2S3` 引脚 `PA15/PC10/PC12`（可选 `MCK=PC9`，避开板载 LED3/LED4），`PinRegistry` 分配 `.busSignal` 角色，`WiringValidator` 按 `I²S2`/`I²S3` 校验每条总线唯一性及引脚冲突，并与 W5500/SPI2 共存。
 - **界面、模板与回归**：新增 `I2SCard.swift`（启停、半缓冲步进、440 Hz/1 kHz 测试音、RX 注入、故障注入、分频/寄存器及双声道 dBFS 监视与事件日志）、`Modules/i2s-audio-dma.json`、`I2STests.swift`、`stm32-lab-check --i2s`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **159/159 项通过** 及 `Modules/i2s-audio-dma.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--i2s` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.19.1 Build 91 · INMP441 数字麦克风（数字麦克风、音频输入）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第六阶段「音频与信号采集」开发：
+
+- **Renode 外设模型**：新增 `XYDINMP441.cs`（`Lab.XYDINMP441 : IPeripheral`），由 `Renode.swift` 拷贝并在存在启用的 INMP441 麦克风时由 `Session.swift` 按需 `include`（同时确保 `XYDI2S.cs` 加载）。通过 `AttachI2S` 绑定到同总线 `XYDI2SController` 并调用 `FeedExternalRxSamples` 实时向 I²S RX 与 DMA 链路推送音频流；完整实现 `-26 dBFS @ 94 dB SPL` 灵敏度、`120 dB SPL` AOP 过载削波、`-87 dBFS` 本底噪声、24-bit MSB I²S 槽位打包、一阶 DC 阻断高通滤波、7 种声源（`sine`/`dualTone`/`chirp`/`speech`/`whiteNoise`/`impulse`/`silence`）、`InjectClap` 瞬态拍手注入、64 条环形事件日志及 `INMP441_` 20 字段快照。
+- **核心模型与接线校验**：新增 `INMP441Configuration.swift`（`INMP441Channel`、`INMP441SignalSource`、`INMP441AcousticModel`、`INMP441Configuration`、`INMP441Attachment`、`INMP441Snapshot`），接入 `ModuleKind.inmp441`、`ModuleSpec.inmp441`、`BoardOptions.inmp441Mics` 与 `BoardPeripherals.mountINMP441Mics()`；零额外 GPIO 占用，`WiringValidator` 要求所挂 `I²S2`/`I²S3` 总线已存在启用的 `I²S 音频控制器` 且同总线 `(bus, channel)` 唯一，支持左右声道双麦立体声阵列。
+- **界面、模板与回归**：新增 `INMP441Card.swift`（声源/声压级/主频/增益调节、静音与本底噪声开关、帧采样推进、拍手脉冲注入、RMS/峰值 dBFS 与过载指示及事件日志）、`Modules/inmp441-digital-mic.json`（I²S3 Master RX + INMP441 左声道组合模板）、`INMP441Tests.swift`、`stm32-lab-check --inmp441`（`AudioChecks.swift`）及 5 项离线自检（`CoreChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 **164/164 项通过** 及 `Modules/inmp441-digital-mic.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--inmp441` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

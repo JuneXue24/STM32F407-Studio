@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "E6A10001-1910-4A00-9000-000000000001",
+      "name": "I²S3 音频接收控制器 (16kHz 24-bit)",
+      "kind": "i2sController",
+      "pin": "PA15",
+      "activeHigh": true,
+      "enabled": true,
+      "notes": "配合 INMP441 数字麦克风的 I²S3 Master RX + Circular DMA 接收配置",
+      "i2sController": {
+        "controllerName": "I2S3-MicRX",
+        "bus": 3,
+        "mode": "master_rx",
+        "standard": "philips",
+        "dataFormat": 24,
+        "sampleRate": 16000,
+        "mckEnabled": false,
+        "wsPin": "PA15",
+        "ckPin": "PC10",
+        "sdPin": "PC12",
+        "mckPin": "PC9",
+        "dmaEnabled": true,
+        "dmaMode": "circular",
+        "dmaBufferFrames": 256,
+        "dmaBufferAddress": 536887296,
+        "autoStart": true
+      }
+    },
+    {
+      "id": "E6A10001-1910-4A00-9000-000000000002",
+      "name": "INMP441 数字麦克风 (左声道)",
+      "kind": "inmp441",
+      "pin": "PC12",
+      "activeHigh": true,
+      "enabled": true,
+      "notes": "挂载于 I²S3 左声道 (L/R=GND)，94 dB SPL @ 1 kHz 对应 -26 dBFS",
+      "inmp441": {
+        "micName": "INMP441-L",
+        "bus": 3,
+        "channel": "left",
+        "source": "sine",
+        "splDb": 94.0,
+        "frequencyHz": 1000,
+        "secondaryFrequencyHz": 2500,
+        "digitalGainDb": 0.0,
+        "noiseFloorEnabled": true,
+        "highPassEnabled": true,
+        "muted": false
+      }
+    }
+  ]
+}

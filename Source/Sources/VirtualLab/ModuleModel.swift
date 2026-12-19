@@ -50,6 +50,7 @@ extension LabModel {
         v.mqttLabs=modules.compactMap{m in guard m.enabled,m.kind == .mqttLab else{return nil};return MQTTAttachment(id:m.id,name:m.name,config:m.mqttLab ?? MQTTConfiguration())}
         v.modbusTCPServers=modules.compactMap{m in guard m.enabled,m.kind == .modbusTCP else{return nil};return ModbusTCPAttachment(id:m.id,name:m.name,config:m.modbusTCP ?? ModbusTCPConfiguration())}
         v.i2sControllers=modules.compactMap{m in guard m.enabled,m.kind == .i2sController else{return nil};return I2SAttachment(id:m.id,name:m.name,config:m.i2sController ?? I2SConfiguration())}
+        v.inmp441Mics=modules.compactMap{m in guard m.enabled,m.kind == .inmp441 else{return nil};return INMP441Attachment(id:m.id,name:m.name,config:m.inmp441 ?? INMP441Configuration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

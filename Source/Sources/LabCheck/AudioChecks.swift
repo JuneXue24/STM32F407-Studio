@@ -38,3 +38,48 @@ func checkI2S(install: RenodeInstallation, firmware: Firmware) throws {
               && faultSnap.events.contains(where: { $0.eventType == "UDR" }),
               "原始 PCM16 样本注入与 TX 下溢 (UDR) 故障记录工作正常")
 }
+
+func checkINMP441(install: RenodeInstallation, firmware: Firmware) throws {
+    let i2sId = UUID()
+    let micLId = UUID()
+    let micRId = UUID()
+    var i2sCfg = I2SConfiguration()
+    i2sCfg.mode = .masterRx
+    var micRCfg = INMP441Configuration()
+    micRCfg.micName = "INMP441-R"
+    micRCfg.channel = .right
+    micRCfg.source = .dualTone
+    micRCfg.splDb = 100.0
+    micRCfg.frequencyHz = 1000
+    micRCfg.secondaryFrequencyHz = 2500
+
+    var options = BoardOptions()
+    options.i2sControllers = [I2SAttachment(id: i2sId, name: "I²S3 接收控制器", config: i2sCfg)]
+    options.inmp441Mics = [
+        INMP441Attachment(id: micLId, name: "INMP441 左声道", config: INMP441Configuration()),
+        INMP441Attachment(id: micRId, name: "INMP441 右声道", config: micRCfg)
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let snapL0 = try lab.inmp441Snapshot(micLId)
+    let snapR0 = try lab.inmp441Snapshot(micRId)
+    try check(snapL0.linkedToI2S && snapL0.channel == .left && snapR0.linkedToI2S && snapR0.channel == .right,
+              "INMP441 立体声双麦 (L/R) 挂载成功并自动绑定至 I²S3 控制器")
+
+    try lab.inmp441CaptureFrames(micLId, frames: 256)
+    let snapL1 = try lab.inmp441Snapshot(micLId)
+    let i2sSnap1 = try lab.i2sSnapshot(i2sId)
+    try check(snapL1.capturedFrames == 256 && i2sSnap1.rxFrames == 256 && i2sSnap1.peakLeft > 1000 && i2sSnap1.peakRight == 0,
+              "左声道 INMP441 采集 256 帧并精准注入 I²S3 RX 左槽位")
+
+    try lab.inmp441InjectClap(micRId, frames: 128)
+    let snapR1 = try lab.inmp441Snapshot(micRId)
+    let i2sSnap2 = try lab.i2sSnapshot(i2sId)
+    try check(snapR1.capturedFrames == 128 && i2sSnap2.rxFrames == 384 && i2sSnap2.peakRight > 2000,
+              "右声道 INMP441 注入拍手瞬态脉冲并驱动 I²S3 RX 右槽位电平")
+
+    try lab.inmp441SetAcousticParams(micLId, splDb: 123.0, frequencyHz: 1000, secondaryFrequencyHz: 2500, digitalGainDb: 0.0)
+    try lab.inmp441CaptureFrames(micLId, frames: 64)
+    let snapOv = try lab.inmp441Snapshot(micLId)
+    try check(snapOv.isOverloaded && snapOv.clippedSamples > 0,
+              "声压级超过 120 dB SPL 声学过载点 (AOP) 触发削波保护与过载计数")
+}

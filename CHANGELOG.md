@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.19.1 · 开发中 · [发布说明](docs/releases/v0.19.1.md)
+
+- **Build 91**　新增 **INMP441（数字麦克风、音频输入）**：挂载于已启用的 `I²S2`/`I²S3` 音频控制器，零额外 GPIO 占用，支持 `L/R = GND`（左声道）与 `L/R = VDD`（右声道）双麦立体声同总线共存（按 `(bus, channel)` 唯一性校验）；Renode 端新增 `XYDINMP441.cs`（`Lab.XYDINMP441 : IPeripheral`），真实建模 `-26 dBFS @ 94 dB SPL` 灵敏度、`120 dB SPL` AOP 削波上限、`-87 dBFS` 本底噪声、24-bit MSB 左对齐 I²S 帧格式与一阶高通直流阻断滤波器，支持 7 种输入声源（正弦 / 双音 / 扫频 / 人声共振峰 / 白噪声 / 脉冲 / 静音）、声压级与数字增益实时调节、静音、瞬态拍手注入、64 条环形事件日志与 `INMP441_` 20 字段快照，并通过 `FeedExternalRxSamples` 实时向 `XYDI2SController` 推送音频流；新增纯 Swift `INMP441AcousticModel`、`INMP441Snapshot` 解析器、`INMP441Card` 交互卡片、`Modules/inmp441-digital-mic.json`、`INMP441Tests` 与 `stm32-lab-check --inmp441`。
+
 ## v0.19.0 · 开发中 · [发布说明](docs/releases/v0.19.0.md)
 
 - **Build 90**　开启第六阶段「音频与信号采集」，新增 **I²S 音频控制器（音频数据传输、DMA）**：支持 STM32F407 `I²S2`（SPI2 / AF5，`0x40003800`）与 `I²S3`（SPI3 / AF6，`0x40003C00`，默认）双总线及 `Master/Slave TX/RX` 四种工作模式、5 种音频帧协议（Philips / MSB / LSB / PCM Short / PCM Long）、16/16Ext/24/32-bit 位宽与 `8–96 kHz` 7 档采样率；默认引脚 `PA15/WS`、`PC10/CK`、`PC12/SD`（可选 `PC9/MCK`，避开板载 LED 预留引脚并与 W5500/SPI2 零冲突共存，每条 I²S 总线最多启用 1 个控制器）；Renode 端新增 `XYDI2S.cs`（`Lab.XYDI2SController : IPeripheral`），直接对接 `SystemBus` SRAM 读写实现 DMA `Circular` 双半缓冲与 `Normal` 单次传输、自动更新 `HT`/`TC` 中断计数与左右声道 RMS/峰值 dBFS、测试正弦波发送、RX 样本注入、`Underrun`/`Overrun` 故障注入、64 条环形事件日志及 `I2S_` 状态快照，并预留跨外设音频流接口供后续 INMP441/WM8978 挂载；新增纯 Swift `I2SClockModel`（`I2SDIV`/`ODD` 分频与 `SPI_I2SCFGR`/`SPI_I2SPR` 编解码）、`I2SSnapshot` 解析器、`I2SCard` 交互卡片、`Modules/i2s-audio-dma.json`、`I2STests` 与 `stm32-lab-check --i2s`。

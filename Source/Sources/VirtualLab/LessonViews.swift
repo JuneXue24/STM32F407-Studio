@@ -27,7 +27,7 @@ struct TemplateBrowser:View {
     @StudioState private var category=0
     static func group(_ kind: ModuleKind) -> Int {
         switch kind {
-        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider, .motorEncoder: return 1
+        case .flameSensor, .infraredSensor, .ultrasonic, .photoresistor, .mq2, .tmp102, .ina180, .ina219, .adxl345, .mpu6050, .voltageDivider, .motorEncoder, .inmp441: return 1
         case .rotaryEncoder, .digitalInput, .digitalOutput: return 2
         case .rgb, .servo, .tb6612fng, .dcGearedMotor, .dcPowerSupply, .motorBench: return 3
         default: return 4
@@ -75,6 +75,7 @@ struct TemplateBrowser:View {
         case .mqttLab:return "MQTT 3.1.1 实验环境 · 发布/订阅（+/ # 通配符）、QoS 0/1/2、Retain、遗嘱 LWT 与断线重连"
         case .modbusTCP:return "Modbus TCP 工业联调 · 标准 MBAP (端口 502)、FC01–06/0F/10、32 路线圈与寄存器及故障注入"
         case .i2sController:return "STM32F407 I²S2/I²S3 音频控制器 · Philips/MSB/LSB/PCM、8–96 kHz、16–32 位与 DMA 循环双缓冲"
+        case .inmp441:return "全向 MEMS I²S 数字麦克风 · 24 位输出、-26 dBFS @ 94 dB SPL、L/R 立体声双麦与 7 种声源激励"
         }
     }
     var body:some View{

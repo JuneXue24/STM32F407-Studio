@@ -123,6 +123,9 @@ public enum WiringValidator {
                 let checked = try (m.i2sController ?? I2SConfiguration()).checked()
                 m.i2sController = checked
                 m.pin = checked.wsPin
+            } else if m.kind == .inmp441 {
+                let checked = try (m.inmp441 ?? INMP441Configuration()).checked()
+                m.inmp441 = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -318,6 +321,18 @@ public enum WiringValidator {
                 throw LabFailure("\(bus.shortLabel) 已接入音频控制器（\(existing)），请切换另一路 I²S 或先断开其中一个。")
             }
             i2sBuses[bus] = m.name
+        }
+        var inmp441Slots = [String: String]()
+        for m in result where m.enabled && m.kind == .inmp441 {
+            let cfg = m.inmp441 ?? INMP441Configuration()
+            guard i2sBuses[cfg.bus] != nil else {
+                throw LabFailure("\(m.name) 需先在 \(cfg.bus.shortLabel) 接入已启用的 I²S 音频控制器。")
+            }
+            let slotKey = "\(cfg.bus.rawValue)_\(cfg.channel.rawValue)"
+            if let existing = inmp441Slots[slotKey] {
+                throw LabFailure("\(cfg.bus.shortLabel) 的\(cfg.channel.shortLabel)已挂载 INMP441 麦克风（\(existing)），立体声双麦请将第二颗 L/R 设为另一声道。")
+            }
+            inmp441Slots[slotKey] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {
