@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.17.0 · 开发中 · [发布说明](docs/releases/v0.17.0.md)
+
+- **Build 84**　开启第五阶段「以太网与物联网」，新增 **W5500（SPI、Socket、网络寄存器）**：挂载于板载 `SPI2`（`PB13/SCK`、`PC2/MISO`、`PC3/MOSI`，默认 `CSn=PB12`、`INTn=PB14`、`RSTn=PB15`，同一实验台最多启用 1 颗 W5500，并与通用 SPI 从机互斥防冲突）；Renode 端新增 `XYDW5500.cs`（`Lab.XYDW5500 : ISPIPeripheral, IGPIOReceiver`），完整实现 W5500 3 字节 SPI 帧头（16 位偏移 + 5 位 BSB + RWB + VDM/FDM 控制字节）、通用寄存器块（`0x0000–0x0039`，含 `VERSIONR=0x04`、`PHYCFGR`、`GAR`/`SUBR`/`SHAR`/`SIPR`、`IR`/`IMR`/`SIR`/`SIMR`）与 8 路硬件 Socket（每路 2 KiB TX + 2 KiB RX 环形缓冲，总计 32 KiB），支持 `Sn_CR` 状态机（`OPEN`/`LISTEN`/`CONNECT`/`DISCON`/`CLOSE`/`SEND`/`RECV`）、TCP/UDP/MACRAW 协议、低有效 `CSn`/`RSTn`/`INTn` 硬件联动、环回回显、模拟远端建连、UDP 8 字节接收头自动封装注入及 SPI 帧直接调试；新增纯 Swift `W5500SPICodec`、`W5500Snapshot` 解析器、`W5500Card` 实时控制与 8 路 Socket 监视卡片、`Modules/w5500-ethernet.json`、`W5500Tests` 与 `stm32-lab-check --w5500`。
+
 ## v0.16.4 · 开发中 · [发布说明](docs/releases/v0.16.4.md)
 
 - **Build 83**　新增 **可控断电装置（写入中断电、数据恢复测试）**，完成第四阶段「存储与文件系统」全部里程碑：支持针对 `SPI NOR Flash (W25Qxx)`、`I²C EEPROM (AT24C02)`、`SDIO microSD 卡` 与 `USB U 盘 (MSC)` 四类存储介质开展掉电可靠性与数据恢复测试；Renode 端新增 `XYDPowerCut.cs`（`Lab.XYDPowerCutController`），内置 4 KiB 影子扇区与可选底层镜像绑定，提供立即断电/上电、写入中断电（按 1%–99% 进度触发）、第 N 次写入后断电与延时自动断电（`StepMS`）四种触发模式，支持撕裂写入（`torn_write`）、擦除态残留（`erased_tail` 后半段 `0xFF`）、掉电亚稳态位翻转（`bit_flip`）与 FAT1/FAT2 副本不一致（`fat_table_mismatch`）四类损坏模型、可选 PVD 掉电预警 GPIO 输出、CRC-32 完整性比对、一键基线快照回滚恢复及 18 字段状态快照；新增纯 Swift `PowerCutRecoveryAnalyzer` 支持 FatFs 双表同步断电注入与基于 FAT1 权威副本的自动修复闭环；零默认引脚占用（可选 PVD 引脚，单实验台最多启用 1 台）；配套 `PowerCutCard` 实时控制卡片、`Modules/power-cut-recovery-bench.json`、`PowerCutTests` 与 `stm32-lab-check --power-cut`。

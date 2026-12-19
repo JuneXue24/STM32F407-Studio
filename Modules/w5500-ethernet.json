@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "W5500 以太网控制器",
+      "kind": "w5500",
+      "pin": "PB12",
+      "enabled": true,
+      "notes": "挂载于 J12 SPI2（PB13/PC2/PC3，片选 PB12），内置 8 路硬件 TCP/UDP Socket 与 32 KiB 独立收发缓存。",
+      "w5500": {
+        "spiBus": 2,
+        "csPin": "PB12",
+        "intPin": "PD6",
+        "rstPin": "PD3",
+        "ipAddress": "192.168.1.100",
+        "subnetMask": "255.255.255.0",
+        "gateway": "192.168.1.1",
+        "macAddress": "00:08:DC:12:34:56",
+        "linkUp": true,
+        "loopbackEcho": true
+      }
+    }
+  ]
+}

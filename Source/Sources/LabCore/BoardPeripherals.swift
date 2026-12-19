@@ -41,6 +41,7 @@ public struct BoardOptions: Sendable {
     public var externalSRAMs: [ExternalSRAMAttachment] = []
     public var usbFlashDrives: [USBFlashDriveAttachment] = []
     public var powerCutControllers: [PowerCutAttachment] = []
+    public var w5500Modules: [W5500Attachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -214,6 +215,7 @@ public extension LabSession {
         try mountExternalSRAM()
         try mountUSBFlashDrives()
         try mountPowerCutControllers()
+        try mountW5500()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1307,6 +1309,96 @@ public extension LabSession {
             throw LabFailure("未找到已接入的可控断电装置。")
         }
         try command("sysbus.\(ctrl.device) Reset")
+    }
+    internal func mountW5500() throws {
+        guard !settings.w5500Modules.isEmpty else { return }
+        var definitions = [String](), wires = [String: [String]]()
+        for mod in settings.w5500Modules {
+            let cfg = try mod.config.checked()
+            definitions.append("\(mod.device): Lab.XYDW5500 @ spi2")
+            if let intPin = Pin(cfg.intPin) {
+                definitions.append("    Int -> gpioPort\(intPin.port)@\(intPin.number)")
+            }
+            if let csPin = Pin(cfg.csPin) {
+                wires["gpioPort" + csPin.port, default: []].append("    \(csPin.number) -> spi2.\(mod.device)@0")
+            }
+            if let rstPin = Pin(cfg.rstPin) {
+                wires["gpioPort" + rstPin.port, default: []].append("    \(rstPin.number) -> spi2.\(mod.device)@1")
+            }
+        }
+        for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("w5500.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @w5500.repl")
+        for mod in settings.w5500Modules {
+            let cfg = try mod.config.checked()
+            try command("sysbus.spi2.\(mod.device) ConfigureDefaults \"\(cfg.ipAddress)\" \"\(cfg.subnetMask)\" \"\(cfg.gateway)\" \"\(cfg.macAddress)\" \(cfg.linkUp ? "true" : "false") \(cfg.loopbackEcho ? "true" : "false")")
+        }
+    }
+    func w5500Snapshot(_ id: UUID) throws -> W5500Snapshot {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        let raw = try tagged("sysbus.spi2.\(mod.device) Snapshot", "W5500_")
+        return try W5500Snapshot.parse(raw)
+    }
+    func w5500SetLink(_ id: UUID, up: Bool) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        try command("sysbus.spi2.\(mod.device) SetLinkUp \(up ? "true" : "false")")
+    }
+    func w5500SetLoopback(_ id: UUID, enabled: Bool) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        try command("sysbus.spi2.\(mod.device) SetLoopbackEcho \(enabled ? "true" : "false")")
+    }
+    func w5500ConfigureNetwork(_ id: UUID, ip: String, subnet: String, gateway: String, mac: String) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        guard W5500SPICodec.parseIPv4(ip) != nil, W5500SPICodec.parseIPv4(subnet) != nil,
+              W5500SPICodec.parseIPv4(gateway) != nil, W5500SPICodec.parseMAC(mac) != nil else {
+            throw LabFailure("W5500 网络参数格式无效（IPv4 或 MAC）。")
+        }
+        try command("sysbus.spi2.\(mod.device) ConfigureNetwork \"\(ip)\" \"\(subnet)\" \"\(gateway)\" \"\(mac)\"")
+    }
+    func w5500SimulatePeerConnect(_ id: UUID, socket: Int, peerIP: String, peerPort: Int) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        guard (0..<8).contains(socket), (1...65535).contains(peerPort), W5500SPICodec.parseIPv4(peerIP) != nil else {
+            throw LabFailure("Socket 编号、对端 IP 或端口无效。")
+        }
+        let res = try tagged("sysbus.spi2.\(mod.device) SimulatePeerConnect \(socket) \"\(peerIP)\" \(peerPort)", "W5500ACT_")
+        guard res == "OK" else { throw LabFailure("无法模拟对端连入（Socket \(socket) 未处于 LISTEN 状态：\(res)）。") }
+    }
+    func w5500InjectReceive(_ id: UUID, socket: Int, payload: Data, peerIP: String = "192.168.1.10", peerPort: Int = 5000) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        guard (0..<8).contains(socket), !payload.isEmpty, payload.count <= 1024 else {
+            throw LabFailure("接收注入长度须在 1–1024 字节之间。")
+        }
+        let hex = payload.map { String(format: "%02X", $0) }.joined()
+        let res = try tagged("sysbus.spi2.\(mod.device) InjectReceive \(socket) \"\(hex)\" \"\(peerIP)\" \(peerPort)", "W5500ACT_")
+        guard res == "OK" else { throw LabFailure("接收数据注入失败（Socket \(socket) 未就绪：\(res)）。") }
+    }
+    func w5500ExecuteSPI(_ id: UUID, frame: Data) throws -> Data {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        guard frame.count >= 3 else { throw LabFailure("W5500 SPI 帧至少需要 3 字节帧头。") }
+        let hex = frame.map { String(format: "%02X", $0) }.joined()
+        let raw = try tagged("sysbus.spi2.\(mod.device) ExecuteSPIFrame \"\(hex)\"", "W5500SPI_")
+        guard raw != "ERR" else { throw LabFailure("W5500 SPI 帧执行失败。") }
+        return try LineEnding.none.decodeHex(raw, maximum: frame.count)
+    }
+    func w5500Reset(_ id: UUID) throws {
+        guard let mod = settings.w5500Modules.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 W5500 以太网控制器。")
+        }
+        try command("sysbus.spi2.\(mod.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

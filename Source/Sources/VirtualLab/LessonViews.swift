@@ -68,6 +68,7 @@ struct TemplateBrowser:View {
         case .externalSRAM:return "FSMC Bank1 外部 SRAM · 1 MiB (NE3 0x68000000) · 8/16/32 位读写与 BCR 时序监控"
         case .usbFlashDrive:return "USB Host MSC U 盘 · J7 OTG_FS (PA11/PA12) · BOT/SCSI 透明命令与 FAT16/FAT32 镜像"
         case .powerCutController:return "可控断电装置 · 写入中断电注入（撕裂写/擦除残留/位翻转/FAT 不同步）与数据恢复测试"
+        case .w5500:return "W5500 SPI 以太网控制器 · 8 路硬件 TCP/UDP Socket、通用与 Socket 寄存器、32 KiB 独立收发缓存"
         }
     }
     var body:some View{

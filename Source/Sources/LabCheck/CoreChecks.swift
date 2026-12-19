@@ -15,7 +15,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDMotor", "cs") != nil
               && Board.asset("XYDExternalSRAM", "cs") != nil
               && Board.asset("XYDUSBMSC", "cs") != nil
-              && Board.asset("XYDPowerCut", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDPowerCut", "cs") != nil
+              && Board.asset("XYDW5500", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -524,6 +525,37 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([pwrConflict])) == nil
               && pwrRT.powerCut == pwrMod1.powerCut,
               "可控断电装置唯一挂载约束、PVD 引脚冲突拦截与 ModuleSpec JSON 往返持久化")
+
+    let w5500Cfg = try W5500Configuration(spiBus: 2, csPin: "pb12", intPin: "pd6", rstPin: "pd3", ipAddress: "192.168.10.50", macAddress: "00-08-dc-ab-cd-ef").checked()
+    try check(w5500Cfg.csPin == "PB12" && w5500Cfg.intPin == "PD6" && w5500Cfg.macAddress == "00:08:DC:AB:CD:EF"
+              && (try? W5500Configuration(spiBus: 1).checked()) == nil
+              && (try? W5500Configuration(csPin: "PB13").checked()) == nil
+              && (try? W5500Configuration(ipAddress: "999.1.1.1").checked()) == nil,
+              "W5500 SPI2 引脚去重、IPv4 与 MAC 地址格式合法性校验")
+    let w5500Rd = W5500SPICodec.buildReadFrame(address: 0x0039, bsb: W5500SPICodec.commonBSB, length: 1)
+    let w5500Wr = W5500SPICodec.buildWriteFrame(address: 0x0001, bsb: W5500SPICodec.socketRegisterBSB(0), data: Data([0x01]))
+    let w5500Ctrl = W5500SPICodec.decodeControlByte(w5500Wr[2])
+    let w5500Udp = W5500SPICodec.udpHeader(ip: "192.168.1.10", port: 5000, payloadLength: 12)
+    try check(w5500Rd == Data([0x00, 0x39, 0x00, 0x00]) && w5500Wr == Data([0x00, 0x01, 0x0C, 0x01])
+              && w5500Ctrl.bsb == 1 && w5500Ctrl.write && W5500SPICodec.socketRxBSB(7) == 31
+              && w5500Udp == Data([192, 168, 1, 10, 0x13, 0x88, 0x00, 0x0C]),
+              "W5500 3 字节 SPI 帧头、32 块 BSB 映射与 8 字节 UDP 接收头编解码")
+    let w5500Raw = "1 BF 04 192.168.1.100 255.255.255.0 192.168.1.1 00:08:DC:12:34:56 00 01 1 24 3 2 128 64 1|0,1,17,8080,192.168.1.10,5000,2048,16,04;1,2,22,9000,0.0.0.0,0,2048,0,00;2,0,00,0,0.0.0.0,0,2048,0,00;3,0,00,0,0.0.0.0,0,2048,0,00;4,0,00,0,0.0.0.0,0,2048,0,00;5,0,00,0,0.0.0.0,0,2048,0,00;6,0,00,0,0.0.0.0,0,2048,0,00;7,0,00,0,0.0.0.0,0,2048,0,00|1:S0:OPEN:SR=13;2:S0:RX:16B"
+    let w5500Snap = try W5500Snapshot.parse(w5500Raw)
+    try check(w5500Snap.linkUp && w5500Snap.version == 0x04 && w5500Snap.intAsserted && w5500Snap.activeSocketCount == 2
+              && w5500Snap.sockets[0].state == .established && w5500Snap.sockets[1].state == .udp
+              && w5500Snap.events.count == 2 && (try? W5500Snapshot.parse("BAD")) == nil,
+              "W5500 通用寄存器、8 路 Socket 状态与事件日志快照解析")
+    let w5500Mod1 = ModuleSpec.template(.w5500)
+    var w5500Mod2 = ModuleSpec.template(.w5500); w5500Mod2.name = "W5500 副本"
+    let spiGeneric = ModuleSpec.template(.spi)
+    try check((try? WiringValidator.validate([w5500Mod1]))?.count == 1
+              && (try? WiringValidator.validate([w5500Mod1, w5500Mod2])) == nil
+              && (try? WiringValidator.validate([w5500Mod1, spiGeneric])) == nil,
+              "W5500 SPI2 单实例约束及与通用 SPI 从机总线引脚冲突拦截")
+    let w5500RT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(w5500Mod1))
+    try check(w5500RT.w5500 == w5500Mod1.w5500 && w5500Mod1.assignments.count == 4,
+              "W5500 ModuleSpec JSON 往返持久化与 SPI2 四线引脚分配")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

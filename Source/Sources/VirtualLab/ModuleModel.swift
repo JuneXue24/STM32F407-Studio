@@ -43,6 +43,7 @@ extension LabModel {
         v.externalSRAMs=modules.compactMap{m in guard m.enabled,m.kind == .externalSRAM else{return nil};return ExternalSRAMAttachment(id:m.id,config:m.externalSRAM ?? ExternalSRAMConfiguration())}
         v.usbFlashDrives=modules.compactMap{m in guard m.enabled,m.kind == .usbFlashDrive else{return nil};return USBFlashDriveAttachment(id:m.id,config:m.usbFlashDrive ?? USBFlashDriveConfiguration())}
         v.powerCutControllers=modules.compactMap{m in guard m.enabled,m.kind == .powerCutController else{return nil};return PowerCutAttachment(id:m.id,config:m.powerCut ?? PowerCutConfiguration())}
+        v.w5500Modules=modules.compactMap{m in guard m.enabled,m.kind == .w5500 else{return nil};return W5500Attachment(id:m.id,config:m.w5500 ?? W5500Configuration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

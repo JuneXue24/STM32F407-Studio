@@ -32,6 +32,13 @@ extension ModuleSpec {
             let cfg = powerCut ?? PowerCutConfiguration()
             if cfg.pvdPin.isEmpty { names = []; signals = [] }
             else { names = [cfg.pvdPin]; signals = ["PVD"] }
+        case .w5500:
+            let cfg = w5500 ?? W5500Configuration()
+            var n = [cfg.csPin, "PB13", "PC2", "PC3"]
+            var s = ["SCSn", "SCK", "MISO", "MOSI"]
+            if !cfg.intPin.isEmpty { n.append(cfg.intPin); s.append("INTn") }
+            if !cfg.rstPin.isEmpty { n.append(cfg.rstPin); s.append("RSTn") }
+            names = n; signals = s
         case .canTransceiver:
             let c = can ?? CANConfiguration()
             names = [c.txPin, c.rxPin]; signals = ["CAN\(c.controller)_TX", "CAN\(c.controller)_RX"]
@@ -80,6 +87,10 @@ extension ModuleSpec {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
             case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
+            case .w5500:
+                if signal == "SCK" || signal == "MISO" || signal == "MOSI" { role = .busSignal }
+                else if signal == "INTn" { role = .externalInputDriver }
+                else { role = .peripheralOutput }
             case .tmp102, .adxl345, .mpu6050: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
             case .ina180, .voltageDivider: role = .analogInput
             case .rgb, .servo, .tb6612fng: role = .peripheralOutput

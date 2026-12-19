@@ -99,6 +99,10 @@ public enum WiringValidator {
                 let checked = try (m.powerCut ?? PowerCutConfiguration()).checked()
                 m.powerCut = checked
                 if !checked.pvdPin.isEmpty { m.pin = checked.pvdPin }
+            } else if m.kind == .w5500 {
+                let checked = try (m.w5500 ?? W5500Configuration()).checked()
+                m.w5500 = checked
+                m.pin = checked.csPin
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -244,6 +248,13 @@ public enum WiringValidator {
                 throw LabFailure("实验台已接入可控断电装置（\(existing)），请勿重复接入多台断电控制器。")
             }
             activePowerCut = m.name
+        }
+        var activeW5500: String?
+        for m in result where m.enabled && m.kind == .w5500 {
+            if let existing = activeW5500 {
+                throw LabFailure("SPI2 总线已接入 W5500 以太网控制器（\(existing)），请勿重复接入。")
+            }
+            activeW5500 = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {
