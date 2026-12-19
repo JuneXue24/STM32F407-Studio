@@ -3,7 +3,7 @@ import LabCore
 
 struct BreakpointList: View {
     @ObservedObject var model: LabModel
-    @State private var editing: UInt32?
+    @StudioState private var editing: UInt32?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -45,10 +45,10 @@ private struct ConditionEditor: View {
     @ObservedObject var model: LabModel
     let pc: UInt32
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
-    @State private var op = DebugCondition.Comparison.equal
-    @State private var input = ""
-    @State private var error = ""
+    @StudioState private var address = ""
+    @StudioState private var op = DebugCondition.Comparison.equal
+    @StudioState private var input = ""
+    @StudioState private var error = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -99,12 +99,12 @@ private struct ConditionEditor: View {
 struct DebugArrayPane: View {
     @ObservedObject var model: LabModel
     let snap: DebugSnapshot
-    @State private var address = "20000000"
-    @State private var count = "16"
-    @State private var width = 1
-    @State private var decimal = false
-    @State private var expanded = false
-    @State private var error = ""
+    @StudioState private var address = "20000000"
+    @StudioState private var count = "16"
+    @StudioState private var width = 1
+    @StudioState private var decimal = false
+    @StudioState private var expanded = false
+    @StudioState private var error = ""
 
     var body: some View {
         DisclosureGroup("数组监视 · 最多 256 字节", isExpanded: $expanded) {

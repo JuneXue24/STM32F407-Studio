@@ -1008,16 +1008,16 @@ public extension LabSession {
                 definitions.append("    psu: \(psu.device)")
             }
             if let tmp = settings.tmp102Sensors.first {
-                definitions.append("    tmp102: i2c2.\(tmp.device)")
+                definitions.append("    tmp102: \(tmp.device)")
             }
             if let ina180 = settings.ina180Sensors.first {
                 definitions.append("    ina180: \(ina180.device)")
             }
             if let ina219 = settings.ina219Sensors.first {
-                definitions.append("    ina219: i2c2.\(ina219.device)")
+                definitions.append("    ina219: \(ina219.device)")
             }
             if let adxl = settings.adxl345Sensors.first {
-                definitions.append("    adxl345: i2c2.\(adxl.device)")
+                definitions.append("    adxl345: \(adxl.device)")
             }
         }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
@@ -1338,10 +1338,10 @@ public extension LabSession {
                 definitions.append("    Int -> gpioPort\(intPin.port)@\(intPin.number)")
             }
             if let csPin = Pin(cfg.csPin) {
-                wires["gpioPort" + csPin.port, default: []].append("    \(csPin.number) -> spi2.\(mod.device)@0")
+                wires["gpioPort" + csPin.port, default: []].append("    \(csPin.number) -> \(mod.device)@0")
             }
             if let rstPin = Pin(cfg.rstPin) {
-                wires["gpioPort" + rstPin.port, default: []].append("    \(rstPin.number) -> spi2.\(mod.device)@1")
+                wires["gpioPort" + rstPin.port, default: []].append("    \(rstPin.number) -> \(mod.device)@1")
             }
         }
         for port in wires.keys.sorted() { definitions += ["\(port):"] + wires[port]! }
@@ -2124,8 +2124,9 @@ public extension LabSession {
             if let parentI2S = settings.i2sControllers.first(where: { $0.config.bus == cfg.bus }) {
                 try command("sysbus.i2c2.\(codec.device) AttachI2S sysbus.\(parentI2S.device)")
             }
-            let eq = cfg.eqBandDb
-            try command("sysbus.i2c2.\(codec.device) ConfigureDefaults \"\(cfg.codecName)\" \(cfg.bus.rawValue) \"\(cfg.audioFormat.rawValue)\" \(cfg.wordLength.rawValue) \(cfg.dacEnabled ? "true" : "false") \(cfg.adcEnabled ? "true" : "false") \(cfg.headphoneEnabled ? "true" : "false") \(cfg.speakerEnabled ? "true" : "false") \(cfg.headphoneVolume) \(cfg.speakerVolume) \(cfg.micGain) \"\(cfg.inputSource.rawValue)\" \(cfg.loopbackEnabled ? "true" : "false") \(cfg.muted ? "true" : "false") \(cfg.threeDDepth) \(eq[0]) \(eq[1]) \(eq[2]) \(eq[3]) \(eq[4])")
+            // Renode 1.17.1 的动态调用无法承载 20 个参数，音效分开设置。
+            try command("sysbus.i2c2.\(codec.device) ConfigureDefaults \"\(cfg.codecName)\" \(cfg.bus.rawValue) \"\(cfg.audioFormat.rawValue)\" \(cfg.wordLength.rawValue) \(cfg.dacEnabled ? "true" : "false") \(cfg.adcEnabled ? "true" : "false") \(cfg.headphoneEnabled ? "true" : "false") \(cfg.speakerEnabled ? "true" : "false") \(cfg.headphoneVolume) \(cfg.speakerVolume) \(cfg.micGain) \"\(cfg.inputSource.rawValue)\" \(cfg.loopbackEnabled ? "true" : "false") \(cfg.muted ? "true" : "false")")
+            try wm8978SetEffects(codec.id, eqBandDb: cfg.eqBandDb, threeDDepth: cfg.threeDDepth)
         }
     }
     func wm8978Snapshot(_ id: UUID) throws -> WM8978Snapshot {

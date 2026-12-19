@@ -116,8 +116,8 @@ final class ClosingDelegate: NSObject, NSApplicationDelegate {
 private struct Workbench: View {
     @ObservedObject var model: LabModel
     @AppStorage("consoleHeight") private var consoleHeight = 212.0
-    @State private var dragOrigin: CGFloat?
-    @State private var detail = Detail.registers
+    @StudioState private var dragOrigin: CGFloat?
+    @StudioState private var detail = Detail.registers
     @Environment(\.openWindow) private var openWindow
 
     enum Detail: String, CaseIterable, Identifiable {

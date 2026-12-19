@@ -3,11 +3,11 @@ import LabCore
 
 struct RAMCompareSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var flash: String
-    @State private var ram = "0x20000000"
-    @State private var length: String
-    @State private var port: Int
-    @State private var offset = "0"
+    @StudioState private var flash: String
+    @StudioState private var ram = "0x20000000"
+    @StudioState private var length: String
+    @StudioState private var port: Int
+    @StudioState private var offset = "0"
     let norModel: NORFlashModel
     let received: [Int]
     let cached: [Int]

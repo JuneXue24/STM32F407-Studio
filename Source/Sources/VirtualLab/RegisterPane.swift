@@ -11,10 +11,10 @@ struct RegisterPane: View {
         @Published var selected: UInt32?
     }
     @AppStorage("registerFavorites") private var favorites = ""
-    @State private var tracking = false
-    @State private var showingHistory = false
-    @State private var pin: Pin?
-    @State private var binary = false
+    @StudioState private var tracking = false
+    @StudioState private var showingHistory = false
+    @StudioState private var pin: Pin?
+    @StudioState private var binary = false
     private var stars: Set<String> { Set(favorites.split(separator: ",").map(String.init)) }
     private let groups = ["收藏", "TIM1","TIM2","TIM3","TIM4","TIM5","TIM6","TIM7","TIM8","GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "ADC1", "ADC_COMMON", "SDIO", "RTC", "USBFS"]
     private var rows: [Register] {

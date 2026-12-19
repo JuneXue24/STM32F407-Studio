@@ -2,6 +2,17 @@ import XCTest
 @testable import LabCore
 
 final class MQTTTests: XCTestCase {
+    func testLegacyTemplatePreservesSettings() throws {
+        var spec = ModuleSpec.template(.mqttLab)
+        spec.mqttLab = MQTTConfiguration(clientId: "custom-motor-42")
+        let encoded = try JSONEncoder().encode(spec)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object["mqtt"] = object.removeValue(forKey: "mqttLab")
+        let legacy = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(ModuleSpec.self, from: legacy)
+        XCTAssertEqual(decoded.mqttLab, spec.mqttLab)
+    }
+
     func testConfigurationValidation() throws {
         let cfg = try MQTTConfiguration().checked()
         XCTAssertEqual(cfg.brokerName, "MQTT-Lab-0")
@@ -74,6 +85,6 @@ final class MQTTTests: XCTestCase {
         XCTAssertThrowsError(try WiringValidator.validate([mqtt1, mqtt2]))
 
         let roundTrip = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(mqtt1))
-        XCTAssertEqual(roundTrip.mqtt, mqtt1.mqtt)
+        XCTAssertEqual(roundTrip.mqttLab, mqtt1.mqttLab)
     }
 }

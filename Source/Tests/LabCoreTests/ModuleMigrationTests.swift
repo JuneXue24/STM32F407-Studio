@@ -69,6 +69,6 @@ final class ModuleMigrationTests: XCTestCase {
             XCTAssertEqual(specs.map(\.id), roundTrip.map(\.id))
             kinds.formUnion(specs.map(\.kind))
         }
-        XCTAssertEqual(kinds.count, 13)
+        XCTAssertEqual(kinds, Set(ModuleKind.allCases))
     }
 }

@@ -21,7 +21,7 @@ public enum LineEnding: String, CaseIterable, Identifiable {
         return result
     }
 
-    func decodeHex(_ string: String, maximum: Int) throws -> Data {
+    package func decodeHex(_ string: String, maximum: Int) throws -> Data {
         let digits = string.components(separatedBy: .whitespacesAndNewlines).joined()
         guard digits.count % 2 == 0, digits.count <= maximum * 2, digits.utf8.allSatisfy({
             (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
@@ -76,7 +76,9 @@ public final class LabSession {
         directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("xyd-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
-            try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.contains { !$0.kind.isAnalog } ? options.lessonClock : nil)
+            try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.contains { !$0.kind.isAnalog } ? options.lessonClock : nil,
+                                canControllers: Set(options.canTransceivers.map { $0.config.controller }),
+                                replaceEthernet: !options.ethernetPHYs.isEmpty)
             try options.prepare(in: directory)
             try firmware.data.write(to: directory.appendingPathComponent("firmware.axf"), options: .atomic)
             monitor = try RenodeMonitor(install: install, directory: directory)
@@ -94,7 +96,10 @@ public final class LabSession {
             }
             if !options.tmp102Sensors.isEmpty || !options.ina180Sensors.isEmpty || !options.ina219Sensors.isEmpty
                 || !options.adxl345Sensors.isEmpty || !options.mpu6050Sensors.isEmpty
-                || !options.voltageDividers.isEmpty || !options.motorBenches.isEmpty {
+                || !options.voltageDividers.isEmpty || !options.motorBenches.isEmpty
+                // XYDMotor.cs 中的实验台类型即使未实例化也要解析传感器类型。
+                || !options.tb6612Drivers.isEmpty || !options.dcMotors.isEmpty
+                || !options.motorEncoders.isEmpty || !options.dcPowerSupplies.isEmpty {
                 extras.append("XYDSensors")
             }
             if !options.tb6612Drivers.isEmpty || !options.dcMotors.isEmpty || !options.motorEncoders.isEmpty

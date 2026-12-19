@@ -172,6 +172,8 @@ public struct TB6612ChannelSnapshot: Equatable, Sendable {
     public let effectiveMV: Int
     public let overridden: Bool
 
+    package static let idle = Self(mode: .stop, dutyPermille: 0, pwmFreqHz: 0, effectiveMV: 0, overridden: false)
+
     public var dutyPercentText: String {
         String(format: "%.1f%%", Double(dutyPermille) / 10.0)
     }

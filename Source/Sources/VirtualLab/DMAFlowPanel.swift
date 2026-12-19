@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 struct DMAFlowPanel: View {
     let flow: DMAFlow
     let toggle: () -> Void
-    @State private var exportFailure: String?
-    @State private var selected: DMAStream?
+    @StudioState private var exportFailure: String?
+    @StudioState private var selected: DMAStream?
 
     private var streams: [DMAStream] {
         DMAStream.all.filter { stream in stream == selected || flow.events.contains { $0.stream == stream } }

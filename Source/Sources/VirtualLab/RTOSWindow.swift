@@ -4,31 +4,31 @@ import UniformTypeIdentifiers
 
 struct RTOSWindow: View {
     @ObservedObject var model: LabModel
-    @State private var inspection: RTOSInspection?
-    @State private var showInspection = false
-    @State private var sample: RTOSSnapshot?
-    @State private var sampleTimeline = false
-    @State private var probeWindow = RTOSProbeWindow.standard
-    @State private var previous: RTOSSnapshot?
-    @State private var notice = ""
-    @State private var refresh = 0
-    @State private var selection: UInt32?
-    @State private var page: RTOSPage = .tasks
-    @State private var stackSelection: UInt32?
-    @State private var queueSelection: UInt32?
-    @State private var runtimeStart: RTOSRuntime?
-    @State private var threshold = 25
-    @State private var filter: RTOSTaskState?
-    @State private var query = ""
-    @State private var scanRule = RTOSScanRule.resolved
-    @State private var scanThreshold = "7168"
-    @State private var diagnosisPanel = DiagnosisPanel.live
-    @State private var historyStart: UInt64?
-    @State private var historyEnd: UInt64?
-    @State private var diagnosisDemo = false
-    @State private var syncDemo = false
-    @State private var demo = false
-    @State private var exportError: String?
+    @StudioState private var inspection: RTOSInspection?
+    @StudioState private var showInspection = false
+    @StudioState private var sample: RTOSSnapshot?
+    @StudioState private var sampleTimeline = false
+    @StudioState private var probeWindow = RTOSProbeWindow.standard
+    @StudioState private var previous: RTOSSnapshot?
+    @StudioState private var notice = ""
+    @StudioState private var refresh = 0
+    @StudioState private var selection: UInt32?
+    @StudioState private var page: RTOSPage = .tasks
+    @StudioState private var stackSelection: UInt32?
+    @StudioState private var queueSelection: UInt32?
+    @StudioState private var runtimeStart: RTOSRuntime?
+    @StudioState private var threshold = 25
+    @StudioState private var filter: RTOSTaskState?
+    @StudioState private var query = ""
+    @StudioState private var scanRule = RTOSScanRule.resolved
+    @StudioState private var scanThreshold = "7168"
+    @StudioState private var diagnosisPanel = DiagnosisPanel.live
+    @StudioState private var historyStart: UInt64?
+    @StudioState private var historyEnd: UInt64?
+    @StudioState private var diagnosisDemo = false
+    @StudioState private var syncDemo = false
+    @StudioState private var demo = false
+    @StudioState private var exportError: String?
 
     private var watchPage: Bool {
         page == .timeline && !sampleTimeline && sample?.total == nil && sample?.current != nil

@@ -7,8 +7,8 @@ struct WaveControls: View {
     let module: ModuleSpec
     let level: Int
     var standalone = false
-    @State private var draft = WaveSettings()
-    @State private var expanded = false
+    @StudioState private var draft = WaveSettings()
+    @StudioState private var expanded = false
 
     private var active: WaveSettings? { model.waves[module.id] }
 

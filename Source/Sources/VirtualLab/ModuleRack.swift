@@ -5,8 +5,8 @@ struct ModuleRack: View {
     @ObservedObject var model: LabModel
     @StudioState private var draft: ModuleSpec?
     @StudioState private var choosing=false
-    @State private var search = ""
-    @State private var category = 0
+    @StudioState private var search = ""
+    @StudioState private var category = 0
     private var filtered: [ModuleSpec] {
         model.modules.filter {
             (category == 0 || TemplateBrowser.group($0.kind) == category)
@@ -324,16 +324,16 @@ private struct EncoderFields: View {
 }
 
 struct InputControls: View {
-    @State private var showBurst = false
+    @StudioState private var showBurst = false
     @ObservedObject var model: LabModel
     let module: ModuleSpec
-    @State private var count = 1
-    @State private var duration = 100
+    @StudioState private var count = 1
+    @StudioState private var duration = 100
     var standalone = false
-    @State private var microseconds = false
-    @State private var width = 3
-    @State private var gap = 7
-    @State private var pulses = 3
+    @StudioState private var microseconds = false
+    @StudioState private var width = 3
+    @StudioState private var gap = 7
+    @StudioState private var pulses = 3
 
     private var title: String {
         switch module.kind {

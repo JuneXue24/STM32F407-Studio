@@ -215,7 +215,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock (sync)
             {
                 ClearPeakHoldInternal();
-                AppendEvent("CLR_PK", "PEAK_HOLD");
+                AppendEvent("CLR_PEAK", "PEAK_HOLD");
             }
         }
 

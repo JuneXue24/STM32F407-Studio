@@ -3,8 +3,8 @@ import SwiftUI
 
 struct MQTTFields: View {
     @Binding var config: MQTTConfiguration
-    @State private var newFilter = ""
-    @State private var newQoS: MQTTQoS = .qos0
+    @StudioState private var newFilter = ""
+    @StudioState private var newQoS: MQTTQoS = .qos0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -69,19 +69,19 @@ struct MQTTCard: View {
     @ObservedObject var model: LabModel
     let module: ModuleSpec
 
-    @State private var snapshot: MQTTSnapshot?
-    @State private var pubTopic = "stm32/telemetry/temp"
-    @State private var pubPayload = "{\"temp\":26.4,\"unit\":\"C\"}"
-    @State private var pubQoS: MQTTQoS = .qos1
-    @State private var pubRetain = false
-    @State private var pubHexMode = false
-    @State private var pubFromBroker = false
-    @State private var subInput = "stm32/ota/#"
-    @State private var subQoS: MQTTQoS = .qos1
-    @State private var eventFilter: MQTTEventType? = nil
-    @State private var searchQuery = ""
+    @StudioState private var snapshot: MQTTSnapshot?
+    @StudioState private var pubTopic = "stm32/telemetry/temp"
+    @StudioState private var pubPayload = "{\"temp\":26.4,\"unit\":\"C\"}"
+    @StudioState private var pubQoS: MQTTQoS = .qos1
+    @StudioState private var pubRetain = false
+    @StudioState private var pubHexMode = false
+    @StudioState private var pubFromBroker = false
+    @StudioState private var subInput = "stm32/ota/#"
+    @StudioState private var subQoS: MQTTQoS = .qos1
+    @StudioState private var eventFilter: MQTTEventType? = nil
+    @StudioState private var searchQuery = ""
 
-    private var cfg: MQTTConfiguration { module.mqtt ?? MQTTConfiguration() }
+    private var cfg: MQTTConfiguration { module.mqttLab ?? MQTTConfiguration() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

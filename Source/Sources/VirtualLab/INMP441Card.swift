@@ -2,17 +2,16 @@ import LabCore
 import SwiftUI
 
 struct INMP441Card: View {
-    @ObservedObject var lab: LabModel
+    @ObservedObject var model: LabModel
     let module: ModuleSpec
 
-    @State private var snapshot: INMP441Snapshot?
-    @State private var source: INMP441SignalSource = .sine
-    @State private var splDb: Double = 94.0
-    @State private var frequencyHz: Int = 1000
-    @State private var secondaryFrequencyHz: Int = 2500
-    @State private var digitalGainDb: Double = 0.0
-    @State private var muted: Bool = false
-    @State private var statusMessage: String?
+    @StudioState private var snapshot: INMP441Snapshot?
+    @StudioState private var source: INMP441SignalSource = .sine
+    @StudioState private var splDb: Double = 94.0
+    @StudioState private var frequencyHz: Int = 1000
+    @StudioState private var secondaryFrequencyHz: Int = 2500
+    @StudioState private var digitalGainDb: Double = 0.0
+    @StudioState private var muted: Bool = false
 
     private var config: INMP441Configuration { module.inmp441 ?? INMP441Configuration() }
 
@@ -27,7 +26,7 @@ struct INMP441Card: View {
                         .font(.caption2.monospacedDigit())
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background((snap.muted ? Color.secondary : (snap.isOverloaded ? Color.red : Color.green)).opacity(0.18), in: Capsule())
-                        .foregroundStyle(snap.muted ? .secondary : (snap.isOverloaded ? .red : .green))
+                        .foregroundStyle(snap.muted ? Color.secondary : (snap.isOverloaded ? .red : .green))
                 }
             }
 
@@ -121,9 +120,10 @@ struct INMP441Card: View {
                 }
             }
 
-            if let msg = statusMessage {
-                Text(msg).font(.caption2).foregroundStyle(.orange)
-            }
+        }
+        .disabled(!model.available || model.busy)
+        .onChange(of: model.available) { _, on in
+            if on { refresh() } else { snapshot = nil }
         }
         .onAppear {
             source = config.source
@@ -149,39 +149,20 @@ struct INMP441Card: View {
     }
 
     private func runAction(_ block: @escaping (LabSession) throws -> Void) {
-        Task {
-            do {
-                if let snap = try await lab.runSession({ session in
-                    try block(session)
-                    return try session.inmp441Snapshot(module.id)
-                }) {
-                    snapshot = snap
-                    statusMessage = nil
-                }
-            } catch {
-                statusMessage = error.localizedDescription
-            }
-        }
+        model.boardAction({ session in
+            try block(session)
+            return try session.inmp441Snapshot(module.id)
+        }) { snapshot = $0 }
     }
 
     private func refresh() {
-        Task {
-            if let snap = try? await lab.runSession({ try $0.inmp441Snapshot(module.id) }) {
-                snapshot = snap
-            }
-        }
+        model.boardAction({ try $0.inmp441Snapshot(module.id) }) { snapshot = $0 }
     }
 }
 
 struct INMP441Fields: View {
-    @Binding var module: ModuleSpec
-
-    private var binding: Binding<INMP441Configuration> {
-        Binding(
-            get: { module.inmp441 ?? INMP441Configuration() },
-            set: { module.inmp441 = $0 }
-        )
-    }
+    @Binding var config: INMP441Configuration
+    private var binding: Binding<INMP441Configuration> { $config }
 
     var body: some View {
         TextField("麦克风名称", text: binding.micName)

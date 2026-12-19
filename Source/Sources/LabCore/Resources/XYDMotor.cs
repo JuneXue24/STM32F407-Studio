@@ -746,6 +746,8 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 int eff = invertDirection ? -clamped : clamped;
+                // 手动步进覆盖刚结束的运动状态，下一次静止采样应保留脉冲方向。
+                wasMoving = false;
                 int countsPerRev = isQuadrature ? effectivePPR * 4 : effectivePPR;
                 long prevTurn = signedCount / Math.Max(1, countsPerRev);
                 if(isQuadrature)
@@ -1201,7 +1203,10 @@ namespace Antmicro.Renode.Peripherals.Lab
                         double deriv = (err - pidLastError) / dtSec;
                         pidLastError = err;
                         double raw = kp * err + ki * pidIntegral + kd * deriv;
-                        pidOutputPermille = (int)Math.Round(Math.Min(1000.0, Math.Max(-1000.0, raw)), MidpointRounding.AwayFromZero);
+                        // 对执行器做软启动，限制每毫秒 4‰ 的占空比变化。保护仍按实测电流立即动作。
+                        int requested = (int)Math.Round(Math.Min(1000.0, Math.Max(-1000.0, raw)), MidpointRounding.AwayFromZero);
+                        int maxStep = Math.Max(1, (int)(4 * dtMS));
+                        pidOutputPermille += Math.Max(-maxStep, Math.Min(maxStep, requested - pidOutputPermille));
                         drivePermille = pidOutputPermille;
                         applyDrive = true;
                     }

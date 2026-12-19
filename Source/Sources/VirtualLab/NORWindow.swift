@@ -7,27 +7,27 @@ private func byteHex(_ n: UInt8) -> String { String(format: "%02X", n) }
 
 struct NORWindow: View {
     @ObservedObject var model: LabModel
-    @State private var snapshot: StorageSnapshot?
-    @State private var baseline: Data?
-    @State private var diff: NORPageDiff?
-    @State private var last: NORProgram?
-    @State private var erase: NORErase?
-    @State private var verification: NORVerification?
-    @State private var showingWrite = false
-    @State private var selection = 0
-    @State private var address = "000000"
-    @State private var error = ""
-    @State private var fileResult: FlashComparison?
-    @State private var fileName = ""
-    @State private var changes: [NORChange] = []
-    @State private var comparingRAM = false
-    @State private var history = false
-    @State private var exporting = false
-    @State private var planning = false
-    @State private var timing: TimingSelection?
-    @State private var pending = false
-    @State private var transactions: [NORTransaction] = []
-    @State private var refreshed: Date?
+    @StudioState private var snapshot: StorageSnapshot?
+    @StudioState private var baseline: Data?
+    @StudioState private var diff: NORPageDiff?
+    @StudioState private var last: NORProgram?
+    @StudioState private var erase: NORErase?
+    @StudioState private var verification: NORVerification?
+    @StudioState private var showingWrite = false
+    @StudioState private var selection = 0
+    @StudioState private var address = "000000"
+    @StudioState private var error = ""
+    @StudioState private var fileResult: FlashComparison?
+    @StudioState private var fileName = ""
+    @StudioState private var changes: [NORChange] = []
+    @StudioState private var comparingRAM = false
+    @StudioState private var history = false
+    @StudioState private var exporting = false
+    @StudioState private var planning = false
+    @StudioState private var timing: TimingSelection?
+    @StudioState private var pending = false
+    @StudioState private var transactions: [NORTransaction] = []
+    @StudioState private var refreshed: Date?
     private var base: Int { selection & ~255 }
 
     var body: some View {
@@ -456,10 +456,10 @@ private struct NORLog: View {
     let image: Data
     let jump: (Int) -> Void
     let inspect: (NORTransaction) -> Void
-    @State private var filter = 0
-    @State private var expanded: Int?
-    @State private var scrollToken = 0
-    @State private var target = 0
+    @StudioState private var filter = 0
+    @StudioState private var expanded: Int?
+    @StudioState private var scrollToken = 0
+    @StudioState private var target = 0
     private var issues: [Int] { transactions.indices.filter { transactions[$0].diagnosis != nil } }
 
     private var indices: [Int] {

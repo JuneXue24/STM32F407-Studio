@@ -5,9 +5,9 @@ struct PulseBrowser: View {
     let frame: TraceFrame
     let sources: [TraceSource]
     let select: (TraceSource, TraceAnnotation) -> Void
-    @State private var channel: TraceSource?
-    @State private var high = true
-    @State private var shortest = true
+    @StudioState private var channel: TraceSource?
+    @StudioState private var high = true
+    @StudioState private var shortest = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

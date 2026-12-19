@@ -42,6 +42,17 @@ public struct USBCANFilterRule: Codable, Equatable, Identifiable, Sendable {
         self.note = note
     }
 
+    // 早期 v1 模板未保存过滤规则的 UI 标识，重新保存后沿用生成的 UUID。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        filterId = try c.decode(UInt32.self, forKey: .filterId)
+        mask = try c.decode(UInt32.self, forKey: .mask)
+        idType = try c.decode(USBCANFilterIdType.self, forKey: .idType)
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+    }
+
     public func checked() throws -> Self {
         let limit: UInt32 = idType == .standard ? 0x7FF : 0x1FFFFFFF
         guard filterId <= limit, mask <= limit else {

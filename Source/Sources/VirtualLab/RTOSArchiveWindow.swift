@@ -4,17 +4,17 @@ import UniformTypeIdentifiers
 
 /// Offline inspector. No LabModel, worker, or connection to an emulator.
 struct RTOSArchiveWindow: View {
-    @State private var history: RTOSHistory?
-    @State private var name = ""
-    @State private var guided = false
+    @StudioState private var history: RTOSHistory?
+    @StudioState private var name = ""
+    @StudioState private var guided = false
     static var example: URL? {
         Bundle.main.url(forResource: "FreeRTOS-Diagnosis",withExtension: "json")
     }
-    @State private var loading = false
-    @State private var problem: String?
-    @State private var panel = DiagnosisPanel.live
-    @State private var start: UInt64?
-    @State private var end: UInt64?
+    @StudioState private var loading = false
+    @StudioState private var problem: String?
+    @StudioState private var panel = DiagnosisPanel.live
+    @StudioState private var start: UInt64?
+    @StudioState private var end: UInt64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -92,7 +92,7 @@ struct RTOSPlaybackView: View {
         "K4 分配 · 切到「堆块明细」筛选空闲块。两块加起来超过 7168 B，单块却放不下。",
         "K4 回收 · 两块空闲区已合并，历史最低值仍然保留。切到「历史对照」比较第 7、8 条。"
     ]
-    @State private var problem: String?
+    @StudioState private var problem: String?
 
     var body: some View {
         let items = history.entries

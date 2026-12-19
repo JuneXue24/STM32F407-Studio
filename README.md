@@ -4,6 +4,8 @@
 
 # STM32F407 Studio
 
+**开发分支 v0.20.0 Build 94** 已加入 [单板 12 模块联调和工业回归说明](docs/releases/v0.20.0.md)。下方下载链接仍指向已发布的 v0.11.0。
+
 **在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
 STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。所有窗口共享同一份固件、接线和仿真时间。

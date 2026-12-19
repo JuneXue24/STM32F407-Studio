@@ -21,10 +21,10 @@ struct InstrumentsView: View {
     var standalone = false
     @AppStorage("scope.waveTheme") private var scopeTheme = WaveTheme.daylight
     @AppStorage("logic.waveTheme") private var logicTheme = WaveTheme.daylight
-    @State private var expanded = false
-    @State private var scopeMode = ScopeMode.time
-    @State private var ySource: TraceSource?
-    @State private var fullBand = false
+    @StudioState private var expanded = false
+    @StudioState private var scopeMode = ScopeMode.time
+    @StudioState private var ySource: TraceSource?
+    @StudioState private var fullBand = false
     private var analysing: Bool { instrument.face == .scope && scopeMode != .time }
     private var resolvedY: TraceSource? {
         let choices = instrument.shownSources.filter { $0 != resolvedFocus }
@@ -33,13 +33,13 @@ struct InstrumentsView: View {
     }
     private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
     private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
-    @State private var showSettings = false
-    @State private var showPulses = false
-    @State private var showFrames = false
-    @State private var showDecode = false
-    @State private var cursor = 0
-    @State private var channelSettings = false
-    @State private var showStatistics = true
+    @StudioState private var showSettings = false
+    @StudioState private var showPulses = false
+    @StudioState private var showFrames = false
+    @StudioState private var showDecode = false
+    @StudioState private var cursor = 0
+    @StudioState private var channelSettings = false
+    @StudioState private var showStatistics = true
     @GestureState private var drag: CGFloat = 0
 
     private enum Decoder: String, CaseIterable, Identifiable {

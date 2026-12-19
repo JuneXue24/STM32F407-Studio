@@ -11,7 +11,7 @@ struct RTOSHistoryView: View {
     @Binding var panel: DiagnosisPanel
     @Binding var start: UInt64?
     @Binding var end: UInt64?
-    @State private var exportError: String?
+    @StudioState private var exportError: String?
 
     private var last: RTOSHistory.Entry? { history.entries.last }
     private var selected: RTOSHistory.Entry? {
@@ -169,8 +169,8 @@ private struct RTOSComparisonView: View {
 
 struct RTOSBlocksView: View {
     let heap: RTOSHeap
-    @State private var filter = 0
-    @State private var largestFirst = false
+    @StudioState private var filter = 0
+    @StudioState private var largestFirst = false
 
     private var blocks: [RTOSHeap.Block] {
         let list = heap.blocks.filter { filter == 0 || ($0.free ? filter == 1 : filter == 2) }

@@ -47,13 +47,13 @@ struct SerialPane: View {
     let uart: Int
     var expanded = false
     @ObservedObject var fields: SerialFields
-    @State private var viewID = UUID()
-    @State private var options = false
-    @State private var repeating = false
+    @StudioState private var viewID = UUID()
+    @StudioState private var options = false
+    @StudioState private var repeating = false
 
-    @State private var capture: SerialCapture?
-    @State private var rows: [SerialRow] = []
-    @State private var compactText = ""
+    @StudioState private var capture: SerialCapture?
+    @StudioState private var rows: [SerialRow] = []
+    @StudioState private var compactText = ""
 
     private var filtered: [SerialRow] {
         if fields.search.isEmpty { return rows }

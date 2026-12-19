@@ -6,7 +6,7 @@ struct ImageEditButton: View {
     let chip: MediaChip
     let start: Int
     let snapshot: StorageSnapshot?
-    @State private var editing = false
+    @StudioState private var editing = false
 
     var body: some View {
         Button("编辑 HEX…") { editing = true }
@@ -27,10 +27,10 @@ struct ImageEditSheet: View {
     let chip: MediaChip
     let folder: URL
     let original: Data
-    @State private var address: String
-    @State private var input: String
-    @State private var ascii = false
-    @State private var error = ""
+    @StudioState private var address: String
+    @StudioState private var input: String
+    @StudioState private var ascii = false
+    @StudioState private var error = ""
 
     init(model: LabModel, chip: MediaChip, folder: URL, original: Data, start: Int) {
         self.model = model

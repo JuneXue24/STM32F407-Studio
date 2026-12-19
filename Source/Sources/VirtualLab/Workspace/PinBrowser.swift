@@ -4,8 +4,8 @@ import LabCore
 struct PinBrowser: View {
     @ObservedObject var model: LabModel
     @ObservedObject var instrument: InstrumentModel
-    @State private var query = ""
-    @State private var filter = "全部"
+    @StudioState private var query = ""
+    @StudioState private var filter = "全部"
     private let pins = TraceSource.pins.compactMap { Pin($0.name) }
     private let functions = ["PB10":"AF1 TIM2_CH3 / AF4 I²C2 SCL", "PB11":"AF4 I²C2 SDA", "PE11":"AF1 TIM1_CH2",
                              "PB6":"AF4 I²C1 SCL", "PB7":"AF4 I²C1 SDA", "PA9":"AF7 USART1 TX", "PA10":"AF7 USART1 RX",

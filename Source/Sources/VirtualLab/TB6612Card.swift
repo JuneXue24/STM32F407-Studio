@@ -57,8 +57,8 @@ struct TB6612Card: View {
     var body: some View {
         let vmMV = snapshot?.supplyMV ?? Int(supplyDraft.rounded())
         let stbyOn = snapshot?.standbyActive ?? true
-        let chA = snapshot?.channelA ?? TB6612ChannelSnapshot(mode: .stop, dutyPermille: 0, pwmFreqHz: 0, effectiveMV: 0, overridden: false)
-        let chB = snapshot?.channelB ?? TB6612ChannelSnapshot(mode: .stop, dutyPermille: 0, pwmFreqHz: 0, effectiveMV: 0, overridden: false)
+        let chA = snapshot?.channelA ?? .idle
+        let chB = snapshot?.channelB ?? .idle
 
         VStack(alignment: .leading, spacing: 9) {
             HStack {

@@ -36,7 +36,7 @@ struct StudioCommands: Commands {
 struct ActionSearch: View {
     @ObservedObject var model: LabModel
     @Environment(\.dismiss) var dismiss
-    @State private var query = ""
+    @StudioState private var query = ""
     var body: some View {
         VStack {
             TextField("查找页面、操作或已添加的模块", text: $query)

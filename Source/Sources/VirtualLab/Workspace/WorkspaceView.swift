@@ -4,7 +4,7 @@ import SwiftUI
 struct BoardSplit<Content: View>: View {
     @ObservedObject var model: LabModel
     @ViewBuilder var content: () -> Content
-    @State private var start: CGFloat?
+    @StudioState private var start: CGFloat?
 
     var body: some View {
         GeometryReader { geometry in

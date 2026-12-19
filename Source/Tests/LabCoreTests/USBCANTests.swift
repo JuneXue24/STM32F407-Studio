@@ -2,6 +2,15 @@ import XCTest
 @testable import LabCore
 
 final class USBCANTests: XCTestCase {
+    func testLegacyFilterIDPersistsAfterImport() throws {
+        let json = Data(#"{"enabled":true,"filterId":288,"mask":2032,"idType":"standard"}"#.utf8)
+        let rule = try JSONDecoder().decode(USBCANFilterRule.self, from: json)
+        let saved = try JSONEncoder().encode(rule)
+        XCTAssertEqual(try JSONDecoder().decode(USBCANFilterRule.self, from: saved), rule)
+        XCTAssertTrue(rule.matches(identifier: 0x125, isExtended: false))
+        XCTAssertFalse(rule.matches(identifier: 0x130, isExtended: false))
+    }
+
     func testFilterRuleMatchingAndBounds() throws {
         let stdRule = try USBCANFilterRule(enabled: true, filterId: 0x120, mask: 0x7F0, idType: .standard).checked()
         XCTAssertTrue(stdRule.matches(identifier: 0x123, isExtended: false))

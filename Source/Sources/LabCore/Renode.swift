@@ -41,8 +41,21 @@ public struct RenodeInstallation: Sendable {
         return candidates.lazy.compactMap { try? RenodeInstallation(url: URL(fileURLWithPath: $0)) }.first
     }
 
-    func prepare(directory: URL, boot: BoardBoot = .flash, lessonClock: LessonClock? = nil) throws {
+    func prepare(directory: URL, boot: BoardBoot = .flash, lessonClock: LessonClock? = nil,
+                 canControllers: Set<Int> = [], replaceEthernet: Bool = false) throws {
         var source = try String(contentsOf: platform, encoding: .utf8)
+        // 仅改写会话副本。原生 CAN2 引用了原生 CAN1，替换 CAN1 时需一起卸下。
+        var replacements = [String]()
+        if canControllers.contains(1) { replacements.append("can1: CAN.STMCAN") }
+        if !canControllers.isEmpty { replacements.append("can2: CAN.STMCAN") }
+        if replaceEthernet { replacements.append("ethernet: Network.SynopsysEthernetMAC") }
+        for declaration in replacements {
+            let prefix = NSRegularExpression.escapedPattern(for: declaration)
+            let pattern = #"(?m)^"# + prefix + #" @ sysbus [^\n]*\n(?:[ \t]+[^\n]*\n)*"#
+            if let block = source.range(of: pattern, options: .regularExpression) {
+                source.removeSubrange(block)
+            }
+        }
         // Replace the generic, 256 MiB FSMC placeholder with the real NE1/A16 panel.
         guard let fsmc = source.range(of: #"(?ms)^fsmcBank1:[^\n]*\n(?:[ \t]+[^\n]*\n)+"#, options: .regularExpression) else {
             throw LabFailure("平台中的 FSMC 定义与当前板卡模型不匹配。")

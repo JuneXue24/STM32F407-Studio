@@ -227,6 +227,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     }
 }
 extension ModuleSpec {
+    private enum LegacyKeys: String, CodingKey { case mqtt }
+
     public init(from decoder:Decoder)throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
         let kind=try c.decode(ModuleKind.self,forKey:.kind)
@@ -256,7 +258,12 @@ extension ModuleSpec {
         if kind == .ethernetPHY { ethernetPHY = try c.decodeIfPresent(EthernetPHYConfiguration.self, forKey: .ethernetPHY) ?? EthernetPHYConfiguration() }
         if kind == .virtualSwitch { virtualSwitch = try c.decodeIfPresent(VirtualSwitchConfiguration.self, forKey: .virtualSwitch) ?? VirtualSwitchConfiguration() }
         if kind == .networkAssistant { networkAssistant = try c.decodeIfPresent(NetworkAssistantConfiguration.self, forKey: .networkAssistant) ?? NetworkAssistantConfiguration() }
-        if kind == .mqttLab { mqttLab = try c.decodeIfPresent(MQTTConfiguration.self, forKey: .mqttLab) ?? MQTTConfiguration() }
+        if kind == .mqttLab {
+            // 兼容初版模板的 mqtt 字段，保存统一使用 mqttLab。
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            mqttLab = try c.decodeIfPresent(MQTTConfiguration.self, forKey: .mqttLab)
+                ?? legacy.decodeIfPresent(MQTTConfiguration.self, forKey: .mqtt) ?? MQTTConfiguration()
+        }
         if kind == .modbusTCP { modbusTCP = try c.decodeIfPresent(ModbusTCPConfiguration.self, forKey: .modbusTCP) ?? ModbusTCPConfiguration() }
         if kind == .i2sController { i2sController = try c.decodeIfPresent(I2SConfiguration.self, forKey: .i2sController) ?? I2SConfiguration() }
         if kind == .inmp441 { inmp441 = try c.decodeIfPresent(INMP441Configuration.self, forKey: .inmp441) ?? INMP441Configuration() }

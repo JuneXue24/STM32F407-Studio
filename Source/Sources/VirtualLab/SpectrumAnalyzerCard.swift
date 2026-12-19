@@ -56,12 +56,12 @@ struct SpectrumAnalyzerCard: View {
     @ObservedObject var model: LabModel
     let module: ModuleSpec
 
-    @State private var snapshot: SpectrumAnalyzerSnapshot?
-    @State private var selectedSource: SpectrumSignalSource = .audioI2S
-    @State private var selectedFFTSize: SpectrumFFTSize = .n512
-    @State private var selectedWindow: SpectrumWindowFunction = .hann
-    @State private var peakHold = true
-    @State private var showLog = false
+    @StudioState private var snapshot: SpectrumAnalyzerSnapshot?
+    @StudioState private var selectedSource: SpectrumSignalSource = .audioI2S
+    @StudioState private var selectedFFTSize: SpectrumFFTSize = .n512
+    @StudioState private var selectedWindow: SpectrumWindowFunction = .hann
+    @StudioState private var peakHold = true
+    @StudioState private var showLog = false
 
     private var cfg: SpectrumAnalyzerConfiguration {
         module.spectrumAnalyzer ?? SpectrumAnalyzerConfiguration()

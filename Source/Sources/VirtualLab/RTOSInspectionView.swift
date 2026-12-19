@@ -3,7 +3,7 @@ import SwiftUI
 
 struct RTOSInspectionView: View {
     let report: RTOSInspection
-    @State private var copied = false
+    @StudioState private var copied = false
     var body: some View {
         VStack(alignment: .leading,spacing: 12) {
             HStack {

@@ -10,17 +10,17 @@ struct DebugEdit {
 struct DebugWatchPane: View {
     @ObservedObject var model: LabModel
     let snap: DebugSnapshot
-    @State private var expanded: Bool
+    @StudioState private var expanded: Bool
     init(model: LabModel, snap: DebugSnapshot, expanded: Bool = false) {
         self.model = model
         self.snap = snap
         _expanded = State(initialValue: expanded)
     }
-    @State private var query = ""
-    @State private var editing: DebugWatch?
-    @State private var replacement = ""
-    @State private var pending: DebugEdit?
-    @State private var confirming = false
+    @StudioState private var query = ""
+    @StudioState private var editing: DebugWatch?
+    @StudioState private var replacement = ""
+    @StudioState private var pending: DebugEdit?
+    @StudioState private var confirming = false
 
     private var choices: [DebugWatch] {
         let matching = model.debugSymbols.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }

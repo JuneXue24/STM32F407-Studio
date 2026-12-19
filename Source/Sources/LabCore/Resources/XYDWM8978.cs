@@ -86,13 +86,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             int micGainStep,
             string srcName,
             bool loopback,
-            bool muted,
-            int depth3d,
-            int eq0,
-            int eq1,
-            int eq2,
-            int eq3,
-            int eq4)
+            bool muted)
         {
             lock (sync)
             {
@@ -136,14 +130,6 @@ namespace Antmicro.Renode.Peripherals.Lab
                 // R15/R16: ADC digital volume 0 dB
                 regs[15] = 0x1FF;
                 regs[16] = 0x1FF;
-
-                ApplyEqBandInternal(0, eq0);
-                ApplyEqBandInternal(1, eq1);
-                ApplyEqBandInternal(2, eq2);
-                ApplyEqBandInternal(3, eq3);
-                ApplyEqBandInternal(4, eq4);
-
-                regs[41] = (ushort)(Math.Max(0, Math.Min(15, depth3d)) & 0x0F);
 
                 int mg = Math.Max(0, Math.Min(63, micGainStep));
                 regs[45] = (ushort)(0x100 | mg);

@@ -178,11 +178,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        public void SetFaultMode(string mode)
+        public string SetFaultMode(string mode)
         {
             lock(sync)
             {
                 faultMode = NormalizeFault(mode);
+                return "MBTCPACT_OK";
             }
         }
 

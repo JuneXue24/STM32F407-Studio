@@ -4,7 +4,7 @@ import SwiftUI
 struct TransmitPanel: View {
     let state: SerialTransmit
     let worker: SessionScheduler
-    @State private var showHistory = false
+    @StudioState private var showHistory = false
     let timing: SerialTiming?
 
     private var phase: String {

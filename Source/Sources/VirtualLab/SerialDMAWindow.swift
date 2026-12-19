@@ -5,16 +5,16 @@ import UniformTypeIdentifiers
 struct SerialDMAWindow: View {
     @ObservedObject var model: LabModel
     private enum Page: String { case receive, transmit, timeline }
-    @State private var page = Page.receive
-    @State private var gateDemo = false
-    @State private var transmission: SerialTransmit?
-    @State private var flow: DMAFlow?
-    @State private var reading: SerialDMAState?
-    @State private var timing: SerialTiming?
-    @State private var timingPort = 0
-    @State private var failure = ""
-    @State private var follow = true
-    @State private var manual = 0
+    @StudioState private var page = Page.receive
+    @StudioState private var gateDemo = false
+    @StudioState private var transmission: SerialTransmit?
+    @StudioState private var flow: DMAFlow?
+    @StudioState private var reading: SerialDMAState?
+    @StudioState private var timing: SerialTiming?
+    @StudioState private var timingPort = 0
+    @StudioState private var failure = ""
+    @StudioState private var follow = true
+    @StudioState private var manual = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -234,11 +234,11 @@ private struct DMAInput: View {
 private struct ReceiverPanel: View {
     let state: SerialDMAState
     let worker: SessionScheduler
-    @State private var inspecting: IdleFrame?
+    @StudioState private var inspecting: IdleFrame?
     @ObservedObject var fields: SerialFields
-    @State private var mode = 0
-    @State private var filter = IdleFilter.all
-    @State private var exportFailure: String?
+    @StudioState private var mode = 0
+    @StudioState private var filter = IdleFilter.all
+    @StudioState private var exportFailure: String?
 
     private var activeFilter: IdleFilter { mode == 2 ? filter : .all }
     private var visible: [IdleFrame] { state.idleFrames(matching: activeFilter) }

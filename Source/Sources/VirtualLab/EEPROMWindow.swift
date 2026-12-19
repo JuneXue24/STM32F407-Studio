@@ -5,14 +5,14 @@ private func cellHex(_ n: Int) -> String { String(format: "%02X", n) }
 
 struct EEPROMWindow: View {
     @ObservedObject var model: LabModel
-    @State private var snapshot: StorageSnapshot?
-    @State private var baseline: Data?
-    @State private var events: [EEPROMEvent] = []
-    @State private var selected = 0
-    @State private var focus: EEPROMEvent?
-    @State private var issuesOnly = false
-    @State private var pending = false
-    @State private var error = ""
+    @StudioState private var snapshot: StorageSnapshot?
+    @StudioState private var baseline: Data?
+    @StudioState private var events: [EEPROMEvent] = []
+    @StudioState private var selected = 0
+    @StudioState private var focus: EEPROMEvent?
+    @StudioState private var issuesOnly = false
+    @StudioState private var pending = false
+    @StudioState private var error = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -114,7 +114,7 @@ struct EEPROMWindow: View {
         }.buttonStyle(.plain).help("地址 0x" + cellHex(n))
     }
 
-    @State private var issueJump = 0
+    @StudioState private var issueJump = 0
     private var issues: [EEPROMEvent] { events.reversed().filter(\.hasIssue) }
     private var visible: [EEPROMEvent] { issuesOnly ? events.filter(\.hasIssue) : events }
     private func choose(_ event: EEPROMEvent?) {
@@ -215,7 +215,7 @@ private extension EEPROMEvent {
 
 private struct ByteTiming: View {
     let event: EEPROMEvent
-    @State private var bit = 8
+    @StudioState private var bit = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

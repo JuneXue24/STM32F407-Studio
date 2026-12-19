@@ -61,10 +61,10 @@ extension LabModel {
 
 struct FirmwareDebugPane: View {
     @ObservedObject var model: LabModel
-    @State private var address = "20000000"
-    @State private var target = ""
-    @State private var showRegisters = false
-    @State private var lineAddresses: [Int: Set<UInt32>] = [:]
+    @StudioState private var address = "20000000"
+    @StudioState private var target = ""
+    @StudioState private var showRegisters = false
+    @StudioState private var lineAddresses: [Int: Set<UInt32>] = [:]
     var standalone = false
     @Environment(\.openWindow) private var openWindow
     private var source: [String] { model.debugSource }

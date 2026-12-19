@@ -2,6 +2,10 @@
 
 面向使用者的版本变化见 [更新日志](CHANGELOG.md)。以下记录保留各阶段当时的开发与验证环境。
 
+## v0.20.0 Build 94 · 2026-12-19
+
+从 9e09cf0 核对工业外设。工作台与联合测试共用 BoardOptions.attachModules。改动模块时在 Source 下运行 Scripts/check-industrial.py，保留 --joint 对响应失败和跨协议载荷的检查。[开发记录与验收边界](docs/releases/v0.20.0.md)。
+
 ## v0.8.0 · 独立工作台
 
 2026-12-12，基于独立仓库 main 的 fbbaf7cb2c7d1b3a797de524ad01b78e947e34c5 开发。开发分支为 feature/v0.8.0-liquid-glass。

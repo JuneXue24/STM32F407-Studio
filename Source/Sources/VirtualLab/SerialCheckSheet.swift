@@ -7,9 +7,9 @@ struct SerialCheckSheet: View {
     let uart: Int
     let data: Data
     let received: Int
-    @State private var result: SerialFileCheck?
-    @State private var fileName = ""
-    @State private var error = ""
+    @StudioState private var result: SerialFileCheck?
+    @StudioState private var fileName = ""
+    @StudioState private var error = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

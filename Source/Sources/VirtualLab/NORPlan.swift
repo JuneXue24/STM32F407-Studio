@@ -6,8 +6,8 @@ struct NORPlanSheet: View {
     var norModel: NORFlashModel = .w25q64
     let jump: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var input = ""
-    @State private var count = "300"
+    @StudioState private var input = ""
+    @StudioState private var count = "300"
     private var plan: NORWritePlan? {
         guard let address = DebugAddress.parse(input), let length = Int(count) else { return nil }
         return NORWritePlan(address: Int(address), count: length, capacity: norModel.capacityBytes)

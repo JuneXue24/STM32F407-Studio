@@ -6,7 +6,7 @@ struct FrameBrowser: View {
     let start: Int64
     let omitted: Int
     let select: (TraceAnnotation) -> Void
-    @State private var query = ""
+    @StudioState private var query = ""
 
     var body: some View {
         let matches = items.indices.filter { query.isEmpty || items[$0].text.localizedCaseInsensitiveContains(query) }

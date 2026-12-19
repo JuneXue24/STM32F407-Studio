@@ -24,7 +24,7 @@
       "kind": "mqttLab",
       "enabled": true,
       "notes": "内置虚拟 MQTT 3.1.1 Broker (192.168.1.50:1883)，支持发布、+/ # 通配符订阅、保留消息、遗嘱消息 (LWT) 与断线自动重连。",
-      "mqtt": {
+      "mqttLab": {
         "brokerName": "MQTT-Lab-0",
         "brokerIP": "192.168.1.50",
         "brokerPort": 1883,

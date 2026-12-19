@@ -6,10 +6,10 @@ struct TransmitHistorySheet: View {
     let worker: SessionScheduler
     let uart: Int
     @Environment(\.dismiss) private var dismiss
-    @State private var history: TransmitHistory?
-    @State private var failure: String?
-    @State private var exportError: String?
-    @State private var revision = 0
+    @StudioState private var history: TransmitHistory?
+    @StudioState private var failure: String?
+    @StudioState private var exportError: String?
+    @StudioState private var revision = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

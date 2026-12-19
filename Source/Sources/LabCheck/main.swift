@@ -97,14 +97,17 @@ if args.count == 2, args[0] == "--self-test" {
         exit(1)
     }
 }
-guard (2...3).contains(args.count), args.count == 2 || ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--dc-motor","--motor-encoder","--dc-psu","--motor-bench","--w25q128","--ext-sram","--microsd","--usb-msc","--power-cut","--w5500","--eth-phy","--eth-switch","--net-assistant","--mqtt","--modbus-tcp","--i2s","--inmp441","--wm8978","--spectrum","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2]) else {
-    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
+let joint = args.count == 4 && args[2] == "--joint"
+guard joint || args.count == 2 || (args.count == 3 && ["--rs485","--modbus-slave","--usb-rs485","--can","--usb-can","--can-node","--tmp102","--ina180","--ina219","--adxl345","--mpu6050","--voltage-divider","--tb6612","--dc-motor","--motor-encoder","--dc-psu","--motor-bench","--w25q128","--ext-sram","--microsd","--usb-msc","--power-cut","--w5500","--eth-phy","--eth-switch","--net-assistant","--mqtt","--modbus-tcp","--i2s","--inmp441","--wm8978","--spectrum","--spl-tx","--spl-dual","--diagnosis","--sync-rtos","--plain-rtos","--freertos","--flow","--idle","--rates","--tx-gate","--bulk","--ack","--cross","--erase","--pages","--debugger","--protect","--nor","--irq","--dma","--fixture","--peripherals","--lessons","--analog","--instruments","--instrument-benchmark"].contains(args[2])) else {
+    fputs("用法: stm32-lab-check /path/to/Renode.app /path/to/firmware.axf [--joint <机架.json> | --rs485 | --modbus-slave | --usb-rs485 | --can | --usb-can | --can-node | --tmp102 | --ina180 | --ina219 | --adxl345 | --mpu6050 | --voltage-divider | --tb6612 | --dc-motor | --motor-encoder | --dc-psu | --motor-bench | --w25q128 | --ext-sram | --microsd | --usb-msc | --power-cut | --w5500 | --eth-phy | --eth-switch | --net-assistant | --mqtt | --modbus-tcp | --i2s | --inmp441 | --wm8978 | --spectrum | --spl-tx | --spl-dual | --diagnosis | --sync-rtos | --plain-rtos | --freertos | --flow | --idle | --rates | --tx-gate | --bulk | --ack | --cross | --erase | --pages | --debugger | --protect | --nor | --irq | --dma | --fixture | --peripherals | --lessons | --analog | --instruments | --instrument-benchmark]\n", stderr)
     exit(64)
 }
 do {
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
-    if args.last == "--rs485" {
+    if joint {
+        try checkJoint(install: install, firmware: firmware, template: URL(fileURLWithPath: args[3]))
+    } else if args.last == "--rs485" {
         try checkRS485(install: install, firmware: firmware)
     } else if args.last == "--modbus-slave" {
         try checkModbusSlave(install: install, firmware: firmware)

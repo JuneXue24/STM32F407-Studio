@@ -4,14 +4,14 @@ import LabCore
 struct DiagnosticsPane: View {
     @ObservedObject var model: LabModel
     let interrupts: Bool
-    @State private var selection: DMAStream?
-    @State private var completed: UInt32?
-    @State private var adc: ADCSnapshot?
-    @State private var irq: [IRQState]?
-    @State private var history = [[UInt32]]()
-    @State private var error: String?
-    @State private var frozen = false
-    @State private var updated: Date?
+    @StudioState private var selection: DMAStream?
+    @StudioState private var completed: UInt32?
+    @StudioState private var adc: ADCSnapshot?
+    @StudioState private var irq: [IRQState]?
+    @StudioState private var history = [[UInt32]]()
+    @StudioState private var error: String?
+    @StudioState private var frozen = false
+    @StudioState private var updated: Date?
 
     var body: some View {
         ScrollView {

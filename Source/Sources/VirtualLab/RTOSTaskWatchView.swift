@@ -6,7 +6,7 @@ struct RTOSTaskWatchView: View {
     let tasks: [RTOSTask]
     let active: Bool
     let begin: () -> Void
-    @State private var selection: Int?
+    @StudioState private var selection: Int?
 
     private func label(_ address: UInt32) -> String {
         tasks.first { $0.id == address }?.name ?? hex(address)

@@ -59,6 +59,7 @@ struct MotorBenchCard: View {
     let module: ModuleSpec
 
     @StudioState private var snapshot: MotorBenchSnapshot?
+    @StudioState private var lastTransfer: String?
     @StudioState private var targetDraft: Double = 200
     @StudioState private var imbalanceFault = false
     @StudioState private var initialized = false
@@ -163,6 +164,22 @@ struct MotorBenchCard: View {
                 .controlSize(.small)
                 .disabled(!model.available || model.busy)
             }
+            if model.modules.contains(where: { $0.enabled && $0.kind == .canTransceiver && $0.can?.controller == 1 }),
+               [ModuleKind.mqttLab, .modbusTCP].allSatisfy({ kind in
+                model.modules.contains { $0.enabled && $0.kind == kind }
+            }) {
+                Button("同步到 CAN1、Modbus TCP 和 MQTT") {
+                    lastTransfer = nil
+                    model.boardAction({ try $0.publishMotorTelemetry(module.id) }) { sample in
+                        snapshot = sample
+                        lastTransfer = "上次同步  " + sample.speedText + " · " + sample.faultReason.title
+                    }
+                }
+                .disabled(!model.available || model.busy)
+                Text("发送到虚拟 CAN1 总线 0x321，覆盖 HR16–19，发布 stm32/telemetry/motor。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let lastTransfer { Text(lastTransfer).font(.caption.monospacedDigit()) }
+            }
         }
         .onAppear {
             if !initialized {
@@ -172,7 +189,7 @@ struct MotorBenchCard: View {
             if model.available { refresh() }
         }
         .onChange(of: model.available) { _, on in
-            if on { refresh() } else { snapshot = nil }
+            if on { refresh() } else { snapshot = nil; lastTransfer = nil }
         }
     }
 

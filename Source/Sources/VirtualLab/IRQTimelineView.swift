@@ -4,10 +4,10 @@ import LabCore
 struct IRQTimelineView: View {
     @ObservedObject var model: LabModel
     @Binding var frozen: Bool
-    @State private var data: IRQTimeline?
-    @State private var changing = false
-    @State private var error: String?
-    @State private var generation = 0
+    @StudioState private var data: IRQTimeline?
+    @StudioState private var changing = false
+    @StudioState private var error: String?
+    @StudioState private var generation = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {

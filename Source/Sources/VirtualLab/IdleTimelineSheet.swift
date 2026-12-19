@@ -7,10 +7,10 @@ struct IdleTimelineSheet: View {
     let uart: Int
     let frame: IdleFrame
     @Environment(\.dismiss) private var dismiss
-    @State private var showWrites = false
-    @State private var snapshot: IdleTimeline?
-    @State private var failure: String?
-    @State private var exportFailure: String?
+    @StudioState private var showWrites = false
+    @StudioState private var snapshot: IdleTimeline?
+    @StudioState private var failure: String?
+    @StudioState private var exportFailure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

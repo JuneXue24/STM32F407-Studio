@@ -1041,9 +1041,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                     txMailbox[mb, reg] = value;
                     if(reg == 0 && (value & 1u) != 0)
                     {
+                        // 离开控制器锁后再投递，允许从节点立即应答。
                         broadcastFrame = HandleTransmitLocked(mb);
                     }
-                    return;
                 }
                 if(offset >= 0x240 && offset < 0x320)
                 {

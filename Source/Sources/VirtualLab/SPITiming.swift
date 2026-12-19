@@ -10,9 +10,9 @@ struct TimingSelection: Identifiable {
 struct SPITimingSheet: View {
     let item: TimingSelection
     @Environment(\.dismiss) private var dismiss
-    @State private var index = 0
-    @State private var bit = 0
-    @State private var mode = 0
+    @StudioState private var index = 0
+    @StudioState private var bit = 0
+    @StudioState private var mode = 0
     private var tx: NORTransaction { item.record }
     private var actual: SPICapture? { item.capture }
 

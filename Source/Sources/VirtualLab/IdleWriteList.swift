@@ -5,7 +5,7 @@ struct IdleWriteList: View {
     let layout: IdleLayout
     let writes: [IdleWrite]
     let count: Int
-    @State private var byAddress = false
+    @StudioState private var byAddress = false
 
     private var visible: [IdleWrite] {
         guard byAddress else { return writes }

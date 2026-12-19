@@ -35,7 +35,7 @@ struct EthernetPHYFields: View {
 }
 
 struct EthernetPHYCard: View {
-    let model: LabModel
+    @ObservedObject var model: LabModel
     let module: ModuleSpec
 
     @StudioState private var snapshot: EthernetPHYSnapshot?
@@ -67,7 +67,7 @@ struct EthernetPHYCard: View {
                 Button("刷新") { refresh() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(model.session == nil)
+                    .disabled(!model.available || model.busy)
             }
 
             HStack(spacing: 12) {
@@ -107,7 +107,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
 
                 Button((snapshot?.speedMbps ?? config.speed.rawValue) == 100 ? "切 10M" : "切 100M") {
                     let nextSpd: EthernetLinkSpeed = (snapshot?.speedMbps ?? config.speed.rawValue) == 100 ? .mbps10 : .mbps100
@@ -123,7 +123,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
 
                 Button((snapshot?.loopbackEcho ?? config.loopbackEcho) ? "关闭环回" : "开启环回") {
                     let next = !(snapshot?.loopbackEcho ?? config.loopbackEcho)
@@ -137,7 +137,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
 
                 Button("复位") {
                     model.boardAction({ session -> EthernetPHYSnapshot in
@@ -150,7 +150,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
             }
 
             HStack(spacing: 8) {
@@ -169,7 +169,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
 
                 Button("注入 ICMP Ping") {
                     let seq = pingSeq
@@ -184,7 +184,7 @@ struct EthernetPHYCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(model.session == nil)
+                .disabled(!model.available || model.busy)
             }
 
             if let frames = snapshot?.frames, !frames.isEmpty {
@@ -208,7 +208,7 @@ struct EthernetPHYCard: View {
             }
         }
         .onAppear {
-            if model.session != nil && snapshot == nil { refresh() }
+            if model.available && snapshot == nil { refresh() }
         }
     }
 
