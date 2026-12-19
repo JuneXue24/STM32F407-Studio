@@ -27,6 +27,7 @@ public struct BoardOptions: Sendable {
     public var virtualCANNodes: [VirtualCANNodeAttachment] = []
     public var tmp102Sensors: [TMP102Attachment] = []
     public var ina180Sensors: [INA180Attachment] = []
+    public var ina219Sensors: [INA219Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -481,7 +482,7 @@ public extension LabSession {
         try command("sysbus.\(node.device) Reset")
     }
     internal func mountSensors() throws {
-        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty else { return }
+        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty else { return }
         var definitions = [String]()
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
@@ -513,6 +514,16 @@ public extension LabSession {
                 "    shuntMilliOhm: \(cfg.shuntMilliOhm)",
                 "    currentMA: \(cfg.currentMA)",
                 "    vrefMV: \(cfg.vrefMV)"
+            ]
+        }
+        for sensor in settings.ina219Sensors {
+            let cfg = try sensor.config.checked()
+            definitions += [
+                "\(sensor.device): Lab.XYDINA219 @ i2c2 \(cfg.address)",
+                "    busVoltageMV: \(cfg.busVoltageMV)",
+                "    currentMA: \(cfg.currentMA)",
+                "    shuntMilliOhm: \(cfg.shuntMilliOhm)",
+                "    calibration: \(cfg.calibration)"
             ]
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
@@ -585,6 +596,55 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 INA180 电流检测放大器。")
         }
         try command("sysbus.\(sensor.device) Reset")
+    }
+    func ina219Snapshot(_ id: UUID) throws -> INA219Snapshot {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(sensor.device) Snapshot", "INA219_")
+        return try INA219Snapshot.parse(raw)
+    }
+    func ina219SetBusVoltage(_ id: UUID, millivolts: Int) throws {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        guard (0...32_000).contains(millivolts) else {
+            throw LabFailure("总线电压须在 0–32,000 mV 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetBusVoltageMV \(millivolts)")
+    }
+    func ina219SetCurrent(_ id: UUID, currentMA: Int) throws {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        guard (-32_000...32_000).contains(currentMA) else {
+            throw LabFailure("双向电流须在 -32,000–32,000 mA 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetCurrentMA \(currentMA)")
+    }
+    func ina219SetShunt(_ id: UUID, milliOhm: Int) throws {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        guard (1...10_000).contains(milliOhm) else {
+            throw LabFailure("采样电阻须在 1–10,000 mΩ 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetShuntMilliOhm \(milliOhm)")
+    }
+    func ina219SetCalibration(_ id: UUID, calibration: Int) throws {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        guard (0...0xFFFE).contains(calibration) else {
+            throw LabFailure("校准寄存器值须在 0x0000–0xFFFE 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetCalibration \(calibration & 0xFFFE)")
+    }
+    func ina219Reset(_ id: UUID) throws {
+        guard let sensor = settings.ina219Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 INA219 功率检测传感器。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

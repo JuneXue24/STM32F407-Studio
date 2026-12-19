@@ -38,6 +38,8 @@ extension ModuleSpec {
         case .ina180:
             let cfg = ina180 ?? INA180Configuration()
             names = [cfg.outputPin]; signals = ["OUT"]
+        case .ina219:
+            names = ["PB10", "PB11"]; signals = ["SCL", "SDA"]
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -49,7 +51,7 @@ extension ModuleSpec {
             switch kind {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
-            case .i2c, .spi, .canTransceiver: role = .busSignal
+            case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
             case .tmp102: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
             case .ina180: role = .analogInput
             case .rgb, .servo: role = .peripheralOutput

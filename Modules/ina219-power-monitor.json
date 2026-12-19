@@ -1,0 +1,20 @@
+{
+  "modules": [
+    {
+      "address": 64,
+      "enabled": true,
+      "id": "A7E4C210-1402-4F07-9A10-000000000219",
+      "ina219": {
+        "address": 64,
+        "busVoltageMV": 12000,
+        "calibration": 4096,
+        "currentMA": 500,
+        "shuntMilliOhm": 100
+      },
+      "kind": "ina219",
+      "name": "INA219 功率检测传感器",
+      "notes": "I²C2 (PB10/PB11) 0x40 · 0–32 V 总线电压 · ±32 A 双向电流 · 实时功率与校准寄存器"
+    }
+  ],
+  "version": 1
+}

@@ -102,3 +102,41 @@ func checkINA180(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.currentMA == 500 && resetSnap.gain == .a1 && resetSnap.shuntMilliOhm == 100 && resetSnap.updates == 0,
               "INA180 复位后恢复初始电流、增益与采样电阻配置")
 }
+
+/// INA219 I²C 电压/电流/功率传感器端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 I²C2 (0x40) 的 XYDINA219：总线电压、双向电流、功率寄存器、校准清零与复位。
+func checkINA219(install: RenodeInstallation, firmware: Firmware) throws {
+    let sensorId = UUID()
+    let config = INA219Configuration(address: 0x40, busVoltageMV: 12_000, currentMA: 500, shuntMilliOhm: 100, calibration: 4096)
+    var options = BoardOptions()
+    options.ina219Sensors = [INA219Attachment(id: sensorId, config: config)]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.advance(milliseconds: 10)
+
+    // 12 V / 4 mV = 3000 counts; 500 mA * 100 mΩ = 50 mV -> 5000 LSB; Current = 5000 * 4096 / 4096 = 5000 (500 mA); Power = 5000 * 3000 / 5000 = 3000 (6.00 W)
+    let initial = try session.ina219Snapshot(sensorId)
+    try check(initial.shuntRegister == 5000 && initial.currentRegister == 5000 && initial.powerRegister == 3000 && !initial.mathOverflow,
+              "INA219 初始 12.00 V / 500 mA (6.00 W) 寄存器 SHUNT=5000、CUR=5000、PWR=3000")
+
+    // 双向反向电流 -800 mA，总线升压至 24 V
+    try session.ina219SetBusVoltage(sensorId, millivolts: 24_000)
+    try session.ina219SetCurrent(sensorId, currentMA: -800)
+    try session.advance(milliseconds: 2)
+    let revSnap = try session.ina219Snapshot(sensorId)
+    try check(revSnap.shuntRegister == -8000 && revSnap.currentRegister == -8000 && revSnap.powerRegister == 9600,
+              "双向电流 -800 mA @ 24.00 V 时 SHUNT=-8000、CUR=-8000、PWR=9600 (19.20 W)")
+
+    // 校准清零时 Current / Power 寄存器归零
+    try session.ina219SetCalibration(sensorId, calibration: 0)
+    try session.advance(milliseconds: 2)
+    let zeroCal = try session.ina219Snapshot(sensorId)
+    try check(zeroCal.calibrationRegister == 0 && zeroCal.currentRegister == 0 && zeroCal.powerRegister == 0,
+              "校准寄存器清零后 Current 与 Power 寄存器输出 0")
+
+    try session.ina219Reset(sensorId)
+    try session.advance(milliseconds: 2)
+    let resetSnap = try session.ina219Snapshot(sensorId)
+    try check(resetSnap.busVoltageMV == 12_000 && resetSnap.currentMA == 500 && resetSnap.calibrationRegister == 4096,
+              "INA219 复位后恢复初始电压、电流与校准寄存器")
+}

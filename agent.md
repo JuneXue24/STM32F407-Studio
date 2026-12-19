@@ -371,3 +371,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `INA180Configuration.swift`（`INA180Gain`、`INA180Model`、`INA180Configuration`、`INA180Attachment`、`INA180Snapshot`）、`ModuleKind.ina180` 与 `ModuleSpec.ina180`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 分配 `.analogInput` 角色，`WiringValidator` 校验 `ADC1` 通道合法性及 `analogExclusions` 冲突拦截。
 - **界面、模板与回归**：新增 `INA180Card.swift`（实时电流滑块、快捷电流按钮、在线增益/采样电阻切换、饱和徽章、压降/输出/ADC/功耗实时显示）、`Modules/ina180-current-sensor.json`、`INA180Tests.swift` 与 `stm32-lab-check --ina180`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 53 项通过（含 5 项新增 INA180 物理放大/饱和/ADC12 换算、非 ADC1 及板载占用引脚拦截与状态快照解析）与 `Modules/ina180-current-sensor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--ina180` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.14.2 Build 70 · INA219 功率检测传感器（电压、电流、功率检测）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第二阶段「工业传感器」开发：
+
+- **Renode 外设模型**：在 `XYDSensors.cs` 中新增 `XYDINA219 : II2CPeripheral`，挂载于 `i2c2`（`0x40`–`0x4F`），完整实现 `0x00` 配置（默认 `0x399F`，支持 `RST`/`BRNG`/`PG`）、`0x01` 采样电压（`10 µV/LSB`）、`0x02` 总线电压（`4 mV/LSB` + `CNVR`/`OVF`）、`0x03` 功率、`0x04` 双向电流与 `0x05` 校准寄存器（bit0 恒 0），支持宿主机实时调节总线电压、双向电流、采样电阻与校准值。
+- **核心模型与接线校验**：新增 `INA219Configuration.swift`（`INA219Model`、`INA219Configuration`、`INA219Attachment`、`INA219Snapshot`）、`ModuleKind.ina219` 与 `ModuleSpec.ina219`（保持 `ModuleFile.version = 1` 兼容）。`WiringValidator` 将 `.ina219` 纳入 `i2c2Addresses` 统一校验，支持 INA219 与 TMP102 等不同地址器件共享 `PB10`/`PB11` 并拦截重复地址。
+- **界面、模板与回归**：新增 `INA219Card.swift`（总线电压与双向电流滑块、快捷预设、功率/压降/OVF 徽章及内部寄存器监视）、`Modules/ina219-power-monitor.json`、`INA219Tests.swift` 与 `stm32-lab-check --ina219`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 59 项通过（含 6 项新增 INA219 寄存器换算、双向负电流补码、地址越界拦截、与 TMP102 共享 I²C2 及同地址冲突拦截、快照解析）与 `Modules/ina219-power-monitor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--ina219` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

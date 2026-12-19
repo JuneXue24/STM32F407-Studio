@@ -130,6 +130,26 @@ func checkCore(fixture: URL) throws {
     try check(inaSnap.currentText == "1.200 A" && inaSnap.gain == .a2 && inaSnap.saturated && inaSnap.adcRaw == 4095,
               "INA180 电流、增益、饱和与 ADC 原始值快照解析")
 
+    let shuntReg = INA219Model.shuntVoltageReg(currentMA: 500, shuntMilliOhm: 100)
+    let busCnt = INA219Model.busVoltageCounts(busVoltageMV: 12_000)
+    let curCalc = INA219Model.currentReg(shuntReg: shuntReg, calibration: 4096)
+    let pwrCalc = INA219Model.powerReg(currentReg: curCalc.value, busCounts: busCnt)
+    try check(shuntReg == 5000 && busCnt == 3000 && curCalc.value == 5000 && !curCalc.overflow && pwrCalc.value == 3000,
+              "INA219 采样电压、总线电压、电流与功率寄存器精确换算")
+    let revShunt = INA219Model.shuntVoltageReg(currentMA: -800, shuntMilliOhm: 100)
+    let revCur = INA219Model.currentReg(shuntReg: revShunt, calibration: 4096)
+    try check(revShunt == -8000 && revCur.value == -8000, "INA219 双向负向电流补码寄存器计算")
+    try check((try? INA219Configuration(address: 0x50).checked()) == nil, "拒绝超出 0x40–0x4F 范围的 INA219 地址")
+    let ina219Mod = ModuleSpec.template(.ina219)
+    try check((try? WiringValidator.validate([tmp1, ina219Mod]))?.count == 2,
+              "允许 INA219 (0x40) 与 TMP102 (0x48) 共享 I²C2 (PB10/PB11) 总线")
+    var ina219Conflict = ModuleSpec.template(.ina219); ina219Conflict.name = "INA219 冲突"; ina219Conflict.ina219?.address = 0x48
+    try check((try? WiringValidator.validate([tmp1, ina219Conflict])) == nil,
+              "拒绝 INA219 与 TMP102 在 I²C2 总线上占用相同 7 位地址 (0x48)")
+    let pwrSnap = try INA219Snapshot.parse("12000 500 100 399F 1000 5000 5DC2 5000 3000 0 8 2")
+    try check(pwrSnap.busVoltageText == "12.00 V" && pwrSnap.powerText == "6.00 W" && pwrSnap.calibrationRegister == 0x1000,
+              "INA219 电压、电流、功率与内部寄存器快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

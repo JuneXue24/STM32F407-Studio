@@ -312,4 +312,187 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
     }
+
+    // Texas Instruments INA219 Bidirectional Current / Bus Voltage / Power Monitor over I2C2 (0x40–0x4F).
+    // Registers: 0x00 Config (default 0x399F), 0x01 Shunt (10uV/LSB), 0x02 Bus (4mV/LSB << 3 | CNVR | OVF),
+    // 0x03 Power, 0x04 Current, 0x05 Calibration (bit0 forced 0).
+    public sealed class XYDINA219 : II2CPeripheral
+    {
+        public XYDINA219(int busVoltageMV = 12000, int currentMA = 500, int shuntMilliOhm = 100, int calibration = 4096)
+        {
+            this.initialBusMV = ClampBusMV(busVoltageMV);
+            this.initialCurrentMA = ClampCurrentMA(currentMA);
+            this.initialShuntMilliOhm = ClampShunt(shuntMilliOhm);
+            this.initialCalibration = (ushort)(Math.Max(0, Math.Min(0xFFFE, calibration)) & 0xFFFE);
+            Reset();
+        }
+
+        private readonly int initialBusMV;
+        private readonly int initialCurrentMA;
+        private readonly int initialShuntMilliOhm;
+        private readonly ushort initialCalibration;
+        private readonly object gate = new object();
+
+        private byte pointer;
+        private int busMV;
+        private int currentMA;
+        private int shuntMilliOhm;
+        private ushort configReg;
+        private ushort calReg;
+        private long readCount, writeCount;
+
+        private static int ClampBusMV(int mv) => Math.Max(0, Math.Min(32000, mv));
+        private static int ClampCurrentMA(int mA) => Math.Max(-32000, Math.Min(32000, mA));
+        private static int ClampShunt(int mOhm) => Math.Max(1, Math.Min(10000, mOhm));
+
+        private int PgaMaxStepsLocked()
+        {
+            int pg = (configReg >> 11) & 0x03;
+            return pg == 0 ? 4000 : pg == 1 ? 8000 : pg == 2 ? 16000 : 32000;
+        }
+
+        private int BusMaxCountsLocked() => ((configReg & 0x2000) != 0) ? 8000 : 4000;
+
+        private short ComputeShuntRegLocked()
+        {
+            long uv = (long)currentMA * shuntMilliOhm;
+            long steps = (long)Math.Round(uv / 10.0, MidpointRounding.AwayFromZero);
+            int limit = PgaMaxStepsLocked();
+            if(steps > limit) steps = limit;
+            if(steps < -limit) steps = -limit;
+            return (short)steps;
+        }
+
+        private void ComputeRegistersLocked(out short shuntReg, out ushort busReg, out short curReg, out ushort pwrReg, out bool overflow)
+        {
+            shuntReg = ComputeShuntRegLocked();
+            int busCounts = Math.Min(BusMaxCountsLocked(), (int)Math.Round(busMV / 4.0, MidpointRounding.AwayFromZero));
+            overflow = false;
+            if(calReg == 0)
+            {
+                curReg = 0;
+                pwrReg = 0;
+            }
+            else
+            {
+                long curLong = ((long)shuntReg * calReg) / 4096L;
+                if(curLong > short.MaxValue || curLong < short.MinValue)
+                {
+                    overflow = true;
+                    curLong = Math.Max(short.MinValue, Math.Min(short.MaxValue, curLong));
+                }
+                curReg = (short)curLong;
+                long pwrLong = (Math.Abs((long)curReg) * busCounts) / 5000L;
+                if(pwrLong > ushort.MaxValue)
+                {
+                    overflow = true;
+                    pwrLong = ushort.MaxValue;
+                }
+                pwrReg = (ushort)pwrLong;
+            }
+            bool active = (configReg & 0x0007) != 0;
+            busReg = (ushort)((busCounts << 3) | (active ? 0x0002 : 0x0000) | (overflow ? 0x0001 : 0x0000));
+        }
+
+        public void SetBusVoltageMV(int mv)
+        {
+            lock(gate) { busMV = ClampBusMV(mv); }
+        }
+
+        public void SetCurrentMA(int mA)
+        {
+            lock(gate) { currentMA = ClampCurrentMA(mA); }
+        }
+
+        public void SetShuntMilliOhm(int mOhm)
+        {
+            lock(gate) { shuntMilliOhm = ClampShunt(mOhm); }
+        }
+
+        public void SetCalibration(int cal)
+        {
+            lock(gate) { calReg = (ushort)(Math.Max(0, Math.Min(0xFFFE, cal)) & 0xFFFE); }
+        }
+
+        public void Write(byte[] data)
+        {
+            if(data == null || data.Length == 0) return;
+            lock(gate)
+            {
+                pointer = (byte)(data[0] & 0x07);
+                if(data.Length >= 3)
+                {
+                    writeCount++;
+                    ushort word = (ushort)((data[1] << 8) | data[2]);
+                    if(pointer == 0x00)
+                    {
+                        if((word & 0x8000) != 0)
+                        {
+                            configReg = 0x399F;
+                            calReg = 0;
+                        }
+                        else
+                        {
+                            configReg = (ushort)(word & 0x7FFF);
+                        }
+                    }
+                    else if(pointer == 0x05)
+                    {
+                        calReg = (ushort)(word & 0xFFFE);
+                    }
+                }
+            }
+        }
+
+        public byte[] Read(int count = 1)
+        {
+            int n = Math.Max(1, count);
+            var result = new byte[n];
+            lock(gate)
+            {
+                readCount++;
+                ComputeRegistersLocked(out short shuntReg, out ushort busReg, out short curReg, out ushort pwrReg, out _);
+                ushort word = 0;
+                switch(pointer)
+                {
+                    case 0x00: word = configReg; break;
+                    case 0x01: word = unchecked((ushort)shuntReg); break;
+                    case 0x02: word = busReg; break;
+                    case 0x03: word = pwrReg; break;
+                    case 0x04: word = unchecked((ushort)curReg); break;
+                    case 0x05: word = calReg; break;
+                }
+                result[0] = (byte)(word >> 8);
+                if(n > 1) result[1] = (byte)(word & 0xFF);
+                for(int i = 2; i < n; i++) result[i] = 0xFF;
+            }
+            return result;
+        }
+
+        public void FinishTransmission() {}
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                ComputeRegistersLocked(out short shuntReg, out ushort busReg, out short curReg, out ushort pwrReg, out bool overflow);
+                return FormattableString.Invariant(
+                    $"INA219_{busMV} {currentMA} {shuntMilliOhm} {configReg:X4} {calReg:X4} {shuntReg} {busReg:X4} {curReg} {pwrReg} {(overflow ? 1 : 0)} {readCount} {writeCount}");
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                pointer = 0;
+                busMV = initialBusMV;
+                currentMA = initialCurrentMA;
+                shuntMilliOhm = initialShuntMilliOhm;
+                configReg = 0x399F;
+                calReg = initialCalibration;
+                readCount = writeCount = 0;
+            }
+        }
+    }
 }
