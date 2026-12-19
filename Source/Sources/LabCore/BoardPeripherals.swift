@@ -29,6 +29,7 @@ public struct BoardOptions: Sendable {
     public var ina180Sensors: [INA180Attachment] = []
     public var ina219Sensors: [INA219Attachment] = []
     public var adxl345Sensors: [ADXL345Attachment] = []
+    public var mpu6050Sensors: [MPU6050Attachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -483,7 +484,7 @@ public extension LabSession {
         try command("sysbus.\(node.device) Reset")
     }
     internal func mountSensors() throws {
-        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty else { return }
+        guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty || !settings.mpu6050Sensors.isEmpty else { return }
         var definitions = [String]()
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
@@ -544,6 +545,25 @@ public extension LabSession {
             ]
             if let intPin = Pin(cfg.int1Pin) {
                 definitions.append("    Int1 -> gpioPort\(intPin.port)@\(intPin.number)")
+            }
+        }
+        for sensor in settings.mpu6050Sensors {
+            let cfg = try sensor.config.checked()
+            definitions += [
+                "\(sensor.device): Lab.XYDMPU6050 @ i2c2 \(cfg.address)",
+                "    accelRangeG: \(cfg.accelRange.rawValue)",
+                "    gyroRangeDPS: \(cfg.gyroRange.rawValue)",
+                "    pitchDeg: \(cfg.pitchDeg)",
+                "    rollDeg: \(cfg.rollDeg)",
+                "    yawDeg: \(cfg.yawDeg)",
+                "    gxDeciDPS: \(cfg.gxDeciDPS)",
+                "    gyDeciDPS: \(cfg.gyDeciDPS)",
+                "    gzDeciDPS: \(cfg.gzDeciDPS)",
+                "    temperatureDeciC: \(cfg.temperatureDeciC)",
+                "    motionThresholdMG: \(cfg.motionThresholdMG)"
+            ]
+            if let intPin = Pin(cfg.intPin) {
+                definitions.append("    Int -> gpioPort\(intPin.port)@\(intPin.number)")
             }
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
@@ -703,6 +723,52 @@ public extension LabSession {
     func adxl345Reset(_ id: UUID) throws {
         guard let sensor = settings.adxl345Sensors.first(where: { $0.id == id }) else {
             throw LabFailure("未找到已接入的 ADXL345 三轴加速度计。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) Reset")
+    }
+    func mpu6050Snapshot(_ id: UUID) throws -> MPU6050Snapshot {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        let raw = try tagged("sysbus.i2c2.\(sensor.device) Snapshot", "MPU6050_")
+        return try MPU6050Snapshot.parse(raw)
+    }
+    func mpu6050SetAttitude(_ id: UUID, pitchDeg: Int, rollDeg: Int, yawDeg: Int) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        guard (-90...90).contains(pitchDeg), (-180...180).contains(rollDeg), (-180...180).contains(yawDeg) else {
+            throw LabFailure("MPU6050 姿态角超出范围（Pitch ±90°，Roll/Yaw ±180°）。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetAttitudeDeg \(pitchDeg) \(rollDeg) \(yawDeg)")
+    }
+    func mpu6050SetGyro(_ id: UUID, gxDeciDPS: Int, gyDeciDPS: Int, gzDeciDPS: Int) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        guard (-20_000...20_000).contains(gxDeciDPS), (-20_000...20_000).contains(gyDeciDPS), (-20_000...20_000).contains(gzDeciDPS) else {
+            throw LabFailure("MPU6050 陀螺仪角速度须在 ±2000.0 °/s 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetGyroDeciDPS \(gxDeciDPS) \(gyDeciDPS) \(gzDeciDPS)")
+    }
+    func mpu6050TriggerShock(_ id: UUID, impulseMG: Int = 1500) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        guard (-16_000...16_000).contains(impulseMG) else {
+            throw LabFailure("冲击加速度须在 ±16,000 mg 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) TriggerMotionShock \(impulseMG)")
+    }
+    func mpu6050ClearInterrupt(_ id: UUID) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) ClearInterrupt")
+    }
+    func mpu6050Reset(_ id: UUID) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
         }
         try command("sysbus.i2c2.\(sensor.device) Reset")
     }

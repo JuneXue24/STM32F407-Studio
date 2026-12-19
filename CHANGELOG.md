@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.14.4 · 开发中 · [发布说明](docs/releases/v0.14.4.md)
+
+- **Build 72**　新增 MPU6050 六轴运动传感器（六轴运动、姿态变化、中断）：挂载于板载 J11 I²C2（`PB10/SCL`、`PB11/SDA`，地址 `0x68`/`0x69`，支持与 TMP102、INA219、ADXL345 四传感器共总线）；完整实现 `WHO_AM_I (0x75=0x68)`、`PWR_MGMT_1`、`GYRO_CONFIG`（`±250/500/1000/2000 °/s`）、`ACCEL_CONFIG`（`±2/4/8/16g`）、`MOT_THR`、`INT_PIN_CFG/INT_ENABLE/INT_STATUS` 与 14 字节大端突发读取（`0x3B–0x48` 三轴加速度 + 芯片温度 + 三轴陀螺仪）；支持欧拉角（Pitch/Roll/Yaw）重力投影、陀螺仪角速度积分、运动冲击中断及硬件 `INT` 引脚联动（默认 `PB4`）；配套 `Modules/mpu6050-imu.json` 与 `stm32-lab-check --mpu6050`。
+
 ## v0.14.3 · 开发中 · [发布说明](docs/releases/v0.14.3.md)
 
 - **Build 71**　新增 ADXL345 三轴加速度计（三轴加速度、FIFO、振动模拟）：挂载于板载 J11 I²C2（`PB10/SCL`、`PB11/SDA`，地址 `0x53`/`0x1D`，可与 TMP102、INA219 等共享总线）；完整实现 `DEVID (0xE5)`、`OFSX/Y/Z`、`BW_RATE`、`POWER_CTL`、`INT_ENABLE/MAP/SOURCE`、`DATA_FORMAT`（`±2/4/8/16g` 与 `FULL_RES`）、`DATAX0–DATAZ1` 6 字节连续读、32 槽位硬件 FIFO（Bypass / FIFO / Stream / Trigger 及 Watermark / Overrun 状态）、正弦振动模拟与 `INT1` GPIO 中断联动（默认 `PB5`）；配套 `Modules/adxl345-accel.json` 与 `stm32-lab-check --adxl345`。

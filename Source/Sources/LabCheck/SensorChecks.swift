@@ -194,3 +194,58 @@ func checkADXL345(install: RenodeInstallation, firmware: Firmware) throws {
     try check(resetSnap.fifoEntries == 0 && resetSnap.overrunCount == 0 && resetSnap.azMG == 1000,
               "ADXL345 复位后清空 FIFO 队列、溢出计数并恢复初始静置姿态")
 }
+
+/// MPU6050 六轴运动传感器端到端检查（需真实 Renode 环境）。
+/// 验证挂载于 I²C2 (0x68) 的 XYDMPU6050：姿态角重力投影、陀螺仪角速度、运动冲击中断 (INT/PB4)、清中断与复位。
+func checkMPU6050(install: RenodeInstallation, firmware: Firmware) throws {
+    let sensorId = UUID()
+    let config = MPU6050Configuration(
+        address: 0x68,
+        accelRange: .g2,
+        gyroRange: .dps250,
+        pitchDeg: 0,
+        rollDeg: 0,
+        yawDeg: 0,
+        gxDeciDPS: 0,
+        gyDeciDPS: 0,
+        gzDeciDPS: 0,
+        temperatureDeciC: 250,
+        motionThresholdMG: 200,
+        intPin: "PB4"
+    )
+    var options = BoardOptions()
+    options.mpu6050Sensors = [MPU6050Attachment(id: sensorId, config: config)]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+    try session.advance(milliseconds: 10)
+
+    let initial = try session.mpu6050Snapshot(sensorId)
+    try check(initial.azMG == 1000 && initial.pitchDeg == 0 && initial.rollDeg == 0 && initial.awake,
+              "MPU6050 初始水平静置 Z=+1000 mg 且处于唤醒状态")
+
+    // 调整俯仰角 Pitch=30°：ax = -sin(30°)*1000 = -500 mg, az = cos(30°)*1000 = 866 mg
+    try session.mpu6050SetAttitude(sensorId, pitchDeg: 30, rollDeg: 0, yawDeg: 45)
+    let tiltSnap = try session.mpu6050Snapshot(sensorId)
+    try check(tiltSnap.pitchDeg == 30 && tiltSnap.yawDeg == 45 && abs(tiltSnap.axMG + 500) <= 2 && abs(tiltSnap.azMG - 866) <= 2,
+              "俯仰角 Pitch=30° 时三轴重力投影精确更新为 ax≈-500 mg、az≈+866 mg")
+
+    // 触发 +1500 mg 运动冲击中断并检查 INT (PB4) 拉高
+    try session.mpu6050TriggerShock(sensorId, impulseMG: 1500)
+    let shockSnap = try session.mpu6050Snapshot(sensorId)
+    let pb4High = try session.pins([Pin("PB4")!])["PB4"]
+    try check(shockSnap.motionDetected && shockSnap.intHigh && pb4High == true,
+              "触发运动冲击后置位 MOT_INT 标志并拉高 INT 引脚 (PB4)")
+
+    // 清除中断锁存
+    try session.mpu6050ClearInterrupt(sensorId)
+    let clearedSnap = try session.mpu6050Snapshot(sensorId)
+    let pb4Low = try session.pins([Pin("PB4")!])["PB4"]
+    try check(!clearedSnap.motionDetected && !clearedSnap.intHigh && pb4Low == false,
+              "清除中断锁存后 INT_STATUS 归零且 PB4 恢复低电平")
+
+    // 复位检查
+    try session.mpu6050Reset(sensorId)
+    let resetSnap = try session.mpu6050Snapshot(sensorId)
+    try check(resetSnap.pitchDeg == 0 && resetSnap.rollDeg == 0 && resetSnap.azMG == 1000 && resetSnap.interruptCount == 0,
+              "MPU6050 复位后恢复初始水平姿态与中断计数器清零")
+}

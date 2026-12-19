@@ -44,6 +44,10 @@ extension ModuleSpec {
             let cfg = adxl345 ?? ADXL345Configuration()
             if cfg.int1Pin.isEmpty { names = ["PB10", "PB11"]; signals = ["SCL", "SDA"] }
             else { names = ["PB10", "PB11", cfg.int1Pin]; signals = ["SCL", "SDA", "INT1"] }
+        case .mpu6050:
+            let cfg = mpu6050 ?? MPU6050Configuration()
+            if cfg.intPin.isEmpty { names = ["PB10", "PB11"]; signals = ["SCL", "SDA"] }
+            else { names = ["PB10", "PB11", cfg.intPin]; signals = ["SCL", "SDA", "INT"] }
         case .rgb: names = lesson?.wiringPins ?? []; signals = ["R", "G", "B"]
         case .ultrasonic: names = lesson?.wiringPins ?? []; signals = ["TRIG", "ECHO"]
         case .servo: names = lesson?.wiringPins ?? []; signals = ["PWM"]
@@ -56,7 +60,7 @@ extension ModuleSpec {
             case .digitalOutput, .uart: role = .passiveProbe
             case .rs485: role = (signal == "DI/TX" || signal == "RO/RX") ? .passiveProbe : .peripheralOutput
             case .i2c, .spi, .canTransceiver, .ina219: role = .busSignal
-            case .tmp102, .adxl345: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
+            case .tmp102, .adxl345, .mpu6050: role = (signal == "SCL" || signal == "SDA") ? .busSignal : .externalInputDriver
             case .ina180: role = .analogInput
             case .rgb, .servo: role = .peripheralOutput
             case .ultrasonic where signal == "TRIG": role = .peripheralOutput

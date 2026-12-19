@@ -389,3 +389,12 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **核心模型与接线校验**：新增 `ADXL345Configuration.swift`（`ADXL345Range`、`ADXL345FIFOMode`、`ADXL345VibAxis`、`ADXL345Codec`、`ADXL345Configuration`、`ADXL345Attachment`、`ADXL345Snapshot`）、`ModuleKind.adxl345` 与 `ModuleSpec.adxl345`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 支持 ADXL345 与 TMP102、INA219 等不同地址器件共享 `PB10`/`PB11` I²C2 总线，同时拒绝重复地址与 `INT1` 引脚冲突。
 - **界面、模板与回归**：新增 `ADXL345Card.swift`（三轴滑块、姿态预设、正弦振动模拟面板、FIFO 水位/溢出与 `INT1` 徽章、`采样 +16` 步进）、`Modules/adxl345-accel.json`、`ADXL345Tests.swift` 与 `stm32-lab-check --adxl345`（`SensorChecks.swift`）。
 - **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 64 项通过（含 5 项新增 ADXL345 全分辨率/10位编解码与合加速度、非法地址/水位拦截、I²C2 三传感器共存与同地址冲突拦截、快照解析）与 `Modules/adxl345-accel.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--adxl345` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
+## v0.14.4 Build 72 · MPU6050 六轴运动传感器（六轴运动、姿态变化、中断）
+
+承接 `feature/v0.12.2-usb-rs485`，推进第二阶段「工业传感器」开发：
+
+- **Renode 外设模型**：在 `XYDSensors.cs` 中新增 `XYDMPU6050 : II2CPeripheral`，挂载于 `i2c2`（`0x68`/`0x69`），完整实现 `WHO_AM_I (0x75=0x68)`、`PWR_MGMT_1`、`SMPLRT_DIV`、`CONFIG`、`GYRO_CONFIG`（`±250/500/1000/2000 °/s`）、`ACCEL_CONFIG`（`±2/4/8/16g`）、`MOT_THR`、`INT_PIN_CFG/INT_ENABLE/INT_STATUS`、`0x3B–0x48` 14 字节大端突发读取（三轴加速度 + 芯片温度 + 三轴陀螺仪）、欧拉角重力投影、100 Hz `LimitTimer` 角速度积分与 `Int` GPIO 中断联动（默认 `PB4`）。
+- **核心模型与接线校验**：新增 `MPU6050Configuration.swift`（`MPU6050AccelRange`、`MPU6050GyroRange`、`MPU6050Codec`、`MPU6050Configuration`、`MPU6050Attachment`、`MPU6050Snapshot`）、`ModuleKind.mpu6050` 与 `ModuleSpec.mpu6050`（保持 `ModuleFile.version = 1` 兼容）。`PinRegistry` 与 `WiringValidator` 支持 MPU6050 与 TMP102、INA219、ADXL345 四传感器共享 `PB10`/`PB11` I²C2 总线，并拦截重复地址与 `INT` 引脚冲突。
+- **界面、模板与回归**：新增 `MPU6050Card.swift`（Pitch/Roll/Yaw 滑块与姿态预设、Z 轴角速度调节、运动冲击中断触发与清除锁存、温度与中断徽章）、`Modules/mpu6050-imu.json`、`MPU6050Tests.swift` 与 `stm32-lab-check --mpu6050`（`SensorChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 69 项通过（含 5 项新增 MPU6050 姿态重力投影与六轴/温度编解码、非法地址与俯仰角拦截、I²C2 四传感器共存与同地址冲突拦截、快照解析）与 `Modules/mpu6050-imu.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--mpu6050` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。

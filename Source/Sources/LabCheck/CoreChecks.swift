@@ -171,6 +171,30 @@ func checkCore(fixture: URL) throws {
               && adxlSnap.int1High && !adxlSnap.overrunFlag && adxlSnap.vibrationAmplitudeMG == 500,
               "ADXL345 三轴加速度、FIFO 水位、中断与振动状态快照解析")
 
+    let gLevel = MPU6050Codec.gravityFromAttitude(pitchDeg: 0, rollDeg: 0)
+    let gTilt = MPU6050Codec.gravityFromAttitude(pitchDeg: 30, rollDeg: 0)
+    let mpuRawAcc = MPU6050Codec.encodeAccel(mg: 1000, range: .g2)
+    let mpuRawGyro = MPU6050Codec.encodeGyro(deciDPS: 1000, range: .dps250)
+    let mpuRawTemp = MPU6050Codec.encodeTemperature(deciC: 250)
+    try check(gLevel.axMG == 0 && gLevel.ayMG == 0 && gLevel.azMG == 1000
+              && gTilt.axMG == -500 && abs(gTilt.azMG - 866) <= 1
+              && mpuRawAcc == 16_384 && mpuRawGyro == 13_100
+              && abs(MPU6050Codec.decodeTemperatureC(raw: mpuRawTemp) - 25.0) < 0.05,
+              "MPU6050 姿态角重力投影、六轴量程与芯片温度编解码")
+    try check((try? MPU6050Configuration(address: 0x6A).checked()) == nil
+              && (try? MPU6050Configuration(pitchDeg: 95).checked()) == nil,
+              "拒绝非法 MPU6050 I²C 地址 (非 0x68/0x69) 或越界俯仰角")
+    let mpuMod = ModuleSpec.template(.mpu6050)
+    try check((try? WiringValidator.validate([tmp1, ina219Mod, adxlMod, mpuMod]))?.count == 4,
+              "允许 MPU6050 (0x68)、ADXL345 (0x53)、INA219 (0x40) 与 TMP102 (0x48) 四传感器共享 I²C2 总线")
+    var mpuDup = ModuleSpec.template(.mpu6050); mpuDup.name = "MPU6050 #2"; mpuDup.mpu6050?.intPin = "PC1"
+    try check((try? WiringValidator.validate([mpuMod, mpuDup])) == nil,
+              "拒绝同 I²C2 总线挂载相同地址的 MPU6050")
+    let mpuSnap = try MPU6050Snapshot.parse("-500 0 866 0 0 900 255 30 0 45 2 250 1 41 1 14 3 2")
+    try check(mpuSnap.pitchDeg == 30 && mpuSnap.gzDeciDPS == 900 && mpuSnap.motionDetected
+              && mpuSnap.dataReady && mpuSnap.intHigh && mpuSnap.temperatureText == "25.5 °C",
+              "MPU6050 六轴数据、姿态角、温度与运动中断快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

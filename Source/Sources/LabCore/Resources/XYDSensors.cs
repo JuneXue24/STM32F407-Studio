@@ -837,4 +837,336 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
     }
+
+    // InvenSense MPU-6050 6-Axis MotionTracking Device over I2C2 (0x68 / 0x69).
+    // Supports WHO_AM_I (0x75=0x68), PWR_MGMT_1 (sleep/reset), GYRO_CONFIG / ACCEL_CONFIG full-scale ranges,
+    // 14-byte big-endian burst read (0x3B..0x48: ACCEL XYZ + TEMP + GYRO XYZ), attitude-driven gravity projection,
+    // gyro angular integration, MOT_THR motion detection, and INT_ENABLE / INT_STATUS / INT GPIO interrupt.
+    public sealed class XYDMPU6050 : II2CPeripheral
+    {
+        public XYDMPU6050(IMachine machine, int accelRangeG = 2, int gyroRangeDPS = 250,
+            int pitchDeg = 0, int rollDeg = 0, int yawDeg = 0,
+            int gxDeciDPS = 0, int gyDeciDPS = 0, int gzDeciDPS = 0,
+            int temperatureDeciC = 250, int motionThresholdMG = 200)
+        {
+            Int = new GPIO();
+            this.initialAccelFs = (byte)(accelRangeG == 2 ? 0 : accelRangeG == 4 ? 1 : accelRangeG == 8 ? 2 : 3);
+            this.initialGyroFs = (byte)(gyroRangeDPS == 250 ? 0 : gyroRangeDPS == 500 ? 1 : gyroRangeDPS == 1000 ? 2 : 3);
+            this.initialPitchDeg = ClampPitch(pitchDeg);
+            this.initialRollDeg = ClampAngle(rollDeg);
+            this.initialYawDeg = ClampAngle(yawDeg);
+            this.initialGx = ClampGyro(gxDeciDPS);
+            this.initialGy = ClampGyro(gyDeciDPS);
+            this.initialGz = ClampGyro(gzDeciDPS);
+            this.initialTempDeciC = ClampTemp(temperatureDeciC);
+            this.initialMotThr = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(motionThresholdMG / 32.0)));
+
+            sampleTimer = new LimitTimer(machine.ClockSource, 1000, this, "MPU6050Sample",
+                10, Direction.Ascending, enabled: true, workMode: WorkMode.Periodic, eventEnabled: true);
+            sampleTimer.LimitReached += OnSampleTick;
+
+            Reset();
+        }
+
+        public GPIO Int { get; }
+
+        private readonly byte initialAccelFs, initialGyroFs, initialMotThr;
+        private readonly int initialPitchDeg, initialRollDeg, initialYawDeg;
+        private readonly int initialGx, initialGy, initialGz, initialTempDeciC;
+        private readonly LimitTimer sampleTimer;
+        private readonly object gate = new object();
+
+        private byte pointer;
+        private byte smplrtDiv;
+        private byte dlpfConfig;
+        private byte gyroConfig;
+        private byte accelConfig;
+        private byte motThr;
+        private byte intPinCfg;
+        private byte intEnable;
+        private byte intStatus;
+        private byte pwrMgmt1;
+
+        private double pitchDeg, rollDeg, yawDeg;
+        private int axMG, ayMG, azMG;
+        private int shockDeltaMG;
+        private int gxDeciDPS, gyDeciDPS, gzDeciDPS;
+        private int tempDeciC;
+        private long readCount, writeCount, intCount;
+
+        private static int ClampPitch(int deg) => Math.Max(-90, Math.Min(90, deg));
+        private static int ClampAngle(int deg)
+        {
+            while(deg > 180) deg -= 360;
+            while(deg < -180) deg += 360;
+            return deg;
+        }
+        private static int ClampGyro(int d) => Math.Max(-20000, Math.Min(20000, d));
+        private static int ClampTemp(int d) => Math.Max(-400, Math.Min(850, d));
+
+        private bool AwakeLocked => (pwrMgmt1 & 0x40) == 0;
+
+        private int AccelRangeGLocked()
+        {
+            int fs = (accelConfig >> 3) & 0x03;
+            return fs == 0 ? 2 : fs == 1 ? 4 : fs == 2 ? 8 : 16;
+        }
+
+        private int GyroRangeDPSLocked()
+        {
+            int fs = (gyroConfig >> 3) & 0x03;
+            return fs == 0 ? 250 : fs == 1 ? 500 : fs == 2 ? 1000 : 2000;
+        }
+
+        private void RecomputeGravityLocked()
+        {
+            double p = pitchDeg * Math.PI / 180.0;
+            double r = rollDeg * Math.PI / 180.0;
+            axMG = (int)Math.Round(-Math.Sin(p) * 1000.0, MidpointRounding.AwayFromZero);
+            ayMG = (int)Math.Round(Math.Sin(r) * Math.Cos(p) * 1000.0, MidpointRounding.AwayFromZero);
+            azMG = (int)Math.Round(Math.Cos(r) * Math.Cos(p) * 1000.0, MidpointRounding.AwayFromZero) + shockDeltaMG;
+        }
+
+        private void UpdateInterruptPinLocked(bool countTransition = true)
+        {
+            bool active = AwakeLocked && ((intStatus & intEnable) != 0);
+            bool activeLow = (intPinCfg & 0x80) != 0;
+            bool pinHigh = activeLow ? !active : active;
+            Int.Set(pinHigh);
+            if(countTransition && active) intCount++;
+        }
+
+        private void OnSampleTick()
+        {
+            lock(gate)
+            {
+                if(!AwakeLocked) return;
+                if(gxDeciDPS != 0 || gyDeciDPS != 0 || gzDeciDPS != 0)
+                {
+                    // 10 ms integration step (0.01 s)
+                    rollDeg = ClampAngle((int)Math.Round(rollDeg + (gxDeciDPS / 10.0) * 0.01));
+                    pitchDeg = ClampPitch((int)Math.Round(pitchDeg + (gyDeciDPS / 10.0) * 0.01));
+                    yawDeg = ClampAngle((int)Math.Round(yawDeg + (gzDeciDPS / 10.0) * 0.01));
+                }
+                RecomputeGravityLocked();
+                bool wasActive = (intStatus & intEnable) != 0;
+                intStatus |= 0x01; // DATA_RDY_INT
+                double mag = Math.Sqrt((double)axMG * axMG + (double)ayMG * ayMG + (double)azMG * azMG);
+                int dynMG = (int)Math.Abs(mag - 1000.0);
+                int thrMG = motThr * 32;
+                if(thrMG > 0 && (dynMG >= thrMG || Math.Abs(gxDeciDPS) >= 500 || Math.Abs(gyDeciDPS) >= 500 || Math.Abs(gzDeciDPS) >= 500))
+                {
+                    intStatus |= 0x40; // MOT_INT
+                }
+                shockDeltaMG = 0;
+                UpdateInterruptPinLocked(!wasActive);
+            }
+        }
+
+        public void SetAttitudeDeg(int pitch, int roll, int yaw)
+        {
+            lock(gate)
+            {
+                pitchDeg = ClampPitch(pitch);
+                rollDeg = ClampAngle(roll);
+                yawDeg = ClampAngle(yaw);
+                RecomputeGravityLocked();
+                intStatus |= 0x01;
+                UpdateInterruptPinLocked();
+            }
+        }
+
+        public void SetGyroDeciDPS(int gx, int gy, int gz)
+        {
+            lock(gate)
+            {
+                gxDeciDPS = ClampGyro(gx);
+                gyDeciDPS = ClampGyro(gy);
+                gzDeciDPS = ClampGyro(gz);
+                intStatus |= 0x01;
+                if(Math.Abs(gxDeciDPS) >= 500 || Math.Abs(gyDeciDPS) >= 500 || Math.Abs(gzDeciDPS) >= 500)
+                {
+                    intStatus |= 0x40;
+                }
+                UpdateInterruptPinLocked();
+            }
+        }
+
+        public void SetTemperatureDeciC(int deciC)
+        {
+            lock(gate) { tempDeciC = ClampTemp(deciC); }
+        }
+
+        public void TriggerMotionShock(int impulseMG)
+        {
+            lock(gate)
+            {
+                shockDeltaMG = Math.Max(-16000, Math.Min(16000, impulseMG));
+                RecomputeGravityLocked();
+                intStatus |= 0x41; // MOT_INT | DATA_RDY_INT
+                UpdateInterruptPinLocked();
+            }
+        }
+
+        public void ClearInterrupt()
+        {
+            lock(gate)
+            {
+                intStatus = 0;
+                shockDeltaMG = 0;
+                RecomputeGravityLocked();
+                UpdateInterruptPinLocked(countTransition: false);
+            }
+        }
+
+        private short EncodeAccelLocked(int mg)
+        {
+            int r = AccelRangeGLocked();
+            double lsb = r == 2 ? 16384.0 : r == 4 ? 8192.0 : r == 8 ? 4096.0 : 2048.0;
+            int raw = (int)Math.Round(mg * lsb / 1000.0, MidpointRounding.AwayFromZero);
+            return (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, raw));
+        }
+
+        private short EncodeGyroLocked(int deciDPS)
+        {
+            int r = GyroRangeDPSLocked();
+            double lsb = r == 250 ? 131.0 : r == 500 ? 65.5 : r == 1000 ? 32.8 : 16.4;
+            int raw = (int)Math.Round((deciDPS / 10.0) * lsb, MidpointRounding.AwayFromZero);
+            return (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, raw));
+        }
+
+        private short EncodeTempLocked()
+        {
+            int raw = (int)Math.Round((tempDeciC / 10.0 - 36.53) * 340.0, MidpointRounding.AwayFromZero);
+            return (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, raw));
+        }
+
+        public void Write(byte[] data)
+        {
+            if(data == null || data.Length == 0) return;
+            lock(gate)
+            {
+                pointer = data[0];
+                for(int i = 1; i < data.Length; i++)
+                {
+                    byte reg = (byte)(pointer + i - 1);
+                    byte val = data[i];
+                    writeCount++;
+                    switch(reg)
+                    {
+                        case 0x19: smplrtDiv = val; break;
+                        case 0x1A: dlpfConfig = (byte)(val & 0x3F); break;
+                        case 0x1B: gyroConfig = (byte)(val & 0xF8); break;
+                        case 0x1C: accelConfig = (byte)(val & 0xF8); break;
+                        case 0x1F: motThr = val; break;
+                        case 0x37: intPinCfg = val; UpdateInterruptPinLocked(false); break;
+                        case 0x38: intEnable = val; UpdateInterruptPinLocked(false); break;
+                        case 0x6B:
+                            if((val & 0x80) != 0) ResetInternalLocked();
+                            else { pwrMgmt1 = (byte)(val & 0x7F); UpdateInterruptPinLocked(false); }
+                            break;
+                    }
+                }
+            }
+        }
+
+        public byte[] Read(int count = 1)
+        {
+            int n = Math.Max(1, count);
+            var result = new byte[n];
+            lock(gate)
+            {
+                readCount++;
+                short ax = EncodeAccelLocked(axMG), ay = EncodeAccelLocked(ayMG), az = EncodeAccelLocked(azMG);
+                short tp = EncodeTempLocked();
+                short gx = EncodeGyroLocked(gxDeciDPS), gy = EncodeGyroLocked(gyDeciDPS), gz = EncodeGyroLocked(gzDeciDPS);
+                bool clearInt = false;
+                for(int i = 0; i < n; i++)
+                {
+                    byte reg = (byte)(pointer + i);
+                    switch(reg)
+                    {
+                        case 0x19: result[i] = smplrtDiv; break;
+                        case 0x1A: result[i] = dlpfConfig; break;
+                        case 0x1B: result[i] = gyroConfig; break;
+                        case 0x1C: result[i] = accelConfig; break;
+                        case 0x1F: result[i] = motThr; break;
+                        case 0x37: result[i] = intPinCfg; break;
+                        case 0x38: result[i] = intEnable; break;
+                        case 0x3A: result[i] = intStatus; clearInt = true; break;
+                        case 0x3B: result[i] = (byte)((ax >> 8) & 0xFF); break;
+                        case 0x3C: result[i] = (byte)(ax & 0xFF); break;
+                        case 0x3D: result[i] = (byte)((ay >> 8) & 0xFF); break;
+                        case 0x3E: result[i] = (byte)(ay & 0xFF); break;
+                        case 0x3F: result[i] = (byte)((az >> 8) & 0xFF); break;
+                        case 0x40: result[i] = (byte)(az & 0xFF); break;
+                        case 0x41: result[i] = (byte)((tp >> 8) & 0xFF); break;
+                        case 0x42: result[i] = (byte)(tp & 0xFF); break;
+                        case 0x43: result[i] = (byte)((gx >> 8) & 0xFF); break;
+                        case 0x44: result[i] = (byte)(gx & 0xFF); break;
+                        case 0x45: result[i] = (byte)((gy >> 8) & 0xFF); break;
+                        case 0x46: result[i] = (byte)(gy & 0xFF); break;
+                        case 0x47: result[i] = (byte)((gz >> 8) & 0xFF); break;
+                        case 0x48: result[i] = (byte)(gz & 0xFF); break;
+                        case 0x6B: result[i] = pwrMgmt1; break;
+                        case 0x75: result[i] = 0x68; break; // WHO_AM_I
+                        default: result[i] = 0; break;
+                    }
+                }
+                if(clearInt || (intPinCfg & 0x10) != 0)
+                {
+                    intStatus = 0;
+                    UpdateInterruptPinLocked(false);
+                }
+            }
+            return result;
+        }
+
+        public void FinishTransmission() {}
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                bool active = AwakeLocked && ((intStatus & intEnable) != 0);
+                bool activeLow = (intPinCfg & 0x80) != 0;
+                bool pinHigh = activeLow ? !active : active;
+                return FormattableString.Invariant(
+                    $"MPU6050_{axMG} {ayMG} {azMG} {gxDeciDPS} {gyDeciDPS} {gzDeciDPS} {tempDeciC} {(int)Math.Round(pitchDeg)} {(int)Math.Round(rollDeg)} {(int)Math.Round(yawDeg)} {AccelRangeGLocked()} {GyroRangeDPSLocked()} {(AwakeLocked ? 1 : 0)} {intStatus:X2} {(pinHigh ? 1 : 0)} {readCount} {writeCount} {intCount}");
+            }
+        }
+
+        private void ResetInternalLocked()
+        {
+            pointer = 0;
+            smplrtDiv = 0x07;
+            dlpfConfig = 0x00;
+            gyroConfig = (byte)(initialGyroFs << 3);
+            accelConfig = (byte)(initialAccelFs << 3);
+            motThr = initialMotThr;
+            intPinCfg = 0x20; // LATCH_INT_EN
+            intEnable = 0x41; // MOT_EN | DATA_RDY_EN
+            intStatus = 0x01; // DATA_RDY_INT
+            pwrMgmt1 = 0x00;  // Awake
+            pitchDeg = initialPitchDeg;
+            rollDeg = initialRollDeg;
+            yawDeg = initialYawDeg;
+            gxDeciDPS = initialGx;
+            gyDeciDPS = initialGy;
+            gzDeciDPS = initialGz;
+            tempDeciC = initialTempDeciC;
+            shockDeltaMG = 0;
+            readCount = writeCount = intCount = 0;
+            RecomputeGravityLocked();
+            UpdateInterruptPinLocked(false);
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                ResetInternalLocked();
+            }
+        }
+    }
 }

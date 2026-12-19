@@ -1,0 +1,31 @@
+{
+  "modules": [
+    {
+      "activeHigh": true,
+      "address": 104,
+      "enabled": true,
+      "id": "A1440001-6050-4000-8000-000000000001",
+      "initialActive": false,
+      "kind": "mpu6050",
+      "mpu6050": {
+        "accelRange": 2,
+        "address": 104,
+        "gxDeciDPS": 0,
+        "gyDeciDPS": 0,
+        "gzDeciDPS": 0,
+        "gyroRange": 250,
+        "intPin": "PB4",
+        "motionThresholdMG": 200,
+        "pitchDeg": 0,
+        "rollDeg": 0,
+        "temperatureDeciC": 250,
+        "yawDeg": 0
+      },
+      "name": "MPU6050 六轴运动传感器",
+      "notes": "挂载于 J11 I²C2 (PB10/PB11)，7 位地址 0x68 (AD0=LOW)，±2g / ±250°/s 量程，支持三轴姿态角重力投影、角速度积分与 INT (PB4) 运动冲击中断。",
+      "pin": "PB4",
+      "uart": 1
+    }
+  ],
+  "version": 1
+}

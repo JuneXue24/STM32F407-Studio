@@ -23,13 +23,14 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var ina180: INA180Configuration?
     public var ina219: INA219Configuration?
     public var adxl345: ADXL345Configuration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345 }
+    public var mpu6050: MPU6050Configuration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN,canNode,tmp102,ina180,ina219,adxl345,mpu6050 }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
             .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪",
-            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计"]
+            .virtualCANNode: "虚拟 CAN 节点", .tmp102: "TMP102 温度传感器", .ina180: "INA180 电流检测放大器", .ina219: "INA219 功率检测传感器", .adxl345: "ADXL345 三轴加速度计", .mpu6050: "MPU6050 六轴运动传感器"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
@@ -44,7 +45,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     tmp102: kind == .tmp102 ? TMP102Configuration() : nil,
                     ina180: kind == .ina180 ? INA180Configuration() : nil,
                     ina219: kind == .ina219 ? INA219Configuration() : nil,
-                    adxl345: kind == .adxl345 ? ADXL345Configuration() : nil)
+                    adxl345: kind == .adxl345 ? ADXL345Configuration() : nil,
+                    mpu6050: kind == .mpu6050 ? MPU6050Configuration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -106,6 +108,10 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
             let cfg = adxl345 ?? ADXL345Configuration()
             let base = String(format: "J11 · I²C2 · 0x%02X · %@ · %@", cfg.address, cfg.range.title, cfg.fifoMode.title)
             return cfg.int1Pin.isEmpty ? base : base + " · INT1 \(cfg.int1Pin)"
+        case .mpu6050:
+            let cfg = mpu6050 ?? MPU6050Configuration()
+            let base = String(format: "J11 · I²C2 · 0x%02X · %@ / %@", cfg.address, cfg.accelRange.title, cfg.gyroRange.title)
+            return cfg.intPin.isEmpty ? base : base + " · INT \(cfg.intPin)"
         }
     }
 }
@@ -125,6 +131,7 @@ extension ModuleSpec {
         if kind == .ina180 { ina180 = try c.decodeIfPresent(INA180Configuration.self, forKey: .ina180) ?? INA180Configuration() }
         if kind == .ina219 { ina219 = try c.decodeIfPresent(INA219Configuration.self, forKey: .ina219) ?? INA219Configuration() }
         if kind == .adxl345 { adxl345 = try c.decodeIfPresent(ADXL345Configuration.self, forKey: .adxl345) ?? ADXL345Configuration() }
+        if kind == .mpu6050 { mpu6050 = try c.decodeIfPresent(MPU6050Configuration.self, forKey: .mpu6050) ?? MPU6050Configuration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {
