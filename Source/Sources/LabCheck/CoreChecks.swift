@@ -12,7 +12,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDRS485", "cs") != nil
               && Board.asset("XYDCAN", "cs") != nil
               && Board.asset("XYDSensors", "cs") != nil
-              && Board.asset("XYDMotor", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDMotor", "cs") != nil
+              && Board.asset("XYDExternalSRAM", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -383,6 +384,32 @@ func checkCore(fixture: URL) throws {
     let roundTripManifest = try JSONDecoder().decode(ProjectManifest.self, from: try JSONEncoder().encode(modernManifest))
     try check(legacyManifest.norModel == .w25q64 && roundTripManifest.norModel == .w25q128,
               "ProjectManifest 持久化 NOR 型号并向后兼容旧工程（默认 W25Q64）")
+
+    let sram512 = ExternalSRAMConfiguration(model: .is62wv51216, subbank: .ne3)
+    try check(ExternalSRAMModel.is62wv25616.sizeBytes == 512 * 1024
+              && ExternalSRAMModel.is62wv51216.sizeBytes == 1024 * 1024
+              && ExternalSRAMModel.is62wv102416.sizeBytes == 2 * 1024 * 1024
+              && sram512.subbank.baseAddress == 0x6800_0000 && sram512.endAddress == 0x680F_FFFF
+              && sram512.subbank.bcrAddress == 0xA000_0010 && sram512.subbank.btrAddress == 0xA000_0014,
+              "IS62WV51216/25616/102416 容量几何、FSMC Bank1 NE2/NE3/NE4 映射与 BCR/BTR 寄存器地址")
+    let sramAccessNS = ExternalSRAMTiming.accessTimeNS(addset: 2, datast: 8, hclkMHz: 168)
+    try check(sramAccessNS > 70.0 && sramAccessNS < 72.0 && ExternalSRAMTiming.dataWidthLabel(mwid: 1) == "16-bit",
+              "FSMC 异步 SRAM 访问周期 (ADDSET/DATAST) 与数据位宽换算")
+    let sramSnap = try ExternalSRAMSnapshot.parse("3 1048576 1 1 1 2 8 16 12 4 10 14 1 256 0 1 write 000040 12345678")
+    try check(sramSnap.bank == 3 && sramSnap.mbken && sramSnap.wren && sramSnap.wordOps == 14
+              && sramSnap.nonZeroBytes == 256 && sramSnap.lastOpLabel == "写" && sramSnap.lastValue == 0x12345678
+              && (try? ExternalSRAMSnapshot.parse("BAD")) == nil,
+              "FSMC 外部 SRAM 19 字段状态快照解析（含 BCR/BTR、位宽计数与最近访问）")
+    let sramNE3Mod = ModuleSpec.template(.externalSRAM)
+    var sramNE3Dup = ModuleSpec.template(.externalSRAM); sramNE3Dup.name = "SRAM NE3 副本"
+    try check((try? WiringValidator.validate([sramNE3Mod, sramNE3Dup])) == nil,
+              "拒绝在同一 FSMC Bank1 片选区间 (NE3) 重复挂载两颗外部 SRAM")
+    var sramNE2Mod = ModuleSpec.template(.externalSRAM); sramNE2Mod.name = "SRAM NE2"; sramNE2Mod.externalSRAM?.subbank = .ne2
+    var sramNE4Mod = ModuleSpec.template(.externalSRAM); sramNE4Mod.name = "SRAM NE4"; sramNE4Mod.externalSRAM = ExternalSRAMConfiguration(model: .is62wv102416, subbank: .ne4, strictFSMC: true, writeProtect: false, initPattern: .aa55)
+    let sramRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(sramNE4Mod))
+    try check((try? WiringValidator.validate([sramNE2Mod, sramNE3Mod, sramNE4Mod]))?.count == 3
+              && sramRT.externalSRAM == sramNE4Mod.externalSRAM,
+              "允许 NE2/NE3/NE4 三颗外部 SRAM 零冲突共存并支持 ModuleSpec JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

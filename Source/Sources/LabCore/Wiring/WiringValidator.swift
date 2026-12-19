@@ -89,6 +89,9 @@ public enum WiringValidator {
             } else if m.kind == .motorBench {
                 let checked = try (m.motorBench ?? MotorBenchConfiguration()).checked()
                 m.motorBench = checked
+            } else if m.kind == .externalSRAM {
+                let checked = try (m.externalSRAM ?? ExternalSRAMConfiguration()).checked()
+                m.externalSRAM = checked
             } else if m.kind.isGPIO {
                 guard let pin = Pin(m.pin) else { throw LabFailure("\(m.name) 的 GPIO 无效，例如 PD4。") }
                 m.pin = pin.description
@@ -212,6 +215,14 @@ public enum WiringValidator {
                 throw LabFailure("\(ch.shortLabel) 已挂载电机综合实验台（\(existing)），请勿重复接入。")
             }
             motorBenchChannels[ch] = m.name
+        }
+        var fsmcSubbanks = [FSMCBank1Subbank: String]()
+        for m in result where m.enabled && m.kind == .externalSRAM {
+            let bank = m.externalSRAM?.subbank ?? .ne3
+            if let existing = fsmcSubbanks[bank] {
+                throw LabFailure("FSMC Bank1 \(bank.shortLabel) (\(bank.baseAddressHex)) 已挂载外部 SRAM（\(existing)），请更换片选区间或先断开其中一个。")
+            }
+            fsmcSubbanks[bank] = m.name
         }
         let registry = PinRegistry(result)
         for pin in registry.owners.keys.sorted(by: { $0.description < $1.description }) {

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "E0161001-5121-4600-8000-000000000001",
+      "name": "IS62WV51216 外部 SRAM (NE3)",
+      "kind": "externalSRAM",
+      "enabled": true,
+      "notes": "FSMC Bank1 NE3 (0x68000000–0x680FFFFF, PG10 片选)，1 MiB (512K × 16-bit) 异步外部静态内存",
+      "externalSRAM": {
+        "model": "is62wv51216",
+        "subbank": "ne3",
+        "strictFSMC": false,
+        "writeProtect": false,
+        "initPattern": "zero"
+      }
+    }
+  ]
+}

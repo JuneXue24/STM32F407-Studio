@@ -86,11 +86,22 @@ public final class LabSession {
         }
         do {
             progress(version)
-            let extras = (options.lessons.contains { !$0.kind.isAnalog } ? ["XYDLesson"] : [])
-                + (options.rs485.isEmpty ? [] : ["XYDRS485"])
-                + (options.canTransceivers.isEmpty && options.usbCANAdapters.isEmpty && options.virtualCANNodes.isEmpty ? [] : ["XYDCAN"])
-                + (options.tmp102Sensors.isEmpty && options.ina180Sensors.isEmpty && options.ina219Sensors.isEmpty && options.adxl345Sensors.isEmpty && options.mpu6050Sensors.isEmpty && options.voltageDividers.isEmpty && options.motorBenches.isEmpty ? [] : ["XYDSensors"])
-                + (options.tb6612Drivers.isEmpty && options.dcMotors.isEmpty && options.motorEncoders.isEmpty && options.dcPowerSupplies.isEmpty && options.motorBenches.isEmpty ? [] : ["XYDMotor"])
+            var extras: [String] = []
+            if options.lessons.contains(where: { !$0.kind.isAnalog }) { extras.append("XYDLesson") }
+            if !options.rs485.isEmpty { extras.append("XYDRS485") }
+            if !options.canTransceivers.isEmpty || !options.usbCANAdapters.isEmpty || !options.virtualCANNodes.isEmpty {
+                extras.append("XYDCAN")
+            }
+            if !options.tmp102Sensors.isEmpty || !options.ina180Sensors.isEmpty || !options.ina219Sensors.isEmpty
+                || !options.adxl345Sensors.isEmpty || !options.mpu6050Sensors.isEmpty
+                || !options.voltageDividers.isEmpty || !options.motorBenches.isEmpty {
+                extras.append("XYDSensors")
+            }
+            if !options.tb6612Drivers.isEmpty || !options.dcMotors.isEmpty || !options.motorEncoders.isEmpty
+                || !options.dcPowerSupplies.isEmpty || !options.motorBenches.isEmpty {
+                extras.append("XYDMotor")
+            }
+            if !options.externalSRAMs.isEmpty { extras.append("XYDExternalSRAM") }
             for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")

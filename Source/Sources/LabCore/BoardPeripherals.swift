@@ -37,6 +37,7 @@ public struct BoardOptions: Sendable {
     public var motorEncoders: [MotorEncoderAttachment] = []
     public var dcPowerSupplies: [DCPowerSupplyAttachment] = []
     public var motorBenches: [MotorBenchAttachment] = []
+    public var externalSRAMs: [ExternalSRAMAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -199,6 +200,7 @@ public extension LabSession {
         try mountCAN()
         try mountSensors()
         try mountMotors()
+        try mountExternalSRAM()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1035,6 +1037,74 @@ public extension LabSession {
             throw LabFailure("未找到已接入的电机综合实验台。")
         }
         try command("sysbus.\(bench.device) Reset")
+    }
+    internal func mountExternalSRAM() throws {
+        guard !settings.externalSRAMs.isEmpty else { return }
+        var definitions = [String]()
+        for sram in settings.externalSRAMs {
+            let cfg = try sram.config.checked()
+            definitions += [
+                "\(sram.device): Lab.XYDExternalSRAM @ sysbus \(cfg.subbank.baseAddressHex)",
+                "    bank: \(cfg.subbank.bankNumber)",
+                "    sizeBytes: \(cfg.model.sizeBytes)",
+                "    strictFsmc: \(cfg.strictFSMC ? "true" : "false")",
+                "    writeProtect: \(cfg.writeProtect ? "true" : "false")",
+                "    initPattern: \"\(cfg.initPattern.rawValue)\""
+            ]
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("ext-sram.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @ext-sram.repl")
+    }
+    func externalSRAMSnapshot(_ id: UUID) throws -> ExternalSRAMSnapshot {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        let raw = try tagged("sysbus.\(sram.device) Snapshot", "EXSRAM_")
+        return try ExternalSRAMSnapshot.parse(raw)
+    }
+    func externalSRAMInspect(_ id: UUID, offset: Int, count: Int = 64) throws -> Data {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        guard offset >= 0, (1...256).contains(count), offset + count <= sram.config.model.sizeBytes else {
+            throw LabFailure("读取地址或长度超出外部 SRAM 容量范围。")
+        }
+        let raw = try tagged("sysbus.\(sram.device) Inspect \(offset) \(count)", "HEX_")
+        return try LineEnding.none.decodeHex(raw, maximum: count)
+    }
+    func externalSRAMPoke(_ id: UUID, offset: Int, data: Data) throws {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        guard !data.isEmpty, data.count <= 256, offset >= 0, offset + data.count <= sram.config.model.sizeBytes else {
+            throw LabFailure("写入地址或长度超出外部 SRAM 范围（单次最多 256 字节）。")
+        }
+        let hexText = data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(sram.device) Poke \(offset) \"\(hexText)\"")
+    }
+    func externalSRAMFill(_ id: UUID, pattern: ExternalSRAMInitPattern) throws {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        try command("sysbus.\(sram.device) FillPattern \"\(pattern.rawValue)\"")
+    }
+    func externalSRAMSetWriteProtect(_ id: UUID, enabled: Bool) throws {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        try command("sysbus.\(sram.device) SetWriteProtect \(enabled ? "true" : "false")")
+    }
+    func externalSRAMSetStrictFSMC(_ id: UUID, enabled: Bool) throws {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        try command("sysbus.\(sram.device) SetStrictFSMC \(enabled ? "true" : "false")")
+    }
+    func externalSRAMReset(_ id: UUID) throws {
+        guard let sram = settings.externalSRAMs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 FSMC 外部 SRAM。")
+        }
+        try command("sysbus.\(sram.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

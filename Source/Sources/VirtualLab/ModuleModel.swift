@@ -39,6 +39,7 @@ extension LabModel {
         v.motorEncoders=modules.compactMap{m in guard m.enabled,m.kind == .motorEncoder else{return nil};return MotorEncoderAttachment(id:m.id,config:m.motorEncoder ?? MotorEncoderConfiguration())}
         v.dcPowerSupplies=modules.compactMap{m in guard m.enabled,m.kind == .dcPowerSupply else{return nil};return DCPowerSupplyAttachment(id:m.id,config:m.dcPowerSupply ?? DCPowerSupplyConfiguration())}
         v.motorBenches=modules.compactMap{m in guard m.enabled,m.kind == .motorBench else{return nil};return MotorBenchAttachment(id:m.id,config:m.motorBench ?? MotorBenchConfiguration())}
+        v.externalSRAMs=modules.compactMap{m in guard m.enabled,m.kind == .externalSRAM else{return nil};return ExternalSRAMAttachment(id:m.id,config:m.externalSRAM ?? ExternalSRAMConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

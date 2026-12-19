@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.16.1 · 开发中 · [发布说明](docs/releases/v0.16.1.md)
+
+- **Build 80**　新增 **IS62WV51216（FSMC 外部 SRAM）**：支持挂载于 STM32F407 FSMC Bank1 空闲子区间（**NE2** `0x64000000` / `PG9`、**NE3** `0x68000000` / `PG10` 默认、**NE4** `0x6C000000` / `PG12`，避开板载 LCD 占用的 NE1 `0x60000000`），提供 `IS62WV25616`（512 KiB）、`IS62WV51216`（1 MiB 默认）与 `IS62WV102416`（2 MiB）三款 16 位异步 SRAM 型号选择，允许 NE2/NE3/NE4 多芯片共存；Renode 端新增 `XYDExternalSRAM` 外设，原生支持 8/16/32 位小端直读直写、实时解析 STM32 `FSMC_BCRx`/`FSMC_BTRx` 寄存器（`MBKEN`/`MWID`/`WREN`/`ADDSET`/`DATAST`）并换算 168 MHz HCLK 下的访问周期（ns），提供严格 FSMC 门控模式（校验 `MBKEN`/`WREN`）、硬件写保护、内存 HEX 预览/改写、测试图样填充（全 `00`/全 `FF`/`AA55`/递增序列）与位宽读写统计；配套 `Modules/is62wv51216-sram.json`、`ExternalSRAMTests` 与 `stm32-lab-check --ext-sram`。
+
 ## v0.16.0 · 开发中 · [发布说明](docs/releases/v0.16.0.md)
 
 - **Build 79**　开启第四阶段「存储与文件系统」，新增 **W25Q128（16 MiB Flash、容量及型号选择）**：板载 SPI1 NOR Flash 扩展支持 `W25Q16`（2 MiB，JEDEC `EF 40 15` / Device ID `0x14`）、`W25Q32`（4 MiB，`EF 40 16` / `0x15`）、`W25Q64`（8 MiB 默认，`EF 40 17` / `0x16`）与 `W25Q128`（16 MiB，`EF 40 18` / `0x17`，256 块 / 4,096 扇区 / 65,536 页，`0x000000–0xFFFFFF`）四档型号切换；Renode 端 `XYDNor` 参数化容量、JEDEC/Device ID 应答（`0x9F`/`0xAB`/`0x90`）及 Winbond 全系列 BP2/BP1/BP0/TB/SEC 块保护范围计算，并提供 `ChipInfo()` 状态查询；镜像按型号自动隔离（默认 `w25q64` 保持 `nor.bin` 兼容，其余型号独立保存为 `nor-<model>.bin`），实验工程清单 `ProjectManifest.norModel` 持久化当前型号并向后兼容旧工程；存储检查器、NOR 独立窗口、跨页计划、擦除范围与离线镜像编辑全部按当前型号动态适配地址与块/扇区/页边界；配套 `NORFlashModelTests` 与 `stm32-lab-check --w25q128`。

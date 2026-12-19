@@ -2,7 +2,7 @@ import Foundation
 
 public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case flameSensor, infraredSensor, rotaryEncoder, ultrasonic, rgb, servo, photoresistor, mq2
-    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench
+    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench, externalSRAM
 
     public var id: Self { self }
     public var lesson: LessonKind? { LessonKind(rawValue: rawValue) }
@@ -43,6 +43,7 @@ public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .motorEncoder: return ("AB 相编码器 / 霍尔传感器", "waveform.path")
         case .dcPowerSupply: return ("可调直流电源", "bolt.square")
         case .motorBench: return ("电机综合实验台", "dial.high")
+        case .externalSRAM: return ("IS62WV51216 外部 SRAM", "memorychip.fill")
         }
     }
 }

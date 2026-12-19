@@ -168,3 +168,32 @@ func checkW25Q128(install: RenodeInstallation, firmware: Firmware) throws {
     let snap = try lab.storageSnapshot(.nor)
     try check(snap.bytes.count == 16 * 1024 * 1024, "W25Q128 存储快照完整返回 16 MiB 镜像")
 }
+
+func checkExternalSRAM(install: RenodeInstallation, firmware: Firmware) throws {
+    let sramId = UUID()
+    var options = BoardOptions()
+    options.externalSRAMs = [
+        ExternalSRAMAttachment(
+            id: sramId,
+            config: ExternalSRAMConfiguration(model: .is62wv51216, subbank: .ne3, strictFSMC: false, writeProtect: false, initPattern: .zero)
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.externalSRAMSnapshot(sramId)
+    try check(initSnap.bank == 3 && initSnap.sizeBytes == 1024 * 1024 && initSnap.nonZeroBytes == 0,
+              "IS62WV51216 默认挂载 FSMC NE3 (0x68000000)，1 MiB 清零就绪")
+    let payload = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x11, 0x22, 0x33, 0x44])
+    try lab.externalSRAMPoke(sramId, offset: 0x080000, data: payload)
+    let readBack = try lab.externalSRAMInspect(sramId, offset: 0x080000, count: 8)
+    try check(readBack == payload, "IS62WV51216 高位偏移 0x080000 读写一致")
+    try lab.externalSRAMFill(sramId, pattern: .aa55)
+    let patBytes = try lab.externalSRAMInspect(sramId, offset: 0x0FFFFC, count: 4)
+    try check(patBytes == Data([0x55, 0xAA, 0x55, 0xAA]), "IS62WV51216 0xAA55 填充覆盖至末地址 0x0FFFFF")
+    try lab.externalSRAMSetWriteProtect(sramId, enabled: true)
+    try lab.externalSRAMSetStrictFSMC(sramId, enabled: true)
+    let wpSnap = try lab.externalSRAMSnapshot(sramId)
+    try check(wpSnap.writeProtect && wpSnap.strictFSMC, "IS62WV51216 在线写保护与严格 BCR 门控开关生效")
+    try lab.externalSRAMReset(sramId)
+    let resetSnap = try lab.externalSRAMSnapshot(sramId)
+    try check(resetSnap.nonZeroBytes == 0 && !resetSnap.writeProtect, "IS62WV51216 复位恢复初始状态")
+}

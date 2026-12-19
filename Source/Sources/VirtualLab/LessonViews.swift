@@ -65,6 +65,7 @@ struct TemplateBrowser:View {
         case .motorEncoder:return "电机自动反馈 · AB 相 4 倍频测速、方向识别与单路霍尔脉冲"
         case .dcPowerSupply:return "0–30V 可调稳压 · CV/CC 限流降压、OCP 保护与功耗累计"
         case .motorBench:return "PID 闭环调速 · 过流/过温联锁保护 · 温升/电流/振动传感器联动"
+        case .externalSRAM:return "FSMC Bank1 外部 SRAM · 1 MiB (NE3 0x68000000) · 8/16/32 位读写与 BCR 时序监控"
         }
     }
     var body:some View{
