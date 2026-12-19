@@ -19,7 +19,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDW5500", "cs") != nil
               && Board.asset("XYDEthernet", "cs") != nil
               && Board.asset("XYDVirtualSwitch", "cs") != nil
-              && Board.asset("XYDNetDebug", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDNetDebug", "cs") != nil
+              && Board.asset("XYDMQTT", "cs") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -680,6 +681,48 @@ func checkCore(fixture: URL) throws {
               && (try? WiringValidator.validate([naMod1, naMod2])) == nil
               && naRT.networkAssistant == naMod1.networkAssistant,
               "网络调试助手单实例约束、与 W5500/PHY/交换机全套共存及 ModuleSpec JSON 往返持久化")
+
+    let mqttCfg = try MQTTConfiguration().checked()
+    var mqttBadIP = MQTTConfiguration(); mqttBadIP.brokerIP = "999.1.1.1"
+    var mqttBadLWT = MQTTConfiguration(); mqttBadLWT.lwtTopic = "stm32/+/status"
+    var mqttDupSub = MQTTConfiguration()
+    mqttDupSub.subscriptions.append(MQTTSubscriptionConfig(topicFilter: "stm32/cmd/#", qos: .qos0))
+    try check(mqttCfg.brokerName == "MQTT-Lab-0" && mqttCfg.brokerPort == 1883 && mqttCfg.subscriptions.count == 2
+              && (try? mqttBadIP.checked()) == nil
+              && (try? mqttBadLWT.checked()) == nil
+              && (try? mqttDupSub.checked()) == nil,
+              "MQTT 实验环境默认参数、Broker IPv4、遗嘱主题禁止通配符与重复订阅拦截")
+    let mqttRemEnc = MQTTTopicMatcher.encodeRemainingLength(321)
+    let mqttRemDec = mqttRemEnc.flatMap { MQTTTopicMatcher.decodeRemainingLength($0) }
+    let mqttConnPkt = MQTTTopicMatcher.buildConnectPacket(clientId: "stm32", cleanSession: true, keepAlive: 60)
+    let mqttPubPkt = MQTTTopicMatcher.buildPublishPacket(topic: "a/b", payload: Data("hi".utf8), qos: .qos1, retain: true, packetId: 7)
+    try check(MQTTTopicMatcher.matches(filter: "stm32/cmd/#", topic: "stm32/cmd/led/1")
+              && MQTTTopicMatcher.matches(filter: "stm32/telemetry/+", topic: "stm32/telemetry/temp")
+              && !MQTTTopicMatcher.matches(filter: "stm32/telemetry/+", topic: "stm32/telemetry/temp/1")
+              && !MQTTTopicMatcher.isValidFilter("stm32/#/led")
+              && mqttRemEnc == Data([0xC1, 0x02]) && mqttRemDec?.value == 321 && mqttRemDec?.consumed == 2
+              && mqttConnPkt.first == 0x10 && mqttPubPkt.first == 0x33,
+              "MQTT 3.1.1 通配符 (+/#) 匹配、变长剩余长度编解码与 CONNECT/PUBLISH 报文构造")
+    let mqttRaw = "MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,reconnecting,0,60,1,3000,2,1,1,3,2,1|stm32/cmd/#,1,2;stm32/telemetry/+,0,0|stm32/status,1,7,6F66666C696E65|1,CONN,stm32f407-node-01,0,0,0,CONNACK_OK;2,PUB_TX,stm32/cmd/led,1,1,2,4F4E;3,LWT,stm32/status,1,1,7,6F66666C696E65"
+    let mqttSnap = try MQTTSnapshot.parse(mqttRaw)
+    try check(mqttSnap.brokerName == "MQTT-Lab-0" && mqttSnap.state == .reconnecting
+              && mqttSnap.subscriptions.count == 2 && mqttSnap.retainedMessages.count == 1
+              && mqttSnap.retainedMessages[0].displayPayload == "offline"
+              && mqttSnap.events.count == 3 && mqttSnap.events[1].displayPayload == "ON"
+              && (try? MQTTSnapshot.parse("BAD")) == nil,
+              "MQTT 15 字段头部、订阅表、Retained 保留消息与事件日志快照解析")
+    let mqttOnlyLwt = MQTTTopicMatcher.filterEvents(mqttSnap.events, eventType: .lwt)
+    let mqttQuery = MQTTTopicMatcher.filterEvents(mqttSnap.events, query: "led")
+    try check(mqttOnlyLwt.count == 1 && mqttOnlyLwt[0].topic == "stm32/status"
+              && mqttQuery.count == 1 && mqttQuery[0].eventType == .pubTx,
+              "MQTT 事件日志按事件类型与主题/载荷关键字过滤")
+    let mqttMod1 = ModuleSpec.template(.mqttLab)
+    var mqttMod2 = ModuleSpec.template(.mqttLab); mqttMod2.name = "MQTT 实验环境副本"
+    let mqttRT = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(mqttMod1))
+    try check((try? WiringValidator.validate([w5500Mod1, phyMod1, swMod1, naMod1, mqttMod1]))?.count == 5
+              && (try? WiringValidator.validate([mqttMod1, mqttMod2])) == nil
+              && mqttRT.mqttLab == mqttMod1.mqttLab,
+              "MQTT 实验环境单实例约束、与 W5500/PHY/交换机/网络调试助手共存及 JSON 往返持久化")
 
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")

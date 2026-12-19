@@ -192,3 +192,40 @@ func checkNetworkAssistant(install: RenodeInstallation, firmware: Firmware) thro
     try check(discSnap.sessions[0].state == .listen && discSnap.sessions[0].connectedPeerPort == 0,
               "TCP Server 断开对端连接后平滑回到 LISTEN 状态")
 }
+
+func checkMQTT(install: RenodeInstallation, firmware: Firmware) throws {
+    let mqttId = UUID()
+    var options = BoardOptions()
+    options.mqttLabs = [
+        MQTTAttachment(
+            id: mqttId,
+            name: "MQTT 3.1.1 实验环境",
+            config: MQTTConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    let initSnap = try lab.mqttSnapshot(mqttId)
+    try check(initSnap.brokerName == "MQTT-Lab-0" && initSnap.state == .connected && initSnap.subscriptions.count == 2,
+              "MQTT 实验环境挂载成功且自动连入 Broker 并加载 2 条默认通配符订阅")
+
+    // Publish matching wildcard topic + retain flag
+    try lab.mqttPublish(mqttId, topic: "stm32/cmd/led", payload: Data("LED1_ON".utf8), qos: .qos1, retain: true, fromBroker: false)
+    let pubSnap = try lab.mqttSnapshot(mqttId)
+    try check(pubSnap.pubTxCount == 1 && pubSnap.pubRxCount == 1 && pubSnap.retainedMessages.count == 1,
+              "MQTT 发布匹配 stm32/cmd/# 通配符并缓存 Retained 保留消息")
+
+    // Unexpected disconnect triggers LWT & enters reconnecting state
+    try lab.mqttDisconnect(mqttId, unexpected: true)
+    let dropSnap = try lab.mqttSnapshot(mqttId)
+    try check(dropSnap.state == .reconnecting && dropSnap.disconnectCount == 1
+              && dropSnap.events.contains(where: { $0.eventType == .lwt && $0.topic == "stm32/status" }),
+              "异常断线自动触发遗嘱消息 LWT (stm32/status) 并进入断线重连状态")
+
+    // Trigger reconnect restores persistent session subscriptions & delivers retained messages
+    try lab.mqttTriggerReconnect(mqttId)
+    try lab.mqttPing(mqttId)
+    let reconnSnap = try lab.mqttSnapshot(mqttId)
+    try check(reconnSnap.state == .connected && reconnSnap.reconnectAttempts == 1
+              && reconnSnap.subscriptions.count == 2 && reconnSnap.pingCount == 1,
+              "断线重连恢复持久会话订阅列表并完成 KeepAlive PINGRESP 心跳验证")
+}

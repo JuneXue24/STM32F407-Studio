@@ -170,6 +170,7 @@ private struct ModuleRow: View {
                 case .ethernetPHY: EthernetPHYCard(model: model, module: module)
                 case .virtualSwitch: VirtualSwitchCard(model: model, module: module)
                 case .networkAssistant: NetworkAssistantCard(model: model, module: module)
+                case .mqttLab: MQTTCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -263,6 +264,8 @@ private struct ModuleEditor:View {
                 VirtualSwitchFields(config: Binding(get: { draft.virtualSwitch ?? VirtualSwitchConfiguration() }, set: { draft.virtualSwitch = $0 }))
             }else if draft.kind == .networkAssistant{
                 NetworkAssistantFields(config: Binding(get: { draft.networkAssistant ?? NetworkAssistantConfiguration() }, set: { draft.networkAssistant = $0 }))
+            }else if draft.kind == .mqttLab{
+                MQTTFields(config: Binding(get: { draft.mqttLab ?? MQTTConfiguration() }, set: { draft.mqttLab = $0 }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 || draft.kind == .tmp102 || draft.kind == .ina180 || draft.kind == .adxl345 || draft.kind == .mpu6050 || draft.kind == .voltageDivider || draft.kind == .tb6612fng || draft.kind == .motorEncoder {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

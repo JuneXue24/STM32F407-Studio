@@ -45,6 +45,7 @@ public struct BoardOptions: Sendable {
     public var ethernetPHYs: [EthernetPHYAttachment] = []
     public var virtualSwitches: [VirtualSwitchAttachment] = []
     public var networkAssistants: [NetworkAssistantAttachment] = []
+    public var mqttLabs: [MQTTAttachment] = []
     public var spiModule = false
     public init() {}
     public static func makeCard(_ url: URL, capacity: MicroSDCapacity = .mb32) throws {
@@ -222,6 +223,7 @@ public extension LabSession {
         try mountEthernetPHYs()
         try mountVirtualSwitches()
         try mountNetworkAssistants()
+        try mountMQTTLabs()
         try Data().write(to:directory.appendingPathComponent("panel.rgb"))
         try command("sysbus.lcd SetFrameFile @panel.rgb")
         try command("sysbus.i2c1.eeprom UseFile @eeprom.bin")
@@ -1698,6 +1700,117 @@ public extension LabSession {
             throw LabFailure("未找到已接入的网络调试助手。")
         }
         try command("sysbus.\(na.device) Reset")
+    }
+    internal func mountMQTTLabs() throws {
+        guard !settings.mqttLabs.isEmpty else { return }
+        var definitions = [String]()
+        for lab in settings.mqttLabs {
+            _ = try lab.config.checked()
+            definitions.append("\(lab.device): Lab.XYDMQTTBroker @ sysbus")
+        }
+        try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("mqtt-lab.repl"), atomically: true, encoding: .utf8)
+        try command("machine LoadPlatformDescription @mqtt-lab.repl")
+        for lab in settings.mqttLabs {
+            let cfg = try lab.config.checked()
+            try command("sysbus.\(lab.device) ConfigureDefaults \"\(cfg.brokerName)\" \"\(cfg.brokerIP)\" \(cfg.brokerPort) \"\(cfg.clientId)\" \(cfg.cleanSession ? "true" : "false") \(cfg.keepAliveSeconds) \(cfg.autoReconnect ? "true" : "false") \(cfg.reconnectIntervalMS) \(cfg.autoConnect ? "true" : "false")")
+            let lwtHex = cfg.lwtPayload.isEmpty ? "-" : Data(cfg.lwtPayload.utf8).map { String(format: "%02X", $0) }.joined()
+            try command("sysbus.\(lab.device) ConfigureLWT \"\(cfg.lwtTopic)\" \"\(lwtHex)\" \(cfg.lwtQos.rawValue) \(cfg.lwtRetain ? "true" : "false")")
+            for sub in cfg.subscriptions {
+                try command("sysbus.\(lab.device) ConfigureSubscription \"\(sub.topicFilter)\" \(sub.qos.rawValue)")
+            }
+        }
+    }
+    func mqttSnapshot(_ id: UUID) throws -> MQTTSnapshot {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let raw = try tagged("sysbus.\(lab.device) Snapshot", "MQTT_")
+        return try MQTTSnapshot.parse(raw)
+    }
+    func mqttConnect(_ id: UUID) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let res = try tagged("sysbus.\(lab.device) Connect", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 连接失败（\(res)）。") }
+    }
+    func mqttDisconnect(_ id: UUID, unexpected: Bool = false) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let res = try tagged("sysbus.\(lab.device) Disconnect \(unexpected ? "true" : "false")", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 断开失败（\(res)）。") }
+    }
+    func mqttTriggerReconnect(_ id: UUID) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let res = try tagged("sysbus.\(lab.device) TriggerReconnect", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 断线重连失败（\(res)）。") }
+    }
+    func mqttPublish(_ id: UUID, topic: String, payload: Data, qos: MQTTQoS = .qos0, retain: Bool = false, fromBroker: Bool = false) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        guard MQTTTopicMatcher.isValidPublishTopic(topic) else {
+            throw LabFailure("MQTT 发布主题无效（不能包含通配符 + 或 #）。")
+        }
+        guard payload.count <= 1024 else {
+            throw LabFailure("MQTT 单条发布载荷最长 1024 字节。")
+        }
+        let hex = payload.isEmpty ? "-" : payload.map { String(format: "%02X", $0) }.joined()
+        let src = fromBroker ? "BROKER" : "CLIENT"
+        let res = try tagged("sysbus.\(lab.device) Publish \"\(topic)\" \"\(hex)\" \(qos.rawValue) \(retain ? "true" : "false") \"\(src)\"", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 发布失败（\(res)）。") }
+    }
+    func mqttSubscribe(_ id: UUID, topicFilter: String, qos: MQTTQoS = .qos1) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        guard MQTTTopicMatcher.isValidFilter(topicFilter) else {
+            throw LabFailure("MQTT 订阅主题过滤器无效。")
+        }
+        let res = try tagged("sysbus.\(lab.device) Subscribe \"\(topicFilter)\" \(qos.rawValue)", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 订阅失败（\(res)）。") }
+    }
+    func mqttUnsubscribe(_ id: UUID, topicFilter: String) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let res = try tagged("sysbus.\(lab.device) Unsubscribe \"\(topicFilter)\"", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 退订失败（\(res)）。") }
+    }
+    func mqttPing(_ id: UUID) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let res = try tagged("sysbus.\(lab.device) SendPing", "MQTTACT_")
+        guard res == "OK" else { throw LabFailure("MQTT 心跳 PING 失败（\(res)）。") }
+    }
+    func mqttSetAutoReconnect(_ id: UUID, enabled: Bool) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        try command("sysbus.\(lab.device) SetAutoReconnect \(enabled ? "true" : "false")")
+    }
+    func mqttClearRetained(_ id: UUID, topic: String = "") throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let arg = topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "-" : topic
+        try command("sysbus.\(lab.device) ClearRetained \"\(arg)\"")
+    }
+    func mqttClearLog(_ id: UUID) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        try command("sysbus.\(lab.device) ClearLog")
+    }
+    func mqttReset(_ id: UUID) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        try command("sysbus.\(lab.device) Reset")
     }
     func dcPowerSupplySnapshot(_ id: UUID) throws -> DCPowerSupplySnapshot {
         guard let psu = settings.dcPowerSupplies.first(where: { $0.id == id }) else {

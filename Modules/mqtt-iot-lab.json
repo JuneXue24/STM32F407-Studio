@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "W5500 以太网控制器",
+      "kind": "w5500",
+      "enabled": true,
+      "notes": "SPI2 (PB13/PC2/PC3) + SCSn=PB12，作为 STM32F407 物联网 MQTT 客户端底层网络接口。",
+      "w5500": {
+        "spiBus": 2,
+        "csPin": "PB12",
+        "intPin": "PD6",
+        "rstPin": "PD3",
+        "ipAddress": "192.168.1.100",
+        "subnetMask": "255.255.255.0",
+        "gateway": "192.168.1.1",
+        "macAddress": "00:08:DC:12:34:56",
+        "linkUp": true,
+        "loopbackEcho": false
+      }
+    },
+    {
+      "name": "MQTT 物联网实验环境",
+      "kind": "mqttLab",
+      "enabled": true,
+      "notes": "内置虚拟 MQTT 3.1.1 Broker (192.168.1.50:1883)，支持发布、+/ # 通配符订阅、保留消息、遗嘱消息 (LWT) 与断线自动重连。",
+      "mqtt": {
+        "brokerName": "MQTT-Lab-0",
+        "brokerIP": "192.168.1.50",
+        "brokerPort": 1883,
+        "clientId": "stm32f407-node-01",
+        "cleanSession": false,
+        "keepAliveSeconds": 60,
+        "autoReconnect": true,
+        "reconnectIntervalMS": 3000,
+        "autoConnect": true,
+        "lwtTopic": "stm32/status",
+        "lwtPayload": "offline",
+        "lwtQos": 1,
+        "lwtRetain": true,
+        "subscriptions": [
+          {
+            "topicFilter": "stm32/cmd/#",
+            "qos": 1
+          },
+          {
+            "topicFilter": "stm32/telemetry/+",
+            "qos": 0
+          }
+        ]
+      }
+    }
+  ]
+}

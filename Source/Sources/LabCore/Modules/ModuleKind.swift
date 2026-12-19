@@ -2,7 +2,7 @@ import Foundation
 
 public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case flameSensor, infraredSensor, rotaryEncoder, ultrasonic, rgb, servo, photoresistor, mq2
-    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench, externalSRAM, usbFlashDrive, powerCutController, w5500, ethernetPHY, virtualSwitch, networkAssistant
+    case digitalInput, digitalOutput, i2c, spi, uart, rs485, modbusTempHumidity, usbRS485, canTransceiver, usbCAN, virtualCANNode, tmp102, ina180, ina219, adxl345, mpu6050, voltageDivider, tb6612fng, dcGearedMotor, motorEncoder, dcPowerSupply, motorBench, externalSRAM, usbFlashDrive, powerCutController, w5500, ethernetPHY, virtualSwitch, networkAssistant, mqttLab
 
     public var id: Self { self }
     public var lesson: LessonKind? { LessonKind(rawValue: rawValue) }
@@ -50,6 +50,7 @@ public enum ModuleKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .ethernetPHY: return ("LAN8720 以太网 PHY", "cable.connector.horizontal")
         case .virtualSwitch: return ("虚拟以太网交换机", "point.3.connected.trianglepath.dotted")
         case .networkAssistant: return ("网络调试助手", "arrow.up.arrow.down.circle")
+        case .mqttLab: return ("MQTT 实验环境", "antenna.radiowaves.left.and.right")
         }
     }
 }
