@@ -150,6 +150,7 @@ private struct ModuleRow: View {
                 case .modbusTempHumidity: ModbusSlaveCard(model: model, module: module)
                 case .usbRS485: USBRS485Card(model: model, module: module)
                 case .canTransceiver: CANCard(model: model, module: module)
+                case .usbCAN: USBCANCard(model: model, module: module)
                 }
             }
         }.panelCard()
@@ -203,6 +204,8 @@ private struct ModuleEditor:View {
                 USBRS485Fields(config: Binding(get: { draft.usbRS485 ?? USBRS485Configuration() }, set: { draft.usbRS485 = $0; draft.uart = $0.uart }))
             }else if draft.kind == .canTransceiver{
                 CANFields(config: Binding(get: { draft.can ?? CANConfiguration() }, set: { draft.can = $0 }))
+            }else if draft.kind == .usbCAN{
+                USBCANFields(config: Binding(get: { draft.usbCAN ?? USBCANConfiguration() }, set: { draft.usbCAN = $0 }))
             }else{Text("J12   PB12 / CS   PB13 / CLK   PC2 / MISO   PC3 / MOSI").font(.caption.monospaced())}
             if draft.kind.isGPIO || draft.kind == .rotaryEncoder || draft.kind == .rs485 {
                 let registry = PinRegistry(model.modules.filter { $0.id != draft.id })

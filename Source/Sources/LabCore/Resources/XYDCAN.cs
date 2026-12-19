@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.CPU;
@@ -18,7 +19,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public long TimeNS;
     }
 
-    // Virtual CAN differential bus (CAN_H / CAN_L) connecting CAN1, CAN2, and future USB-CAN / virtual nodes.
+    // Virtual CAN differential bus (CAN_H / CAN_L) connecting CAN1, CAN2, USB-CAN adapters, and future virtual nodes.
     public sealed class XYDCANBus : IPeripheral
     {
         public XYDCANBus(IMachine machine, string busName)
@@ -31,8 +32,14 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly string busName;
         private readonly object gate = new object();
         private readonly List<XYDBxCAN> controllers = new List<XYDBxCAN>();
+        private readonly List<XYDUSBCAN> hostAdapters = new List<XYDUSBCAN>();
         private readonly Queue<string> frameLog = new Queue<string>();
         private long totalFrames, sequence;
+
+        internal long TotalFrames
+        {
+            get { lock(gate) { return totalFrames; } }
+        }
 
         internal long NowNS()
         {
@@ -48,20 +55,35 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        internal void Broadcast(XYDCANFrame frame, XYDBxCAN sender)
+        internal void RegisterHost(XYDUSBCAN host)
         {
-            XYDBxCAN[] targets;
+            lock(gate)
+            {
+                if(!hostAdapters.Contains(host)) hostAdapters.Add(host);
+            }
+        }
+
+        internal void Broadcast(XYDCANFrame frame, XYDBxCAN sender, XYDUSBCAN hostSender = null)
+        {
+            XYDBxCAN[] ctrlTargets;
+            XYDUSBCAN[] hostTargets;
             lock(gate)
             {
                 frame.TimeNS = NowNS();
                 totalFrames++;
                 RecordLocked(frame);
-                targets = controllers.ToArray();
+                ctrlTargets = controllers.ToArray();
+                hostTargets = hostAdapters.ToArray();
             }
-            foreach(var ctrl in targets)
+            foreach(var ctrl in ctrlTargets)
             {
                 if(ReferenceEquals(ctrl, sender)) continue;
                 ctrl.ReceiveFromBus(frame);
+            }
+            foreach(var host in hostTargets)
+            {
+                if(ReferenceEquals(host, hostSender)) continue;
+                host.ReceiveFromBus(frame);
             }
         }
 
@@ -90,7 +112,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 Data = trimmed,
                 Source = "BUS"
             };
-            Broadcast(frame, null);
+            Broadcast(frame, null, null);
         }
 
         public string Snapshot()
@@ -109,6 +131,227 @@ namespace Antmicro.Renode.Peripherals.Lab
                 totalFrames = 0;
                 sequence = 0;
                 frameLog.Clear();
+            }
+        }
+    }
+
+    // Virtual USB-CAN host adapter: bidirectional frame transmit/receive, 8-bank ID/mask acceptance filter,
+    // listen-only mode, bus load estimation, ID histogram, and 64-frame bus monitor ring buffer.
+    public sealed class XYDUSBCAN : IPeripheral
+    {
+        private struct FilterRule
+        {
+            public bool Enabled;
+            public uint Id;
+            public uint Mask;
+            public int IdType; // 0 = Any, 1 = Standard Only, 2 = Extended Only
+        }
+
+        public XYDUSBCAN(IMachine machine, XYDCANBus bus, int bitrateKbps = 500, bool listenOnly = false)
+        {
+            this.machine = machine;
+            this.bus = bus;
+            this.bitrateKbps = Math.Max(50, Math.Min(1000, bitrateKbps));
+            this.listenOnly = listenOnly;
+            this.bus.RegisterHost(this);
+        }
+
+        private readonly IMachine machine;
+        private readonly XYDCANBus bus;
+        private readonly int bitrateKbps;
+        private readonly object gate = new object();
+        private readonly FilterRule[] filters = new FilterRule[8];
+        private readonly Queue<string> monitorLog = new Queue<string>();
+        private readonly Dictionary<uint, int> idCounts = new Dictionary<uint, int>();
+
+        private bool listenOnly;
+        private bool filterEnabled;
+        private long txCount, rxCount, filteredOut, blockedTx, sequence;
+        private long totalBitsObserved, firstFrameNS = -1, lastFrameNS = -1;
+
+        public void SetListenOnly(bool enabled)
+        {
+            lock(gate)
+            {
+                listenOnly = enabled;
+            }
+        }
+
+        public void SetFilterEnabled(bool enabled)
+        {
+            lock(gate)
+            {
+                filterEnabled = enabled;
+            }
+        }
+
+        public void SetFilterRule(int index, bool enabled, uint id, uint mask, int idType)
+        {
+            if(index < 0 || index >= filters.Length) return;
+            lock(gate)
+            {
+                int clampedType = (idType == 1 || idType == 2) ? idType : 0;
+                uint limit = clampedType == 1 ? 0x7FFu : 0x1FFFFFFFu;
+                filters[index] = new FilterRule
+                {
+                    Enabled = enabled,
+                    Id = id & limit,
+                    Mask = mask & limit,
+                    IdType = clampedType
+                };
+            }
+        }
+
+        public void ClearFilters()
+        {
+            lock(gate)
+            {
+                Array.Clear(filters, 0, filters.Length);
+                filterEnabled = false;
+            }
+        }
+
+        public void SendFrame(uint id, bool extended, bool remote, string hex)
+        {
+            SendBurst(id, extended, remote, hex, 1, 0);
+        }
+
+        public void SendBurst(uint id, bool extended, bool remote, string hex, int count, uint idStep)
+        {
+            byte[] payload = string.IsNullOrWhiteSpace(hex) || hex == "-"
+                ? Array.Empty<byte>()
+                : Convert.FromHexString(hex);
+            int dlc = Math.Min(8, payload.Length);
+            var trimmed = new byte[dlc];
+            if(dlc > 0) Buffer.BlockCopy(payload, 0, trimmed, 0, dlc);
+
+            int clampedCount = Math.Max(1, Math.Min(16, count));
+            uint maskLimit = extended ? 0x1FFFFFFFu : 0x7FFu;
+
+            for(int i = 0; i < clampedCount; i++)
+            {
+                uint frameId = (id + (uint)i * idStep) & maskLimit;
+                var frame = new XYDCANFrame
+                {
+                    Id = frameId,
+                    Extended = extended,
+                    Remote = remote,
+                    Dlc = dlc,
+                    Data = trimmed,
+                    Source = "USBCAN",
+                    TimeNS = bus.NowNS()
+                };
+
+                bool shouldBroadcast;
+                lock(gate)
+                {
+                    if(listenOnly)
+                    {
+                        blockedTx++;
+                        RecordMonitorLocked("TX_BLK", frame);
+                        shouldBroadcast = false;
+                    }
+                    else
+                    {
+                        txCount++;
+                        ObserveTrafficLocked(frame);
+                        RecordMonitorLocked("TX", frame);
+                        shouldBroadcast = true;
+                    }
+                }
+                if(shouldBroadcast)
+                {
+                    bus.Broadcast(frame, null, this);
+                }
+            }
+        }
+
+        internal void ReceiveFromBus(XYDCANFrame frame)
+        {
+            lock(gate)
+            {
+                ObserveTrafficLocked(frame);
+                if(!MatchesFiltersLocked(frame))
+                {
+                    filteredOut++;
+                    return;
+                }
+                rxCount++;
+                RecordMonitorLocked("RX", frame);
+            }
+        }
+
+        private bool MatchesFiltersLocked(XYDCANFrame frame)
+        {
+            if(!filterEnabled) return true;
+            for(int i = 0; i < filters.Length; i++)
+            {
+                var r = filters[i];
+                if(!r.Enabled) continue;
+                if(r.IdType == 1 && frame.Extended) continue;
+                if(r.IdType == 2 && !frame.Extended) continue;
+                if((frame.Id & r.Mask) == (r.Id & r.Mask)) return true;
+            }
+            return false;
+        }
+
+        private void ObserveTrafficLocked(XYDCANFrame frame)
+        {
+            long bits = (frame.Extended ? 67L : 47L) + (frame.Remote ? 0L : (long)frame.Dlc * 8L);
+            totalBitsObserved += bits;
+            if(firstFrameNS < 0) firstFrameNS = frame.TimeNS;
+            lastFrameNS = frame.TimeNS;
+            idCounts[frame.Id] = idCounts.TryGetValue(frame.Id, out int current) ? current + 1 : 1;
+        }
+
+        private void RecordMonitorLocked(string dir, XYDCANFrame frame)
+        {
+            if(monitorLog.Count == 64) monitorLog.Dequeue();
+            string dataHex = frame.Data.Length == 0 ? "-" : Convert.ToHexString(frame.Data);
+            monitorLog.Enqueue(FormattableString.Invariant(
+                $"{++sequence} {frame.TimeNS} {dir} {frame.Source} {frame.Id:X} {(frame.Extended ? 1 : 0)} {(frame.Remote ? 1 : 0)} {frame.Dlc} {dataHex}"));
+        }
+
+        private int ComputeBusLoadDeciPercentLocked()
+        {
+            if(totalBitsObserved <= 0) return 0;
+            long spanNS = Math.Max(100_000_000L, lastFrameNS - firstFrameNS); // minimum 100ms window
+            double capacityBits = (double)bitrateKbps * 1000.0 * (spanNS / 1_000_000_000.0);
+            if(capacityBits <= 0) return 0;
+            int deciPct = (int)Math.Round((totalBitsObserved / capacityBits) * 1000.0);
+            return Math.Max(1, Math.Min(1000, deciPct));
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                int activeRules = 0;
+                for(int i = 0; i < filters.Length; i++) if(filters[i].Enabled) activeRules++;
+                int loadDeciPct = ComputeBusLoadDeciPercentLocked();
+                string idSummary = idCounts.Count == 0
+                    ? "-"
+                    : string.Join(",", idCounts
+                        .OrderByDescending(kv => kv.Value)
+                        .ThenBy(kv => kv.Key)
+                        .Take(12)
+                        .Select(kv => FormattableString.Invariant($"{kv.Key:X}:{kv.Value}")));
+                string header = FormattableString.Invariant(
+                    $"USBCAN_{(listenOnly ? 1 : 0)} {bitrateKbps} {(filterEnabled ? 1 : 0)} {activeRules} {txCount} {rxCount} {filteredOut} {blockedTx} {bus.TotalFrames} {loadDeciPct} {idSummary}");
+                return monitorLog.Count == 0 ? header : header + "|" + string.Join("|", monitorLog);
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                txCount = rxCount = filteredOut = blockedTx = sequence = 0;
+                totalBitsObserved = 0;
+                firstFrameNS = -1;
+                lastFrameNS = -1;
+                idCounts.Clear();
+                monitorLog.Clear();
             }
         }
     }
@@ -374,7 +617,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
             if(broadcastFrame != null)
             {
-                bus.Broadcast(broadcastFrame, this);
+                bus.Broadcast(broadcastFrame, this, null);
             }
         }
 

@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## v0.13.1 · 开发中 · [发布说明](docs/releases/v0.13.1.md)
+
+- **Build 66**　新增 USB-CAN 总线分析仪（报文收发、验收过滤器、总线监控）：支持挂载至与 CAN1/CAN2 同名的虚拟 CAN 总线，在宿主机端构造并单发/批量发送标准（11 位）与扩展（29 位）数据帧或远程帧（RTR）；内置最多 8 条 ID/掩码验收过滤规则（全部帧 / 仅标准帧 / 仅扩展帧）与只听监控模式，实时统计总线负载率、各 ID 帧频次与带发送源标识的 64 帧总线监控日志；配套 `Modules/usb-can-monitor.json` 与 `stm32-lab-check --usb-can`。
+
 ## v0.13.0 · 开发中 · [发布说明](docs/releases/v0.13.0.md)
 
 - **Build 65**　新增 CAN 收发器（TJA1050 / SN65HVD230 / MCP2551）、STM32F407 bxCAN（CAN1 `0x40006400` / CAN2 `0x40006800`）与虚拟 CAN 总线：支持 3 发送邮箱、双 3 级接收 FIFO、28 组共享过滤器（32/16 位掩码与列表模式）、回环/静默模式、收发器正常/静默/待机模式切换、CAN1 ↔ CAN2 同总线互通及外部报文注入；配套 `Modules/can-tja1050.json`、`Modules/can-dual-bus.json`、`can-demo.S/.elf` 与 `stm32-lab-check --can`。

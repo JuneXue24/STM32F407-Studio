@@ -57,6 +57,24 @@ func checkCore(fixture: URL) throws {
     let canSnap = try CANControllerSnapshot.parse("1 TJA1050 normal NORMAL 0 0 500 2 1 0 0 0 0 1 0|1 250000 TX 123 0 0 4 DEADBEEF|2 400000 RX 18FF50E5 1 0 2 AABB")
     try check(canSnap.nominalKbps == 500 && canSnap.frames.count == 2 && canSnap.frames[1].isExtended, "CAN1/CAN2 控制器状态与标准/扩展帧快照解析")
 
+    let stdRule = try USBCANFilterRule(enabled: true, filterId: 0x120, mask: 0x7F0, idType: .standard).checked()
+    let extRule = try USBCANFilterRule(enabled: true, filterId: 0x18FF5000, mask: 0x1FFFFF00, idType: .extended).checked()
+    let usbCanCfg = try USBCANConfiguration(busName: "CAN-Bus-1", bitrateKbps: 500, listenOnly: false, filterEnabled: true, filters: [stdRule, extRule]).checked()
+    try check(usbCanCfg.accepts(identifier: 0x123, isExtended: false)
+              && !usbCanCfg.accepts(identifier: 0x321, isExtended: false)
+              && usbCanCfg.accepts(identifier: 0x18FF50E5, isExtended: true)
+              && !usbCanCfg.accepts(identifier: 0x123, isExtended: true), "USB-CAN 标准/扩展帧掩码验收过滤逻辑")
+    try check((try? USBCANFilterRule(enabled: true, filterId: 0x800, mask: 0x7FF, idType: .standard).checked()) == nil, "拒绝超出 11 位范围的标准帧过滤规则")
+    let usbCanMod = ModuleSpec.template(.usbCAN)
+    var usbCanDup = ModuleSpec.template(.usbCAN); usbCanDup.name = "USB-CAN 副本"
+    try check((try? WiringValidator.validate([usbCanMod])) == nil, "拒绝未接入 CAN 收发器时挂载 USB-CAN 分析仪")
+    try check((try? WiringValidator.validate([can1Mod, usbCanMod, usbCanDup])) == nil, "拒绝同虚拟 CAN 总线重复挂载多个 USB-CAN 分析仪")
+    try check((try? WiringValidator.validate([can1Mod, can2Mod, usbCanMod]))?.count == 3, "允许同虚拟 CAN 总线挂载 CAN1 + CAN2 + USB-CAN 监控组网")
+    let usbCanSnap = try USBCANSnapshot.parse("0 500 1 1 3 5 2 0 8 125 123:4,18FF50E5:2|1 120000 RX CAN1 123 0 0 4 DEADBEEF|2 240000 TX USBCAN 201 0 0 2 AABB")
+    try check(!usbCanSnap.listenOnly && usbCanSnap.filterEnabled && usbCanSnap.busLoadText == "12.5%"
+              && usbCanSnap.idStats.count == 2 && usbCanSnap.frames.count == 2 && usbCanSnap.frames[0].source == "CAN1",
+              "USB-CAN 总线负载、ID 统计与监控报文快照解析")
+
     try check(try LineEnding.none.encode("LED1 ON", hexMode: false) == Data("LED1 ON".utf8), "串口默认无换行")
     try check(try LineEnding.crlf.encode("00 7f FF", hexMode: true) == Data([0, 127, 255, 13, 10]), "串口 HEX 与 CRLF")
     try check((try? LineEnding.none.encode("ABC", hexMode: true)) == nil

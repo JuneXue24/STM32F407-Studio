@@ -36,3 +36,46 @@ func checkCAN(install: RenodeInstallation, firmware: Firmware) throws {
     let standbySnap = try session.canSnapshot(can2ID)
     try check(standbySnap.transceiverMode == .standby && standbySnap.droppedRx >= 1, "CAN2 收发器待机模式屏蔽总线接收")
 }
+
+func checkUSBCAN(install: RenodeInstallation, firmware: Firmware) throws {
+    let can1ID = UUID(), can2ID = UUID(), usbID = UUID()
+    var options = BoardOptions()
+    options.canTransceivers = [
+        CANAttachment(id: can1ID, config: CANConfiguration(controller: 1, chip: .tja1050, busName: "CAN-Bus-1", txPin: "PA12", rxPin: "PA11", bitrateKbps: 500)),
+        CANAttachment(id: can2ID, config: CANConfiguration(controller: 2, chip: .sn65hvd230, busName: "CAN-Bus-1", txPin: "PB13", rxPin: "PB12", bitrateKbps: 500))
+    ]
+    options.usbCANAdapters = [
+        USBCANAttachment(id: usbID, config: USBCANConfiguration(busName: "CAN-Bus-1", bitrateKbps: 500, listenOnly: false, filterEnabled: false, filters: []))
+    ]
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.advance(milliseconds: 20)
+
+    let monitorSnap = try session.usbCANSnapshot(usbID)
+    try check(monitorSnap.rxCount == 1 && monitorSnap.busTotalFrames == 1
+              && monitorSnap.idStats.first == USBCANIdStat(id: 0x123, count: 1),
+              "USB-CAN 全通监控捕获 CAN1 发往 CAN2 的标准帧 0x123 并统计 ID")
+
+    // 上位机通过 USB-CAN 发送标准帧到总线，验证 CAN1 接收
+    try session.usbCANSend(usbID, identifier: 0x201, extended: false, data: Data([0xCA, 0xFE, 0x01, 0x02]))
+    try session.advance(milliseconds: 5)
+    let can1AfterTx = try session.canSnapshot(can1ID)
+    try check(can1AfterTx.rxCount == 1 && can1AfterTx.fifo0Count == 1, "USB-CAN 上位机发送标准帧 0x201 并进入 CAN1 FIFO0")
+
+    // 启用验收过滤器：仅接收 0x120..0x12F 标准帧
+    let rule = USBCANFilterRule(enabled: true, filterId: 0x120, mask: 0x7F0, idType: .standard)
+    try session.usbCANApplyFilters(usbID, enabled: true, rules: [rule])
+    try session.canInjectFrame(can1ID, identifier: 0x125, extended: false, data: Data([0x55]))
+    try session.canInjectFrame(can1ID, identifier: 0x355, extended: false, data: Data([0x66]))
+    try session.advance(milliseconds: 5)
+    let filteredSnap = try session.usbCANSnapshot(usbID)
+    try check(filteredSnap.filterEnabled && filteredSnap.activeRuleCount == 1
+              && filteredSnap.rxCount == 2 && filteredSnap.filteredOut == 1,
+              "USB-CAN 验收过滤器放行 0x125 并拦截不匹配的 0x355")
+
+    // 切换只听模式，禁止上位机发帧
+    try session.usbCANSetListenOnly(usbID, listenOnly: true)
+    try session.usbCANSend(usbID, identifier: 0x202, extended: false, data: Data([0x99]))
+    try session.advance(milliseconds: 5)
+    let listenSnap = try session.usbCANSnapshot(usbID)
+    try check(listenSnap.listenOnly && listenSnap.blockedTx == 1, "USB-CAN 只听模式屏蔽上位机发帧并记录统计")
+}

@@ -25,6 +25,7 @@ extension LabModel {
         v.modbusSlaves=modules.compactMap{m in guard m.enabled,m.kind == .modbusTempHumidity else{return nil};return ModbusSlaveAttachment(id:m.id,config:m.modbusSlave ?? ModbusSlaveConfiguration())}
         v.usbRS485Masters=modules.compactMap{m in guard m.enabled,m.kind == .usbRS485 else{return nil};return USBRS485Attachment(id:m.id,config:m.usbRS485 ?? USBRS485Configuration())}
         v.canTransceivers=modules.compactMap{m in guard m.enabled,m.kind == .canTransceiver else{return nil};return CANAttachment(id:m.id,config:m.can ?? CANConfiguration())}
+        v.usbCANAdapters=modules.compactMap{m in guard m.enabled,m.kind == .usbCAN else{return nil};return USBCANAttachment(id:m.id,config:m.usbCAN ?? USBCANConfiguration())}
         return v
     }
     @discardableResult func setModules(_ candidate:[ModuleSpec])->Bool {

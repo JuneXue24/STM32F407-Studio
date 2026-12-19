@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "name": "CAN1 收发器 (TJA1050)",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "STM32F407 CAN1 (PA12/PA11, AF9) 接入虚拟总线 CAN-Bus-1",
+      "can": {
+        "controller": 1,
+        "chip": "TJA1050",
+        "busName": "CAN-Bus-1",
+        "txPin": "PA12",
+        "rxPin": "PA11",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "CAN2 收发器 (SN65HVD230)",
+      "kind": "canTransceiver",
+      "enabled": true,
+      "notes": "STM32F407 CAN2 (PB13/PB12, AF9) 与 CAN1 接入同一虚拟总线",
+      "can": {
+        "controller": 2,
+        "chip": "SN65HVD230",
+        "busName": "CAN-Bus-1",
+        "txPin": "PB13",
+        "rxPin": "PB12",
+        "bitrateKbps": 500,
+        "terminationEnabled": true,
+        "mode": "normal"
+      }
+    },
+    {
+      "name": "USB-CAN 总线分析仪",
+      "kind": "usbCAN",
+      "enabled": true,
+      "notes": "挂载至 CAN-Bus-1，支持上位机报文收发、ID/掩码过滤与实时总线负载监控",
+      "usbCAN": {
+        "busName": "CAN-Bus-1",
+        "bitrateKbps": 500,
+        "listenOnly": false,
+        "filterEnabled": false,
+        "filters": [
+          {
+            "enabled": true,
+            "filterId": 288,
+            "mask": 2032,
+            "idType": "standard",
+            "note": "默认示例：放行 0x120–0x12F 标准帧"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -23,6 +23,7 @@ public struct BoardOptions: Sendable {
     public var modbusSlaves: [ModbusSlaveAttachment] = []
     public var usbRS485Masters: [USBRS485Attachment] = []
     public var canTransceivers: [CANAttachment] = []
+    public var usbCANAdapters: [USBCANAttachment] = []
     public var spiModule = false
     public init() {}
     static func makeCard(_ url: URL) throws {
@@ -307,7 +308,7 @@ public extension LabSession {
         try command("sysbus.\(mod.device) Reset")
     }
     internal func mountCAN() throws {
-        guard !settings.canTransceivers.isEmpty else { return }
+        guard !settings.canTransceivers.isEmpty || !settings.usbCANAdapters.isEmpty else { return }
         var definitions = [String]()
         var busDeclared = Set<String>()
         let sorted = settings.canTransceivers.sorted { $0.config.controller < $1.config.controller }
@@ -339,8 +340,70 @@ public extension LabSession {
                 "    SceIRQ -> nvic@\(irqs.3)"
             ]
         }
+        for adapter in settings.usbCANAdapters {
+            let cfg = try adapter.config.checked()
+            guard busDeclared.contains(adapter.busDevice) else {
+                throw LabFailure("虚拟 CAN 总线「\(cfg.busName)」未挂载 CAN 收发器，无法接入 USB-CAN 分析仪。")
+            }
+            definitions += [
+                "\(adapter.device): Lab.XYDUSBCAN @ sysbus",
+                "    bus: \(adapter.busDevice)",
+                "    bitrateKbps: \(cfg.bitrateKbps)",
+                "    listenOnly: \(cfg.listenOnly ? "true" : "false")"
+            ]
+        }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("can.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @can.repl")
+        for adapter in settings.usbCANAdapters {
+            let cfg = try adapter.config.checked()
+            if cfg.filterEnabled || !cfg.filters.isEmpty {
+                try usbCANApplyFilters(adapter.id, enabled: cfg.filterEnabled, rules: cfg.filters)
+            }
+        }
+    }
+    func usbCANSnapshot(_ id: UUID) throws -> USBCANSnapshot {
+        guard let adapter = settings.usbCANAdapters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
+        }
+        let raw = try tagged("sysbus.\(adapter.device) Snapshot", "USBCAN_")
+        return try USBCANSnapshot.parse(raw)
+    }
+    func usbCANSend(_ id: UUID, identifier: UInt32, extended: Bool, remote: Bool = false, data: Data) throws {
+        try usbCANSendBurst(id, identifier: identifier, extended: extended, remote: remote, data: data, count: 1, idStep: 0)
+    }
+    func usbCANSendBurst(_ id: UUID, identifier: UInt32, extended: Bool, remote: Bool = false, data: Data, count: Int, idStep: UInt32 = 0) throws {
+        guard let adapter = settings.usbCANAdapters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
+        }
+        guard data.count <= 8 else { throw LabFailure("经典 CAN 2.0 报文数据长度最多 8 字节。") }
+        guard (1...16).contains(count) else { throw LabFailure("单次批量发送帧数须在 1–16 之间。") }
+        let maskedId = extended ? (identifier & 0x1FFFFFFF) : (identifier & 0x7FF)
+        let hexText = data.isEmpty ? "-" : data.map { String(format: "%02X", $0) }.joined()
+        try command("sysbus.\(adapter.device) SendBurst \(maskedId) \(extended ? "true" : "false") \(remote ? "true" : "false") \"\(hexText)\" \(count) \(idStep)")
+    }
+    func usbCANSetListenOnly(_ id: UUID, listenOnly: Bool) throws {
+        guard let adapter = settings.usbCANAdapters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
+        }
+        try command("sysbus.\(adapter.device) SetListenOnly \(listenOnly ? "true" : "false")")
+    }
+    func usbCANApplyFilters(_ id: UUID, enabled: Bool, rules: [USBCANFilterRule]) throws {
+        guard let adapter = settings.usbCANAdapters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
+        }
+        guard rules.count <= 8 else { throw LabFailure("USB-CAN 最多支持配置 8 条验收过滤规则。") }
+        let checked = try rules.map { try $0.checked() }
+        try command("sysbus.\(adapter.device) ClearFilters")
+        for (idx, rule) in checked.enumerated() {
+            try command("sysbus.\(adapter.device) SetFilterRule \(idx) \(rule.enabled ? "true" : "false") \(rule.filterId) \(rule.mask) \(rule.idType.rawInt)")
+        }
+        try command("sysbus.\(adapter.device) SetFilterEnabled \(enabled ? "true" : "false")")
+    }
+    func usbCANReset(_ id: UUID) throws {
+        guard let adapter = settings.usbCANAdapters.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 USB-CAN 分析仪。")
+        }
+        try command("sysbus.\(adapter.device) Reset")
     }
     func canSnapshot(_ id: UUID) throws -> CANControllerSnapshot {
         guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {

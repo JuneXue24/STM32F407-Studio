@@ -334,4 +334,13 @@ IRQEvent 中仅返回记录带持续时间，time 为返回时刻。验收范围
 - **界面、模板与固件**：新增 `CANCard.swift`、`Modules/can-tja1050.json`、`Modules/can-dual-bus.json`、可复现 Cortex-M4 固件 `Source/Firmware/can-demo.S/.elf`、`CANTests.swift` 与 `stm32-lab-check --can`（`CANChecks.swift`）。
 - **本地验证**：完成 `can-demo.elf` 编译、`LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 31 项通过（含 5 项 CAN 配置、非法引脚拦截、CAN1/CAN2 共总线及标准/扩展帧快照解析）与 JSON 模板校验；完整 `VirtualLab`/`XCTest`/`--can` 待 Xcode 27 + Renode 环境或 CI 节点回归。
 
+## v0.13.1 Build 66 · USB-CAN（报文收发、过滤器、总线监控）
+
+承接 `feature/v0.12.2-usb-rs485`，在虚拟 CAN 总线上实现 USB-CAN 上位机分析仪：
+
+- **Renode 外设模型**：在 `XYDCAN.cs` 中扩展 `XYDCANBus` 支持注册 `XYDUSBCAN` 并与 `XYDBxCAN` 双向广播；新增 `XYDUSBCAN` 实现单帧/批量发帧（`SendFrame`/`SendBurst`）、只听模式屏蔽发送、8 槽位 ID/掩码与标准/扩展帧验收过滤器、按 CAN 2.0 位长估算的总线负载率、Top-12 ID 频次统计与 64 帧带来源标识的监控日志。
+- **核心模型与接线校验**：新增 `USBCANConfiguration.swift`（`USBCANFilterIdType`、`USBCANFilterRule`、`USBCANConfiguration`、`USBCANAttachment`、`USBCANMonitorFrame`、`USBCANIdStat`、`USBCANSnapshot`）、`ModuleKind.usbCAN` 与 `ModuleSpec.usbCAN`（保持 `ModuleFile.version = 1` 兼容）。`WiringValidator` 要求启用的 USB-CAN 挂载至已有启用 CAN 收发器的虚拟总线，且同总线最多接入 1 台 USB-CAN 分析仪。
+- **界面、模板与回归**：新增 `USBCANCard.swift`（报文单发/批量发送、实时过滤规则编辑、只听模式切换、总线负载与 ID 统计及按关键字过滤的报文监控表）、`Modules/usb-can-monitor.json`、`USBCANTests.swift` 与 `stm32-lab-check --usb-can`（`CANChecks.swift`）。
+- **本地验证**：在 CommandLineTools（`MacOSX27.3.sdk`）环境完成 `LabCore` 与 `stm32-lab-check` 构建、`--self-test` 全部 37 项通过（含 6 项新增 USB-CAN 过滤匹配、边界校验、总线依赖与重复拦截及快照解析）与 `Modules/usb-can-monitor.json` 校验；完整 `VirtualLab`（`SwiftUIMacros`）、`XCTest` 与真实 Renode `--usb-can` 回归待 Xcode 27 + Renode 环境或 CI 节点验证。
+
 

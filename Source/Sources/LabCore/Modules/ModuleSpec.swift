@@ -17,12 +17,13 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
     public var modbusSlave: ModbusSlaveConfiguration?
     public var usbRS485: USBRS485Configuration?
     public var can: CANConfiguration?
-    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can }
+    public var usbCAN: USBCANConfiguration?
+    enum CodingKeys: String, CodingKey { case name,kind,pin,activeHigh,address,uart,enabled,id,notes,lesson,initialActive,encoder,rs485,modbusSlave,usbRS485,can,usbCAN }
     public static func template(_ kind: ModuleKind) -> Self {
         let names: [ModuleKind: String] = [.servo: "SG90 舵机", .digitalInput: "门磁开关",
             .digitalOutput: "外接指示灯", .i2c: "I²C 传感器", .spi: "SPI 从机", .uart: "Wi-Fi 串口终端",
             .rs485: "MAX3485 收发器", .modbusTempHumidity: "RS485 温湿度变送器", .usbRS485: "USB-RS485 虚拟主站",
-            .canTransceiver: "TJA1050 CAN 收发器"]
+            .canTransceiver: "TJA1050 CAN 收发器", .usbCAN: "USB-CAN 总线分析仪"]
         let pins: [ModuleKind: String] = [.flameSensor: "PD4", .infraredSensor: "PD2", .digitalOutput: "PC4"]
         return Self(name: names[kind] ?? kind.title, kind: kind, pin: pins[kind] ?? "PA4",
                     activeHigh: kind != .flameSensor && kind != .infraredSensor,
@@ -31,7 +32,8 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
                     rs485: kind == .rs485 ? RS485Configuration() : nil,
                     modbusSlave: kind == .modbusTempHumidity ? ModbusSlaveConfiguration() : nil,
                     usbRS485: kind == .usbRS485 ? USBRS485Configuration() : nil,
-                    can: kind == .canTransceiver ? CANConfiguration() : nil)
+                    can: kind == .canTransceiver ? CANConfiguration() : nil,
+                    usbCAN: kind == .usbCAN ? USBCANConfiguration() : nil)
     }
     public var wiring: String {
         switch kind {
@@ -65,6 +67,11 @@ public struct ModuleSpec: Codable, Identifiable, Sendable {
         case .canTransceiver:
             let c = can ?? CANConfiguration()
             return "\(c.chip.rawValue) · CAN\(c.controller) (\(c.txPin)/\(c.rxPin)) · \(c.busName) · \(c.bitrateKbps) kbps" + (c.terminationEnabled ? " · 120 Ω" : "")
+        case .usbCAN:
+            let u = usbCAN ?? USBCANConfiguration()
+            let modeText = u.listenOnly ? "只听监控" : "正常收发"
+            let filterText = u.filterEnabled ? "过滤(\(u.filters.filter(\.enabled).count))" : "全通监控"
+            return "USB-CAN · \(u.busName) · \(u.bitrateKbps) kbps · \(modeText) · \(filterText)"
         }
     }
 }
@@ -78,6 +85,7 @@ extension ModuleSpec {
         if kind == .modbusTempHumidity { modbusSlave = try c.decodeIfPresent(ModbusSlaveConfiguration.self, forKey: .modbusSlave) ?? ModbusSlaveConfiguration() }
         if kind == .usbRS485 { usbRS485 = try c.decodeIfPresent(USBRS485Configuration.self, forKey: .usbRS485) ?? USBRS485Configuration() }
         if kind == .canTransceiver { can = try c.decodeIfPresent(CANConfiguration.self, forKey: .can) ?? CANConfiguration() }
+        if kind == .usbCAN { usbCAN = try c.decodeIfPresent(USBCANConfiguration.self, forKey: .usbCAN) ?? USBCANConfiguration() }
         initialActive = try c.decodeIfPresent(Bool.self, forKey: .initialActive) ?? false
         notes=try c.decodeIfPresent(String.self,forKey:.notes) ?? ""
         if let lessonKind = kind.lesson, c.contains(.lesson), try !c.decodeNil(forKey: .lesson) {
