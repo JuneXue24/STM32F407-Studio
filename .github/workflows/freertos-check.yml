@@ -32,7 +32,7 @@ jobs:
           name: task-events
           path: Source/Firmware/freertos-demo.elf
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
   lab:
     needs: instrumented
     runs-on: macos-26
@@ -92,21 +92,25 @@ jobs:
             if (( result != 0 )); then return "$result"; fi
             return "$detach_status"
           }
+          # 复制到临时目录后先卸载，避免测试结束时 Renode 后台进程占用挂载卷。
           trap cleanup EXIT
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos
+          ditto "$mount/Renode.app" "$RUNNER_TEMP/Renode.app"
+          trap - EXIT
+          cleanup
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos
           STUDIO_DIAG_EXPORT="$RUNNER_TEMP/FreeRTOS-Diagnosis.json" \
-            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis
+            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis
           test -s "$RUNNER_TEMP/FreeRTOS-Diagnosis.json"
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/tx-gate-demo.elf" --tx-gate
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/tx-gate-demo.elf" --tx-gate
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/ram-write-demo.elf" Source/Firmware/ram-write-demo.S
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/ram-write-demo.elf" --ram-writes
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/ram-write-demo.elf" --ram-writes
       - name: Compile the workspace target with SwiftPM package visibility
         run: |
           set -euo pipefail

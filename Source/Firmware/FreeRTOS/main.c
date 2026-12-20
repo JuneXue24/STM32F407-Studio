@@ -29,9 +29,20 @@ static volatile uint32_t studioLoggerWork = 4;
  * VAL gives the fraction. Avoid CTRL reads (they would consume COUNTFLAG). */
 #define PERIOD (configCPU_CLOCK_HZ / configTICK_RATE_HZ)
 static volatile uint64_t tickCycles;
+/* 单独加载的教学固件通过 K3+K4 启动一次，原有单键实验保持不变。 */
+volatile uint32_t studioQueueDemo;
+static QueueHandle_t mailbox;
 void vApplicationTickHook(void)
 {
     tickCycles += PERIOD;
+    if (studioQueueDemo == 1) {
+        uint32_t value = 0;
+        if (xQueuePeekFromISR(mailbox, &value) == pdPASS && value == 2 &&
+            xQueueReceiveFromISR(mailbox, &value, NULL) == pdPASS) {
+            value = 3;
+            studioQueueDemo = xQueueSendFromISR(mailbox, &value, NULL) == pdPASS ? 2 : 3;
+        } else studioQueueDemo = 3;
+    }
 }
 
 uint64_t studioDemoClock(void)
@@ -102,6 +113,46 @@ static void queueWorker(void *arg)
     }
 }
 
+static void queueExamples(void)
+{
+    static StaticQueue_t charsTCB, ptrTCB, boxTCB;
+    static uint8_t charData[2];
+    static const char *ptrData[2];
+    static uint32_t boxData;
+    if (studioQueueDemo) return;
+    QueueHandle_t chars = xQueueCreateStatic(2, 1, charData, &charsTCB);
+    QueueHandle_t pointers = xQueueCreateStatic(2, sizeof(char *), (uint8_t *)ptrData, &ptrTCB);
+    mailbox = xQueueCreateStatic(1, 4, (uint8_t *)&boxData, &boxTCB);
+    if (!chars || !pointers || !mailbox) { studioQueueDemo = 3; return; }
+    studioQueueName(chars, "Chars");
+    studioQueueName(pointers, "Pointers");
+    studioQueueName(mailbox, "Mailbox");
+    studioQueueKind(chars, studioByte);
+    studioQueueKind(pointers, studioPointer);
+    uint8_t value = 'B', peek = 0;
+    xQueueSend(chars, &value, 0);
+    value = 'A';
+    xQueueSendToFront(chars, &value, 0);
+    xQueuePeek(chars, &peek, 0);
+    value = 'C';
+    if (peek != 'A' || xQueueSend(chars, &value, 0) != errQUEUE_FULL) { studioQueueDemo = 3; return; }
+    xQueueReceive(chars, &peek, 0);
+    xQueueSend(chars, &value, 0);
+    xQueueReceive(chars, &peek, 0);
+    value = 'D';
+    xQueueSend(chars, &value, 0);
+    const char *message = "Studio";
+    xQueueSend(pointers, &message, 0);
+    message = NULL;
+    xQueueSend(pointers, &message, 0);
+    xQueuePeek(pointers, &message, 0);
+    uint32_t v = 1;
+    xQueueOverwrite(mailbox, &v);
+    v = 2;
+    xQueueOverwrite(mailbox, &v);
+    studioQueueDemo = 1;
+}
+
 static void queueKeys(void)
 {
     static unsigned previous;
@@ -109,6 +160,7 @@ static void queueKeys(void)
     const unsigned pressed = keys & ~previous;
     previous = keys;
     if (!pressed || !samples) return;
+    if (keys == 3) { queueExamples(); return; }
     for (unsigned i = 0; i < 2; ++i) {
         if (!workers[i]) workers[i] = xTaskCreateStatic(queueWorker, i ? "Consumer" : "Producer",
             256, (void *)(uintptr_t)i, 2, workerStack[i], &workerTCB[i]);

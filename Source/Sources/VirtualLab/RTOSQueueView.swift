@@ -7,6 +7,7 @@ struct RTOSQueueView: View {
     let demo: Bool
     let key: (Int) -> Void
     let timeout: () -> Void
+    var startExamples: (() -> Void)? = nil
 
     var body: some View {
         if let q = report.queues.first(where: { $0.id == selection }) ?? report.queues.first {
@@ -18,7 +19,11 @@ struct RTOSQueueView: View {
                         }
                     }.frame(maxWidth: 295)
                     Spacer()
-                    if demo {
+                    if report.demoReady, let startExamples {
+                        Button("扩展队列实验", action: startExamples)
+                            .help("同时按下 K3 和 K4，推进 25 ms，创建字符、指针和覆盖队列")
+                    }
+                    if demo && q.name == "Samples" {
                         Button("K3 发送") { key(2) }.disabled(q.sendCount > 0)
                             .buttonStyle(.borderedProminent)
                         Button("K4 接收") { key(3) }.disabled(q.receiveCount > 0)
@@ -54,7 +59,7 @@ struct RTOSQueueView: View {
                     .frame(maxWidth: 146).tint(q.available == 0 ? Color.orange : Color.accentColor)
                 Text("\(q.messages.count) / \(q.capacity) 条").bold()
                 Spacer()
-                Text("空位 \(q.available) · 每条 \(q.width) B")
+                Text("\(q.element.rawValue) · 空位 \(q.available) · 每条 \(q.width) B")
                 Text("下次写入槽 \(q.write)").foregroundStyle(.secondary)
             }.monospacedDigit()
             if q.messages.isEmpty {
@@ -64,7 +69,7 @@ struct RTOSQueueView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
                         ForEach(q.messages) { message in
-                            messageCard(message, first: q.first == message.id)
+                            messageCard(message, first: q.first == message.id, element: q.element)
                         }
                     }.padding(.bottom, 3)
                 }
@@ -72,7 +77,7 @@ struct RTOSQueueView: View {
         }.padding(12).studioGlass()
     }
 
-    private func messageCard(_ message: RTOSQueue.Message, first: Bool) -> some View {
+    private func messageCard(_ message: RTOSQueue.Message, first: Bool, element: RTOSQueue.Element) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(first ? "队首 · 下次接收" : "待接收").fontWeight(.medium)
@@ -80,7 +85,8 @@ struct RTOSQueueView: View {
                 Text("槽 \(message.id)")
             }.font(.caption)
             if let number = message.value {
-                Text(String(number)).font(.title3.bold().monospacedDigit())
+                Text(display(number, element: element)).font(.title3.bold().monospacedDigit())
+                if element == .pointer { Text("仅显示地址，未解引用").font(.caption).foregroundStyle(.secondary) }
             }
             Text(message.hexBytes).font(.caption.monospaced()).foregroundStyle(.secondary)
                 .lineLimit(2).help(message.hexBytes).textSelection(.enabled)
@@ -118,19 +124,27 @@ struct RTOSQueueView: View {
                 HStack {
                     Text("#\(event.id)").frame(width: 70, alignment: .leading)
                     Text("Tick \(event.tick)").frame(width: 120, alignment: .leading)
-                    Text(event.action).bold().frame(width: 78, alignment: .leading)
+                    Text(event.action).bold().frame(width: 106, alignment: .leading)
                     Text("操作前 \(event.before) 条")
                     Spacer()
-                    Text(preview(event, width: q.width)).textSelection(.enabled)
-                    Text(hex(event.tcb)).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        .frame(width: 112, alignment: .trailing).help("触发事件的任务 TCB")
+                    Text(preview(event, queue: q)).textSelection(.enabled)
+                    Text(event.context).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .frame(width: 112, alignment: .trailing).help("任务 TCB 或中断上下文")
                 }.font(.callout.monospacedDigit())
             }
         }
     }
 
-    private func preview(_ event: RTOSQueue.Event, width: Int) -> String {
+    private func display(_ value: UInt32, element: RTOSQueue.Element) -> String {
+        if element == .pointer { return value == 0 ? "NULL" : hex(value) }
+        if element == .character, (32...126).contains(value), let scalar = UnicodeScalar(value) {
+            return "'\(scalar)' · \(value)"
+        }
+        return String(value)
+    }
+
+    private func preview(_ event: RTOSQueue.Event, queue: RTOSQueue) -> String {
         guard let value = event.preview else { return "—" }
-        return width <= 4 ? "消息 \(value)" : "前 4 B（小端）\(hex(value))"
+        return queue.width <= 4 ? display(value, element: queue.element) : "前 4 B（小端）\(hex(value))"
     }
 }

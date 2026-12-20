@@ -12,6 +12,9 @@ _Static_assert(sizeof(void *) == 4 && sizeof(TickType_t) == 4, "Use 32-bit point
 enum { header = 16, slots = 4, fields = 8, history = 16, record = 6, ring = header + slots * fields };
 volatile uint32_t studioQueues[ring + history * record];
 
+/* 类型提示按创建序号关联，不能根据元素长度猜测一个整数是指针。 */
+volatile uint32_t studioQueueKinds[slots * 2];
+
 static volatile uint32_t *findQueue(void *address)
 {
     for (unsigned i = header; i < ring; i += fields)
@@ -63,12 +66,29 @@ void studioQueueName(void *q, const char *name)
     taskEXIT_CRITICAL();
 }
 
+void studioQueueKind(void *q, unsigned kind)
+{
+    if (!q) return;
+    taskENTER_CRITICAL();
+    volatile uint32_t *row = findQueue(q);
+    if (row && ((kind == studioByte && row[3] == 1) || (kind == studioPointer && row[3] == 4))) {
+        unsigned offset = 2 * (unsigned)(row - studioQueues - header) / fields;
+        studioQueues[1] = 1;
+        studioQueueKinds[offset] = row[4];
+        studioQueueKinds[offset + 1] = kind;
+        studioQueues[1] = 0;
+    }
+    taskEXIT_CRITICAL();
+}
+
 void studioQueueDelete(void *q)
 {
     taskENTER_CRITICAL();
     volatile uint32_t *row = findQueue(q);
     if (row) {
         studioQueues[1] = 1;
+        unsigned offset = 2 * (unsigned)(row - studioQueues - header) / fields;
+        studioQueueKinds[offset] = studioQueueKinds[offset + 1] = 0;
         for (unsigned i = 0; i < fields; ++i) row[i] = 0;
         studioQueues[1] = 0;
     }
@@ -93,4 +113,23 @@ void studioQueueEvent(void *q, unsigned op, const void *data, uint32_t level)
         studioQueues[1] = 0;
     }
     taskEXIT_CRITICAL();
+}
+
+/* queue.c 已进入 FromISR 临界区，不能调用任务上下文的临界区或 Tick 接口。 */
+void studioQueueISR(void *q, unsigned op, uint32_t level)
+{
+    volatile uint32_t *row = findQueue(q);
+    uint32_t n = studioQueues[2], ipsr;
+    if (!row || n == UINT32_MAX) return;
+    __asm volatile ("mrs %0, ipsr" : "=r"(ipsr));
+    studioQueues[1] = 1;
+    volatile uint32_t *out = studioQueues + ring + (n % history) * record;
+    out[0] = xTaskGetTickCountFromISR();
+    out[1] = op;
+    out[2] = ipsr;
+    out[3] = row[4];
+    out[4] = 0;
+    out[5] = level;
+    studioQueues[2] = n + 1;
+    studioQueues[1] = 0;
 }

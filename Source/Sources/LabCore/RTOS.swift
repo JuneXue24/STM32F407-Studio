@@ -17,6 +17,7 @@ struct RTOSSymbols {
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
                         "studioRuntime": RTOSRuntime.wordCount * 4, "studioLoggerWork": 4,
+                        "studioQueueKinds": 32, "studioQueueDemo": 4,
                         "studioQueues": RTOSQueueLayout.wordCount * 4]
     let current: UInt32
     let tick: UInt32?
@@ -30,6 +31,7 @@ struct RTOSSymbols {
     let runtime: UInt32?
     let work: UInt32?
     let queues: UInt32?
+    let queueKinds, queueDemo: UInt32?
     let idle: UInt32?
 
     init(_ objects: [DebugWatch]) throws {
@@ -53,6 +55,8 @@ struct RTOSSymbols {
         runtime = try? unique("studioRuntime")
         work = try? unique("studioLoggerWork")
         queues = try? unique("studioQueues")
+        queueKinds = try? unique("studioQueueKinds")
+        queueDemo = try? unique("studioQueueDemo")
         idle = try? unique("xIdleTaskHandle") ?? unique("xIdleTaskHandles")
     }
 }
@@ -249,7 +253,12 @@ public extension LabSession {
                 do {
                     let data = try pausedRAM(base, count: RTOSQueueLayout.wordCount * 4)
                     let layout = try RTOSQueueLayout(RTOSQueueLayout.unpack(data), directory: words)
-                    result.queues = try layout.capture(table, read: readWords, bytes: pausedRAM)
+                    var report = try layout.capture(table, read: readWords, bytes: pausedRAM)
+                    if let kinds = map.queueKinds {
+                        report.applyKinds(try readWords((0..<8).map { kinds + UInt32($0 * 4) }))
+                        if let demo = map.queueDemo { report.demoReady = try readRAMWord(demo) == 0 }
+                    }
+                    result.queues = report
                 } catch let error as RTOSCaptureError {
                     throw error
                 } catch {

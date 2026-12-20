@@ -4,7 +4,7 @@
 
 # STM32F407 Studio
 
-**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.30.1 · Build 128](docs/releases/v0.30.1.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.30.2 · Build 129](docs/releases/v0.30.2.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
 在「实验工程」中可运行 F103 最小系统、双 MCU 串口联调、六类工业故障与 IndustrialEdge-F407-Pro 机架。综合实验使用 Studio 示例固件。下方下载链接仍指向已发布的 v0.11.0。
 

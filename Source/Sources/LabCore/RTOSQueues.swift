@@ -1,6 +1,13 @@
 import Foundation
 
 public struct RTOSQueue: Identifiable, Sendable {
+    public enum Element: String, Sendable {
+        case raw = "原始数据"
+        case character = "字符"
+        case pointer = "指针"
+    }
+    public internal(set) var element: Element = .raw
+
     public struct Message: Identifiable, Sendable {
         public let id: Int // zero-based physical slot
         public let bytes: [UInt8]
@@ -18,6 +25,13 @@ public struct RTOSQueue: Identifiable, Sendable {
         public let action: String
         public let before: Int
         public let preview: UInt32?
+        public internal(set) var exception: UInt32? = nil
+        public var context: String {
+            guard let exception else { return tcb == 0 ? "未知任务" : hex(tcb) }
+            if exception == 15 { return "SysTick" }
+            if exception >= 16 { return "IRQ " + String(exception - 16) }
+            return exception == 0 ? "FromISR" : "异常 " + String(exception)
+        }
     }
 
     public let id: UInt32 // creation serial, independent of handle reuse
@@ -40,7 +54,21 @@ public struct RTOSQueue: Identifiable, Sendable {
 public struct RTOSQueueReport: Sendable {
     public let tick: UInt32?
     public internal(set) var automatic = false
-    public let queues: [RTOSQueue]
+    public internal(set) var queues: [RTOSQueue]
+    public internal(set) var demoReady = false
+
+    mutating func applyKinds(_ words: [UInt32]) {
+        guard words.count == 8, !automatic else { return }
+        for i in queues.indices {
+            let slots = stride(from: 0, to: 8, by: 2).filter { words[$0] == queues[i].id }
+            guard slots.count == 1, let slot = slots.first else { continue }
+            switch (words[slot + 1], queues[i].width) {
+            case (1, 1): queues[i].element = .character
+            case (2, 4): queues[i].element = .pointer
+            default: break
+            }
+        }
+    }
     public let missed: UInt32
     public let total: UInt32
     public var overwritten: UInt32 { total > 16 ? total - 16 : 0 }
@@ -65,8 +93,9 @@ public struct RTOSQueueReport: Sendable {
                 }
             }
             for event in q.events {
-                add("event", ["", "", "", hex(event.tcb), "", String(event.id), String(event.tick),
-                              event.action, String(event.before), event.preview.map(hex) ?? ""])
+                add("event", ["", "", "", event.exception == nil ? hex(event.tcb) : "", "", String(event.id), String(event.tick),
+                              event.exception == nil ? event.action : event.action + " (" + event.context + ")",
+                              String(event.before), event.preview.map(hex) ?? ""])
             }
         }
         return lines.joined(separator: "\r\n") + "\r\n"
@@ -77,7 +106,9 @@ public struct RTOSQueueReport: Sendable {
 /// Match a task's event container by address, then cross-check the actual list count.
 struct RTOSQueueLayout {
     static let wordCount = 16 + 4 * 8 + 16 * 6
-    private static let actions = ["", "发送", "接收", "等待发送", "等待接收", "发送失败", "接收失败", "插到队首", "覆盖"]
+    private static let actions = ["", "发送", "接收", "等待发送", "等待接收", "发送失败", "接收失败", "插到队首", "覆盖",
+                                  "窥视", "窥视失败", "ISR 发送", "ISR 发送失败", "ISR 接收", "ISR 接收失败",
+                                  "ISR 窥视", "ISR 窥视失败"]
     private static let invalid = LabFailure("队列目录、消息区或指针无效，请检查 StudioQueues 配置。")
     private struct Entry {
         let base: UInt32
@@ -154,10 +185,15 @@ struct RTOSQueueLayout {
             let i = 48 + n % 16 * 6
             guard words[i+3] == entry.id else { continue }
             let op = Int(words[i+1]), tcb = words[i+2], before = Int(words[i+5])
-            guard (1...8).contains(op), tcb == 0 || DebugWatch.valid(tcb),
+            let fromISR = op >= 11
+            guard (1..<Self.actions.count).contains(op),
+                  fromISR ? tcb < 512 : (tcb == 0 || DebugWatch.valid(tcb)),
                   before <= entry.capacity else { throw Self.invalid }
-            events.append(.init(id: UInt32(n+1), tick: words[i], tcb: tcb, action: Self.actions[op],
-                                before: before, preview: op == 4 || op == 6 ? nil : words[i+4]))
+            // ISR 钩子在数据复制前触发，只有上下文和计数证据，不伪造预览值。
+            let hasPreview = !fromISR && ![4, 6, 10].contains(op)
+            events.append(.init(id: UInt32(n+1), tick: words[i], tcb: fromISR ? 0 : tcb,
+                                action: Self.actions[op], before: before,
+                                preview: hasPreview ? words[i+4] : nil, exception: fromISR ? tcb : nil))
         }
         return events
     }
@@ -228,5 +264,27 @@ extension RTOSQueueReport {
             sending: [producer], receiving: [], sendCount: 1, receiveCount: 0,
             events: [.init(id: 6, tick: 101, tcb: producer.id, action: "等待发送", before: 3, preview: 105)])
         return Self(tick: 120, queues: [queue], missed: 0, total: 6)
+    }
+}
+
+public extension LabSession {
+    /// 只在用户或验收程序显式选择实验时按键。读取队列不触发此方法。
+    func startQueueExamples() throws {
+        let symbols = try rtosSymbols.get()
+        guard !running, let demo = symbols.queueDemo, symbols.queueKinds != nil,
+              try readRAMWord(demo) == 0 else { throw LabFailure("请暂停并载入未运行过扩展队列实验的新教学固件。") }
+        try key(Board.keys[2], pressed: true)
+        do {
+            try key(Board.keys[3], pressed: true)
+            try advance(milliseconds: 15)
+            try key(Board.keys[3], pressed: false)
+            try key(Board.keys[2], pressed: false)
+        } catch {
+            try? key(Board.keys[3], pressed: false)
+            try? key(Board.keys[2], pressed: false)
+            throw error
+        }
+        try advance(milliseconds: 10)
+        guard try readRAMWord(demo) == 2 else { throw LabFailure("队列实验尚未完成，请检查调度器和 SysTick。") }
     }
 }

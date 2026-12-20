@@ -69,6 +69,12 @@ struct RTOSWindow: View {
                              toggle: { model.pulse(Board.keys[1], milliseconds: 8) },
                              queueSelection: $queueSelection,
                              queueKey: { model.pulse(Board.keys[$0], milliseconds: 8) },
+                             startExamples: {
+                                 model.boardAction({ session in
+                                     try session.startQueueExamples()
+                                     return true
+                                 }) { _ in refresh += 1 }
+                             },
                              timeout: { model.advanceFirmware(milliseconds: 350) },
                              sampleTimeline: $sampleTimeline, watching: model.watchingTasks,
                              beginWatch: { model.watchTasks(true) }, probeWindow: $probeWindow,
@@ -314,6 +320,7 @@ private struct RTOSOverview: View {
     let toggle: () -> Void
     @Binding var queueSelection: UInt32?
     let queueKey: (Int) -> Void
+    let startExamples: () -> Void
     let timeout: () -> Void
     @Binding var sampleTimeline: Bool
     let watching: Bool
@@ -464,7 +471,7 @@ private struct RTOSOverview: View {
             } else if page == .queues {
                 if let report = sample.queues, !report.queues.isEmpty {
                     RTOSQueueView(report: report, selection: $queueSelection, demo: demo,
-                                  key: queueKey, timeout: timeout)
+                                  key: queueKey, timeout: timeout, startExamples: startExamples)
                 } else {
                     let waiting = sample.current == nil || sample.total == 0
                     ContentUnavailableView(waiting ? "等待调度器启动" : "没有可用的消息队列",
