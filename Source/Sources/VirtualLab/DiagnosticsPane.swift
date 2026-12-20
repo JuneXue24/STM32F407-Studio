@@ -7,6 +7,7 @@ struct DiagnosticsPane: View {
     @StudioState private var selection: DMAStream?
     @StudioState private var completed: UInt32?
     @StudioState private var adc: ADCSnapshot?
+    @StudioState private var adcCircular: ADCCircularSnapshot?
     @StudioState private var nvic: NVICContextSnapshot?
     @StudioState private var history = [[UInt32]]()
     @StudioState private var error: String?
@@ -55,7 +56,7 @@ struct DiagnosticsPane: View {
             }.padding(14)
         }
         .task(id: "\(model.available)-\(selection?.name ?? "auto")-\(interrupts)") {
-            completed = nil; adc = nil; nvic = nil; history = []; error = nil; updated = nil; frozen = false
+            completed = nil; adc = nil; adcCircular = nil; nvic = nil; history = []; error = nil; updated = nil; frozen = false
             guard model.available else { return }
             let selected = selection
             let countIRQ = ["dma-demo", "dma4-demo"].contains { name in
@@ -67,11 +68,13 @@ struct DiagnosticsPane: View {
                 if !frozen && !model.busy {
                     do {
                         let readIRQ = interrupts
-                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, NVICContextSnapshot?, UInt32?) in
-                            guard let session else { return (nil, nil, nil) }
+                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, ADCCircularSnapshot?, NVICContextSnapshot?, UInt32?) in
+                            guard let session else { return (nil, nil, nil, nil) }
                             let count = countIRQ ? try session.readRAMWord(0x20000008) : nil
-                            if readIRQ { return (nil, try session.nvicContext(), count) }
-                            return (try session.adcDiagnostics(stream: selected), nil, count)
+                            if readIRQ { return (nil, nil, try session.nvicContext(), count) }
+                            let snap = try session.adcDiagnostics(stream: selected)
+                            let circ = snap.isADC ? (try? session.adcCircularSnapshot()) : nil
+                            return (snap, circ, nil, count)
                         }
                         guard !Task.isCancelled, model.available else { return }
                         if !frozen && !model.busy {
@@ -82,7 +85,7 @@ struct DiagnosticsPane: View {
                                     history = Array(([next.samples] + history).prefix(6))
                                 }
                             }
-                            completed = result.2; adc = result.0; nvic = result.1; updated = Date(); error = nil
+                            completed = result.3; adc = result.0; adcCircular = result.1; nvic = result.2; updated = Date(); error = nil
                         }
                     } catch {
                         if !Task.isCancelled { self.error = error.localizedDescription }
@@ -136,9 +139,35 @@ struct DiagnosticsPane: View {
             LabeledContent("内存 M0AR", value: hex(value.memory))
             Text("PAR \(value.peripheralBits) 位 · 内存 \(value.memoryBits) 位 · MINC \((value.control >> 10) & 1)")
                 .font(.caption.monospaced())
-            Text("ADC1 接入 DMA2 Stream0 / 4。可检查其他流的寄存器，外设请求依赖平台接线。示例由中断重装 NDTR。")
+            Text("ADC1 接入 DMA2 Stream0 / 4。仅从转存记录与 SRAM 观察，不读取 ADC1_DR。")
                 .font(.caption).foregroundStyle(.secondary)
         }.panelCard()
+        if value.isADC, let circ = adcCircular {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ADC1 循环转存状态").font(.headline)
+                Text("\(circ.resolution.rawValue) 位 · 触发 \(circ.trigger.label) · 采样 \(circ.sampleCycles.map { "\($0)" }.joined(separator: "/")) 周期")
+                    .font(.caption.monospacedDigit())
+                Text("总传输 \(circ.totalTransfers) · HT \(circ.halfTransferCount) · TC \(circ.fullTransferCount) · 环绕 \(circ.wrapCount) · 未消费半区 \(circ.unconsumedHalves)")
+                    .font(.caption.monospacedDigit())
+                if circ.hasOverrun {
+                    Text("慢消费覆盖/溢出告警：overrun=\(circ.overrunCount)\(circ.adcOverrunFlag ? " · ADC_SR.OVR=1" : "")")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.orange)
+                }
+                if circ.dmaBlockedCount > 0 {
+                    Text("关闭 DMA 请求后已拦截 \(circ.dmaBlockedCount) 次转换（SRAM 保持静止）")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Text("面板 DR 读取次数：\(circ.drReadsByInspector)（禁止读取 ADC1_DR）")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                if !circ.recentTransfers.isEmpty {
+                    Divider()
+                    ForEach(Array(circ.recentTransfers.suffix(8).enumerated()), id: \.offset) { _, rec in
+                        Text("#\(rec.sequence)  IN\(rec.channel)  slot[\(rec.slot)]  H\(rec.half)  R\(rec.wrap)  = \(rec.value)")
+                            .font(.caption.monospaced())
+                    }
+                }
+            }.panelCard()
+        }
         if !history.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 Text("SRAM 缓冲区").font(.headline)

@@ -629,6 +629,31 @@
       },
       "observation_points": "DMA1/DMA2 16 路流统一盘点、不同寄存器写入顺序、显式 CH0/PL0 覆盖、普通/循环/双缓冲 M2M 搬运、两侧哨兵值与 HT/TC/TE/LIFCR/HIFCR",
       "fault_checks": "DMA1 M2M 禁止、CCM 0x10000000 越界、USART1 TX 非法通道 CH3 拒绝（禁止静默修正）与传输中关闭 EN"
+    },
+    {
+      "case": "adc-circular",
+      "phase": "第九阶段 · 定时器与 DMA（ADC 多通道循环采集）",
+      "firmware": "adc-circular-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "adc.circular.boundaries_8_16_and_groups",
+        "adc.circular.channel_order_and_dual_slopes",
+        "adc.circular.round2_overwrite",
+        "adc.circular.slow_consumer_overrun_report",
+        "adc.circular.dma_off_freezes_sram",
+        "adc.circular.no_panel_dr_read_and_recover"
+      ],
+      "required_sources": {
+        "adc.circular.boundaries_8_16_and_groups": ["firmware"],
+        "adc.circular.channel_order_and_dual_slopes": ["firmware"],
+        "adc.circular.round2_overwrite": ["firmware"],
+        "adc.circular.slow_consumer_overrun_report": ["firmware"],
+        "adc.circular.dma_off_freezes_sram": ["firmware"],
+        "adc.circular.no_panel_dr_read_and_recover": ["mixed"]
+      },
+      "observation_points": "ADC1 12 位两通道 (PC0/IN10, PC1/IN11) 16 半字循环缓冲、半区整组对齐、第 8/16 次传输边界、双路不同斜率与第二轮覆盖",
+      "fault_checks": "慢消费覆盖/溢出报告、关闭 ADC1_CR2.DMA 后 SRAM 静止以及刷新面板禁止读取 ADC1_DR"
     }
   ]
 }

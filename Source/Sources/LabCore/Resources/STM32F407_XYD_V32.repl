@@ -98,6 +98,8 @@ adc1: Analog.STM32_ADC @ sysbus 0x40012000
     IRQ -> nvic@18
     DMARequest -> adcRoute@0
 adcRoute: Lab.XYDADCRequest @ sysbus
+    adc: adc1
+    dmaRoute: rx1
     Stream0 -> dma2@0
     Stream4 -> dma2@4
 adcCommon: Memory.ArrayMemory @ sysbus 0x40012300

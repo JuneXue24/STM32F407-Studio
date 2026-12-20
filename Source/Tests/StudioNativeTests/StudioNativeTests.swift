@@ -534,4 +534,48 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    @Test("ADC1 多通道循环采集：快照解析、斜率与二轮覆盖、禁读 DR 守卫及探针固件")
+    func adcCircularCapture() throws {
+        // 1. 快照解析与半区整组对齐
+        let raw = "ADCCIRC_0 12 1 1 1 1 0 0 16 8 32 2 2 2 0 1 0 0 0|10,11|3,4|1,10,400,0,0,0;2,11,3600,1,0,0;8,11,3420,7,0,0;9,10,560,8,1,0;16,11,3180,15,1,0"
+        let snap = try ADCCircularSnapshot.parse(raw)
+        #expect(snap.streamIndex == 0 && snap.resolution == .bits12 && snap.scan && snap.continuous && snap.dmaEnabled && snap.dds)
+        #expect(snap.sequence == [10, 11] && snap.sampleCycles == [56, 84])
+        #expect(snap.bufferLength == 16 && snap.halfLength == 8 && snap.wholeGroupsPerHalf)
+        #expect(snap.totalTransfers == 32 && snap.halfTransferCount == 2 && snap.fullTransferCount == 2 && snap.wrapCount == 2)
+        #expect(!snap.hasOverrun && snap.drReadsByInspector == 0)
+        #expect(snap.trigger.label == "SWSTART（连续）")
+        #expect(ADCCircularAnalyzer.verifyChannelOrder(snap.recentTransfers, sequence: [10, 11], bufferLength: 16))
+        #expect(throws: LabFailure.self) { _ = try ADCCircularSnapshot.parse("BAD") }
+
+        // 2. 慢消费溢出报告与面板绝不读取 ADC1_DR (0x4001204C)
+        let slowRaw = "ADCCIRC_0 12 1 1 0 1 1 8 16 8 48 3 3 3 12 4 2 0 0|10,11|3,4|-"
+        let slow = try ADCCircularSnapshot.parse(slowRaw)
+        #expect(slow.hasOverrun && slow.overrunCount == 2 && slow.unconsumedHalves == 4 && slow.dmaBlockedCount == 12)
+        #expect(slow.trigger.label == "TIM3_TRGO · 上升沿")
+        #expect(!ADCSnapshot.inspectedADCRegisters.contains(ADCSnapshot.adcDataRegisterAddress))
+
+        // 3. 双通道不同斜率与第二轮覆盖校验
+        let ramp10 = ADCRampSpec(channel: 10, startCode: 400, stepCode: 40, minCode: 200, maxCode: 3800)
+        let ramp11 = ADCRampSpec(channel: 11, startCode: 3600, stepCode: -60, minCode: 200, maxCode: 3800)
+        var r1: [UInt16] = []
+        var r2: [UInt16] = []
+        for g in 0..<8 {
+            r1.append(UInt16(ramp10.expectedCode(at: g)))
+            r1.append(UInt16(ramp11.expectedCode(at: g)))
+            r2.append(UInt16(ramp10.expectedCode(at: g + 8)))
+            r2.append(UInt16(ramp11.expectedCode(at: g + 8)))
+        }
+        #expect(ADCCircularAnalyzer.verifyDualSlopes(r1, ch0Increasing: true, ch1Increasing: false))
+        #expect(ADCCircularAnalyzer.verifyDualSlopes(r2, ch0Increasing: true, ch1Increasing: false))
+        #expect(ADCCircularAnalyzer.verifyRound2Overwrite(round1: r1, round2: r2))
+        #expect(!ADCCircularAnalyzer.verifyRound2Overwrite(round1: r1, round2: r1))
+
+        // 4. adc-circular-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/adc-circular-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

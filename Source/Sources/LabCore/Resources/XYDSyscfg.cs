@@ -2,33 +2,261 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Analog;
 using Antmicro.Renode.Peripherals.Bus;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
-    // STM32DMA does not model CHSEL. Forward each ADC conversion once, only
-    // to an enabled peripheral-to-memory stream pointing at ADC1_DR.
+    // STM32DMA does not model CHSEL, circular reload or HTIF for ADC1.
+    // Forward each ADC1 conversion once to an enabled P2M CH0 stream pointing
+    // at ADC1_DR, latch per-channel slopes at conversion time, and maintain
+    // a non-intrusive transfer dump log (never reading ADC1_DR from inspector).
     public sealed class XYDADCRequest : IPeripheral, IGPIOReceiver
     {
-        public XYDADCRequest(IMachine machine) { this.machine = machine; }
+        public XYDADCRequest(IMachine machine, STM32_ADC adc = null, XYDSerialDMA dmaRoute = null)
+        {
+            this.machine = machine;
+            this.adc = adc;
+            this.dmaRoute = dmaRoute;
+            if(dmaRoute != null) dmaRoute.RegisterFlagClearObserver(OnDMAFlagsCleared);
+        }
+
         private readonly IMachine machine;
+        private readonly STM32_ADC adc;
+        private readonly XYDSerialDMA dmaRoute;
+        private readonly object gate = new object();
+
         public GPIO Stream0 { get; } = new GPIO();
         public GPIO Stream4 { get; } = new GPIO();
-        public void Reset() { Stream0.Unset(); Stream4.Unset(); }
+
+        private struct RampConfig
+        {
+            public bool Active;
+            public int Current;
+            public int Step;
+            public int Min;
+            public int Max;
+        }
+
+        private readonly RampConfig[] ramps = new RampConfig[19];
+        private readonly Queue<string> transferDump = new Queue<string>();
+        private int activeStream = -1;
+        private uint configuredCapacity;
+        private uint nativeOffset;
+        private int sequenceCursor;
+        private long totalTransfers, halfTransferCount, fullTransferCount, wrapCount;
+        private long dmaBlockedCount, unconsumedHalves, overrunCount, drReadsByInspector;
+
+        public void ConfigureRamp(int channel, int startCode, int stepCode, int minCode, int maxCode)
+        {
+            if(channel < 0 || channel >= ramps.Length) throw new ArgumentOutOfRangeException(nameof(channel));
+            lock(gate)
+            {
+                int lo = Math.Clamp(minCode, 0, 4095);
+                int hi = Math.Clamp(maxCode, lo, 4095);
+                ramps[channel] = new RampConfig
+                {
+                    Active = true,
+                    Current = Math.Clamp(startCode, lo, hi),
+                    Step = stepCode,
+                    Min = lo,
+                    Max = hi
+                };
+                adc?.FeedSample((uint)ramps[channel].Current, (uint)channel, -1);
+            }
+        }
+
+        public void ClearRamps()
+        {
+            lock(gate)
+            {
+                Array.Clear(ramps, 0, ramps.Length);
+            }
+        }
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                Stream0.Unset();
+                Stream4.Unset();
+                Array.Clear(ramps, 0, ramps.Length);
+                transferDump.Clear();
+                activeStream = -1;
+                configuredCapacity = 0;
+                nativeOffset = 0;
+                sequenceCursor = 0;
+                totalTransfers = halfTransferCount = fullTransferCount = wrapCount = 0;
+                dmaBlockedCount = unconsumedHalves = overrunCount = drReadsByInspector = 0;
+            }
+        }
+
+        private void OnDMAFlagsCleared(int stream, uint clearedMask)
+        {
+            lock(gate)
+            {
+                if(stream != activeStream) return;
+                if((clearedMask & 16u) != 0 && unconsumedHalves > 0) unconsumedHalves--;
+                if((clearedMask & 32u) != 0 && unconsumedHalves > 0) unconsumedHalves--;
+            }
+        }
+
+        private int[] ReadSequence(IBusController bus)
+        {
+            uint cr1 = bus.ReadDoubleWord(0x40012004u);
+            uint sqr1 = bus.ReadDoubleWord(0x4001202cu);
+            uint sqr2 = bus.ReadDoubleWord(0x40012030u);
+            uint sqr3 = bus.ReadDoubleWord(0x40012034u);
+            bool scan = (cr1 & 256u) != 0;
+            int count = scan ? (int)((sqr1 >> 20) & 15u) + 1 : 1;
+            var seq = new int[count];
+            uint[] words = new[] { sqr3, sqr2, sqr1 };
+            for(int i = 0; i < count; i++)
+                seq[i] = (int)((words[i / 6] >> ((i % 6) * 5)) & 31u);
+            return seq;
+        }
+
         private bool Ready(uint address)
         {
             var bus = machine.SystemBus;
+            uint cr2 = bus.ReadDoubleWord(0x40012008u);
+            if((cr2 & 0x100u) == 0u) return false; // ADC1_CR2.DMA must be enabled
             uint cr = bus.ReadDoubleWord(address);
             return (cr & 0xc1u) == 1u
                 && ((cr >> 25) & 7u) == 0u // ADC1 is strictly Channel 0 on DMA2 Stream0/Stream4
                 && bus.ReadDoubleWord(address + 8) == 0x4001204cu
                 && (bus.ReadDoubleWord(address + 4) & 0xffffu) != 0u;
         }
+
+        private void DispatchTransfer(int streamIndex, uint baseAddr, GPIO line)
+        {
+            var bus = machine.SystemBus;
+            uint cr = bus.ReadDoubleWord(baseAddr);
+            uint left = bus.ReadDoubleWord(baseAddr + 4) & 0xffffu;
+            uint m0 = bus.ReadDoubleWord(baseAddr + 12);
+            int msize = (int)((cr >> 13) & 3u);
+            uint width = msize < 3 ? (1u << msize) : 2u;
+            bool minc = (cr & 0x400u) != 0;
+            bool circ = (cr & 0x100u) != 0;
+
+            if(activeStream != streamIndex || configuredCapacity == 0 || left > configuredCapacity)
+            {
+                activeStream = streamIndex;
+                configuredCapacity = left;
+                nativeOffset = 0;
+                sequenceCursor = 0;
+            }
+
+            uint index = configuredCapacity - left;
+            uint targetAddr = minc ? m0 + index * width : m0;
+            uint corrected = minc ? (m0 + index * width - nativeOffset * width) : m0;
+            if(corrected != m0) bus.WriteDoubleWord(baseAddr + 12, corrected);
+            try { line.Blink(); }
+            finally { if(corrected != m0) bus.WriteDoubleWord(baseAddr + 12, m0); }
+
+            uint afterLeft = bus.ReadDoubleWord(baseAddr + 4) & 0xffffu;
+            if(afterLeft != left - 1) return;
+
+            // Read the latched value from SRAM destination (never read ADC1_DR).
+            uint sample = 0;
+            if(targetAddr >= 0x20000000u && (ulong)targetAddr + width <= 0x20020000u)
+            {
+                sample = width == 1 ? bus.ReadByte(targetAddr)
+                    : (width == 2 ? bus.ReadWord(targetAddr) : bus.ReadDoubleWord(targetAddr));
+            }
+
+            var seq = ReadSequence(bus);
+            int ch = seq.Length > 0 ? seq[sequenceCursor % seq.Length] : 0;
+            sequenceCursor = seq.Length > 0 ? (sequenceCursor + 1) % seq.Length : 0;
+
+            // Advance configured ramp for this channel so the next sample latches the next slope point.
+            if(ch >= 0 && ch < ramps.Length && ramps[ch].Active)
+            {
+                int next = ramps[ch].Current + ramps[ch].Step;
+                if(next > ramps[ch].Max) next = ramps[ch].Min;
+                else if(next < ramps[ch].Min) next = ramps[ch].Max;
+                ramps[ch].Current = next;
+                adc?.FeedSample((uint)next, (uint)ch, -1);
+            }
+
+            totalTransfers++;
+            uint halfLen = configuredCapacity >= 2 ? configuredCapacity / 2 : 1;
+            int halfIdx = index < halfLen ? 0 : 1;
+            if(transferDump.Count == 64) transferDump.Dequeue();
+            transferDump.Enqueue(FormattableString.Invariant($"{totalTransfers},{ch},{sample},{index},{halfIdx},{wrapCount}"));
+
+            nativeOffset = afterLeft == 0 ? 0u : nativeOffset + 1u;
+
+            if(configuredCapacity >= 2 && afterLeft == configuredCapacity / 2)
+            {
+                halfTransferCount++;
+                unconsumedHalves++;
+                if(unconsumedHalves > 2) overrunCount++;
+                dmaRoute?.NotifyNativeFlag(streamIndex, 16u);
+            }
+            if(afterLeft == 0)
+            {
+                fullTransferCount++;
+                unconsumedHalves++;
+                if(unconsumedHalves > 2) overrunCount++;
+                dmaRoute?.NotifyNativeFlag(streamIndex, 32u);
+                if(circ)
+                {
+                    bus.WriteDoubleWord(baseAddr + 4, configuredCapacity);
+                    wrapCount++;
+                }
+            }
+        }
+
         public void OnGPIO(int number, bool value)
         {
             if(!value) return;
-            if(Ready(0x40026410)) Stream0.Blink();
-            else if(Ready(0x40026470)) Stream4.Blink();
+            lock(gate)
+            {
+                if(Ready(0x40026410u)) DispatchTransfer(0, 0x40026410u, Stream0);
+                else if(Ready(0x40026470u)) DispatchTransfer(4, 0x40026470u, Stream4);
+                else dmaBlockedCount++;
+            }
+        }
+
+        // Non-intrusive snapshot: reads ADC1_SR/CR1/CR2/SMPR1/SMPR2/SQR1..3 and DMA2 config,
+        // NEVER reads ADC1_DR (0x4001204C).
+        public string CircularSnapshot()
+        {
+            lock(gate)
+            {
+                var bus = machine.SystemBus;
+                uint sr = bus.ReadDoubleWord(0x40012000u);
+                uint cr1 = bus.ReadDoubleWord(0x40012004u);
+                uint cr2 = bus.ReadDoubleWord(0x40012008u);
+                uint smpr1 = bus.ReadDoubleWord(0x4001200cu);
+                uint smpr2 = bus.ReadDoubleWord(0x40012010u);
+                var seq = ReadSequence(bus);
+                int stream = activeStream >= 0 ? activeStream : 0;
+                uint baseAddr = stream == 4 ? 0x40026470u : 0x40026410u;
+                uint rem = bus.ReadDoubleWord(baseAddr + 4) & 0xffffu;
+                int resCode = (int)((cr1 >> 24) & 3u);
+                int resBits = 12 - resCode * 2;
+                int scan = (cr1 & 256u) != 0 ? 1 : 0;
+                int cont = (cr2 & 2u) != 0 ? 1 : 0;
+                int dmaEn = (cr2 & 256u) != 0 ? 1 : 0;
+                int dds = (cr2 & 512u) != 0 ? 1 : 0;
+                uint exten = (cr2 >> 28) & 3u;
+                uint extsel = (cr2 >> 24) & 15u;
+                int ovr = (sr & 32u) != 0 ? 1 : 0;
+                var sampleCodes = new string[seq.Length];
+                for(int i = 0; i < seq.Length; i++)
+                {
+                    int ch = seq[i];
+                    int code = ch >= 10 ? (int)((smpr1 >> ((ch - 10) * 3)) & 7u) : (int)((smpr2 >> (ch * 3)) & 7u);
+                    sampleCodes[i] = code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                string seqStr = string.Join(",", seq);
+                string smpStr = string.Join(",", sampleCodes);
+                string dumpStr = transferDump.Count == 0 ? "-" : string.Join(";", transferDump);
+                return FormattableString.Invariant(
+                    $"ADCCIRC_{stream} {resBits} {scan} {cont} {dmaEn} {dds} {exten} {extsel} {configuredCapacity} {rem} {totalTransfers} {halfTransferCount} {fullTransferCount} {wrapCount} {dmaBlockedCount} {unconsumedHalves} {overrunCount} {ovr} {drReadsByInspector}|{seqStr}|{smpStr}|{dumpStr}");
+            }
         }
     }
 
@@ -243,8 +471,19 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly string[] lastError = new[] { "none","none","none","none","none","none","none","none" };
         private readonly int controller, tx;
         private uint dmat;
+        private Action<int, uint> flagClearObserver;
         public IReadOnlyDictionary<int, IGPIO> Connections { get; }
         private static int Shift(int id) => (id%4)*6 + ((id%4)>=2 ? 4 : 0);
+
+        public void RegisterFlagClearObserver(Action<int, uint> observer) => flagClearObserver = observer;
+
+        public void NotifyNativeFlag(int id, uint flag)
+        {
+            if(id < 0 || id >= 8) return;
+            if((flag & 16u) != 0) htCount[id]++;
+            if((flag & 32u) != 0) tcCount[id]++;
+            Flag(id, flag);
+        }
 
         private void UpdateIRQ(int id)
         {
@@ -258,7 +497,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 int start = offset==8 ? 0 : 4;
                 for(int id=start; id<start+4; id++) {
-                    flags[id] &= ~((value>>Shift(id)) & 0x3du);
+                    uint cleared = (value>>Shift(id)) & 0x3du;
+                    flags[id] &= ~cleared;
+                    if(cleared != 0) flagClearObserver?.Invoke(id, cleared);
                     UpdateIRQ(id);
                 }
                 return value;

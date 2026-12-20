@@ -34,6 +34,11 @@ public struct ADCSnapshot: Sendable {
     public var memoryBits: Int { 8 << ((control >> 13) & 3) }
     public var peripheralBits: Int { 8 << ((control >> 11) & 3) }
 
+    /// ADC1_DR 数据寄存器地址；刷新面板禁止读取该寄存器，防止破坏 EOC/DMA 节拍。
+    public static let adcDataRegisterAddress: UInt32 = 0x4001204c
+    /// 面板快照仅允许读取的 ADC1 控制与序列寄存器（严格排除 ADC1_DR）。
+    public static let inspectedADCRegisters: [UInt32] = [0x40012004, 0x40012008, 0x4001202c, 0x40012030, 0x40012034]
+
     static func ranks(_ sqr1: UInt32, _ sqr2: UInt32, _ sqr3: UInt32) -> [Int] {
         let words = [sqr3, sqr2, sqr1]
         let count = Int(sqr1 >> 20 & 15) + 1
@@ -189,8 +194,9 @@ extension LabSession {
             stream = DMAStream(2, preferFour ? 4 : 0)!
         }
         let base = stream.controlAddress
-        let r = try readWords([0x40012004, 0x40012008, 0x4001202c, 0x40012030, 0x40012034,
-                               base, base + 4, base + 8, base + 12, stream.statusAddress])
+        let r = try readWords(ADCSnapshot.inspectedADCRegisters + [
+            base, base + 4, base + 8, base + 12, stream.statusAddress
+        ])
         let ranks = ADCSnapshot.ranks(r[2], r[3], r[4])
         let scan = r[0] & 256 != 0
         let sequence = scan ? ranks : Array(ranks.prefix(1))

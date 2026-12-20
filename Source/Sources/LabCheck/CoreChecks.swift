@@ -1119,6 +1119,20 @@ func checkCore(fixture: URL) throws {
               && (try? DMAControllerSnapshot.parse("BAD")) == nil,
               "DMA1/DMA2 16 路流盘点解析、普通/双缓冲模式与非法通道/越界/DMA1 M2M 校验")
 
+    let adcCircRaw = "ADCCIRC_0 12 1 1 1 1 0 0 16 8 32 2 2 2 0 1 0 0 0|10,11|3,4|1,10,400,0,0,0;2,11,3600,1,0,0;9,10,560,8,1,0;10,11,3360,9,1,0"
+    let adcCircSnap = try ADCCircularSnapshot.parse(adcCircRaw)
+    let r1: [UInt16] = [400, 3600, 440, 3540, 480, 3480, 520, 3420, 560, 3360, 600, 3300, 640, 3240, 680, 3180]
+    let r2: [UInt16] = [720, 3120, 760, 3060, 800, 3000, 840, 2940, 880, 2880, 920, 2820, 960, 2760, 1000, 2700]
+    try check(adcCircSnap.resolution == .bits12 && adcCircSnap.sequence == [10, 11]
+              && adcCircSnap.sampleCycles == [56, 84] && adcCircSnap.wholeGroupsPerHalf
+              && adcCircSnap.drReadsByInspector == 0
+              && !ADCSnapshot.inspectedADCRegisters.contains(ADCSnapshot.adcDataRegisterAddress)
+              && ADCCircularAnalyzer.verifyChannelOrder(adcCircSnap.recentTransfers, sequence: [10, 11], bufferLength: 16)
+              && ADCCircularAnalyzer.verifyDualSlopes(r1, ch0Increasing: true, ch1Increasing: false)
+              && ADCCircularAnalyzer.verifyRound2Overwrite(round1: r1, round2: r2)
+              && (try? ADCCircularSnapshot.parse("BAD")) == nil,
+              "ADC1 12 位两通道 16 半字循环采集快照解析、通道斜率、二轮覆盖与面板禁读 DR 守卫")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")
