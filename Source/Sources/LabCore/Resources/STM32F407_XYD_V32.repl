@@ -24,7 +24,21 @@ timer1: Lab.XYDTimer @ sysbus 0x40010000
     hasCenterAligned: true
     hasRcr: true
     trace: trace
+    ch1TracePin: 8
+    ch1NTracePin: 29
     IRQ -> nvic@25
+
+timer8: Lab.XYDTimer @ sysbus 0x40010400
+    instance: 8
+    initialFrequency: 168000000
+    widthBits: 16
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: true
+    trace: trace
+    ch1TracePin: 38
+    ch1NTracePin: 7
+    IRQ -> nvic@44
 
 timer2: Lab.XYDTimer @ sysbus 0x40000000
     instance: 2

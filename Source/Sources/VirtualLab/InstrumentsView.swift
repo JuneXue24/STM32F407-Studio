@@ -471,6 +471,17 @@ struct InstrumentsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if let compPair = activeComplementaryPair(in: frame) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        let dtText = compPair.report.lastDeadTimeNS.map(timeLabel) ?? "—"
+                        let overlapText = compPair.report.overlapCount == 0 ? "无重叠" : "重叠 \(compPair.report.overlapCount) 次"
+                        Text("互补输出并排 · \(compPair.label) · 实测死区 \(dtText) · \(overlapText)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(compPair.report.overlapCount == 0 ? Color.secondary : Color.red)
+                        Text(TimerDeadTimeModel.digitalSimulationScopeNote)
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
                 if !annotations.isEmpty {
                     ScrollView(.horizontal) {
                         HStack {
@@ -518,6 +529,25 @@ struct InstrumentsView: View {
                 }
             }
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    private func activeComplementaryPair(in frame: TraceFrame) -> (label: String, report: TimerComplementaryWaveReport)? {
+        guard frame.omitted == 0 else { return nil }
+        let shown = instrument.shownSources
+        let pairs: [(String, String, String)] = [
+            ("TIM1 CH1 / CH1N (PA8 / PB13)", "PA8", "PB13"),
+            ("TIM8 CH1 / CH1N (PC6 / PA7)", "PC6", "PA7")
+        ]
+        for (label, mainName, compName) in pairs {
+            guard let main = shown.first(where: { $0.name == mainName }),
+                  let comp = shown.first(where: { $0.name == compName }) else { continue }
+            let report = TimerComplementaryAnalyzer.analyze(
+                mainSeries: frame.series(main),
+                compSeries: frame.series(comp)
+            )
+            return (label, report)
+        }
+        return nil
     }
 
     private func reconstructedPWM(for source: TraceSource) -> LessonSignal? {

@@ -420,4 +420,71 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    /// v0.24.2 TIM1/TIM8 死区四分段边界、CKD 缩放、有效极性重叠检测、BDTR 快照与探针 ELF 校验。
+    @Test func timerDeadTimeBreakAndProbeFirmware() throws {
+        // 1. DTG 四分段边界精确核对 (RM0090 17.4.18)
+        let boundaries: [(UInt8, Int, UInt64)] = [
+            (0x00, 0, 0),
+            (0x7F, 0, 127),
+            (0x80, 1, 128),
+            (0xBF, 1, 254),
+            (0xC0, 2, 256),
+            (0xDF, 2, 504),
+            (0xE0, 3, 512),
+            (0xFF, 3, 1008)
+        ]
+        for (dtg, seg, expectedTicks) in boundaries {
+            #expect(TimerDeadTimeModel.segmentIndex(dtg: dtg) == seg)
+            #expect(TimerDeadTimeModel.dtsTicks(dtg: dtg) == expectedTicks)
+        }
+        #expect(TimerDeadTimeModel.coreTicks(dtg: 0x80, ckd: 0) == 128)
+        #expect(TimerDeadTimeModel.coreTicks(dtg: 0x80, ckd: 1) == 256)
+        #expect(TimerDeadTimeModel.coreTicks(dtg: 0x80, ckd: 2) == 512)
+        #expect(abs(TimerDeadTimeModel.deadTimeNS(timerClockHz: 16_000_000, dtg: 0x80, ckd: 0) - 8_000.0) < 0.01)
+        #expect(TimerDeadTimeModel.digitalSimulationScopeNote.contains("数字波形"))
+
+        // 2. 按有效极性判断主输出与互补输出是否重叠并核对实测死区
+        let mainHigh = TraceSeries(
+            start: 0, end: 100_000, initial: 0,
+            events: [TraceEvent(time: 10_000, source: 8, value: 1), TraceEvent(time: 50_000, source: 8, value: 0)]
+        )
+        let compHigh = TraceSeries(
+            start: 0, end: 100_000, initial: 1,
+            events: [TraceEvent(time: 2_000, source: 29, value: 0), TraceEvent(time: 58_000, source: 29, value: 1)]
+        )
+        let noOverlap = TimerComplementaryAnalyzer.analyze(mainSeries: mainHigh, compSeries: compHigh)
+        #expect(noOverlap.overlapCount == 0 && noOverlap.transitionCount == 2 && noOverlap.minDeadTimeNS == 8_000 && noOverlap.maxDeadTimeNS == 8_000)
+
+        // 互补通道低有效 (CC1NP=1)：主高=1、互补低=0 同时出现视为有效极性重叠
+        let compActiveLowSafe = TraceSeries(
+            start: 0, end: 100_000, initial: 0,
+            events: [TraceEvent(time: 2_000, source: 7, value: 1), TraceEvent(time: 58_000, source: 7, value: 0)]
+        )
+        let activeLowReport = TimerComplementaryAnalyzer.analyze(
+            mainSeries: mainHigh, compSeries: compActiveLowSafe,
+            mainActiveLow: false, compActiveLow: true
+        )
+        #expect(activeLowReport.overlapCount == 0 && activeLowReport.minDeadTimeNS == 8_000)
+
+        let overlapReport = TimerComplementaryAnalyzer.analyze(
+            mainSeries: mainHigh, compSeries: compHigh,
+            mainActiveLow: false, compActiveLow: true
+        )
+        #expect(overlapReport.overlapCount > 0)
+
+        // 3. TimerBreakDeadTimeSnapshot 解析与 BDTR 位域
+        let snap = try TimerBreakDeadTimeSnapshot.parse("TIMBDTR_1 00003080 0 0 1 1 1 1 128 0 8000 1 2 0 8000 0|1,1,0,1,0,0,0,0,0;2,0,0,0,0,0,0,0,0;3,0,0,0,0,0,0,0,0")
+        #expect(snap.instance == 1 && !snap.moe && snap.breakActive && snap.bif && snap.cancelledEdges == 2 && snap.overlapCount == 0)
+        #expect(throws: LabFailure.self) { _ = try TimerBreakDeadTimeSnapshot.parse("BAD") }
+        let bdtrReg = try #require(Register.all.first { $0.name == "TIM1_BDTR" })
+        let bdtrFields = TimerRegisters.fields(bdtrReg, value: 0xB080)
+        #expect(bdtrFields.count == 8)
+
+        // 4. timer-deadtime-break-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/timer-deadtime-break-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

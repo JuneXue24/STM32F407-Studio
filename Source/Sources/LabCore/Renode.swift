@@ -58,7 +58,7 @@ public struct RenodeInstallation: Sendable {
                 source.removeSubrange(block)
             }
         }
-        for replacedName in ["rcc", "timer1", "timer2", "timer3", "timer4", "timer5", "timer6"] {
+        for replacedName in ["rcc", "timer1", "timer2", "timer3", "timer4", "timer5", "timer6", "timer8"] {
             let pattern = #"(?m)^"# + replacedName + #":[^\n]*\n(?:[ \t]+[^\n]*\n)*"#
             if let block = source.range(of: pattern, options: .regularExpression) {
                 source.removeSubrange(block)

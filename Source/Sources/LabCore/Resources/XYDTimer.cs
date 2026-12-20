@@ -11,6 +11,10 @@ namespace Antmicro.Renode.Peripherals.Lab
     // - 时基：按下一次周期边界或比较翻转事件调度（避免逐 tick 轮询），支持 PSC/ARR/RCR 影子装载、
     //   EGR.UG + URS/UDIS 门控、中心对齐上下边界反转、OPM 单脉冲与 XYDRCC 动态改频无多余 UIF。
     // - 比较输出（PWM1/PWM2/Toggle/Force）：比较翻转同步驱动 Channel1..4 GPIO 并送入 XYDTrace。
+    // - 互补输出、死区与刹车（TIM1/TIM8 高级定时器，v0.24.2）：
+    //   支持 BDTR.MOE/AOE/BKE/BKP/OSSI/OSSR/DTG[7:0]、CR1.CKD[1:0] 四段死区编码、CCER.CCxNE/CCxNP
+    //   互补极性、虚拟时间排队延迟导通（deadTimeTimer）、刹车立即清 MOE 并取消尚未生效的延迟边沿，
+    //   按有效极性监测两路重叠并记录实测死区时长（仅数字波形仿真范围）。
     // - 输入捕获（IC1..IC4）：按边沿（上升/下降/双边）、ICxF 滤波门限与 ICxPSC 预分频锁存精确 CNT，
     //   置位 CCxIF/CCxOF（过捕获）并按 DIER.CCxIE 门控中断；读 CCRx 自动清除 CCxIF。
     // - 编码器模式（SMCR.SMS = 1/2/3）：仅接受 A/B 合法正交相位序列，区分方向变化 (CR1.DIR) 与 0<->ARR 回绕。
@@ -28,7 +32,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             int ch1TracePin = -1,
             int ch2TracePin = -1,
             int ch3TracePin = -1,
-            int ch4TracePin = -1)
+            int ch4TracePin = -1,
+            int ch1NTracePin = -1,
+            int ch2NTracePin = -1,
+            int ch3NTracePin = -1)
         {
             this.machine = machine;
             this.instance = instance;
@@ -40,13 +47,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.frequency = initialFrequency > 0 ? initialFrequency : 16000000UL;
             this.trace = trace;
             this.channelTracePins = new int[] { ch1TracePin, ch2TracePin, ch3TracePin, ch4TracePin };
+            this.compTracePins = new int[] { ch1NTracePin, ch2NTracePin, ch3NTracePin };
 
             IRQ = new GPIO();
             Channel1 = new GPIO();
             Channel2 = new GPIO();
             Channel3 = new GPIO();
             Channel4 = new GPIO();
+            Channel1N = new GPIO();
+            Channel2N = new GPIO();
+            Channel3N = new GPIO();
             channelOutputs = new GPIO[] { Channel1, Channel2, Channel3, Channel4 };
+            compOutputs = new GPIO[] { Channel1N, Channel2N, Channel3N };
 
             scheduleTimer = new LimitTimer(
                 machine.ClockSource,
@@ -66,6 +78,15 @@ namespace Antmicro.Renode.Peripherals.Lab
                 eventEnabled: true);
             pulseTimer.LimitReached += OnInjectedPulseEnd;
 
+            deadTimeTimer = new LimitTimer(
+                machine.ClockSource,
+                1000000000UL,
+                this,
+                $"xyd-tim{instance}-deadtime",
+                workMode: WorkMode.OneShot,
+                eventEnabled: true);
+            deadTimeTimer.LimitReached += OnDeadTimeEdgeDue;
+
             Reset();
         }
 
@@ -74,6 +95,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         public GPIO Channel2 { get; }
         public GPIO Channel3 { get; }
         public GPIO Channel4 { get; }
+        public GPIO Channel1N { get; }
+        public GPIO Channel2N { get; }
+        public GPIO Channel3N { get; }
         public long Size => 0x400;
 
         /// 供 XYDRCC 动态改频探测与写入：切频前锁存当前精确 CNT，切频后重排下一次事件，不产生额外 UIF。
@@ -113,12 +137,39 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        public void OnGPIO(int number, bool value)
+        public void SetCompTracePin(int channel, int tracePin)
         {
-            if(number < 0 || number > 3) return;
+            if(channel < 1 || channel > 3) return;
             lock(gate)
             {
+                compTracePins[channel - 1] = tracePin;
+                RefreshAllOutputChannels();
+            }
+        }
+
+        public void OnGPIO(int number, bool value)
+        {
+            lock(gate)
+            {
+                if(number == 4 && hasRcr)
+                {
+                    HandleBreakPinChange(value);
+                    return;
+                }
+                if(number < 0 || number > 3) return;
                 HandleExternalChannelEdge(number, value);
+            }
+        }
+
+        /// 注入高级定时器刹车输入电平（按 BDTR.BKP 极性判断有效，active=true 表示直接断言有效刹车）。
+        public void InjectBreak(bool active)
+        {
+            if(!hasRcr) return;
+            lock(gate)
+            {
+                bool bkpHigh = (bdtr & BitBKP) != 0;
+                bool rawLevel = active ? bkpHigh : !bkpHigh;
+                HandleBreakPinChange(rawLevel);
             }
         }
 
@@ -227,6 +278,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                         break;
                     case OffsetCR2:
                         cr2 = value & 0xFFFFu;
+                        RefreshAllOutputChannels();
                         break;
                     case OffsetSMCR:
                         HandleSMCRWrite(value);
@@ -295,8 +347,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     case OffsetBDTR:
                         if(hasRcr)
                         {
-                            bdtr = value & 0xFFFFu;
-                            RefreshAllOutputChannels();
+                            HandleBDTRWrite(value);
                         }
                         break;
                 }
@@ -309,15 +360,25 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 scheduleTimer.Enabled = false;
                 pulseTimer.Enabled = false;
+                deadTimeTimer.Enabled = false;
                 pendingPulseChannel = -1;
                 cr1 = cr2 = smcr = dier = sr = 0u;
                 ccmr1 = ccmr2 = ccer = 0u;
                 bdtr = 0u;
+                breakPinHigh = false;
+                breakActive = false;
+                breakEvents = 0;
+                cancelledEdges = 0;
+                overlapCount = 0;
+                lastMeasuredDeadTimeNs = -1L;
                 for(int i = 0; i < 4; i++)
                 {
                     ccr[i] = 0u;
                     ccrShadow[i] = 0u;
                     outputLevels[i] = false;
+                    mainActiveState[i] = false;
+                    lastOcRef[i] = false;
+                    ocRefInitialized[i] = false;
                     inputLevels[i] = false;
                     lastInputEdgeNs[i] = -1L;
                     icPrescaleCounter[i] = 0;
@@ -326,6 +387,15 @@ namespace Antmicro.Renode.Peripherals.Lab
                     filterRejectCounts[i] = 0;
                     compareMatches[i] = 0;
                     channelOutputs[i].Set(false);
+                }
+                for(int i = 0; i < 3; i++)
+                {
+                    compOutputLevels[i] = false;
+                    compActiveState[i] = false;
+                    pendingEdgeTarget[i] = PendingNone;
+                    pendingEdgeDueNs[i] = 0L;
+                    lastOffTimeNs[i] = -1L;
+                    compOutputs[i].Set(false);
                 }
                 cnt = 0u;
                 psc = pscShadow = 0u;
@@ -404,6 +474,55 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        /// v0.24.2 高级定时器互补输出、死区与刹车快照：
+        /// `TIMBDTR_<inst> <bdtrHex> <moe> <aoe> <bke> <bkp> <breakActive> <bif> <dtg> <ckd> <deadTimeNs> <breakEvents> <cancelledEdges> <overlapCount> <lastMeasuredDeadTimeNs> <pendingCount>|<ch1>;<ch2>;<ch3>`
+        /// 每通道：`ch,ccxe,ccxp,ccxne,ccxnp,mainLvl,compLvl,mainActive,compActive`
+        public string BreakDeadTimeSnapshot()
+        {
+            lock(gate)
+            {
+                if(IsInternalClockRunning) SyncCounterFromElapsed();
+                int pendingCount = 0;
+                var parts = new string[3];
+                for(int i = 0; i < 3; i++)
+                {
+                    if(pendingEdgeTarget[i] != PendingNone) pendingCount++;
+                    parts[i] = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0},{1},{2},{3},{4},{5},{6},{7},{8}",
+                        i + 1,
+                        IsChannelEnabled(i) ? 1 : 0,
+                        IsChannelPolarityInverted(i) ? 1 : 0,
+                        IsChannelNEnabled(i) ? 1 : 0,
+                        IsChannelNPolarity(i) ? 1 : 0,
+                        outputLevels[i] ? 1 : 0,
+                        compOutputLevels[i] ? 1 : 0,
+                        mainActiveState[i] ? 1 : 0,
+                        compActiveState[i] ? 1 : 0);
+                }
+                return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "TIMBDTR_{0} {1:X4} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15}|{16}",
+                    instance,
+                    bdtr & 0xFFFFu,
+                    (bdtr & BitMOE) != 0 ? 1 : 0,
+                    (bdtr & BitAOE) != 0 ? 1 : 0,
+                    (bdtr & BitBKE) != 0 ? 1 : 0,
+                    (bdtr & BitBKP) != 0 ? 1 : 0,
+                    breakActive ? 1 : 0,
+                    (sr & BitBIF) != 0 ? 1 : 0,
+                    (int)(bdtr & 0xFFu),
+                    CkdMode,
+                    DeadTimeDurationNs(),
+                    breakEvents,
+                    cancelledEdges,
+                    overlapCount,
+                    lastMeasuredDeadTimeNs,
+                    pendingCount,
+                    string.Join(";", parts));
+            }
+        }
+
         private bool IsEnabled => (cr1 & BitCEN) != 0;
         private bool IsUDIS => (cr1 & BitUDIS) != 0;
         private bool IsURS => (cr1 & BitURS) != 0;
@@ -411,6 +530,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool IsDirDown => hasDirection && (cr1 & BitDIR) != 0;
         private int CmsMode => hasCenterAligned ? (int)((cr1 >> 5) & 0x3u) : 0;
         private bool IsARPE => (cr1 & BitARPE) != 0;
+        private int CkdMode => (int)((cr1 >> 8) & 0x3u);
         private int EncoderSmsMode => (int)(smcr & 0x7u);
         private bool IsEncoderMode => EncoderSmsMode >= 1 && EncoderSmsMode <= 3;
         private bool IsInternalClockRunning => IsEnabled && !IsEncoderMode;
@@ -452,7 +572,175 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private bool IsChannelEnabled(int ch) => ((ccer >> (ch * 4)) & 1u) != 0;
         private bool IsChannelPolarityInverted(int ch) => ((ccer >> (ch * 4 + 1)) & 1u) != 0;
+        private bool IsChannelNEnabled(int ch) => hasRcr && ch < 3 && ((ccer >> (ch * 4 + 2)) & 1u) != 0;
         private bool IsChannelNPolarity(int ch) => ((ccer >> (ch * 4 + 3)) & 1u) != 0;
+        private bool IsAnyOutputEnabled(int ch) => IsChannelEnabled(ch) || IsChannelNEnabled(ch);
+
+        private bool IsOIS(int ch) => ((cr2 >> (8 + ch * 2)) & 1u) != 0;
+        private bool IsOISN(int ch) => ch < 3 && ((cr2 >> (9 + ch * 2)) & 1u) != 0;
+
+        /// 按 RM0090 17.4.18 计算死区时长（以定时器内核时钟 t_CK_INT 周期数表示）。
+        private ulong DeadTimeCoreTicks()
+        {
+            if(!hasRcr) return 0UL;
+            uint dtg = bdtr & 0xFFu;
+            ulong dtsFactor = CkdMode == 1 ? 2UL : (CkdMode == 2 ? 4UL : 1UL);
+            ulong dtsTicks;
+            if((dtg & 0x80u) == 0u)
+            {
+                dtsTicks = dtg & 0x7Fu;
+            }
+            else if((dtg & 0xC0u) == 0x80u)
+            {
+                dtsTicks = (64UL + (dtg & 0x3Fu)) * 2UL;
+            }
+            else if((dtg & 0xE0u) == 0xC0u)
+            {
+                dtsTicks = (32UL + (dtg & 0x1Fu)) * 8UL;
+            }
+            else
+            {
+                dtsTicks = (32UL + (dtg & 0x1Fu)) * 16UL;
+            }
+            return dtsTicks * dtsFactor;
+        }
+
+        private long DeadTimeDurationNs()
+        {
+            ulong ticks = DeadTimeCoreTicks();
+            if(ticks == 0UL || frequency == 0UL) return 0L;
+            return (long)Math.Max(1UL, (ticks * 1000000000UL + frequency / 2UL) / frequency);
+        }
+
+        private void HandleBDTRWrite(uint raw)
+        {
+            if(IsInternalClockRunning) SyncCounterFromElapsed();
+            uint next = raw & 0xFFFFu;
+            bool bke = (next & BitBKE) != 0;
+            bool bkpHigh = (next & BitBKP) != 0;
+            bool hwBreakAsserted = bke && (breakPinHigh == bkpHigh);
+
+            if(hwBreakAsserted)
+            {
+                // 刹车输入有效期间硬件禁止置位 MOE
+                next &= ~BitMOE;
+            }
+            bool moeDropped = ((bdtr & BitMOE) != 0) && ((next & BitMOE) == 0);
+            bdtr = next;
+            breakActive = hwBreakAsserted;
+
+            if(hwBreakAsserted)
+            {
+                TriggerBreakAssertion();
+                return;
+            }
+            if(moeDropped)
+            {
+                CancelAllPendingDeadTimeEdges(countAsCancelled: false);
+            }
+            RefreshAllOutputChannels();
+            if(IsInternalClockRunning) ArmNextEvent();
+        }
+
+        private void HandleBreakPinChange(bool pinHigh)
+        {
+            breakPinHigh = pinHigh;
+            bool bke = (bdtr & BitBKE) != 0;
+            bool bkpHigh = (bdtr & BitBKP) != 0;
+            bool asserted = bke && (breakPinHigh == bkpHigh);
+            breakActive = asserted;
+            if(asserted)
+            {
+                TriggerBreakAssertion();
+            }
+        }
+
+        private void TriggerBreakAssertion()
+        {
+            if(IsInternalClockRunning) SyncCounterFromElapsed();
+            breakEvents++;
+            bdtr &= ~BitMOE;
+            sr |= BitBIF;
+            CancelAllPendingDeadTimeEdges(countAsCancelled: true);
+            RefreshAllOutputChannels();
+            UpdateIRQLine();
+        }
+
+        private void CancelAllPendingDeadTimeEdges(bool countAsCancelled)
+        {
+            deadTimeTimer.Enabled = false;
+            for(int ch = 0; ch < 3; ch++)
+            {
+                if(pendingEdgeTarget[ch] != PendingNone)
+                {
+                    if(countAsCancelled) cancelledEdges++;
+                    pendingEdgeTarget[ch] = PendingNone;
+                    pendingEdgeDueNs[ch] = 0L;
+                }
+            }
+        }
+
+        private void ArmDeadTimeTimer()
+        {
+            long nowNs = CurrentTimeNs();
+            long earliest = long.MaxValue;
+            for(int ch = 0; ch < 3; ch++)
+            {
+                if(pendingEdgeTarget[ch] == PendingNone) continue;
+                if(pendingEdgeDueNs[ch] < earliest) earliest = pendingEdgeDueNs[ch];
+            }
+            if(earliest == long.MaxValue)
+            {
+                deadTimeTimer.Enabled = false;
+                return;
+            }
+            long deltaNs = Math.Max(1L, earliest - nowNs);
+            deadTimeTimer.Enabled = false;
+            deadTimeTimer.Frequency = 1000000000UL;
+            deadTimeTimer.Limit = (ulong)deltaNs;
+            deadTimeTimer.ResetValue();
+            deadTimeTimer.Enabled = true;
+        }
+
+        private void OnDeadTimeEdgeDue()
+        {
+            lock(gate)
+            {
+                if(!hasRcr || (bdtr & BitMOE) == 0 || breakActive)
+                {
+                    CancelAllPendingDeadTimeEdges(countAsCancelled: false);
+                    return;
+                }
+                long nowNs = CurrentTimeNs();
+                for(int ch = 0; ch < 3; ch++)
+                {
+                    int target = pendingEdgeTarget[ch];
+                    if(target == PendingNone || pendingEdgeDueNs[ch] > nowNs) continue;
+                    pendingEdgeTarget[ch] = PendingNone;
+                    pendingEdgeDueNs[ch] = 0L;
+
+                    if(target == PendingMainOn)
+                    {
+                        mainActiveState[ch] = IsChannelEnabled(ch);
+                        if(lastOffTimeNs[ch] >= 0L)
+                        {
+                            lastMeasuredDeadTimeNs = Math.Max(0L, nowNs - lastOffTimeNs[ch]);
+                        }
+                    }
+                    else if(target == PendingCompOn)
+                    {
+                        compActiveState[ch] = IsChannelNEnabled(ch);
+                        if(lastOffTimeNs[ch] >= 0L)
+                        {
+                            lastMeasuredDeadTimeNs = Math.Max(0L, nowNs - lastOffTimeNs[ch]);
+                        }
+                    }
+                    ApplyComplementaryPinLevels(ch);
+                    CheckOverlap(ch);
+                }
+                ArmDeadTimeTimer();
+            }
+        }
 
         private uint ReadCCR(int ch)
         {
@@ -548,6 +836,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     compareMatches[ch]++;
                     UpdateIRQLine();
                 }
+            }
+            // 软件刹车生成 EGR.BG (位 7)
+            if(hasRcr && (value & (1u << 7)) != 0)
+            {
+                TriggerBreakAssertion();
             }
         }
 
@@ -665,7 +958,6 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private long FilterWindowNs(int icf)
         {
-            // 按 RM0090 ICxF 编码估算数字滤波最小脉冲宽度（ns）：基于 fTIM 采样周期 * 滤波深度
             ulong f = frequency > 0 ? frequency : 16000000UL;
             int samples;
             switch(icf)
@@ -716,7 +1008,6 @@ namespace Antmicro.Renode.Peripherals.Lab
             bool prevA = changedPin == 0 ? previousPinLevel : a;
             bool prevB = changedPin == 1 ? previousPinLevel : b;
 
-            // 结合 CC1P / CC2P 极性反转
             if(IsChannelPolarityInverted(0)) { a = !a; prevA = !prevA; }
             if(IsChannelPolarityInverted(1)) { b = !b; prevB = !prevB; }
 
@@ -732,7 +1023,6 @@ namespace Antmicro.Renode.Peripherals.Lab
             encoderSteps++;
             if(delta > 0)
             {
-                // 向上递增，DIR=0
                 if(hasDirection) cr1 &= ~BitDIR;
                 effectiveDirDown = false;
                 if(arrShadow > 0 && cnt >= arrShadow)
@@ -753,7 +1043,6 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
             else
             {
-                // 向下递减，DIR=1
                 if(hasDirection) cr1 |= BitDIR;
                 effectiveDirDown = true;
                 if(cnt == 0u)
@@ -776,8 +1065,6 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private static int QuadratureStep(int prev, int next)
         {
-            // 合法格雷码正序: 00(0) -> 10(2) -> 11(3) -> 01(1) -> 00(0) (+1)
-            // 反序:           00(0) -> 01(1) -> 11(3) -> 10(2) -> 00(0) (-1)
             switch((prev << 2) | next)
             {
                 case (0 << 2) | 2:
@@ -864,14 +1151,13 @@ namespace Antmicro.Renode.Peripherals.Lab
                 ticksToBoundary = cnt == 0u ? (ulong)arrShadow + 1UL : (ulong)cnt;
             }
 
-            // 查找最近的有效比较输出翻转点（严格在当前 CNT 与下一边界之间，避免逐 tick 轮询）
             ulong bestTicks = ticksToBoundary;
             uint bestCompareTarget = 0u;
             bool foundCompare = false;
 
             for(int ch = 0; ch < 4; ch++)
             {
-                if(GetCCxS(ch) != 0 || !IsChannelEnabled(ch)) continue;
+                if(GetCCxS(ch) != 0 || !IsAnyOutputEnabled(ch)) continue;
                 int ocm = GetOCxM(ch);
                 if(ocm != 6 && ocm != 7 && ocm != 3) continue;
                 uint target = ccrShadow[ch] & counterMask;
@@ -929,7 +1215,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     cnt = nextCompareTarget;
                     for(int ch = 0; ch < 4; ch++)
                     {
-                        if(GetCCxS(ch) != 0 || !IsChannelEnabled(ch)) continue;
+                        if(GetCCxS(ch) != 0 || !IsAnyOutputEnabled(ch)) continue;
                         if((ccrShadow[ch] & counterMask) == cnt)
                         {
                             sr |= (1u << (1 + ch));
@@ -993,6 +1279,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     {
                         rcrShadow = rcr;
                         repCounter = rcrShadow;
+                        // BDTR.AOE=1 且外部刹车未激活时，下一次更新事件自动恢复 MOE
+                        if(!breakActive && (bdtr & BitAOE) != 0 && (bdtr & BitMOE) == 0)
+                        {
+                            bdtr |= BitMOE;
+                        }
                     }
                     if(CmsMode == 0 && effectiveDirDown)
                     {
@@ -1016,54 +1307,190 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        private bool EvaluateOcRef(int ch)
+        {
+            int ocm = GetOCxM(ch);
+            uint cmp = ccrShadow[ch] & counterMask;
+            switch(ocm)
+            {
+                case 4: return false;
+                case 5: return true;
+                case 6: // PWM mode 1
+                    return effectiveDirDown ? (cnt <= cmp && cmp > 0u) : (cnt < cmp);
+                case 7: // PWM mode 2
+                    return effectiveDirDown ? (cnt > cmp) : (cnt >= cmp);
+                case 3: // Toggle
+                    return lastOcRef[ch] ^ (cnt == cmp);
+                default:
+                    return lastOcRef[ch];
+            }
+        }
+
         private void RefreshAllOutputChannels()
         {
-            bool moeOk = !hasRcr || ((bdtr & (1u << 15)) != 0);
+            bool moeOk = !hasRcr || ((bdtr & BitMOE) != 0);
+            long deadTimeNs = hasRcr ? DeadTimeDurationNs() : 0L;
+            long nowNs = CurrentTimeNs();
+            bool needDeadTimeArm = false;
+
             for(int ch = 0; ch < 4; ch++)
             {
                 if(GetCCxS(ch) != 0) continue;
+
+                // 高级定时器通道 1..3 的互补输出 + 死区 + 刹车安全态逻辑
+                if(hasRcr && ch < 3 && (IsChannelEnabled(ch) || IsChannelNEnabled(ch)))
+                {
+                    if(!moeOk)
+                    {
+                        pendingEdgeTarget[ch] = PendingNone;
+                        pendingEdgeDueNs[ch] = 0L;
+                        mainActiveState[ch] = false;
+                        compActiveState[ch] = false;
+                        ocRefInitialized[ch] = false;
+                        ApplyComplementaryIdleLevels(ch);
+                        continue;
+                    }
+
+                    bool ocRef = EvaluateOcRef(ch);
+                    bool bothEnabled = IsChannelEnabled(ch) && IsChannelNEnabled(ch);
+
+                    if(!bothEnabled || deadTimeNs <= 0L)
+                    {
+                        pendingEdgeTarget[ch] = PendingNone;
+                        pendingEdgeDueNs[ch] = 0L;
+                        if(bothEnabled && ocRefInitialized[ch] && lastOcRef[ch] != ocRef)
+                        {
+                            lastMeasuredDeadTimeNs = 0L;
+                        }
+                        lastOcRef[ch] = ocRef;
+                        ocRefInitialized[ch] = true;
+                        mainActiveState[ch] = IsChannelEnabled(ch) && ocRef;
+                        compActiveState[ch] = IsChannelNEnabled(ch) && !ocRef;
+                        ApplyComplementaryPinLevels(ch);
+                        CheckOverlap(ch);
+                        continue;
+                    }
+
+                    if(!ocRefInitialized[ch])
+                    {
+                        lastOcRef[ch] = ocRef;
+                        ocRefInitialized[ch] = true;
+                        mainActiveState[ch] = ocRef;
+                        compActiveState[ch] = !ocRef;
+                        ApplyComplementaryPinLevels(ch);
+                        CheckOverlap(ch);
+                        continue;
+                    }
+
+                    if(lastOcRef[ch] != ocRef)
+                    {
+                        lastOcRef[ch] = ocRef;
+                        lastOffTimeNs[ch] = nowNs;
+                        if(ocRef)
+                        {
+                            // 0 -> 1：先立即关断互补输出，延迟 deadTimeNs 后导通主输出
+                            compActiveState[ch] = false;
+                            mainActiveState[ch] = false;
+                            pendingEdgeTarget[ch] = PendingMainOn;
+                            pendingEdgeDueNs[ch] = nowNs + deadTimeNs;
+                            needDeadTimeArm = true;
+                        }
+                        else
+                        {
+                            // 1 -> 0：先立即关断主输出，延迟 deadTimeNs 后导通互补输出
+                            mainActiveState[ch] = false;
+                            compActiveState[ch] = false;
+                            pendingEdgeTarget[ch] = PendingCompOn;
+                            pendingEdgeDueNs[ch] = nowNs + deadTimeNs;
+                            needDeadTimeArm = true;
+                        }
+                        ApplyComplementaryPinLevels(ch);
+                        CheckOverlap(ch);
+                    }
+                    continue;
+                }
+
+                // 普通单路比较输出（TIM2–TIM5 或 TIM1/TIM8 CH4）
                 bool active = IsChannelEnabled(ch) && moeOk;
                 bool level = false;
                 if(active)
                 {
-                    int ocm = GetOCxM(ch);
-                    uint cmp = ccrShadow[ch] & counterMask;
-                    bool rawHigh;
-                    switch(ocm)
-                    {
-                        case 4: rawHigh = false; break; // Force inactive
-                        case 5: rawHigh = true; break;  // Force active
-                        case 6: // PWM mode 1: active while CNT < CCR (up) or CNT <= CCR (down)
-                            rawHigh = effectiveDirDown ? (cnt <= cmp && cmp > 0u) : (cnt < cmp);
-                            break;
-                        case 7: // PWM mode 2: inactive while CNT < CCR
-                            rawHigh = effectiveDirDown ? (cnt > cmp) : (cnt >= cmp);
-                            break;
-                        case 3: // Toggle
-                            rawHigh = outputLevels[ch] ^ (cnt == cmp);
-                            break;
-                        default:
-                            rawHigh = outputLevels[ch];
-                            break;
-                    }
+                    bool rawHigh = EvaluateOcRef(ch);
+                    lastOcRef[ch] = rawHigh;
+                    mainActiveState[ch] = rawHigh;
                     level = IsChannelPolarityInverted(ch) ? !rawHigh : rawHigh;
                 }
-                if(outputLevels[ch] != level)
+                else
                 {
-                    outputLevels[ch] = level;
-                    channelOutputs[ch].Set(level);
-                    int pin = channelTracePins[ch];
-                    if(trace != null && pin >= 0 && pin < 128)
-                    {
-                        trace.OnGPIO(pin, level);
-                    }
+                    mainActiveState[ch] = false;
                 }
+                SetMainOutputPin(ch, level);
+            }
+
+            if(needDeadTimeArm)
+            {
+                ArmDeadTimeTimer();
+            }
+        }
+
+        private void ApplyComplementaryPinLevels(int ch)
+        {
+            bool mainLevel = IsChannelEnabled(ch)
+                ? (IsChannelPolarityInverted(ch) ? !mainActiveState[ch] : mainActiveState[ch])
+                : false;
+            bool compLevel = IsChannelNEnabled(ch)
+                ? (IsChannelNPolarity(ch) ? !compActiveState[ch] : compActiveState[ch])
+                : false;
+            SetMainOutputPin(ch, mainLevel);
+            SetCompOutputPin(ch, compLevel);
+        }
+
+        private void ApplyComplementaryIdleLevels(int ch)
+        {
+            bool ossi = (bdtr & BitOSSI) != 0;
+            bool mainLevel = ossi ? IsOIS(ch) : IsChannelPolarityInverted(ch);
+            bool compLevel = ossi ? IsOISN(ch) : IsChannelNPolarity(ch);
+            SetMainOutputPin(ch, IsChannelEnabled(ch) && mainLevel);
+            SetCompOutputPin(ch, IsChannelNEnabled(ch) && compLevel);
+        }
+
+        private void SetMainOutputPin(int ch, bool level)
+        {
+            if(outputLevels[ch] == level) return;
+            outputLevels[ch] = level;
+            channelOutputs[ch].Set(level);
+            int pin = channelTracePins[ch];
+            if(trace != null && pin >= 0 && pin < 128)
+            {
+                trace.OnGPIO(pin, level);
+            }
+        }
+
+        private void SetCompOutputPin(int ch, bool level)
+        {
+            if(ch < 0 || ch >= 3) return;
+            if(compOutputLevels[ch] == level) return;
+            compOutputLevels[ch] = level;
+            compOutputs[ch].Set(level);
+            int pin = compTracePins[ch];
+            if(trace != null && pin >= 0 && pin < 128)
+            {
+                trace.OnGPIO(pin, level);
+            }
+        }
+
+        private void CheckOverlap(int ch)
+        {
+            if(ch < 3 && IsChannelEnabled(ch) && IsChannelNEnabled(ch) && mainActiveState[ch] && compActiveState[ch])
+            {
+                overlapCount++;
             }
         }
 
         private void UpdateIRQLine()
         {
-            uint enabledFlags = (sr & 0x1Fu) & (dier & 0x1Fu);
+            // UIF (0), CC1IF..CC4IF (1..4), BIF (7)
+            uint enabledFlags = (sr & 0x9Fu) & (dier & 0x9Fu);
             bool assert = enabledFlags != 0u;
             if(assert && !IRQ.IsSet)
             {
@@ -1102,6 +1529,16 @@ namespace Antmicro.Renode.Peripherals.Lab
         private const uint BitOPM = 1u << 3;
         private const uint BitDIR = 1u << 4;
         private const uint BitARPE = 1u << 7;
+        private const uint BitBIF = 1u << 7;
+        private const uint BitOSSI = 1u << 10;
+        private const uint BitBKE = 1u << 12;
+        private const uint BitBKP = 1u << 13;
+        private const uint BitAOE = 1u << 14;
+        private const uint BitMOE = 1u << 15;
+
+        private const int PendingNone = 0;
+        private const int PendingMainOn = 1;
+        private const int PendingCompOn = 2;
 
         private readonly IMachine machine;
         private readonly int instance;
@@ -1112,9 +1549,12 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly bool hasRcr;
         private readonly XYDTrace trace;
         private readonly int[] channelTracePins;
+        private readonly int[] compTracePins;
         private readonly GPIO[] channelOutputs;
+        private readonly GPIO[] compOutputs;
         private readonly LimitTimer scheduleTimer;
         private readonly LimitTimer pulseTimer;
+        private readonly LimitTimer deadTimeTimer;
         private readonly object gate = new object();
 
         private ulong frequency;
@@ -1123,6 +1563,14 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly uint[] ccr = new uint[4];
         private readonly uint[] ccrShadow = new uint[4];
         private readonly bool[] outputLevels = new bool[4];
+        private readonly bool[] compOutputLevels = new bool[3];
+        private readonly bool[] mainActiveState = new bool[4];
+        private readonly bool[] compActiveState = new bool[3];
+        private readonly bool[] lastOcRef = new bool[4];
+        private readonly bool[] ocRefInitialized = new bool[4];
+        private readonly int[] pendingEdgeTarget = new int[3];
+        private readonly long[] pendingEdgeDueNs = new long[3];
+        private readonly long[] lastOffTimeNs = new long[3];
         private readonly bool[] inputLevels = new bool[4];
         private readonly long[] lastInputEdgeNs = new long[4];
         private readonly int[] icPrescaleCounter = new int[4];
@@ -1137,6 +1585,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool nextEventIsCompare;
         private uint nextCompareTarget;
         private int pendingPulseChannel = -1;
+        private bool breakPinHigh;
+        private bool breakActive;
+        private int breakEvents, cancelledEdges, overlapCount;
+        private long lastMeasuredDeadTimeNs = -1L;
         private int updateEvents, irqRaised, centerTopHits, centerBottomHits, ugEvents;
         private int encoderSteps, encoderWraps, encoderIllegalTransitions;
     }

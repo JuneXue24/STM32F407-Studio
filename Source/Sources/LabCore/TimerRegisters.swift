@@ -242,7 +242,11 @@ public enum TimerRegisters {
             descriptions = [("CKD 时钟分频",8,3), ("ARPE 预装载",7,1), ("CMS 对齐模式",5,3),
                             ("DIR 向下计数",4,1), ("OPM 单脉冲",3,1), ("URS 更新源",2,1),
                             ("UDIS 禁止更新",1,1), ("CEN 计数使能",0,1)]
-        } else if name.hasSuffix("_BDTR") { descriptions = [("MOE 主输出使能",15,1)] }
+        } else if name.hasSuffix("_BDTR") {
+            descriptions = [("MOE 主输出使能",15,1), ("AOE 自动输出使能",14,1), ("BKP 刹车极性",13,1),
+                            ("BKE 刹车使能",12,1), ("OSSR 运行关闭状态",11,1), ("OSSI 空闲关闭状态",10,1),
+                            ("LOCK 锁定",8,3), ("DTG 死区编码",0,0xFF)]
+        }
         else if name.hasSuffix("_DIER") { descriptions = [("UIE 更新中断",0,1), ("UDE 更新 DMA",8,1)] }
         else if name.hasPrefix("TIM") && name.hasSuffix("_SR") { descriptions = [("UIF 更新标志",0,1)] }
         else if name == "ADC1_CR1" { descriptions = [("RES 分辨率编码",24,3), ("SCAN 扫描",8,1), ("EOCIE 转换完成中断",5,1)] }
@@ -254,7 +258,10 @@ public enum TimerRegisters {
         else if name == "ADC1_SR" { descriptions = [("EOC 转换完成",1,1), ("OVR 溢出",5,1)] }
         else { return [] }
         return descriptions.map { label, start, mask in
-            let range = mask == 3 ? "\(start+1):\(start)" : "\(start)"
+            let range: String
+            if mask == 0xFF { range = "\(start+7):\(start)" }
+            else if mask == 3 { range = "\(start+1):\(start)" }
+            else { range = "\(start)" }
             return "\(label) [\(range)]  \((value >> start) & mask)"
         }
     }
@@ -501,5 +508,201 @@ extension LabSession {
 
     public func injectTimerEncoder(_ instance: Int, a: Bool, b: Bool) throws {
         try command("sysbus.timer\(instance) InjectEncoderState \(a ? "true" : "false") \(b ? "true" : "false")")
+    }
+
+    public func timerBreakDeadTimeSnapshot(_ instance: Int) throws -> TimerBreakDeadTimeSnapshot {
+        let raw = try tagged("sysbus.timer\(instance) BreakDeadTimeSnapshot", "TIMBDTR_")
+        return try TimerBreakDeadTimeSnapshot.parse(raw)
+    }
+
+    public func injectTimerBreak(_ instance: Int, active: Bool) throws {
+        try command("sysbus.timer\(instance) InjectBreak \(active ? "true" : "false")")
+    }
+}
+
+/// RM0090 17.4.18 高级定时器（TIM1 / TIM8）死区编码解码模型（仅数字波形仿真范围）。
+public enum TimerDeadTimeModel {
+    public static let digitalSimulationScopeNote = "仅数字波形仿真范围：严格建模死区计数、极性与刹车边沿取消，不含功率器件开关瞬态与模拟压降。"
+
+    /// 返回 DTG[7:0] 所属分段（0..3）：
+    /// 0: 0x00..0x7F (×1), 1: 0x80..0xBF ((64+x)×2), 2: 0xC0..0xDF ((32+x)×8), 3: 0xE0..0xFF ((32+x)×16)
+    public static func segmentIndex(dtg: UInt8) -> Int {
+        if (dtg & 0x80) == 0 { return 0 }
+        if (dtg & 0xC0) == 0x80 { return 1 }
+        if (dtg & 0xE0) == 0xC0 { return 2 }
+        return 3
+    }
+
+    /// 返回死区对应的 t_DTS 周期数。
+    public static func dtsTicks(dtg: UInt8) -> UInt64 {
+        let v = UInt64(dtg)
+        if (dtg & 0x80) == 0 { return v & 0x7F }
+        if (dtg & 0xC0) == 0x80 { return (64 + (v & 0x3F)) * 2 }
+        if (dtg & 0xE0) == 0xC0 { return (32 + (v & 0x1F)) * 8 }
+        return (32 + (v & 0x1F)) * 16
+    }
+
+    /// 结合 CR1.CKD[1:0]（0→×1, 1→×2, 2→×4）返回死区对应的内核时钟周期数。
+    public static func coreTicks(dtg: UInt8, ckd: Int = 0) -> UInt64 {
+        let factor: UInt64 = ckd == 1 ? 2 : (ckd == 2 ? 4 : 1)
+        return dtsTicks(dtg: dtg) * factor
+    }
+
+    /// 返回死区时长（ns）。
+    public static func deadTimeNS(timerClockHz: UInt32, dtg: UInt8, ckd: Int = 0) -> Double {
+        guard timerClockHz > 0 else { return 0 }
+        return Double(coreTicks(dtg: dtg, ckd: ckd)) / Double(timerClockHz) * 1_000_000_000.0
+    }
+}
+
+/// 互补波形数字分析结果（按有效极性判断是否发生直通重叠并测量死区间隔）。
+public struct TimerComplementaryWaveReport: Equatable, Sendable {
+    public let overlapCount: Int
+    public let transitionCount: Int
+    public let minDeadTimeNS: Int64?
+    public let maxDeadTimeNS: Int64?
+    public let lastDeadTimeNS: Int64?
+}
+
+/// 按有效极性对主输出与互补输出两路数字事件流进行重叠检测与死区测量。
+public enum TimerComplementaryAnalyzer {
+    public static func analyze(
+        mainSeries: TraceSeries,
+        compSeries: TraceSeries,
+        mainActiveLow: Bool = false,
+        compActiveLow: Bool = false
+    ) -> TimerComplementaryWaveReport {
+        func isActive(_ raw: Int32, activeLow: Bool) -> Bool {
+            guard raw != Int32.min else { return false }
+            return activeLow ? (raw == 0) : (raw != 0)
+        }
+        let times = Array(Set(mainSeries.events.map(\.time) + compSeries.events.map(\.time))).sorted()
+        var mainAct = isActive(mainSeries.initial, activeLow: mainActiveLow)
+        var compAct = isActive(compSeries.initial, activeLow: compActiveLow)
+        var overlaps = (mainAct && compAct) ? 1 : 0
+        var transitions = 0
+        var deadStart: Int64? = (!mainAct && !compAct) ? mainSeries.start : nil
+        var lastActiveSide: Int = mainAct ? 1 : (compAct ? 2 : 0)
+        var minDT: Int64?
+        var maxDT: Int64?
+        var lastDT: Int64?
+
+        var mi = 0
+        var ci = 0
+        for t in times {
+            while mi < mainSeries.events.count && mainSeries.events[mi].time == t {
+                mainAct = isActive(mainSeries.events[mi].value, activeLow: mainActiveLow)
+                mi += 1
+            }
+            while ci < compSeries.events.count && compSeries.events[ci].time == t {
+                compAct = isActive(compSeries.events[ci].value, activeLow: compActiveLow)
+                ci += 1
+            }
+            if mainAct && compAct {
+                overlaps += 1
+                deadStart = nil
+                continue
+            }
+            if !mainAct && !compAct {
+                if deadStart == nil { deadStart = t }
+                continue
+            }
+            let currentSide = mainAct ? 1 : 2
+            if lastActiveSide != 0 && currentSide != lastActiveSide {
+                let dt = deadStart.map { max(0, t - $0) } ?? 0
+                transitions += 1
+                lastDT = dt
+                minDT = minDT.map { min($0, dt) } ?? dt
+                maxDT = maxDT.map { max($0, dt) } ?? dt
+            }
+            lastActiveSide = currentSide
+            deadStart = nil
+        }
+        return TimerComplementaryWaveReport(
+            overlapCount: overlaps,
+            transitionCount: transitions,
+            minDeadTimeNS: minDT,
+            maxDeadTimeNS: maxDT,
+            lastDeadTimeNS: lastDT
+        )
+    }
+}
+
+public struct TimerComplementaryChannelState: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let ccxe: Bool
+    public let ccxp: Bool
+    public let ccxne: Bool
+    public let ccxnp: Bool
+    public let mainLevel: Bool
+    public let compLevel: Bool
+    public let mainActive: Bool
+    public let compActive: Bool
+}
+
+public struct TimerBreakDeadTimeSnapshot: Equatable, Sendable {
+    public let instance: Int
+    public let bdtr: UInt32
+    public let moe: Bool
+    public let aoe: Bool
+    public let bke: Bool
+    public let bkp: Bool
+    public let breakActive: Bool
+    public let bif: Bool
+    public let dtg: UInt8
+    public let ckd: Int
+    public let deadTimeNS: Int64
+    public let breakEvents: Int
+    public let cancelledEdges: Int
+    public let overlapCount: Int
+    public let lastMeasuredDeadTimeNS: Int64?
+    public let pendingCount: Int
+    public let channels: [TimerComplementaryChannelState]
+
+    public static func parse(_ raw: String) throws -> TimerBreakDeadTimeSnapshot {
+        let cleaned = raw.hasPrefix("TIMBDTR_") ? String(raw.dropFirst(8)) : raw
+        let sections = cleaned.split(separator: "|", omittingEmptySubsequences: false)
+        guard sections.count == 2 else { throw LabFailure("定时器互补死区快照格式无效") }
+        let head = sections[0].split(separator: " ", omittingEmptySubsequences: true)
+        guard head.count == 16,
+              let inst = Int(head[0]), (1...14).contains(inst),
+              let bdtr = UInt32(head[1], radix: 16),
+              let moe = Int(head[2]), let aoe = Int(head[3]),
+              let bke = Int(head[4]), let bkp = Int(head[5]),
+              let brk = Int(head[6]), let bif = Int(head[7]),
+              let dtgVal = Int(head[8]), (0...255).contains(dtgVal),
+              let ckd = Int(head[9]), (0...3).contains(ckd),
+              let dtNs = Int64(head[10]),
+              let brkEv = Int(head[11]), let cancelled = Int(head[12]),
+              let overlaps = Int(head[13]), let lastMeas = Int64(head[14]),
+              let pending = Int(head[15]) else {
+            throw LabFailure("定时器互补死区快照头部无效")
+        }
+        let chItems = sections[1].split(separator: ";", omittingEmptySubsequences: true)
+        guard chItems.count == 3 else { throw LabFailure("定时器互补死区快照通道数无效") }
+        var parsed: [TimerComplementaryChannelState] = []
+        for item in chItems {
+            let f = item.split(separator: ",", omittingEmptySubsequences: false)
+            guard f.count == 9,
+                  let ch = Int(f[0]), (1...3).contains(ch),
+                  let e = Int(f[1]), let p = Int(f[2]),
+                  let ne = Int(f[3]), let np = Int(f[4]),
+                  let ml = Int(f[5]), let cl = Int(f[6]),
+                  let ma = Int(f[7]), let ca = Int(f[8]) else {
+                throw LabFailure("定时器互补死区快照通道项无效")
+            }
+            parsed.append(TimerComplementaryChannelState(
+                id: ch, ccxe: e != 0, ccxp: p != 0, ccxne: ne != 0, ccxnp: np != 0,
+                mainLevel: ml != 0, compLevel: cl != 0, mainActive: ma != 0, compActive: ca != 0
+            ))
+        }
+        return TimerBreakDeadTimeSnapshot(
+            instance: inst, bdtr: bdtr, moe: moe != 0, aoe: aoe != 0,
+            bke: bke != 0, bkp: bkp != 0, breakActive: brk != 0, bif: bif != 0,
+            dtg: UInt8(dtgVal), ckd: ckd, deadTimeNS: dtNs,
+            breakEvents: brkEv, cancelledEdges: cancelled, overlapCount: overlaps,
+            lastMeasuredDeadTimeNS: lastMeas >= 0 ? lastMeas : nil,
+            pendingCount: pending, channels: parsed
+        )
     }
 }

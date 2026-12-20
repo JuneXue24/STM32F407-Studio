@@ -177,6 +177,13 @@ public struct TraceSeries: Sendable {
     public let initial: Int32
     public let events: [TraceEvent]
 
+    public init(start: Int64, end: Int64, initial: Int32, events: [TraceEvent]) {
+        self.start = start
+        self.end = end
+        self.initial = initial
+        self.events = events
+    }
+
     public func value(at time: Int64) -> Int32? {
         guard time >= start, time <= end else { return nil }
         var low = 0

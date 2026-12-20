@@ -3,7 +3,8 @@ import Foundation
 
 enum AnalysisPreset: String, CaseIterable {
     case gpio = "LED1 与 KEY1", servo = "SG90 PWM", ranging = "超声波", analog = "ADC 双通道"
-    case encoder = "旋转编码器", eeprom = "I²C EEPROM", spi = "SPI 通信", uart = "USART1"
+    case encoder = "旋转编码器", complementaryTIM1 = "TIM1 互补输出 (PA8/PB13)", complementaryTIM8 = "TIM8 互补输出 (PC6/PA7)"
+    case eeprom = "I²C EEPROM", spi = "SPI 通信", uart = "USART1"
 
     static func example(_ item: Example) -> Self {
         switch item {
@@ -40,6 +41,8 @@ enum AnalysisPreset: String, CaseIterable {
             }.prefix(2).map { $0 }
             guard sources.count == 2 else { throw LabFailure("请接入两个 AO 模块。") }
         case .encoder: sources = try pins(.rotaryEncoder)
+        case .complementaryTIM1: sources = gpio(["PA8", "PB13"])
+        case .complementaryTIM8: sources = gpio(["PC6", "PA7"])
         case .eeprom: sources = gpio(["PB6","PB7"]) + [TraceSource.buses[4]]
         case .spi:
             if enabled.contains(where: { $0.kind == .spi }) {
@@ -48,9 +51,13 @@ enum AnalysisPreset: String, CaseIterable {
             } else { sources = gpio(["PA5","PA7","PA6","PB14"]) + [TraceSource.buses[5]] }
         case .uart: sources = gpio(["PA9","PA10"]) + Array(TraceSource.buses.prefix(2))
         }
-        updated.logic = [.encoder, .eeprom, .spi, .uart].contains(self)
+        updated.logic = [.encoder, .complementaryTIM1, .complementaryTIM8, .eeprom, .spi, .uart].contains(self)
         var config = TraceConfig(sources: sources)
-        config.windowNS = self == .analog ? 1_000_000_000 : 100_000_000
+        if self == .complementaryTIM1 || self == .complementaryTIM8 {
+            config.windowNS = 200_000
+        } else {
+            config.windowNS = self == .analog ? 1_000_000_000 : 100_000_000
+        }
         if updated.logic {
             config.bufferMiB = current.logicConfig.bufferMiB
             updated.logicConfig = config

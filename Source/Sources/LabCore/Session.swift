@@ -200,6 +200,10 @@ public final class LabSession {
         try command("emulation RunFor \"\(period)\"", timeout: 35)
     }
 
+    public func advance(microseconds: Int) throws {
+        try advanceUS(microseconds)
+    }
+
     func advanceUS(_ us: Int) throws {
         guard !running, (1...1_000_000).contains(us) else { throw LabFailure("无效的微秒步长。") }
         if us.isMultiple(of: 1000) { try advance(milliseconds: us / 1000); return }
@@ -321,6 +325,13 @@ public final class LabSession {
             throw LabFailure("请输入 SRAM 或 CCM 中的 4 字节对齐地址。")
         }
         return try readWords([address])[0]
+    }
+
+    public func writeRAMWord(_ address: UInt32, value: UInt32) throws {
+        guard address.isMultiple(of: 4), Board.sram.contains(address) || Board.ccm.contains(address) else {
+            throw LabFailure("请输入 SRAM 或 CCM 中的 4 字节对齐地址。")
+        }
+        try command("sysbus WriteDoubleWord \(hex(address)) \(hex(value))")
     }
 
     /// Reuse the session-private binary capture. Never read registers or cross RAM banks.

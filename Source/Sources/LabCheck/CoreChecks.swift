@@ -1070,6 +1070,30 @@ func checkCore(fixture: URL) throws {
               && (try? TimerChannelSnapshot.parse("BAD")) == nil,
               "PWM 0%/50%/100% 占空比、舵机角度、跨回绕捕获误差预算、编码器格雷码与通道快照解析")
 
+    let dtMain = TraceSeries(start: 0, end: 100_000, initial: 0,
+                             events: [TraceEvent(time: 10_000, source: 8, value: 1), TraceEvent(time: 50_000, source: 8, value: 0)])
+    let dtComp = TraceSeries(start: 0, end: 100_000, initial: 1,
+                             events: [TraceEvent(time: 2_000, source: 29, value: 0), TraceEvent(time: 58_000, source: 29, value: 1)])
+    let dtReport = TimerComplementaryAnalyzer.analyze(mainSeries: dtMain, compSeries: dtComp, mainActiveLow: false, compActiveLow: false)
+    let dtSnap = try TimerBreakDeadTimeSnapshot.parse("TIMBDTR_1 0000B080 1 0 1 1 0 0 128 0 8000 1 1 0 8000 0|1,1,0,1,0,1,0,1,0;2,0,0,0,0,0,0,0,0;3,0,0,0,0,0,0,0,0")
+    let bdtrReg = Register.all.first { $0.name == "TIM1_BDTR" }!
+    let bdtrFields = TimerRegisters.fields(bdtrReg, value: 0xB080)
+    try check(TimerDeadTimeModel.dtsTicks(dtg: 0x00) == 0
+              && TimerDeadTimeModel.dtsTicks(dtg: 0x7F) == 127
+              && TimerDeadTimeModel.dtsTicks(dtg: 0x80) == 128
+              && TimerDeadTimeModel.dtsTicks(dtg: 0xBF) == 254
+              && TimerDeadTimeModel.dtsTicks(dtg: 0xC0) == 256
+              && TimerDeadTimeModel.dtsTicks(dtg: 0xDF) == 504
+              && TimerDeadTimeModel.dtsTicks(dtg: 0xE0) == 512
+              && TimerDeadTimeModel.dtsTicks(dtg: 0xFF) == 1008
+              && TimerDeadTimeModel.coreTicks(dtg: 0x80, ckd: 2) == 512
+              && abs(TimerDeadTimeModel.deadTimeNS(timerClockHz: 16_000_000, dtg: 0x80, ckd: 0) - 8000.0) < 0.01
+              && dtReport.overlapCount == 0 && dtReport.transitionCount == 2 && dtReport.minDeadTimeNS == 8_000
+              && dtSnap.instance == 1 && dtSnap.moe && dtSnap.cancelledEdges == 1 && dtSnap.lastMeasuredDeadTimeNS == 8_000
+              && bdtrFields.count == 8 && TimerDeadTimeModel.digitalSimulationScopeNote.contains("数字波形")
+              && (try? TimerBreakDeadTimeSnapshot.parse("BAD")) == nil,
+              "TIM1/TIM8 死区四分段边界、CKD 缩放、有效极性重叠分析、BDTR 字段与快照解析")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")

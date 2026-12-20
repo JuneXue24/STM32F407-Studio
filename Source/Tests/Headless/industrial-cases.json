@@ -579,6 +579,31 @@
       },
       "observation_points": "TIM4 RGB 0%/50%/100% PWM、TIM2_CH3 50 Hz 舵机、TIM5 PA0 跨回绕测脉宽、超声波回波与 TIM3 四倍频正交编码器",
       "fault_checks": "编码器反转 DIR 切换、跨 0↔ARR 回绕、非法双跳拒绝与输入边沿误差预算核对"
+    },
+    {
+      "case": "timer-deadtime-break",
+      "phase": "第九阶段 · 定时器与 DMA（互补输出与死区）",
+      "firmware": "timer-deadtime-break-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "timer.tim1.zero_deadtime",
+        "timer.tim1.dtg_segment_boundaries",
+        "timer.tim1.break_cancels_pending_edge",
+        "timer.tim1.break_recovery_reenable",
+        "timer.tim8.complementary_polarity_overlap",
+        "timer.deadtime.digital_scope_and_models"
+      ],
+      "required_sources": {
+        "timer.tim1.zero_deadtime": ["firmware"],
+        "timer.tim1.dtg_segment_boundaries": ["firmware"],
+        "timer.tim1.break_cancels_pending_edge": ["firmware"],
+        "timer.tim1.break_recovery_reenable": ["firmware"],
+        "timer.tim8.complementary_polarity_overlap": ["firmware"],
+        "timer.deadtime.digital_scope_and_models": ["derived"]
+      },
+      "observation_points": "TIM1 (PA8/PB13) 零死区、DTG 四分段边界 (0x7F/0x80/0xBF/0xC0/0xDF/0xE0/0xFF)、刹车与重新使能及 TIM8 (PC6/PA7) 互补低有效极性（仅数字波形仿真范围）",
+      "fault_checks": "运行中刹车取消尚未生效的死区边沿、刹车期间阻止 MOE 恢复、按有效极性检测直通重叠与实测死区核对"
     }
   ]
 }
