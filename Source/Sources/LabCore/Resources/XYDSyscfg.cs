@@ -156,6 +156,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
             uint afterLeft = bus.ReadDoubleWord(baseAddr + 4) & 0xffffu;
             if(afterLeft != left - 1) return;
+            dmaRoute?.RecordADCWrite(streamIndex, m0, targetAddr, width);
 
             // Read the latched value from SRAM destination (never read ADC1_DR).
             uint sample = 0;
@@ -503,6 +504,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public void RecordADCWrite(int stream, uint origin, uint target, uint width)
+        {
+            trace.RecordRAMWrite(controller, stream, origin, target, width);
+        }
+
         public void NotifyNativeFlag(int id, uint flag)
         {
             if(id < 0 || id >= 8) return;
@@ -774,6 +780,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                         if(Valid(rdst, 1u))
                         {
                             bus.WriteByte(rdst, rxByte);
+                            trace.RecordRAMWrite(controller, rxId, rm0, rdst, 1);
                             moved[rxId]++;
                             rxLeft--;
                             dma.WriteDoubleWord(rb+4, rxLeft);
@@ -919,6 +926,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
                 byte val = (byte)(bus.ReadDoubleWord(i2cBase + 0x10u) & 0xffu);
                 bus.WriteByte(memAddr, val);
+                trace.RecordRAMWrite(controller, id, m0, memAddr, 1);
                 moved[id]++;
                 left--;
                 dma.WriteDoubleWord(b+4, left);
@@ -1048,6 +1056,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             else if(width==1) bus.WriteByte(target,bus.ReadByte(source));
             else if(width==2) bus.WriteWord(target,bus.ReadWord(source));
             else bus.WriteDoubleWord(target,bus.ReadDoubleWord(source));
+            if(!send) trace.RecordRAMWrite(controller, id, memBase, target, width);
             moved[id]++;
             dma.WriteDoubleWord(b+4,--left);
             if(left==0)
@@ -1221,6 +1230,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     Log(id,"RX","ERROR",left,dr,target+index);
                     return;
                 }
+                trace.RecordRAMWrite(controller, id, target, target+index, 1);
                 nativeOffset[id] = left==1 ? 0u : nativeOffset[id]+1;
                 idleSeen = false;
                 ObserveDestination(mem,dbm ? other[id] : 0u,count,second,index);

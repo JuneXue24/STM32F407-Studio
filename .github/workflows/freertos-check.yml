@@ -73,6 +73,8 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/tx-gate-demo.elf" --tx-gate
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/ram-write-demo.elf" Source/Firmware/ram-write-demo.S
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/ram-write-demo.elf" --ram-writes
       - name: Compile the workspace target with SwiftPM package visibility
         run: |
           set -euo pipefail

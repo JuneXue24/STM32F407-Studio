@@ -13,13 +13,16 @@ struct MemoryGuardPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 header(report)
                 modeBar(report)
+                Text(report.writeCoverage).font(.caption).foregroundStyle(.secondary)
                 if report.writeObservations.isEmpty {
                     Text("本次暂停没有写事件记录，仅凭内存快照无法排除越界。")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    ForEach(report.writeObservations) { obs in
-                        Text("\(obs.event.source.label) · \(hex(obs.event.address)) · \(obs.event.byteLength) B · \(obs.verdict.label)")
-                            .font(.caption.monospaced()).textSelection(.enabled)
+                    DisclosureGroup("近期写入 · \(report.writeObservations.count) 条") {
+                        ForEach(report.writeObservations.reversed()) { obs in
+                            Text("\(obs.event.virtualTimeUS) µs · \(obs.event.source.label) · \(hex(obs.event.address)) · \(obs.event.byteLength) B · \(obs.verdict.label)")
+                                .font(.caption.monospaced()).textSelection(.enabled)
+                        }
                     }
                 }
                 if !report.violations.isEmpty {

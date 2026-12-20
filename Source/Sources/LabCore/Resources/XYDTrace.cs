@@ -259,6 +259,45 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private readonly System.Collections.Generic.Queue<string> flow = new System.Collections.Generic.Queue<string>();
         private long flowLost;
+        // 只登记已确认的 RAM 写入。独立于请求时间轴，避免逐字搬运挤掉 HT/TC 等事件。
+        private readonly System.Collections.Generic.Queue<WriteSample> writes = new System.Collections.Generic.Queue<WriteSample>(64);
+        private long writesLost;
+
+        private struct WriteSample
+        {
+            public long Time;
+            public int Controller, Stream;
+            public uint Origin, Address, Width;
+        }
+
+        public void RecordRAMWrite(int controller, int stream, uint origin, uint address, uint width)
+        {
+            var sample = new WriteSample { Time = Now(false), Controller = controller, Stream = stream,
+                                           Origin = origin, Address = address, Width = width };
+            lock(writes)
+            {
+                if(writes.Count == 64) { writes.Dequeue(); writesLost++; }
+                writes.Enqueue(sample);
+            }
+        }
+
+        public string RAMWriteSnapshot()
+        {
+            string[] rows;
+            lock(writes)
+            {
+                rows = new string[writes.Count + 1];
+                rows[0] = writesLost.ToString(CultureInfo.InvariantCulture);
+                int i = 1;
+                foreach(var w in writes)
+                {
+                    rows[i++] = FormattableString.Invariant($"{w.Time},{w.Controller},{w.Stream},{w.Origin},{w.Address},{w.Width}");
+                }
+            }
+            File.WriteAllLines(Path.ChangeExtension(outputPath, "writes"), rows);
+            return "WRITES_OK";
+        }
+
         public void DMAEvent(int controller, int stream, string mode, string action, uint left, int bank, uint source, uint target)
         {
             AddFlow(Now(false),controller,stream,mode,action,left,bank,source,target);
@@ -397,6 +436,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             taskChanges.Clear();
             taskStart = taskEnd = taskLost = taskIgnored = taskSame = 0;
             lock(flow) { flow.Clear(); flowLost=0; }
+            lock(writes) { writes.Clear(); writesLost=0; }
             lock(gate)
             {
                 state = Idle;

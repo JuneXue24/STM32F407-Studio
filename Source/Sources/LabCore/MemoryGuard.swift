@@ -656,7 +656,10 @@ public struct MemoryWriteEvent: Sendable, Codable, Equatable {
     public let pc: UInt32?
     /// 可选：已知预期目标区域名称（如精确对象名或 DMA 目标缓冲区名）
     public let expectedRegionName: String?
-    var historyKey: String { "\(source.label):\(hex(address)):\(byteLength):\(expectedRegionName ?? "")" }
+    /// 序号只在同一来源的会话内有效，可区分同一微秒的多次写入。
+    public let sequence: Int?
+    var sequenceSuffix: String { sequence.map { "#" + String($0) } ?? "" }
+    var historyKey: String { "\(source.label):\(hex(address)):\(byteLength):\(expectedRegionName ?? "")" + sequenceSuffix }
 
     public init(
         address: UInt32,
@@ -664,8 +667,10 @@ public struct MemoryWriteEvent: Sendable, Codable, Equatable {
         source: MemoryWriteSource,
         virtualTimeUS: UInt64,
         pc: UInt32? = nil,
-        expectedRegionName: String? = nil
+        expectedRegionName: String? = nil,
+        sequence: Int? = nil
     ) {
+        self.sequence = sequence
         self.address = address
         self.byteLength = max(1, byteLength)
         self.source = source
@@ -725,7 +730,7 @@ public struct MemoryWriteObservation: Identifiable, Sendable, Codable, Equatable
         firstSeenVirtualTimeUS: UInt64,
         explanation: String
     ) {
-        self.id = "\(event.source.label):\(hex(event.address)):\(event.byteLength):\(event.virtualTimeUS)"
+        self.id = "\(event.source.label):\(hex(event.address)):\(event.byteLength):\(event.virtualTimeUS)" + event.sequenceSuffix
         self.event = event
         self.verdict = verdict
         self.canDetermineBounds = canDetermineBounds
@@ -926,6 +931,11 @@ public struct MemoryGuardReport: Sendable, Codable, Equatable {
     public let memoryMap: MemoryMap
     public let sentinelReports: [MemorySentinelReport]
     public let stackReports: [StackWaterlineReport]
+    public internal(set) var droppedDMAWrites: Int?
+    public internal(set) var droppedDebugWrites: Int?
+    public var writeCoverage: String {
+        "近期写入 · DMA 已覆盖 \(droppedDMAWrites ?? 0) 条，调试器已覆盖 \(droppedDebugWrites ?? 0) 条。CPU 仅含固件主动报告的事件。"
+    }
     public let writeObservations: [MemoryWriteObservation]
     public let violations: [MemoryGuardViolation]
     public let firmwareRecord: MemoryGuardFirmwareRecord?
@@ -974,6 +984,7 @@ public struct MemoryGuardReport: Sendable, Codable, Equatable {
         }
         lines.append("")
 
+        lines.append(writeCoverage)
         if writeObservations.isEmpty {
             lines.append("本次暂停没有写事件记录，仅凭内存快照无法排除越界。")
         } else {
@@ -1373,6 +1384,7 @@ public enum MemoryGuardAnalyzer {
             default: kind = .outOfBoundsWrite
             }
             violations.append(MemoryGuardViolation(
+                id: obs.event.sequence == nil ? nil : "write:" + obs.id,
                 kind: kind,
                 severity: .critical,
                 writeAddress: obs.firstOverflowAddress ?? obs.event.address,
@@ -1569,8 +1581,12 @@ public extension LabSession {
             }
         }
 
+        let journal = try memoryWrites(in: map)
+        writes += journal.events
+        writes += debugWrites
+        writes.sort { $0.virtualTimeUS < $1.virtualTimeUS }
         let history = memoryGuardHistory.merging(previousFirstSeen) { _, supplied in supplied }
-        let report = MemoryGuardAnalyzer.analyze(
+        var report = MemoryGuardAnalyzer.analyze(
             memoryMap: map,
             observationMode: observationMode,
             virtualTimeUS: virtualTimeUS,
@@ -1581,6 +1597,8 @@ public extension LabSession {
             previousFirstSeen: history,
             readWord: { addr in try self.readRAMWord(addr) }
         )
+        report.droppedDMAWrites = journal.dropped
+        report.droppedDebugWrites = debugWritesLost
         // 只保留本次仍存在的事件。恢复后再次出现的异常有独立的首次可见时刻。
         memoryGuardHistory.removeAll(keepingCapacity: true)
         for obs in report.writeObservations { memoryGuardHistory[obs.event.historyKey] = obs.firstSeenVirtualTimeUS }

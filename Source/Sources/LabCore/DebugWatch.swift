@@ -95,7 +95,11 @@ extension LabSession {
             throw LabFailure("暂停序号已过期（当前 #\(pauseSequence)，期望 #\(expectedPauseSequence)），请刷新快照后重新确认。")
         }
         guard try readWords([address])[0] == expected else { throw LabFailure("值已变化，请刷新后重新确认。") }
+        guard let stamp = UInt64(try tagged("sysbus.trace ObservationTime", "OBS_US_")) else {
+            throw LabFailure("无法确定调试写入时刻。")
+        }
         try command("sysbus WriteDoubleWord \(hex(address)) \(hex(value))")
         guard try readWords([address])[0] == value else { throw LabFailure("写入后读回值不一致，请刷新。") }
+        recordDebugWrite(at: address, timeUS: stamp)
     }
 }
