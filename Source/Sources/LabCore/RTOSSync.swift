@@ -46,6 +46,8 @@ public struct RTOSSyncReport: Sendable {
     public let warnings: [String]
     public internal(set) var semaphoreTrace: RTOSSemaphoreTrace? = nil
     public internal(set) var semaphoreTraceError: String? = nil
+    public internal(set) var lockStudy: RTOSLockStudy? = nil
+    public internal(set) var lockStudyError: String? = nil
 
     public func csv() -> String {
         var rows = ["tick,kind,name,address,value,capacity,holder,base_priority,effective_priority,waiter,mask,wait_all,clear_on_exit,slot,notification_state"]

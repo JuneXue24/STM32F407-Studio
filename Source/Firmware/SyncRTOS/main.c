@@ -94,8 +94,72 @@ static void runSemaphoreProbe(void)
               uxSemaphoreGetCount(binaryProbe), 2);
 }
 
+/* 相同的 Low / High / Events 三个任务，依次对比单锁、二值信号量、双锁。
+ * Events 在这里充当中优先级干扰任务。实验完成后继续原有的按键实验。 */
+static TaskHandle_t mediumHandle;
+static SemaphoreHandle_t studyGates[3];
+volatile uint32_t studioLockStudy[8 + 24 * 8];
+static volatile unsigned studyRound;
+
+enum { held = 1, competing, mediumRuns, beforeRelease, returned, secondReturned, highTook };
+static SemaphoreHandle_t studyGate(void)
+{
+    return studyGates[studyRound == 2 ? 1 : 0];
+}
+
+static void lockSample(unsigned step)
+{
+    taskENTER_CRITICAL();
+    unsigned n = studioLockStudy[2];
+    if (n < 24) {
+        studioLockStudy[1] = 1;
+        volatile uint32_t *row = studioLockStudy + 8 + 8 * n;
+        row[0] = xTaskGetTickCount();
+        row[1] = studyRound;
+        row[2] = step;
+        row[3] = uxTaskPriorityGet(lowHandle);
+        row[4] = (uintptr_t)studyGate();
+        /* 二值信号量没有互斥量持有者，不读取它的持有者字段。 */
+        row[5] = studyRound == 2 ? 0 : (uintptr_t)xSemaphoreGetMutexHolder(studyGate());
+        row[6] = (uintptr_t)xSemaphoreGetMutexHolder(studyGates[2]);
+        row[7] = uxSemaphoreGetCount(studyGate());
+        studioLockStudy[2] = n + 1;
+        studioLockStudy[1] = 0;
+    }
+    taskEXIT_CRITICAL();
+}
+
+static void lowStudy(void)
+{
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    studioLockStudy[3] = (uintptr_t)lowHandle;
+    studioLockStudy[4] = (uintptr_t)mediumHandle;
+    studioLockStudy[5] = (uintptr_t)highHandle;
+    studioLockStudy[6] = uxTaskPriorityGet(lowHandle);
+    studioLockStudy[7] = uxTaskPriorityGet(highHandle);
+    studioLockStudy[0] = 0x314b434cu;
+    for (studyRound = 1; studyRound <= 3; ++studyRound) {
+        if (xSemaphoreTake(studyGate(), 0) != pdTRUE) fault();
+        if (studyRound == 3 && xSemaphoreTake(studyGates[2], 0) != pdTRUE) fault();
+        lockSample(held);
+        /* 同一轮中两项通知都发出后才允许调度，避免引入发送时差。 */
+        vTaskSuspendAll();
+        xTaskNotifyGive(highHandle);
+        xTaskNotifyGive(mediumHandle);
+        xTaskResumeAll();
+        lockSample(beforeRelease);
+        if (xSemaphoreGive(studyGate()) != pdTRUE) fault();
+        lockSample(returned);
+        if (studyRound == 3) {
+            if (xSemaphoreGive(studyGates[2]) != pdTRUE) fault();
+            lockSample(secondReturned);
+        }
+    }
+}
+
 static void low(void *arg)
 {
+    lowStudy();
     for (;;) {
         xSemaphoreTake(busLock, portMAX_DELAY);
         /* Deliberate wait while holding a mutex for the inheritance exercise. */
@@ -110,6 +174,14 @@ static void low(void *arg)
 static void high(void *arg)
 {
     runSemaphoreProbe();
+    xTaskNotifyGive(lowHandle);
+    for (unsigned i = 0; i < 3; ++i) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        lockSample(competing);
+        if (xSemaphoreTake(studyGate(), portMAX_DELAY) != pdTRUE) fault();
+        lockSample(highTook);
+        if (xSemaphoreGive(studyGate()) != pdTRUE) fault();
+    }
     for (;;) {
         xSemaphoreTake(startHigh, portMAX_DELAY);
         xSemaphoreTake(busLock, portMAX_DELAY);
@@ -119,6 +191,10 @@ static void high(void *arg)
 
 static void events(void *arg)
 {
+    for (unsigned i = 0; i < 3; ++i) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        lockSample(mediumRuns);
+    }
     for (;;) {
         xEventGroupWaitBits(inputs, (1U<<2) | (1U<<6), pdTRUE, pdTRUE, portMAX_DELAY);
         if (xSemaphoreGive(tokens) == pdTRUE) xTaskNotifyGive(lowHandle);
@@ -148,6 +224,11 @@ void Reset_Handler(void)
     REG(0x40023830) |= 0x11;
     REG(0x40021000) &= ~(0x3fU << 4);
     REG(0x40020000) &= ~3U;
+    studyGates[0] = xSemaphoreCreateMutex();
+    studyGates[1] = xSemaphoreCreateBinary();
+    studyGates[2] = xSemaphoreCreateMutex();
+    if (!studyGates[0] || !studyGates[1] || !studyGates[2] ||
+        xSemaphoreGive(studyGates[1]) != pdTRUE) fault();
     busLock = xSemaphoreCreateMutex();
     startHigh = xSemaphoreCreateBinary();
     releaseLow = xSemaphoreCreateBinary();
@@ -159,7 +240,7 @@ void Reset_Handler(void)
     if (!busLock || !startHigh || !releaseLow || !tokens || !inputs) fault();
     if (xTaskCreate(low, "Low", 256, NULL, 1, &lowHandle) != pdPASS ||
         xTaskCreate(high, "High", 256, NULL, 4, &highHandle) != pdPASS ||
-        xTaskCreate(events, "Events", 256, NULL, 3, NULL) != pdPASS ||
+        xTaskCreate(events, "Events", 256, NULL, 3, &mediumHandle) != pdPASS ||
         xTaskCreate(keys, "Keys", 256, NULL, 2, NULL) != pdPASS) fault();
     vTaskStartScheduler();
     fault();

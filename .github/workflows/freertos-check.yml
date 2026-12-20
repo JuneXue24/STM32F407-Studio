@@ -118,6 +118,7 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/semaphore-events/sync-demo.elf" --sync-rtos | tee "$RUNNER_TEMP/sem.log"
           grep -F 'PASS [semaphores.wake|' "$RUNNER_TEMP/sem.log"
+          grep -F 'PASS [locks.nested|' "$RUNNER_TEMP/sem.log"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           # 逐字节比对两个 ELF。编译器或源码不同时再跑一次内置版。

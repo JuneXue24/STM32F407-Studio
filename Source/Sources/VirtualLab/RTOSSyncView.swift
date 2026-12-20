@@ -34,6 +34,10 @@ struct RTOSSyncView: View {
                     if let trace = report.semaphoreTrace {
                         SemaphoreEvents(trace: trace, objects: report.objects)
                     }
+                    if let problem = report.lockStudyError {
+                        Label(problem, systemImage: "info.circle").foregroundStyle(.secondary)
+                    }
+                    if let study = report.lockStudy { LockStudyPanel(study: study) }
                     ForEach(locks) { lock in lockRow(lock) }
                     ForEach(report.objects.filter { $0.capacity == nil }) { group in eventRow(group) }
                     ForEach(report.objects.filter { $0.kind.contains("信号量") }) { sem in
@@ -181,5 +185,47 @@ private struct SemaphoreEvents: View {
                 }
             }.padding(.top, 8)
         }.padding(10).studioGlass()
+    }
+}
+
+private struct LockStudyPanel: View {
+    let study: RTOSLockStudy
+    @StudioState private var scenario = RTOSLockStudy.Scenario.mutex
+
+    var body: some View {
+        DisclosureGroup("优先级继承对照 · 互斥锁与二值信号量") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Picker("实验", selection: $scenario) {
+                        ForEach(RTOSLockStudy.Scenario.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }.pickerStyle(.segmented).labelsHidden()
+                    Button("复制三组 CSV") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(study.csv(), forType: .string)
+                    }
+                }
+                Text(study.explanation(scenario)).fixedSize(horizontal: false, vertical: true)
+                Text("High 请求资源后，观察 Events 与 Low 的运行顺序。释放函数返回前可能已发生抢占。")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(study.events.filter { $0.scenario == scenario }) { e in
+                    HStack {
+                        Text("#\(e.id) · Tick \(e.tick)").frame(width: 114, alignment: .leading)
+                        Text(e.step.label)
+                        Spacer()
+                        Text("Low P\(e.effective)")
+                            .foregroundStyle(e.effective > study.base ? Color.orange : Color.primary)
+                        Text(owner(e)).frame(width: 170, alignment: .trailing)
+                    }.font(.callout.monospacedDigit()).help("资源 " + hex(e.resource))
+                }
+            }.padding(.top, 8)
+        }.padding(10).studioGlass()
+    }
+
+    private func owner(_ e: RTOSLockStudy.Event) -> String {
+        if scenario == .binary { return e.available ? "令牌可用" : "无令牌" }
+        let name = e.owner == study.low ? "Low" : e.owner == study.high ? "High" : "空闲"
+        return scenario == .nested ? "锁一 \(name) · 锁二 \(e.otherOwner == nil ? "空闲" : "Low")" : "锁一 \(name)"
     }
 }

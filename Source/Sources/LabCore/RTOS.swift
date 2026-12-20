@@ -12,7 +12,8 @@ public enum RTOSCaptureError: LocalizedError {
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
-    static let sizes = ["studioSemaphores": RTOSSemaphoreTrace.wordCount * 4, "studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
+    static let sizes = ["studioLockStudy": RTOSLockStudy.wordCount * 4,
+                        "studioSemaphores": RTOSSemaphoreTrace.wordCount * 4, "studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
@@ -26,6 +27,7 @@ struct RTOSSymbols {
     let trace: UInt32?
     let schedule: UInt32?
     let semaphores: UInt32?
+    let lockStudy: UInt32?
     let directory: UInt32?
     let stacks: UInt32?
     let depth: UInt32?
@@ -51,6 +53,7 @@ struct RTOSSymbols {
         trace = try unique("studioRTOS")
         schedule = try? unique("studioTaskEvents")
         semaphores = try? unique("studioSemaphores")
+        lockStudy = try? unique("studioLockStudy")
         directory = try unique("studioTasks")
         stacks = try? unique("studioStacks")
         depth = try? unique("studioBeaconDepth")
@@ -301,6 +304,15 @@ public extension LabSession {
                             report.semaphoreTrace = try RTOSSemaphoreTrace(words, objects: report.objects, tasks: table.tasks)
                         }
                     } catch { report.semaphoreTraceError = error.localizedDescription }
+                }
+                if includeSync, let address = map.lockStudy {
+                    do {
+                        let data = try pausedRAM(address, count: RTOSLockStudy.wordCount * 4)
+                        let words = try RTOSQueueLayout.unpack(data)
+                        if !words.allSatisfy({ $0 == 0 }) {
+                            report.lockStudy = try RTOSLockStudy(words, tasks: table.tasks)
+                        }
+                    } catch { report.lockStudyError = error.localizedDescription }
                 }
                 result.syncReport = report
             } catch { result.syncError = error.localizedDescription }

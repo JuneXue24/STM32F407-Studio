@@ -9,3 +9,6 @@
 void studioSemaphoreSwitch(const void *task);
 #define traceTASK_SWITCHED_IN() studioSemaphoreSwitch(pxCurrentTCB)
 #endif
+
+#define INCLUDE_uxTaskPriorityGet 1
+#define INCLUDE_xSemaphoreGetMutexHolder 1

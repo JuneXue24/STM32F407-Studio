@@ -443,6 +443,14 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
                       again.tick == initial.tick && again.semaphoreTrace?.csv() == log.csv(),
                       "读取信号量历史不推进时间或消费令牌")
     }
+    if let problem = initial.lockStudyError { throw LabFailure(problem) }
+    if let study = initial.lockStudy {
+        try checkLockStudy(study)
+        let again = try sample()
+        try checkCase("locks.read_only", source: .mixed,
+                      again.tick == initial.tick && again.lockStudy?.csv() == study.csv(),
+                      "读取锁对照记录不改变调度状态")
+    }
     let lock = try object(initial,"busLock"), gate = try object(initial,"startHigh")
     try check(lock.holder?.name == "Low" && lock.basePriority == 1 && !lock.inherited &&
               gate.kind == "二值信号量" && gate.waits.first?.task.name == "High", "Low 持锁，High 等待二值信号量")
@@ -562,4 +570,39 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     try check(last.lastScan?.matched == true && last.history.entries.count > 1 &&
               last.history.entries.count < 24 && last.diagnosis?.cycles.isEmpty == true,
               "新会话清空旧等待环并保留检查轨迹")
+}
+
+private func checkLockStudy(_ study: RTOSLockStudy) throws {
+    for scenario in RTOSLockStudy.Scenario.allCases {
+        let events = study.events.filter { $0.scenario == scenario }
+        guard let held = events.first(where: { $0.step == .held }),
+              let wait = events.first(where: { $0.step == .competing }),
+              let medium = events.first(where: { $0.step == .medium }),
+              let release = events.first(where: { $0.step == .releasing }),
+              let returned = events.first(where: { $0.step == .returned }),
+              let acquired = events.first(where: { $0.step == .acquired }) else {
+            throw LabFailure("缺少完整锁操作记录：" + scenario.label)
+        }
+        try check(held.id < wait.id && wait.id < release.id && release.id < acquired.id &&
+                  held.effective == study.base && !held.available, "同条件竞争顺序 · " + scenario.label)
+        switch scenario {
+        case .mutex:
+            try checkCase("locks.inherit", source: .firmware,
+                          held.owner == study.low && acquired.owner == study.high &&
+                          release.effective == study.highPriority && release.id < medium.id &&
+                          returned.effective == study.base, "单锁优先级提升，Low 先于 Events 执行释放")
+        case .binary:
+            try checkCase("locks.binary", source: .firmware,
+                          release.effective == study.base && medium.id < release.id &&
+                          events.allSatisfy { $0.owner == nil }, "二值信号量无持有者和优先级继承，Events 先运行")
+        case .nested:
+            guard let last = events.first(where: { $0.step == .lastReturned }) else {
+                throw LabFailure("缺少末次释放记录")
+            }
+            try checkCase("locks.nested", source: .firmware,
+                          returned.otherOwner == study.low && returned.effective == study.highPriority &&
+                          last.otherOwner == nil && last.effective == study.base,
+                          "V10.5.1 首次释放后仍持第二把锁，末次释放后恢复基础优先级")
+        }
+    }
 }

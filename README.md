@@ -4,7 +4,7 @@
 
 # STM32F407 Studio
 
-**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.30.3 · Build 131](docs/releases/v0.30.3.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.30.4 · Build 132](docs/releases/v0.30.4.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
 开发分支的 FreeRTOS 窗口提供内置实验。载入「抢占实验」推进 25 ms 后，进入时间轴查看任务事件，或进入队列页点击「扩展队列实验」。载入「同步实验」可查看信号量耗尽、超时、ISR 唤醒和任务获取记录。
 
