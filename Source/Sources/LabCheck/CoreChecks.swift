@@ -1054,6 +1054,22 @@ func checkCore(fixture: URL) throws {
               && (try? TimerBaseSnapshot.parse("BAD")) == nil,
               "TimerRegisters 14 实例能力表、边沿/中心对齐周期预测与 XYDTimer 快照解析")
 
+    let chSnap = try TimerChannelSnapshot.parse("TIMCH_4 0 0 0 0 0|1,0,6,1,0,00000000,00000000,0,0,0,0;2,0,6,1,1,000001F4,000001F4,0,0,0,25;3,0,6,1,1,000003E8,000003E8,0,0,0,0;4,0,0,0,0,00000000,00000000,0,0,0,0")
+    let capBudget = TimerCaptureErrorBudget(timerClockHz: 16_000_000, psc: 15, injectionQuantizationUS: 2.0)
+    try check(abs(TimerPWMModel.dutyCycle(ccr: 0, arr: 999) - 0.0) < 1e-6
+              && abs(TimerPWMModel.dutyCycle(ccr: 500, arr: 999) - 0.5) < 1e-6
+              && abs(TimerPWMModel.dutyCycle(ccr: 1000, arr: 999) - 1.0) < 1e-6
+              && abs(TimerPWMModel.servoAngleDegrees(pulseWidthUS: 1500.0) - 90.0) < 0.01
+              && capBudget.withinBudget(measuredUS: 2351.0, expectedUS: 2350.0)
+              && TimerCaptureErrorBudget.elapsedTicks(start: 850, end: 200, arr: 999, wrapCount: 2, counterBits: 32) == 1350
+              && abs(TimerCaptureErrorBudget.ultrasonicDistanceCM(echoPulseUS: 1176.47) - 20.0) < 0.05
+              && TimerEncoderDecoder.step(from: false, false, to: true, false) == 1
+              && TimerEncoderDecoder.step(from: false, false, to: false, true) == -1
+              && TimerEncoderDecoder.step(from: false, false, to: true, true) == 0
+              && chSnap.instance == 4 && chSnap.channels[1].isPWM && chSnap.channels[1].compareMatches == 25
+              && (try? TimerChannelSnapshot.parse("BAD")) == nil,
+              "PWM 0%/50%/100% 占空比、舵机角度、跨回绕捕获误差预算、编码器格雷码与通道快照解析")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")

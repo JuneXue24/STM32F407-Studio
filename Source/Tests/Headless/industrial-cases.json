@@ -554,6 +554,31 @@
       },
       "observation_points": "TIM6 基本 16 位向上+ARPE 重装、TIM5 32 位大 ARR 溢出、TIM1 高级中心对齐 (CMS=3, RCR=1) 上下边界与 14 实例能力表",
       "fault_checks": "关闭 UIE 后核对 UIF 置位而 ISR 不增长、停表冻结 CNT 与复位恢复默认态"
+    },
+    {
+      "case": "timer-pwm-ic-enc",
+      "phase": "第九阶段 · 定时器与 DMA（PWM、输入捕获和编码器）",
+      "firmware": "timer-pwm-ic-enc-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "timer.tim4.rgb_pwm_duties",
+        "timer.tim2.servo_pwm_pulse",
+        "timer.tim5.pa0_pulse_and_wrap",
+        "timer.tim5.ultrasonic_echo",
+        "timer.tim3.encoder_quadrature_reverse",
+        "timer.io.error_budget_and_models"
+      ],
+      "required_sources": {
+        "timer.tim4.rgb_pwm_duties": ["firmware"],
+        "timer.tim2.servo_pwm_pulse": ["firmware"],
+        "timer.tim5.pa0_pulse_and_wrap": ["firmware"],
+        "timer.tim5.ultrasonic_echo": ["firmware"],
+        "timer.tim3.encoder_quadrature_reverse": ["firmware"],
+        "timer.io.error_budget_and_models": ["derived"]
+      },
+      "observation_points": "TIM4 RGB 0%/50%/100% PWM、TIM2_CH3 50 Hz 舵机、TIM5 PA0 跨回绕测脉宽、超声波回波与 TIM3 四倍频正交编码器",
+      "fault_checks": "编码器反转 DIR 切换、跨 0↔ARR 回绕、非法双跳拒绝与输入边沿误差预算核对"
     }
   ]
 }

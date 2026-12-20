@@ -299,13 +299,207 @@ public enum TimerRegisters {
     }
 }
 
+/// PWM 占空比、舵机脉宽与 RGB 通道理论模型。
+public enum TimerPWMModel {
+    /// 计算边沿计数 PWM1/PWM2 理论占空比（0.0–1.0），精确覆盖 0%、50%、100% 满占空比与极性反转。
+    public static func dutyCycle(
+        ccr: UInt32,
+        arr: UInt32,
+        pwmMode2: Bool = false,
+        invertedPolarity: Bool = false
+    ) -> Double {
+        guard arr > 0 else { return 0 }
+        let period = Double(UInt64(arr) + 1)
+        let raw = min(1.0, max(0.0, Double(ccr) / period))
+        let flip = pwmMode2 != invertedPolarity
+        return flip ? (1.0 - raw) : raw
+    }
+
+    /// 计算 PWM 高电平脉宽（µs）。
+    public static func pulseWidthUS(
+        timerClockHz: UInt32,
+        psc: UInt32,
+        arr: UInt32,
+        ccr: UInt32,
+        pwmMode2: Bool = false,
+        invertedPolarity: Bool = false
+    ) -> Double? {
+        guard let periodUS = TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: timerClockHz, psc: psc, arr: arr) else {
+            return nil
+        }
+        return periodUS * dutyCycle(ccr: ccr, arr: arr, pwmMode2: pwmMode2, invertedPolarity: invertedPolarity)
+    }
+
+    /// 舵机脉宽（0.5 ms – 2.5 ms）换算角度（0° – 180°）。
+    public static func servoAngleDegrees(pulseWidthUS: Double) -> Double {
+        let clamped = min(2500.0, max(500.0, pulseWidthUS))
+        return (clamped - 500.0) / 2000.0 * 180.0
+    }
+}
+
+/// 输入捕获与外部注入的误差预算模型（以输入边沿为基准，显式计入计数分辨率与注入量化）。
+public struct TimerCaptureErrorBudget: Equatable, Sendable {
+    public let tickResolutionUS: Double
+    public let injectionQuantizationUS: Double
+    public var totalBudgetUS: Double { tickResolutionUS + injectionQuantizationUS }
+
+    public init(timerClockHz: UInt32, psc: UInt32, injectionQuantizationUS: Double = 1.0) {
+        if timerClockHz > 0 {
+            self.tickResolutionUS = Double((psc & 0xFFFF) + 1) / Double(timerClockHz) * 1_000_000.0
+        } else {
+            self.tickResolutionUS = 0
+        }
+        self.injectionQuantizationUS = max(0, injectionQuantizationUS)
+    }
+
+    /// 计算跨 ARR 回绕后的精确计数差值（支持 16/32 位）。
+    public static func elapsedTicks(
+        start: UInt32,
+        end: UInt32,
+        arr: UInt32,
+        wrapCount: Int,
+        counterBits: Int = 32
+    ) -> UInt64 {
+        let mask: UInt32 = counterBits == 32 ? 0xFFFF_FFFF : 0x0000_FFFF
+        let s = UInt64(start & mask)
+        let e = UInt64(end & mask)
+        let period = UInt64(arr & mask) + 1
+        if wrapCount <= 0 {
+            return e >= s ? (e - s) : (period - s + e)
+        }
+        return UInt64(wrapCount) * period + e - s
+    }
+
+    /// 校验实测脉宽相对理论输入边沿是否在误差预算内。
+    public func withinBudget(measuredUS: Double, expectedUS: Double) -> Bool {
+        abs(measuredUS - expectedUS) <= totalBudgetUS + 1e-6
+    }
+
+    /// 超声波回波脉宽（µs）与声速（m/s，默认 340）换算距离（cm）。
+    public static func ultrasonicDistanceCM(echoPulseUS: Double, speedMPerS: Double = 340.0) -> Double {
+        echoPulseUS * speedMPerS / 20_000.0
+    }
+}
+
+/// 编码器 A/B 正交相位解码校验（合法格雷码步进与非法双跳拒绝）。
+public enum TimerEncoderDecoder {
+    public static func step(from prevA: Bool, _ prevB: Bool, to nextA: Bool, _ nextB: Bool) -> Int {
+        let prev = (prevA ? 2 : 0) | (prevB ? 1 : 0)
+        let next = (nextA ? 2 : 0) | (nextB ? 1 : 0)
+        switch (prev << 2) | next {
+        case (0 << 2) | 2, (2 << 2) | 3, (3 << 2) | 1, (1 << 2) | 0:
+            return +1
+        case (0 << 2) | 1, (1 << 2) | 3, (3 << 2) | 2, (2 << 2) | 0:
+            return -1
+        default:
+            return 0
+        }
+    }
+}
+
+/// 定时器单通道快照项（来自 `XYDTimer.ChannelSnapshot()`）。
+public struct TimerChannelState: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let ccxs: Int
+    public let ocm: Int
+    public let enabled: Bool
+    public let outputLevel: Bool
+    public let ccr: UInt32
+    public let ccrShadow: UInt32
+    public let captures: Int
+    public let overcaptures: Int
+    public let filterRejects: Int
+    public let compareMatches: Int
+
+    public var isInputCapture: Bool { ccxs == 1 || ccxs == 2 }
+    public var isPWM: Bool { ccxs == 0 && (ocm == 6 || ocm == 7) }
+}
+
+/// 定时器四通道与编码器运行时快照（解析 `TIMCH_...`）。
+public struct TimerChannelSnapshot: Equatable, Sendable {
+    public let instance: Int
+    public let encoderSms: Int
+    public let encoderDirDown: Bool
+    public let encoderSteps: Int
+    public let encoderWraps: Int
+    public let encoderIllegalTransitions: Int
+    public let channels: [TimerChannelState]
+
+    public var isEncoderMode: Bool { (1...3).contains(encoderSms) }
+
+    public static func parse(_ raw: String) throws -> TimerChannelSnapshot {
+        let cleaned = raw.hasPrefix("TIMCH_") ? String(raw.dropFirst(6)) : raw
+        let sections = cleaned.split(separator: "|", omittingEmptySubsequences: false)
+        guard sections.count == 2 else { throw LabFailure("定时器通道快照格式无效") }
+        let head = sections[0].split(separator: " ", omittingEmptySubsequences: true)
+        guard head.count == 6,
+              let inst = Int(head[0]), (1...14).contains(inst),
+              let sms = Int(head[1]), (0...7).contains(sms),
+              let dir = Int(head[2]),
+              let steps = Int(head[3]),
+              let wraps = Int(head[4]),
+              let illegal = Int(head[5]) else {
+            throw LabFailure("定时器通道快照头部无效")
+        }
+        let chItems = sections[1].split(separator: ";", omittingEmptySubsequences: true)
+        guard chItems.count == 4 else { throw LabFailure("定时器通道快照通道数无效") }
+        var parsed: [TimerChannelState] = []
+        for item in chItems {
+            let f = item.split(separator: ",", omittingEmptySubsequences: false)
+            guard f.count == 11,
+                  let ch = Int(f[0]), (1...4).contains(ch),
+                  let ccxs = Int(f[1]), let ocm = Int(f[2]),
+                  let en = Int(f[3]), let lvl = Int(f[4]),
+                  let ccr = UInt32(f[5], radix: 16),
+                  let ccrSh = UInt32(f[6], radix: 16),
+                  let cap = Int(f[7]), let ovf = Int(f[8]),
+                  let rej = Int(f[9]), let cmp = Int(f[10]) else {
+                throw LabFailure("定时器通道快照通道项无效")
+            }
+            parsed.append(TimerChannelState(
+                id: ch, ccxs: ccxs, ocm: ocm,
+                enabled: en != 0, outputLevel: lvl != 0,
+                ccr: ccr, ccrShadow: ccrSh,
+                captures: cap, overcaptures: ovf,
+                filterRejects: rej, compareMatches: cmp
+            ))
+        }
+        return TimerChannelSnapshot(
+            instance: inst,
+            encoderSms: sms,
+            encoderDirDown: dir != 0,
+            encoderSteps: steps,
+            encoderWraps: wraps,
+            encoderIllegalTransitions: illegal,
+            channels: parsed
+        )
+    }
+}
+
 extension LabSession {
     public func timerSnapshot(_ instance: Int) throws -> TimerBaseSnapshot {
         let raw = try tagged("sysbus.timer\(instance) Snapshot", "TIM_")
         return try TimerBaseSnapshot.parse(raw)
     }
 
+    public func timerChannelSnapshot(_ instance: Int) throws -> TimerChannelSnapshot {
+        let raw = try tagged("sysbus.timer\(instance) ChannelSnapshot", "TIMCH_")
+        return try TimerChannelSnapshot.parse(raw)
+    }
+
     public func resetTimer(_ instance: Int) throws {
         try command("sysbus.timer\(instance) Reset")
+    }
+
+    public func injectTimerEdge(_ instance: Int, channel: Int, high: Bool) throws {
+        try command("sysbus.timer\(instance) InjectCaptureEdge \(channel) \(high ? "true" : "false")")
+    }
+
+    public func injectTimerPulseUS(_ instance: Int, channel: Int, widthUS: Int) throws {
+        try command("sysbus.timer\(instance) InjectCapturePulseUS \(channel) \(widthUS)")
+    }
+
+    public func injectTimerEncoder(_ instance: Int, a: Bool, b: Bool) throws {
+        try command("sysbus.timer\(instance) InjectEncoderState \(a ? "true" : "false") \(b ? "true" : "false")")
     }
 }

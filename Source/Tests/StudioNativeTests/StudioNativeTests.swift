@@ -378,4 +378,46 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    /// v0.24.1 PWM 0%/50%/100%、舵机脉宽、跨回绕输入捕获误差预算、编码器正交相位与探针 ELF 校验。
+    @Test func timerPWMCaptureEncoderAndProbeFirmware() throws {
+        // 1. RGB PWM 0% / 50% / 100% 占空比与极性反转
+        #expect(abs(TimerPWMModel.dutyCycle(ccr: 0, arr: 999) - 0.0) < 1e-6)
+        #expect(abs(TimerPWMModel.dutyCycle(ccr: 500, arr: 999) - 0.5) < 1e-6)
+        #expect(abs(TimerPWMModel.dutyCycle(ccr: 1000, arr: 999) - 1.0) < 1e-6)
+        #expect(abs(TimerPWMModel.dutyCycle(ccr: 250, arr: 999, invertedPolarity: true) - 0.75) < 1e-6)
+
+        // 2. 舵机 50 Hz / 0.5–2.5 ms 脉宽与角度映射
+        let servoUS = try #require(TimerPWMModel.pulseWidthUS(timerClockHz: 16_000_000, psc: 15, arr: 19999, ccr: 1500))
+        #expect(abs(servoUS - 1500.0) < 0.01)
+        #expect(abs(TimerPWMModel.servoAngleDegrees(pulseWidthUS: 500.0) - 0.0) < 0.01)
+        #expect(abs(TimerPWMModel.servoAngleDegrees(pulseWidthUS: 1500.0) - 90.0) < 0.01)
+        #expect(abs(TimerPWMModel.servoAngleDegrees(pulseWidthUS: 2500.0) - 180.0) < 0.01)
+
+        // 3. 输入捕获误差预算、跨回绕脉宽与超声波回波距离
+        let budget = TimerCaptureErrorBudget(timerClockHz: 16_000_000, psc: 15, injectionQuantizationUS: 2.0)
+        #expect(abs(budget.tickResolutionUS - 1.0) < 1e-6)
+        #expect(abs(budget.totalBudgetUS - 3.0) < 1e-6)
+        #expect(budget.withinBudget(measuredUS: 2352.0, expectedUS: 2350.0))
+        #expect(!budget.withinBudget(measuredUS: 2355.0, expectedUS: 2350.0))
+        #expect(TimerCaptureErrorBudget.elapsedTicks(start: 850, end: 200, arr: 999, wrapCount: 2, counterBits: 32) == 1350)
+        #expect(abs(TimerCaptureErrorBudget.ultrasonicDistanceCM(echoPulseUS: 1176.47) - 20.0) < 0.05)
+
+        // 4. 正交编码器合法格雷码步进与非法双跳拒绝
+        #expect(TimerEncoderDecoder.step(from: false, false, to: true, false) == 1)
+        #expect(TimerEncoderDecoder.step(from: true, false, to: true, true) == 1)
+        #expect(TimerEncoderDecoder.step(from: false, false, to: false, true) == -1)
+        #expect(TimerEncoderDecoder.step(from: false, false, to: true, true) == 0)
+
+        // 5. TimerChannelSnapshot 解析与非法输入拒绝
+        let chSnap = try TimerChannelSnapshot.parse("TIMCH_3 3 1 23 2 1|1,1,0,0,0,00000000,00000000,0,0,0,0;2,1,0,0,0,00000000,00000000,0,0,0,0;3,0,0,0,0,00000000,00000000,0,0,0,0;4,0,0,0,0,00000000,00000000,0,0,0,0")
+        #expect(chSnap.instance == 3 && chSnap.isEncoderMode && chSnap.encoderDirDown && chSnap.encoderSteps == 23 && chSnap.encoderWraps == 2 && chSnap.encoderIllegalTransitions == 1)
+        #expect(throws: LabFailure.self) { _ = try TimerChannelSnapshot.parse("BAD") }
+
+        // 6. timer-pwm-ic-enc-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/timer-pwm-ic-enc-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }
