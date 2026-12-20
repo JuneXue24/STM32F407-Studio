@@ -1,0 +1,463 @@
+{
+  "schema_version": 1,
+  "baseline_version": "0.22.2",
+  "baseline_build": 101,
+  "description": "STM32F407 Studio 工业回归与试点固件链路预期用例清单。用于核对预期用例 ID、证据来源与断言数量，防止漏跑、重复 ID、超时、空结果及模型代跑。",
+  "industrial_cases": [
+    {
+      "case": "rs485",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "rs485-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 8,
+      "observation_points": "RS485 收发器 DE/RE 方向、回显、截断告警与 USART1 线路字节",
+      "fault_checks": "DE=0 丢包、DE 提前拉低截断、/RE 屏蔽与总线冲突"
+    },
+    {
+      "case": "modbus-slave",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "modbus-rtu-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 5,
+      "observation_points": "Modbus RTU 0x03/0x06 应答帧、CRC-16 与固件收发计数",
+      "fault_checks": "非法寄存器地址异常码与从机 CRC 错误丢弃"
+    },
+    {
+      "case": "usb-rs485",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "modbus-rtu-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 4,
+      "observation_points": "多从站在线发现、总线帧日志与异常注入计数",
+      "fault_checks": "CRC 篡改与静默超时注入及恢复"
+    },
+    {
+      "case": "can",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "can-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 5,
+      "observation_points": "bxCAN1/2 邮箱发送、过滤器接收 FIFO 与标准/扩展帧快照",
+      "fault_checks": "静默/待机模式屏蔽与回环隔离"
+    },
+    {
+      "case": "usb-can",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "can-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 4,
+      "observation_points": "USB-CAN 掩码过滤、总线负载率与 ID 频次统计",
+      "fault_checks": "只听模式禁止发帧与过滤器拒收"
+    },
+    {
+      "case": "can-node",
+      "phase": "第一阶段 · 工业通信",
+      "firmware": "can-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 4,
+      "observation_points": "多虚拟 CAN 节点仲裁胜负、TEC/REC 与 CAN_ESR 状态",
+      "fault_checks": "错误帧注入触发 Bus-Off 及恢复"
+    },
+    {
+      "case": "tmp102",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 6,
+      "observation_points": "TMP102 温度/阈值寄存器与 ALERT GPIO 电平（真实固件连读见 sensor-burst）",
+      "fault_checks": "超温触发 ALERT 与迟滞恢复"
+    },
+    {
+      "case": "ina180",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "INA180 四档增益压降、饱和钳位与 ADC1 通道喂入",
+      "fault_checks": "过流输出饱和钳位与满量程标志"
+    },
+    {
+      "case": "ina219",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "INA219 总线电压/双向电流/功率寄存器快照（真实固件连读见 sensor-burst）",
+      "fault_checks": "反向负电流补码与溢出标志"
+    },
+    {
+      "case": "adxl345",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "ADXL345 三轴加速度、32 槽 FIFO 水位与正弦振动模拟（真实固件连读见 sensor-burst）",
+      "fault_checks": "FIFO 水位/溢出与 INT1 中断"
+    },
+    {
+      "case": "mpu6050",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "MPU6050 六轴加速度/陀螺仪/温度与姿态投影（真实固件连读见 sensor-burst）",
+      "fault_checks": "运动冲击中断触发与清除"
+    },
+    {
+      "case": "voltage-divider",
+      "phase": "第二阶段 · 工业传感器",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "分压比、12 位 ADC 读数、支路电流与戴维南等效阻抗",
+      "fault_checks": "超量程输入过压钳位"
+    },
+    {
+      "case": "tb6612",
+      "phase": "第三阶段 · 电机与运动控制",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "TB6612FNG 双路 H 桥真值表、等效电压与待机门控",
+      "fault_checks": "短接制动、强制待机与占空比覆盖"
+    },
+    {
+      "case": "dc-motor",
+      "phase": "第三阶段 · 电机与运动控制",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 6,
+      "observation_points": "直流减速电机一阶惯性转速、启动冲击电流、反电动势与圈数",
+      "fault_checks": "机械堵转过流与负载降速"
+    },
+    {
+      "case": "motor-encoder",
+      "phase": "第三阶段 · 电机与运动控制",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "AB 相正交格雷码边沿、4 倍频计数、转向与 M 法测速",
+      "fault_checks": "反转方向切换与清零复位"
+    },
+    {
+      "case": "dc-psu",
+      "phase": "第三阶段 · 电机与运动控制",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "可调直流电源 CV/CC/OCP 三态切换、瞬时功率与电能积分",
+      "fault_checks": "限流折返降压与 OCP 过流锁存关断"
+    },
+    {
+      "case": "motor-bench",
+      "phase": "第三阶段 · 电机与运动控制",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "综合实验台 PID 闭环、焦耳热温升、振动估算与跨传感器推送",
+      "fault_checks": "偏心振动放大与过流/过温锁存切断"
+    },
+    {
+      "case": "w25q128",
+      "phase": "第四阶段 · 存储与文件系统",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 3,
+      "observation_points": "W25Q128 16 MiB 容量几何、JEDEC/Device ID 与 ChipInfo 快照",
+      "fault_checks": "高位地址边界与独立镜像文件隔离"
+    },
+    {
+      "case": "ext-sram",
+      "phase": "第四阶段 · 存储与文件系统",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "FSMC NE2/NE3/NE4 外部 SRAM 读写统计、BCR/BTR 周期与图样填充",
+      "fault_checks": "硬件写保护拒绝写入与严格门控拦截"
+    },
+    {
+      "case": "microsd",
+      "phase": "第四阶段 · 存储与文件系统",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 3,
+      "observation_points": "SDIO 18 字段状态快照、容量几何与 FatFs 一致性校验",
+      "fault_checks": "FAT 副本损坏检出"
+    },
+    {
+      "case": "usb-msc",
+      "phase": "第四阶段 · 存储与文件系统",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 6,
+      "observation_points": "USB Host 枚举状态机、BOT CBW/CSW 与 SCSI 扇区读写",
+      "fault_checks": "写保护拒绝写入与热插拔断链"
+    },
+    {
+      "case": "power-cut",
+      "phase": "第四阶段 · 存储与文件系统",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "写入中断电影子扇区、CRC-32 完整性比对与基线回滚",
+      "fault_checks": "撕裂写入、擦除态残留与 FAT 双表损坏修复"
+    },
+    {
+      "case": "w5500",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "W5500 通用寄存器、8 路 Socket 状态与 SPI 帧直调",
+      "fault_checks": "断链状态变更与复位恢复"
+    },
+    {
+      "case": "eth-phy",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "LAN8720/DP83848/KSZ8081 MDIO 寄存器、速率双工与 ARP/Ping 注入",
+      "fault_checks": "链路断开状态与环回回显"
+    },
+    {
+      "case": "eth-switch",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "8 端口 L2 虚拟交换机 MAC 自学习、ARP/Ping 应答与抓包监控",
+      "fault_checks": "丢包率注入与端口断链清表"
+    },
+    {
+      "case": "net-assistant",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "TCP Server/Client 与 UDP 多会话状态机、HEX/ASCII 收发与自动回显",
+      "fault_checks": "对端断开连接与日志清空"
+    },
+    {
+      "case": "mqtt",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "MQTT 3.1.1 连接状态、通配符订阅、Retained 保留消息与事件日志",
+      "fault_checks": "异常断线触发 LWT 遗嘱与重连恢复"
+    },
+    {
+      "case": "modbus-tcp",
+      "phase": "第五阶段 · 以太网与物联网",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "Modbus TCP MBAP 7 字节帧头、8 种功能码与四类寄存器区",
+      "fault_checks": "busy/drop/bad_protocol 三类故障注入"
+    },
+    {
+      "case": "i2s",
+      "phase": "第六阶段 · 音频与信号采集",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "I²S2/I²S3 DMA 双半缓冲 HT/TC 计数、测试音与 dBFS 计量",
+      "fault_checks": "Underrun/Overrun 故障注入与恢复"
+    },
+    {
+      "case": "inmp441",
+      "phase": "第六阶段 · 音频与信号采集",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "INMP441 24-bit I²S 采样流、声压级灵敏度与 RMS dBFS",
+      "fault_checks": "120 dB AOP 过载削波与静音门控"
+    },
+    {
+      "case": "wm8978",
+      "phase": "第六阶段 · 音频与信号采集",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 5,
+      "observation_points": "WM8978 58 个 9 位控制寄存器、DAC/ADC 放音录音与 EQ/3D 音效",
+      "fault_checks": "静音切断与 R0 软复位恢复"
+    },
+    {
+      "case": "spectrum",
+      "phase": "第六阶段 · 音频与信号采集",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "expected_pass_count": 4,
+      "observation_points": "基-2 FFT 64 段谱线、峰值保持、主频、THD 与 SNR 指标",
+      "fault_checks": "切换激励频率与清空峰值保持"
+    },
+    {
+      "case": "joint",
+      "phase": "第七阶段 · 综合与多板联调",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "template": "Modules/joint-motor-telemetry.json",
+      "expected_pass_count": 4,
+      "observation_points": "12 模块联合机架（电机/编码器/ADXL345/USB-CAN/Modbus TCP/MQTT 联动）",
+      "fault_checks": "PLC 忙停止转发、电机堵转故障位同步与恢复"
+    },
+    {
+      "case": "sensor-burst",
+      "phase": "第八阶段 · 固件兼容性试点（传感器）",
+      "firmware": "sensor-burst.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 8,
+      "expected_ids": [
+        "sensor.tmp102.temp_and_cfg",
+        "sensor.ina219.bus_voltage",
+        "sensor.adxl345.burst_fifo",
+        "sensor.mpu6050.burst_14b",
+        "sensor.i2c2.stop_reread",
+        "sensor.i2c2.short_read_recovery",
+        "sensor.tmp102.threshold_writeback",
+        "sensor.register.dedup_read"
+      ],
+      "required_sources": {
+        "sensor.tmp102.temp_and_cfg": ["firmware"],
+        "sensor.ina219.bus_voltage": ["firmware"],
+        "sensor.adxl345.burst_fifo": ["firmware"],
+        "sensor.mpu6050.burst_14b": ["firmware"],
+        "sensor.i2c2.stop_reread": ["firmware"],
+        "sensor.i2c2.short_read_recovery": ["firmware"],
+        "sensor.tmp102.threshold_writeback": ["firmware"],
+        "sensor.register.dedup_read": ["derived"]
+      },
+      "observation_points": "Cortex-M4 探针固件经 I²C2 实读四颗传感器并写入 SRAM 0x20000000–0x20000037",
+      "fault_checks": "仅取高字节后 STOP 重读恢复、固件回写 TMP102 阈值、重复寄存器去重"
+    }
+  ],
+  "extended_cases": [
+    {
+      "case": "tx-gate",
+      "phase": "第八阶段 · 固件兼容性试点（串口 DMA）",
+      "firmware": "tx-gate-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 10,
+      "expected_ids": [
+        "txgate.dmat_off_blocks_usart1",
+        "txgate.usart2_fixed_src_independent",
+        "txgate.k1_release_dmat_outputs_frame",
+        "txgate.k1_wrong_channel_raises_teif",
+        "txgate.k1_recover_ch4_outputs_ok",
+        "txgate.timeline_matches_lifecycle",
+        "txgate.k1_rearm_initial_wait",
+        "txgate.history_preserves_wait_and_error",
+        "txgate.usart2_history_isolated",
+        "txgate.history_ring_keeps_latest_32"
+      ],
+      "required_sources": {
+        "txgate.dmat_off_blocks_usart1": ["firmware"],
+        "txgate.usart2_fixed_src_independent": ["firmware"],
+        "txgate.k1_release_dmat_outputs_frame": ["firmware"],
+        "txgate.k1_wrong_channel_raises_teif": ["firmware"],
+        "txgate.k1_recover_ch4_outputs_ok": ["firmware"],
+        "txgate.timeline_matches_lifecycle": ["firmware"],
+        "txgate.k1_rearm_initial_wait": ["firmware"],
+        "txgate.history_preserves_wait_and_error": ["derived"],
+        "txgate.usart2_history_isolated": ["derived"],
+        "txgate.history_ring_keeps_latest_32": ["derived"]
+      },
+      "observation_points": "USART1/2 线路字节、DMA NDTR/TCIF/TEIF 标志、SRAM 阶段字与 32 次发送历史",
+      "fault_checks": "关闭 DMAT 阻塞发送、错通道 CH3 触发 TEIF 且零写入 DR、恢复 CH4 后重新输出"
+    },
+    {
+      "case": "flow",
+      "phase": "第八阶段 · 固件兼容性试点（串口 DMA 双缓冲）",
+      "firmware": "flow-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 15,
+      "expected_ids": [
+        "flow.mid_transfer_non_destructive",
+        "flow.usart1_dr_matches_wire",
+        "flow.dual_uart_independent_output",
+        "flow.sram_copy_and_sentinel",
+        "flow.irq57.stream_progress",
+        "flow.irq57.ht_tc_isr",
+        "flow.irq70.stream_progress",
+        "flow.irq70.ht_tc_isr",
+        "flow.isr_counts_and_usart2_no_irq",
+        "flow.rx_double_buffer_layout",
+        "flow.rx_idle_matches_bank_and_ndtr",
+        "flow.rx_timeline_switch_ht_tc_irq",
+        "flow.rx_isr_counts_and_sentinels",
+        "flow.rx_frame_interval_isolation",
+        "flow.rx_byte_writes_match_banks"
+      ],
+      "required_sources": {
+        "flow.mid_transfer_non_destructive": ["firmware"],
+        "flow.usart1_dr_matches_wire": ["firmware"],
+        "flow.dual_uart_independent_output": ["firmware"],
+        "flow.sram_copy_and_sentinel": ["firmware"],
+        "flow.irq57.stream_progress": ["firmware"],
+        "flow.irq57.ht_tc_isr": ["firmware"],
+        "flow.irq70.stream_progress": ["firmware"],
+        "flow.irq70.ht_tc_isr": ["firmware"],
+        "flow.isr_counts_and_usart2_no_irq": ["firmware"],
+        "flow.rx_double_buffer_layout": ["firmware"],
+        "flow.rx_idle_matches_bank_and_ndtr": ["firmware"],
+        "flow.rx_timeline_switch_ht_tc_irq": ["firmware"],
+        "flow.rx_isr_counts_and_sentinels": ["firmware"],
+        "flow.rx_frame_interval_isolation": ["derived"],
+        "flow.rx_byte_writes_match_banks": ["derived"]
+      },
+      "observation_points": "DMA2 SRAM 复制、USART1/2 独立发送、M0/M1 双缓冲物理布局与 HT/TC/IDLE 中断计数",
+      "fault_checks": "观察不消耗串口输出、双缓冲边界哨兵守卫、跨控制器中断隔离"
+    },
+    {
+      "case": "edge",
+      "phase": "第八阶段 · 固件兼容性试点（综合台示例）",
+      "firmware": "board-fixture.elf",
+      "driver_source": "mixed",
+      "template": "Modules/industrialedge-f407-pro.json",
+      "expected_pass_count": 5,
+      "expected_ids": [
+        "edge.f407.usart2_echo",
+        "edge.motor.steady_state",
+        "edge.audio.inmp441_fft",
+        "edge.mqtt.offline_buffer",
+        "edge.mqtt.reconnect_replay"
+      ],
+      "required_sources": {
+        "edge.f407.usart2_echo": ["firmware"],
+        "edge.motor.steady_state": ["panel"],
+        "edge.audio.inmp441_fft": ["panel"],
+        "edge.mqtt.offline_buffer": ["panel"],
+        "edge.mqtt.reconnect_replay": ["panel"]
+      },
+      "observation_points": "示例固件仅执行 USART2 0x45 回显；稳态采样、I²S3 FFT 与 3 条离线补传当前由 Studio 驱动，不得冒充固件验证通过",
+      "fault_checks": "MQTT 异常断线期间禁止转发，重连后 CAN 0x321 / PLC HR16–19 / MQTT 逐条一致"
+    },
+    {
+      "case": "faults",
+      "phase": "第七阶段 · 工业故障注入",
+      "firmware": "board-fixture.elf",
+      "driver_source": "panel_model",
+      "template": "Modules/joint-motor-telemetry.json",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "fault.imbalance",
+        "fault.stall",
+        "fault.mqttOffline",
+        "fault.plcBusy",
+        "fault.plcDrop",
+        "fault.plcBadProtocol"
+      ],
+      "required_sources": {
+        "fault.imbalance": ["panel"],
+        "fault.stall": ["panel"],
+        "fault.mqttOffline": ["panel"],
+        "fault.plcBusy": ["panel"],
+        "fault.plcDrop": ["panel"],
+        "fault.plcBadProtocol": ["panel"]
+      },
+      "observation_points": "六项工业故障注入（偏心/堵转/MQTT断线/PLC忙/丢包/错误协议ID）与自动恢复验证",
+      "fault_checks": "注入期间停止转发且响应特征匹配，撤除后转速与三端通信恢复"
+    }
+  ]
+}

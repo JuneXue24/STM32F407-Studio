@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.22.2 · Build 101](docs/releases/v0.22.2.md) · 开发中
+
+开启第八阶段「仿真真实性与固件兼容性」，建立全系统能力矩阵与防漏测基线：新增 `docs/development/capabilities.md`（交叉核对 43 类注册模块、52 份模板 JSON、28 份汇编固件、34 组工业回归与扩展试点链路，明确区分 `firmware` / `mixed` / `panel_model` 驱动来源）与机器可读清单 `Source/Tests/Headless/industrial-cases.json`；为传感器连读（`--sensor-burst`）、串口 DMA（`--tx-gate` / `--flow` / `--keil-uart` / `--spl-tx`）与综合台示例（`--edge` / `--faults`）补充向后兼容的结构化用例 ID 与证据来源输出；升级 `Source/Scripts/check-industrial.py` 按预期清单严格拦截漏跑 ID、重复 ID、来源错配（模型代跑）、超时与空结果，子集运行明确列出未跑范围并输出 `summary.json`；新增 `test_industrial_manifest.py` 与 `StudioNativeTests` 工程读写/固件缺失定位/非法接线原子保护测试。
+
 ## [v0.22.1 · Build 100](docs/releases/v0.22.1.md) · 开发中
 
 修复 TMP102、INA219、ADXL345、MPU6050 连读及重复寄存器观察。加入四传感器固件、Keil 双串口缓冲验证、命令行原生测试和窗口环境预检。统一使用 develop 进行开发，正式版仍由 main 维护。

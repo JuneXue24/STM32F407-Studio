@@ -6,9 +6,25 @@ import Glibc
 import Foundation
 import LabCore
 
+/// 证据来源分类，对应开发计划中的观测来源规范。
+enum EvidenceSource: String {
+    case firmware
+    case model
+    case panel
+    case mixed
+    case derived
+}
+
 func check(_ condition: Bool, _ result: String) throws {
     guard condition else { throw LabFailure("FAIL \(result)") }
     print("PASS \(result)")
+}
+
+/// 输出带稳定用例 ID 与证据来源的兼容日志行（以 PASS 开头，兼容旧文本解析器）。
+func checkCase(_ id: String, source: EvidenceSource, _ condition: Bool, _ result: String) throws {
+    let tag = "[\(id)|source=\(source.rawValue)]"
+    guard condition else { throw LabFailure("FAIL \(tag) \(result)") }
+    print("PASS \(tag) \(result)")
 }
 
 func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws {
@@ -146,11 +162,26 @@ do {
     let firmware = try Firmware(url: URL(fileURLWithPath: args[1]))
     if joint && args[2] == "--edge" {
         let trial = try IndustrialTrial(install: install, firmware: firmware, template: URL(fileURLWithPath: args[3]))
-        for row in try trial.runEdge() { print("PASS " + row) }
+        let rows = try trial.runEdge()
+        let edgeMeta: [(id: String, source: EvidenceSource)] = [
+            ("edge.f407.usart2_echo", .firmware),
+            ("edge.motor.steady_state", .panel),
+            ("edge.audio.inmp441_fft", .panel),
+            ("edge.mqtt.offline_buffer", .panel),
+            ("edge.mqtt.reconnect_replay", .panel)
+        ]
+        for (index, row) in rows.enumerated() {
+            if index < edgeMeta.count {
+                let meta = edgeMeta[index]
+                print("PASS [\(meta.id)|source=\(meta.source.rawValue)] " + row)
+            } else {
+                print("PASS " + row)
+            }
+        }
     } else if joint && args[2] == "--faults" {
         let trial = try IndustrialTrial(install: install, firmware: firmware, template: URL(fileURLWithPath: args[3]))
         for fault in IndustrialFault.allCases {
-            do { print("PASS " + (try trial.run(fault))) }
+            do { print("PASS [fault.\(fault.rawValue)|source=panel] " + (try trial.run(fault))) }
             catch { throw LabFailure(fault.title + " · " + error.localizedDescription) }
         }
     } else if joint {

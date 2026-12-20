@@ -16,9 +16,11 @@ struct StudioNativeTests {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
         #expect(!files.isEmpty)
+        var seenKinds = Set<ModuleKind>()
         for url in files {
             do {
                 let modules = try ModuleMigration.decode(Data(contentsOf: url))
+                for m in modules { seenKinds.insert(m.kind) }
                 let data = try JSONEncoder().encode(ModuleFile(modules: modules))
                 let copy = try ModuleMigration.decode(data)
                 #expect(copy.map(\.id) == modules.map(\.id))
@@ -28,6 +30,8 @@ struct StudioNativeTests {
                 Issue.record("机架 \(url.lastPathComponent) 无法完成读写往返 · \(error.localizedDescription)")
             }
         }
+        // 核对全部 43 类注册模块均在模板目录中有覆盖
+        #expect(seenKinds == Set(ModuleKind.allCases))
     }
 
     @Test(arguments: [1, 2])
@@ -54,5 +58,117 @@ struct StudioNativeTests {
         #expect(fw.stackPointer == 0x20020000)
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
+    }
+
+    /// Build 101 工程核查：空机架、自定义参数、同类型双板另存与重开，验证实例 UUID、线序、介质配置保持一致。
+    @Test func projectRoundTripEmptyCustomAndSameProfileBoards() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("studio-b101-\(UUID().uuidString)")
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        // 1. 空机架工程读写往返
+        let emptyURL = tmp.appendingPathComponent("empty.stm32lab")
+        var emptyDoc = ProjectDocument()
+        emptyDoc.notes = "空机架基准"
+        try emptyDoc.write(to: emptyURL, embed: true)
+        let reopenedEmpty = try ProjectDocument.read(emptyURL)
+        #expect(reopenedEmpty.modules.isEmpty)
+        #expect(reopenedEmpty.manifest.version == 1)
+        #expect(reopenedEmpty.notes == "空机架基准")
+
+        // 2. 自定义参数 + 嵌入固件，修改后另存并对比实例 UUID、线序和存储型号
+        let customURL = tmp.appendingPathComponent("custom.stm32lab")
+        let saveAsURL = tmp.appendingPathComponent("custom-saveas.stm32lab")
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/sensor-burst.elf"))
+        let sensorA = ModuleSpec.template(.tmp102)
+        let sensorB = ModuleSpec.template(.ina219)
+        var customDoc = ProjectDocument()
+        customDoc.firmware = fw
+        customDoc.modules = [sensorA, sensorB]
+        customDoc.manifest.norModel = .w25q128
+        customDoc.manifest.sdCapacity = .gb4
+        customDoc.notes = "自定义参数 v1"
+        try customDoc.write(to: customURL, embed: true)
+
+        var modified = try ProjectDocument.read(customURL)
+        modified.notes = "自定义参数 v2"
+        try modified.write(to: saveAsURL, embed: true)
+
+        let reopenedCustom = try ProjectDocument.read(saveAsURL)
+        #expect(reopenedCustom.modules.map(\.id) == [sensorA.id, sensorB.id])
+        #expect(reopenedCustom.modules.map(\.kind) == [.tmp102, .ina219])
+        #expect(reopenedCustom.manifest.norModel == .w25q128)
+        #expect(reopenedCustom.manifest.sdCapacity == .gb4)
+        #expect(reopenedCustom.firmware?.sha256 == fw.sha256)
+        #expect(reopenedCustom.notes == "自定义参数 v2")
+
+        // 3. 两块同类型板（双 STM32F103C8T6）独立 UUID 隔离与 v2 多板工程重开
+        let f103URL = source.appendingPathComponent("Firmware/mini103.elf")
+        let boardA = try BoardNode(profile: .mini103, name: "F103-NodeA", url: f103URL)
+        let boardB = try BoardNode(profile: .mini103, name: "F103-NodeB", url: f103URL)
+        var dualDoc = ProjectDocument()
+        dualDoc.network = BoardNetwork(nodes: [boardA, boardB], link: .isolated)
+        let dualURL = tmp.appendingPathComponent("dual-f103.stm32lab")
+        try dualDoc.write(to: dualURL, embed: false)
+
+        let reopenedDual = try ProjectDocument.read(dualURL)
+        #expect(reopenedDual.manifest.version == 2)
+        #expect(reopenedDual.network.nodes.map(\.id) == [boardA.id, boardB.id])
+        #expect(reopenedDual.network.nodes.map(\.name) == ["F103-NodeA", "F103-NodeB"])
+    }
+
+    /// Build 101 工程保护：缺失外部固件给出定位错误；非法接线在保存/启动前拦截且不破坏原工程文件。
+    @Test func projectMissingFirmwareAndAtomicSaveProtection() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("studio-b101-guard-\(UUID().uuidString)")
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        // 1. 外部固件被移动或删除后重开，必须抛出 locateFirmware 定位提示
+        let externalFW = tmp.appendingPathComponent("temp-fw.elf")
+        try Data(contentsOf: source.appendingPathComponent("Firmware/board-fixture.elf")).write(to: externalFW)
+        let fw = try Firmware(url: externalFW)
+        let refProject = tmp.appendingPathComponent("external-ref.stm32lab")
+        var doc = ProjectDocument()
+        doc.firmware = fw
+        doc.notes = "原始完好工程"
+        try doc.write(to: refProject, embed: false)
+
+        try fm.removeItem(at: externalFW)
+        #expect(throws: ProjectError.locateFirmware) {
+            _ = try ProjectDocument.read(refProject)
+        }
+        // 使用 replacement 参数重新定位原固件后可恢复打开
+        let recovered = try ProjectDocument.read(
+            refProject,
+            replacement: source.appendingPathComponent("Firmware/board-fixture.elf")
+        )
+        #expect(recovered.firmware?.sha256 == fw.sha256)
+
+        // 2. 写入失败（如外部固件已失效或非法参数）时原子保护原工程不被破坏
+        var broken = recovered
+        broken.workspace.ratio = 0.5
+        broken.instruments.baud = 999_999_999 // 越界波特率触发 instruments.check() 失败
+        #expect(throws: LabFailure.self) {
+            try broken.write(to: refProject, embed: true)
+        }
+        let stillIntact = try ProjectDocument.read(
+            refProject,
+            replacement: source.appendingPathComponent("Firmware/board-fixture.elf")
+        )
+        #expect(stillIntact.notes == "原始完好工程")
+
+        // 3. 非法接线（同 I²C2 地址冲突）在启动与保存前由 WiringValidator 拦截，且不破坏原工程
+        let dupA = ModuleSpec.template(.tmp102)
+        let dupB = ModuleSpec.template(.tmp102)
+        #expect(throws: LabFailure.self) {
+            _ = try WiringValidator.validate([dupA, dupB])
+        }
+        var illegalWiringDoc = stillIntact
+        illegalWiringDoc.modules = [dupA, dupB]
+        #expect(throws: LabFailure.self) {
+            try illegalWiringDoc.write(to: refProject, embed: true)
+        }
     }
 }
