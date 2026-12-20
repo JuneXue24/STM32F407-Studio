@@ -728,4 +728,84 @@ struct StudioNativeTests {
             #expect(spoofRes.firstDifference?.summary.contains("拒绝固件自报成功标志") == true)
         }
     }
+
+    @Test("v0.26.1 Keil 课堂工程回归：相对别名清单、ELF/符号/结构布局静态核对、去符号黑盒、6 分组与四分类报告")
+    func keilClassroomRegressionModelsAndPreflight() throws {
+        // 1. 清单加载与相对别名路径安全校验（拒绝绝对路径与 .. 越界）
+        let manifestURL = source.appendingPathComponent("Tests/Headless/keil-classroom-manifest.json")
+        let manifest = try JSONDecoder().decode(ClassroomManifest.self, from: Data(contentsOf: manifestURL))
+        try manifest.validate()
+        #expect(Set(manifest.entries.map(\.group)) == Set(ClassroomCaseGroup.allCases))
+        #expect(manifest.entries.count == 6)
+
+        let absManifest = ClassroomManifest(
+            description: "invalid-abs",
+            entries: [ClassroomManifestEntry(alias: "bad-abs", group: .dma, title: "abs", relativePath: "/Users/me/demo.axf", isPrivate: true)]
+        )
+        #expect(throws: LabFailure.self) { try absManifest.validate() }
+
+        let travManifest = ClassroomManifest(
+            description: "invalid-trav",
+            entries: [ClassroomManifestEntry(alias: "bad-trav", group: .uart, title: "trav", relativePath: "../outside/demo.axf", isPrivate: true)]
+        )
+        #expect(throws: LabFailure.self) { try travManifest.validate() }
+
+        // 2. 私有 AXF 在公开 CI 缺失时自动回退至等价公开探针
+        let fwDir = source.appendingPathComponent("Firmware")
+        for entry in manifest.entries {
+            let resolved = manifest.resolveFirmwareURL(for: entry, privateRoot: nil, publicFirmwareRoot: fwDir)
+            #expect(resolved.url != nil && resolved.usedPublicFallback && resolved.missingReason == nil)
+        }
+
+        // 3. 探针 ELF 启动向量、带符号结构布局校验（正常 & 重叠拦截）与去符号黑盒切换
+        let probeURL = fwDir.appendingPathComponent("keil-classroom-demo.elf")
+        let probeFW = try Firmware(url: probeURL)
+        #expect(probeFW.vectorAddress == 0x0800_0000 && probeFW.stackPointer == 0x2002_0000 && (probeFW.resetVector & 1) == 1)
+        let rawBytes = try Data(contentsOf: probeURL)
+
+        let withSymbols = try #require(FirmwarePreflightInspector.appendSyntheticSymtab(to: rawBytes, symbols: [
+            (name: "usart1_info", address: 0x2000_0300, size: 20, type: 1),
+            (name: "usart2_info", address: 0x2000_0320, size: 20, type: 1)
+        ]))
+        let badOverlap = try #require(FirmwarePreflightInspector.appendSyntheticSymtab(to: rawBytes, symbols: [
+            (name: "usart1_info", address: 0x2000_0300, size: 32, type: 1),
+            (name: "usart2_info", address: 0x2000_0310, size: 32, type: 1)
+        ]))
+        let stripped = try #require(FirmwarePreflightInspector.stripSymbols(from: withSymbols))
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("keil-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let symURL = tmpDir.appendingPathComponent("sym.axf")
+        let overlapURL = tmpDir.appendingPathComponent("overlap.axf")
+        let strippedURL = tmpDir.appendingPathComponent("stripped.elf")
+        try withSymbols.write(to: symURL)
+        try badOverlap.write(to: overlapURL)
+        try stripped.write(to: strippedURL)
+
+        let layoutRules = [
+            FirmwareStructLayoutExpectation(symbolName: "usart1_info", minimumSize: 3, requireInSRAM: true, mustNotOverlapWith: ["usart2_info"]),
+            FirmwareStructLayoutExpectation(symbolName: "usart2_info", minimumSize: 3, requireInSRAM: true, mustNotOverlapWith: ["usart1_info"])
+        ]
+        let symPre = FirmwarePreflightInspector.inspect(try Firmware(url: symURL), expectedLayouts: layoutRules)
+        #expect(symPre.hasSymbols && !symPre.blackBoxModeRequired && symPre.structLayoutValid && symPre.bucket == .passed)
+        #expect(symPre.resolvedSymbols["usart1_info"] == 0x2000_0300 && symPre.resolvedSymbols["usart2_info"] == 0x2000_0320)
+
+        let overlapPre = FirmwarePreflightInspector.inspect(try Firmware(url: overlapURL), expectedLayouts: layoutRules)
+        #expect(overlapPre.hasSymbols && !overlapPre.structLayoutValid && overlapPre.bucket == .firmwareConfigError)
+
+        let strippedPre = FirmwarePreflightInspector.inspect(try Firmware(url: strippedURL), expectedLayouts: layoutRules)
+        #expect(!strippedPre.hasSymbols && strippedPre.blackBoxModeRequired && strippedPre.isRunnable && strippedPre.bucket == .passed)
+
+        // 4. 四分类回归报告（已通过 / 固件配置错误 / 模拟器缺口 / 证据不足）
+        let report = ClassroomRegressionReport(results: [
+            ClassroomCaseResult(alias: "keil-dma-7byte-tx", group: .dma, title: "DMA 7B", bucket: .passed, usedPublicProbeFallback: true, blackBoxMode: true, summary: "7 字节含 NUL 通过", detail: "48656C6C6F2100"),
+            ClassroomCaseResult(alias: "keil-bad-cfg", group: .uart, title: "UART 错配", bucket: .firmwareConfigError, usedPublicProbeFallback: false, blackBoxMode: false, summary: "缓冲重叠", detail: "usart1_info 与 usart2_info 重叠"),
+            ClassroomCaseResult(alias: "keil-sim-gap", group: .timer, title: "TIM 缺口", bucket: .simulatorGap, usedPublicProbeFallback: true, blackBoxMode: true, summary: "未建模特性", detail: "模拟缺口"),
+            ClassroomCaseResult(alias: "keil-missing", group: .rtos, title: "RTOS 缺失", bucket: .insufficientEvidence, usedPublicProbeFallback: false, blackBoxMode: true, summary: "私有 AXF 缺失", detail: "仅本地运行")
+        ])
+        let md = report.markdownReport()
+        #expect(report.passed.count == 1 && report.firmwareConfigErrors.count == 1 && report.simulatorGaps.count == 1 && report.insufficientEvidence.count == 1)
+        #expect(md.contains("## 已通过") && md.contains("## 固件配置错误") && md.contains("## 模拟器缺口") && md.contains("## 证据不足"))
+    }
 }

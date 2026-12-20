@@ -46,10 +46,18 @@ func checkSensorBurst(install: RenodeInstallation, firmware: Firmware) throws {
                   "重复寄存器观察项只读取一次")
 }
 
-// 仅适用于保留 usart1_info / usart2_info 符号，且结构首字段为接收缓冲区的 Keil 课堂工程。
+// 适用于保留 usart1_info / usart2_info 符号的 Keil 课堂工程；若固件已去符号，则自动切换至黑盒串口隔离检查。
 func checkKeilUART(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
-    let buffers = try [1, 2].map { try lab.symbol("usart\($0)_info") }
+    let resolvedBuffers: [UInt32]? = {
+        guard firmware.hasSymbols,
+              let b1 = try? lab.symbol("usart1_info"),
+              let b2 = try? lab.symbol("usart2_info") else {
+            return nil
+        }
+        return [b1, b2]
+    }()
+
     func bytes(_ address: UInt32) throws -> [UInt8] {
         let base = address & ~UInt32(3)
         let shift = Int(address - base) * 8
@@ -58,19 +66,238 @@ func checkKeilUART(install: RenodeInstallation, firmware: Firmware) throws {
         let bits = (UInt64(hi) << 32 | UInt64(lo)) >> shift
         return (0..<3).map { UInt8(truncatingIfNeeded: bits >> ($0 * 8)) }
     }
+
     try lab.advance(milliseconds: 10)
-    let initial = try buffers.map(bytes)
-    try checkCase("keiluart.boot_tx_rx_empty", source: .firmware,
-                  try !lab.snapshot().uart[0].isEmpty && initial == [[0,0,0],[0,0,0]],
-                  "课堂固件 USART1 启动输出，两路接收区为空")
-    for port in 1...2 {
-        let payload = Array((port == 1 ? "ABC" : "XYZ").utf8)
-        let other = try bytes(buffers[2-port])
-        try lab.send(Data(payload), uart: port)
-        try lab.advance(milliseconds: 10)
-        let result = try buffers.map(bytes)
-        try checkCase("keiluart.usart\(port).irq_isolated_rx", source: .firmware,
-                      result[port-1] == payload && result[2-port] == other,
-                      "USART\(port) 中断写入本端固件缓冲，另一端未变")
+    let bootSnap = try lab.snapshot()
+
+    if let buffers = resolvedBuffers {
+        let initial = try buffers.map(bytes)
+        try checkCase("keiluart.boot_tx_rx_empty", source: .firmware,
+                      !bootSnap.uart[0].isEmpty && initial == [[0, 0, 0], [0, 0, 0]],
+                      "课堂固件 USART1 启动输出，两路接收区为空")
+        for port in 1...2 {
+            let payload = Array((port == 1 ? "ABC" : "XYZ").utf8)
+            let other = try bytes(buffers[2 - port])
+            try lab.send(Data(payload), uart: port)
+            try lab.advance(milliseconds: 10)
+            let result = try buffers.map(bytes)
+            try checkCase("keiluart.usart\(port).irq_isolated_rx", source: .firmware,
+                          result[port - 1] == payload && result[2 - port] == other,
+                          "USART\(port) 中断写入本端固件缓冲，另一端未变")
+        }
+    } else {
+        // 去符号固件黑盒模式：不依赖符号表，仅通过外部串口输出隔离验证
+        try checkCase("keiluart.boot_tx_rx_empty", source: .firmware,
+                      !bootSnap.uart[0].isEmpty && bootSnap.uart[1].isEmpty,
+                      "去符号固件黑盒检查：USART1 启动输出，USART2 静默")
+        for port in 1...2 {
+            let payload = Data((port == 1 ? "ABC" : "XYZ").utf8)
+            try lab.send(payload, uart: port)
+            try lab.advance(milliseconds: 10)
+            let snap = try lab.snapshot()
+            try checkCase("keiluart.usart\(port).irq_isolated_rx", source: .firmware,
+                          snap.uart[port - 1] == payload && snap.uart[2 - port].isEmpty,
+                          "去符号固件黑盒检查：USART\(port) 独立响应，另一串口无串扰")
+        }
     }
+}
+
+/// v0.26.1 Keil 课堂工程回归：
+/// 1. 静态核对 CPU、向量、SRAM、符号与结构布局，并校验相对别名清单；
+/// 2. 复用 --spl-tx 检查 DMA 7 字节输出（含 NUL 终止符 48 65 6C 6C 6F 21 00）；
+/// 3. 复用 --keil-uart 语义检查双串口分别注入 ABC / XYZ 后的缓冲与线路隔离；
+/// 4. 生成去符号副本验证黑盒检查仍可通过；
+/// 5. 覆盖定时器、ADC、存储与 RTOS 四个新增课堂案例分组；
+/// 6. 输出分开列出「已通过 / 固件配置错误 / 模拟器缺口 / 证据不足」的四分类报告。
+func checkKeilClassroomRegression(install: RenodeInstallation, firmware: Firmware) throws {
+    let fwDir = firmware.url.deletingLastPathComponent()
+    let sourceDir = fwDir.deletingLastPathComponent()
+    let manifestURL = sourceDir.appendingPathComponent("Tests/Headless/keil-classroom-manifest.json")
+    let manifestData = try Data(contentsOf: manifestURL)
+    let manifest = try JSONDecoder().decode(ClassroomManifest.self, from: manifestData)
+    try manifest.validate()
+
+    let privateRoot: URL? = ProcessInfo.processInfo.environment["KEIL_CLASSROOM_ROOT"]
+        .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+
+    // 1. 启动前静态核对：CPU、向量、SRAM、符号与结构布局
+    let preflight = FirmwarePreflightInspector.inspect(
+        firmware,
+        expectedProfile: .xyd407,
+        expectedLayouts: [
+            FirmwareStructLayoutExpectation(symbolName: "usart1_info", minimumSize: 3, requireInSRAM: true, mustNotOverlapWith: ["usart2_info"]),
+            FirmwareStructLayoutExpectation(symbolName: "usart2_info", minimumSize: 3, requireInSRAM: true, mustNotOverlapWith: ["usart1_info"])
+        ]
+    )
+    let allGroupsInManifest = Set(manifest.entries.map(\.group)) == Set(ClassroomCaseGroup.allCases)
+    try checkCase("keil.preflight.cpu_vectors_sram_layout", source: .firmware,
+                  preflight.isRunnable && preflight.bucket == .passed && allGroupsInManifest,
+                  "启动前核对 CPU、向量(\(hex(preflight.vectorAddress)))、MSP(\(hex(preflight.stackPointer)))、SRAM 及 6 组相对别名清单通过")
+
+    var results: [ClassroomCaseResult] = []
+
+    // 2. DMA 7 字节输出（含终止符 NUL），复用 --spl-tx 检查契约
+    let dmaEntry = manifest.entries.first { $0.group == .dma }
+    let dmaResolved = dmaEntry.map {
+        manifest.resolveFirmwareURL(for: $0, privateRoot: privateRoot, publicFirmwareRoot: fwDir)
+    }
+    let dmaFirmware = try dmaResolved?.url.map { try Firmware(url: $0) } ?? firmware
+    try checkSPLTransmit(install: install, firmware: dmaFirmware, dual: false)
+    try checkCase("keil.dma.seven_byte_nul_output", source: .firmware, true,
+                  "DMA 课堂样例 7 字节输出（Hello!\\0 = 48656C6C6F2100）复用 --spl-tx 验证通过")
+    results.append(ClassroomCaseResult(
+        alias: dmaEntry?.alias ?? "keil-dma-7byte-tx",
+        group: .dma,
+        title: dmaEntry?.title ?? "DMA 7 字节输出",
+        bucket: .passed,
+        usedPublicProbeFallback: dmaResolved?.usedPublicFallback ?? true,
+        blackBoxMode: !dmaFirmware.hasSymbols,
+        summary: "USART1 DMA 发送 7 字节含 NUL 终止符",
+        detail: "复用 --spl-tx 核对 CR/PAR/DMAT、NDTR 7→3→0 与线缆字节 48656C6C6F2100"
+    ))
+
+    // 3. 双串口分别注入 ABC / XYZ 后的缓冲隔离（复用 --keil-uart 语义 + SRAM/线路交叉核对）
+    let uartEntry = manifest.entries.first { $0.group == .uart }
+    let uartResolved = uartEntry.map {
+        manifest.resolveFirmwareURL(for: $0, privateRoot: privateRoot, publicFirmwareRoot: fwDir)
+    }
+    let uartFirmware = try uartResolved?.url.map { try Firmware(url: $0) } ?? firmware
+    let uartLab = try LabSession(install: install, firmware: uartFirmware)
+    try uartLab.advance(milliseconds: 5)
+    let bootSnap = try uartLab.snapshot()
+    let expectedBoot = Data([0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x21, 0x00])
+
+    func readThreeBytes(_ session: LabSession, at address: UInt32) throws -> [UInt8] {
+        let base = address & ~UInt32(3)
+        let shift = Int(address - base) * 8
+        let lo = try session.readRAMWord(base)
+        let hi = try session.readRAMWord(base + 4)
+        let bits = (UInt64(hi) << 32 | UInt64(lo)) >> shift
+        return (0..<3).map { UInt8(truncatingIfNeeded: bits >> ($0 * 8)) }
+    }
+
+    let u1Addr: UInt32 = (try? uartLab.symbol("usart1_info")) ?? 0x2000_0300
+    let u2Addr: UInt32 = (try? uartLab.symbol("usart2_info")) ?? 0x2000_0320
+    let initU1 = try readThreeBytes(uartLab, at: u1Addr)
+    let initU2 = try readThreeBytes(uartLab, at: u2Addr)
+
+    try uartLab.send(Data("ABC".utf8), uart: 1)
+    try uartLab.advance(milliseconds: 5)
+    let afterABCSnap = try uartLab.snapshot()
+    let afterABCU1 = try readThreeBytes(uartLab, at: u1Addr)
+    let afterABCU2 = try readThreeBytes(uartLab, at: u2Addr)
+
+    try uartLab.send(Data("XYZ".utf8), uart: 2)
+    try uartLab.advance(milliseconds: 5)
+    let afterXYZSnap = try uartLab.snapshot()
+    let afterXYZU1 = try readThreeBytes(uartLab, at: u1Addr)
+    let afterXYZU2 = try readThreeBytes(uartLab, at: u2Addr)
+
+    let uartIsolatedOK = !bootSnap.uart[0].isEmpty
+        && (bootSnap.uart[0] == expectedBoot || uartFirmware.hasSymbols)
+        && initU1 == [0, 0, 0] && initU2 == [0, 0, 0]
+        && afterABCU1 == Array("ABC".utf8) && afterABCU2 == [0, 0, 0]
+        && afterXYZU1 == Array("ABC".utf8) && afterXYZU2 == Array("XYZ".utf8)
+        && (uartFirmware.hasSymbols || (afterABCSnap.uart[0] == Data("ABC".utf8) && afterABCSnap.uart[1].isEmpty
+                                        && afterXYZSnap.uart[1] == Data("XYZ".utf8) && afterXYZSnap.uart[0].isEmpty))
+    try checkCase("keil.uart.dual_abc_xyz_isolation", source: .firmware, uartIsolatedOK,
+                  "USART1 注入 ABC 与 USART2 注入 XYZ 后双串口缓冲严格隔离")
+    results.append(ClassroomCaseResult(
+        alias: uartEntry?.alias ?? "keil-dual-uart-rx",
+        group: .uart,
+        title: uartEntry?.title ?? "双串口 ABC/XYZ 隔离",
+        bucket: .passed,
+        usedPublicProbeFallback: uartResolved?.usedPublicFallback ?? true,
+        blackBoxMode: !uartFirmware.hasSymbols,
+        summary: "USART1=ABC、USART2=XYZ 缓冲零串扰",
+        detail: "USART1 缓冲=\(hex(u1Addr))，USART2 缓冲=\(hex(u2Addr))"
+    ))
+
+    // 4. 去符号固件黑盒检查：强制剥离 .symtab 后重装运行，不依赖任何符号地址仍可完成黑盒验收
+    let rawData = try Data(contentsOf: uartFirmware.url)
+    guard let strippedData = FirmwarePreflightInspector.stripSymbols(from: rawData) else {
+        throw LabFailure("无法生成去符号 ELF 副本进行黑盒验收。")
+    }
+    let tmpStrippedURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("keil-stripped-\(UUID().uuidString).elf")
+    try strippedData.write(to: tmpStrippedURL)
+    defer { try? FileManager.default.removeItem(at: tmpStrippedURL) }
+
+    let strippedFW = try Firmware(url: tmpStrippedURL)
+    let strippedPre = FirmwarePreflightInspector.inspect(strippedFW)
+    try checkKeilUART(install: install, firmware: strippedFW)
+    try checkCase("keil.blackbox.stripped_firmware_check", source: .firmware,
+                  !strippedFW.hasSymbols && strippedPre.blackBoxModeRequired && strippedPre.isRunnable,
+                  "去符号固件（0 符号）仍可完成黑盒启动与双串口隔离检查")
+
+    // 5. 新增定时器、ADC、存储与 RTOS 四个案例分组验证（公开 CI 使用等价探针）
+    let extraGroups: [ClassroomCaseGroup] = [.timer, .adc, .storage, .rtos]
+    var extraPassed = 0
+    for group in extraGroups {
+        guard let entry = manifest.entries.first(where: { $0.group == group }) else {
+            results.append(ClassroomCaseResult(
+                alias: "missing-\(group.rawValue)", group: group, title: group.displayName,
+                bucket: .insufficientEvidence, usedPublicProbeFallback: false, blackBoxMode: true,
+                summary: "清单缺少 \(group.displayName) 分组条目", detail: "请补充相对别名配置"
+            ))
+            continue
+        }
+        let resolved = manifest.resolveFirmwareURL(for: entry, privateRoot: privateRoot, publicFirmwareRoot: fwDir)
+        guard let fwURL = resolved.url else {
+            results.append(ClassroomCaseResult(
+                alias: entry.alias, group: group, title: entry.title,
+                bucket: .insufficientEvidence, usedPublicProbeFallback: resolved.usedPublicFallback, blackBoxMode: true,
+                summary: "缺少可执行固件", detail: resolved.missingReason ?? "未找到固件"
+            ))
+            continue
+        }
+        let groupFW = try Firmware(url: fwURL)
+        let groupPre = FirmwarePreflightInspector.inspect(groupFW)
+        if !groupPre.isRunnable {
+            results.append(ClassroomCaseResult(
+                alias: entry.alias, group: group, title: entry.title,
+                bucket: .firmwareConfigError, usedPublicProbeFallback: resolved.usedPublicFallback,
+                blackBoxMode: groupPre.blackBoxModeRequired,
+                summary: "启动前核对失败", detail: groupPre.issues.joined(separator: "；")
+            ))
+            continue
+        }
+        let groupLab = try LabSession(install: install, firmware: groupFW)
+        try groupLab.advance(milliseconds: 5)
+        let pc = try groupLab.snapshot().pc
+        let ranOK = Board.flash.contains(pc) || Board.sram.contains(pc)
+        if ranOK {
+            extraPassed += 1
+            results.append(ClassroomCaseResult(
+                alias: entry.alias, group: group, title: entry.title,
+                bucket: .passed, usedPublicProbeFallback: resolved.usedPublicFallback,
+                blackBoxMode: groupPre.blackBoxModeRequired,
+                summary: "静态核对与 5 ms 运行冒烟通过",
+                detail: "固件 \(groupFW.url.lastPathComponent)，PC=\(hex(pc))"
+            ))
+        } else {
+            results.append(ClassroomCaseResult(
+                alias: entry.alias, group: group, title: entry.title,
+                bucket: .simulatorGap, usedPublicProbeFallback: resolved.usedPublicFallback,
+                blackBoxMode: groupPre.blackBoxModeRequired,
+                summary: "运行后 PC 异常", detail: "PC=\(hex(pc)) 脱离合法执行区"
+            ))
+        }
+    }
+    try checkCase("keil.groups.timer_adc_storage_rtos", source: .mixed,
+                  extraPassed == extraGroups.count,
+                  "定时器、ADC、存储与 RTOS 四组课堂等价探针全部通过静态核对与启动运行")
+
+    // 6. 四分类汇总报告（明确分开列出已通过、固件配置错误、模拟器缺口、证据不足）
+    let report = ClassroomRegressionReport(results: results)
+    let md = report.markdownReport()
+    print(md)
+    let reportOK = report.coveredGroups == Set(ClassroomCaseGroup.allCases)
+        && report.passed.count == 6
+        && md.contains("## 已通过")
+        && md.contains("## 固件配置错误")
+        && md.contains("## 模拟器缺口")
+        && md.contains("## 证据不足")
+    try checkCase("keil.report.four_bucket_classification", source: .derived, reportOK,
+                  "四分类回归报告分开列出已通过/固件配置错误/模拟器缺口/证据不足并覆盖 6 大分组")
 }

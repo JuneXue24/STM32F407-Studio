@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "description": "v0.26.1 Keil 课堂工程回归清单。私有 Keil AXF 仅用相对别名引用且仅在本机存在时运行，公开 CI 自动回退至等价探针固件。",
+  "entries": [
+    {
+      "alias": "keil-dma-7byte-tx",
+      "group": "dma",
+      "title": "DMA 课堂样例 7 字节发送（含 NUL 终止符）",
+      "relative_path": "private-keil/dma-usart1-7byte.axf",
+      "is_private": true,
+      "public_probe_fallback": "keil-classroom-demo.elf",
+      "reused_check_flag": "--spl-tx",
+      "expected_symbols": [],
+      "black_box_capable": true
+    },
+    {
+      "alias": "keil-dual-uart-rx",
+      "group": "uart",
+      "title": "双串口中断接收（ABC/XYZ 缓冲隔离）",
+      "relative_path": "private-keil/dual-uart-irq.axf",
+      "is_private": true,
+      "public_probe_fallback": "keil-classroom-demo.elf",
+      "reused_check_flag": "--keil-uart",
+      "expected_symbols": ["usart1_info", "usart2_info"],
+      "black_box_capable": true
+    },
+    {
+      "alias": "keil-timer-pwm",
+      "group": "timer",
+      "title": "定时器时基与 PWM 课堂样例",
+      "relative_path": "private-keil/timer-timebase-pwm.axf",
+      "is_private": true,
+      "public_probe_fallback": "timer-timebase-demo.elf",
+      "reused_check_flag": "--timer-timebase",
+      "expected_symbols": [],
+      "black_box_capable": true
+    },
+    {
+      "alias": "keil-adc-circular",
+      "group": "adc",
+      "title": "ADC 多通道循环采集课堂样例",
+      "relative_path": "private-keil/adc-dual-dma.axf",
+      "is_private": true,
+      "public_probe_fallback": "adc-circular-demo.elf",
+      "reused_check_flag": "--adc-circular",
+      "expected_symbols": [],
+      "black_box_capable": true
+    },
+    {
+      "alias": "keil-storage-bus",
+      "group": "storage",
+      "title": "W25Q64 / AT24C02 存储与总线 DMA 课堂样例",
+      "relative_path": "private-keil/storage-spi-i2c.axf",
+      "is_private": true,
+      "public_probe_fallback": "bus-dma-demo.elf",
+      "reused_check_flag": "--bus-dma",
+      "expected_symbols": [],
+      "black_box_capable": true
+    },
+    {
+      "alias": "keil-rtos-tasks",
+      "group": "rtos",
+      "title": "FreeRTOS 多任务与同步课堂样例",
+      "relative_path": "private-keil/freertos-classroom.axf",
+      "is_private": true,
+      "public_probe_fallback": "freertos-demo.elf",
+      "reused_check_flag": "--freertos",
+      "expected_symbols": [],
+      "black_box_capable": true
+    }
+  ]
+}

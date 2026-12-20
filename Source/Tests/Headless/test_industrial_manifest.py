@@ -134,6 +134,24 @@ class IndustrialManifestTests(unittest.TestCase):
             payload = json.loads(proc.stdout)
             self.assertTrue(payload['ok'])
 
+    def test_keil_classroom_manifest_integrity(self):
+        keil_path = SOURCE_ROOT / 'Tests/Headless/keil-classroom-manifest.json'
+        self.assertTrue(keil_path.exists(), '缺少 keil-classroom-manifest.json')
+        keil = json.loads(keil_path.read_text(encoding='utf-8'))
+        entries = keil['entries']
+        groups = {e['group'] for e in entries}
+        self.assertEqual(groups, {'dma', 'uart', 'timer', 'adc', 'storage', 'rtos'})
+        aliases = [e['alias'] for e in entries]
+        self.assertEqual(len(aliases), len(set(aliases)), 'Keil 清单存在重复别名')
+        for e in entries:
+            rel = e['relative_path']
+            self.assertFalse(rel.startswith('/') or rel.startswith('~') or '..' in rel.split('/'),
+                             f'禁止绝对路径或越界路径: {rel}')
+            fallback = e.get('public_probe_fallback')
+            self.assertTrue(fallback, f'公开 CI 条目缺少等价探针回退: {e["alias"]}')
+            self.assertTrue((SOURCE_ROOT / 'Firmware' / fallback).exists(),
+                            f'公开等价探针不存在: {fallback}')
+
 
 if __name__ == '__main__':
     unittest.main()

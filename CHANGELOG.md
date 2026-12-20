@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.26.1 · Build 112](docs/releases/v0.26.1.md) · 开发中
+
+完成第八阶段「仿真真实性与固件兼容性」收官，落地 Keil 课堂工程回归体系：新增 `KeilClassroomRegression.swift`（`ClassroomCaseGroup`、`ClassroomOutcomeBucket`、`FirmwareSymbolEntry`、`FirmwareStructLayoutExpectation`、`FirmwarePreflightReport`、`FirmwarePreflightInspector`、`ClassroomManifest`、`ClassroomCaseResult` 与 `ClassroomRegressionReport`），在启动前静态核对 ELF/AXF 的 CPU 型号、启动向量、SRAM 布局、`.symtab`/`.strtab` 符号表与结构体地址防重叠约束，提供去符号剥离工具（`stripSymbols`）与本机相对别名清单（拒绝绝对路径与 `..` 越界，私有 AXF 仅本地运行，公开 CI 自动回退至等价探针），并将结果严格分为「已通过 / 固件配置错误 / 模拟器缺口 / 证据不足」四类；扩展 `FirmwarePathChecks.swift` 与 `main.swift`，增强 `--keil-uart` 支持去符号黑盒回落，新增 `--keil-classroom` 复用 `--spl-tx` 与 `--keil-uart` 验收 DMA 7 字节输出（含 NUL 终止符 `48 65 6C 6C 6F 21 00`）、双串口分别注入 `ABC`/`XYZ` 缓冲隔离、去符号固件黑盒复检以及新增的定时器、ADC、存储与 RTOS 四个案例分组；新增公开等价探针 `keil-classroom-demo.S/.elf`、相对别名清单 `Source/Tests/Headless/keil-classroom-manifest.json`、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` / `test_industrial_manifest.py` 离线测试。
+
 ## [v0.26.0 · Build 111](docs/releases/v0.26.0.md) · 开发中
 
 推进第八阶段「仿真真实性与固件兼容性」，建立 SPL、HAL、LL 与寄存器版 4×4 驱动库兼容矩阵：新增 `LibraryCompatibilityMatrix.swift`（`FirmwareLibraryFlavor`、`CompatibilityFeature`、`CompatibilityProbeStage`、`LinkerLayoutSummary`、`FirmwareBuildMetadata`、`StageProbeRecord`、`ObservableBehaviorSnapshot`、`StallDiagnostics`、`CompatibilityMatrixCell`、`CompatibilityMatrixEvaluator` 与 `CompatibilityMatrixReport`），记录编译器、库版本、优化级别、链接布局及初始化顺序标签，按启动、时钟切换、外设初始化、中断和业务输出五段探针追踪执行，先按外部硬件可观察行为交叉比对并明确保留各库不同初始化顺序；缺工程单元单列「未执行」（`NOT_EXECUTED`），任意版本卡住时强制输出最后 `PC`、等待标志、超时时间与首个差异，并建立反作弊守卫拒绝凭库名或固件自报位注入成功标志；新增同一接线与输入下的四套零重定位最小探针工程 `compat-reg-demo.S/.elf`、`compat-spl-demo.S/.elf`、`compat-hal-demo.S/.elf`、`compat-ll-demo.S/.elf`（覆盖 PC4–PC7 LED、USART1 115200 启动帧与 RXNE 中断回显、ADC1+DMA2 两通道循环采集、TIM4 CH1 1 kHz 50% PWM 与受控卡死钩子）；新增 `CompatibilityMatrixChecks.swift` 与 `stm32-lab-check --compat-matrix`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift`/`StudioNativeTests.swift` 离线测试。

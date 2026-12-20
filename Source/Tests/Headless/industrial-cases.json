@@ -704,6 +704,31 @@
       },
       "observation_points": "同一接线和输入下的寄存器/SPL/HAL/LL 四版最小工程在 LED、串口、ADC DMA 和 PWM 四项上的 4×4 交叉表、五段探针与构建/链接布局记录（保留不同初始化顺序）",
       "fault_checks": "缺失工程单列未执行、受控卡死输出最后 PC/等待标志/超时时间/首个差异、拒绝凭库名或自报位注入成功标志"
+    },
+    {
+      "case": "keil-classroom",
+      "phase": "第八阶段 · 仿真真实性与固件兼容性（Keil 课堂工程回归）",
+      "firmware": "keil-classroom-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "keil.preflight.cpu_vectors_sram_layout",
+        "keil.dma.seven_byte_nul_output",
+        "keil.uart.dual_abc_xyz_isolation",
+        "keil.blackbox.stripped_firmware_check",
+        "keil.groups.timer_adc_storage_rtos",
+        "keil.report.four_bucket_classification"
+      ],
+      "required_sources": {
+        "keil.preflight.cpu_vectors_sram_layout": ["firmware"],
+        "keil.dma.seven_byte_nul_output": ["firmware"],
+        "keil.uart.dual_abc_xyz_isolation": ["firmware"],
+        "keil.blackbox.stripped_firmware_check": ["firmware"],
+        "keil.groups.timer_adc_storage_rtos": ["mixed"],
+        "keil.report.four_bucket_classification": ["derived"]
+      },
+      "observation_points": "相对别名本机清单与公开等价探针、CPU/向量/SRAM/符号/结构布局静态核对、DMA 7 字节含 NUL 输出、双串口 ABC/XYZ 隔离、定时器/ADC/存储/RTOS 案例分组",
+      "fault_checks": "去符号固件黑盒检查仍可通过、四分类报告明确分开列出已通过/固件配置错误/模拟器缺口/证据不足"
     }
   ]
 }
