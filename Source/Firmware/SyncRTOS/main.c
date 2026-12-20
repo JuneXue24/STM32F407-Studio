@@ -22,6 +22,78 @@ SemaphoreHandle_t busLock, startHigh, releaseLow, tokens;
 EventGroupHandle_t inputs;
 TaskHandle_t lowHandle;
 
+/* 独立于原来的 tokens、startHigh 与 releaseLow，保留原有按键实验。
+ * FSM1 头 8 字，随后是最多 16 条按时间先后写入的 6 字事件。
+ * 第 3 字为操作码，第 4 字为返回值（2 表示此事件没有 API 返回值）。 */
+SemaphoreHandle_t countProbe, binaryProbe;
+static TaskHandle_t highHandle;
+volatile uint32_t studioSemaphores[8 + 16 * 6];
+static volatile uint32_t countdown, awaitingSwitch;
+
+enum { takeNow = 1, takeTimed, giveTask, waitBegin, giveISR, switchedIn, acquired };
+
+static void recordSem(uint32_t tick, SemaphoreHandle_t object, unsigned op,
+                      unsigned result, unsigned count, unsigned woken)
+{
+    unsigned n = studioSemaphores[2];
+    if (n >= 16) return;
+    studioSemaphores[1] = 1;
+    volatile uint32_t *row = studioSemaphores + 8 + 6 * n;
+    row[0] = tick;
+    row[1] = (uintptr_t)object;
+    row[2] = op;
+    row[3] = result;
+    row[4] = count;
+    row[5] = woken;
+    studioSemaphores[2] = n + 1;
+    studioSemaphores[1] = 0;
+}
+
+void vApplicationTickHook(void)
+{
+    if (!countdown || --countdown) return;
+    BaseType_t woken = pdFALSE;
+    BaseType_t ok = xSemaphoreGiveFromISR(binaryProbe, &woken);
+    recordSem(xTaskGetTickCountFromISR(), binaryProbe, giveISR, ok == pdTRUE,
+              uxQueueMessagesWaitingFromISR(binaryProbe), woken == pdTRUE);
+    awaitingSwitch = ok == pdTRUE;
+    portYIELD_FROM_ISR(woken);
+}
+
+void studioSemaphoreSwitch(const void *task)
+{
+    if (awaitingSwitch && task == highHandle) {
+        awaitingSwitch = 0;
+        /* 仅记录切入，不触碰队列。计数留空，避免把切入当成已取得。 */
+        recordSem(xTaskGetTickCountFromISR(), binaryProbe, switchedIn, 2, UINT32_MAX, 2);
+    }
+}
+
+static void runSemaphoreProbe(void)
+{
+    studioSemaphores[3] = (uintptr_t)highHandle;
+    studioSemaphores[4] = (uintptr_t)countProbe;
+    studioSemaphores[5] = uxSemaphoreGetCount(countProbe);
+    studioSemaphores[6] = (uintptr_t)binaryProbe;
+    studioSemaphores[7] = uxSemaphoreGetCount(binaryProbe);
+    studioSemaphores[0] = 0x314d5346u;
+    for (unsigned i = 0; i < 4; ++i) {
+        BaseType_t ok = xSemaphoreTake(countProbe, i == 3 ? 3 : 0);
+        recordSem(xTaskGetTickCount(), countProbe, i == 3 ? takeTimed : takeNow,
+                  ok == pdTRUE, uxSemaphoreGetCount(countProbe), 2);
+    }
+    for (unsigned i = 0; i < 6; ++i) {
+        BaseType_t ok = xSemaphoreGive(countProbe);
+        recordSem(xTaskGetTickCount(), countProbe, giveTask, ok == pdTRUE,
+                  uxSemaphoreGetCount(countProbe), 2);
+    }
+    recordSem(xTaskGetTickCount(), binaryProbe, waitBegin, 2, uxSemaphoreGetCount(binaryProbe), 2);
+    countdown = 3;
+    BaseType_t ok = xSemaphoreTake(binaryProbe, 12);
+    recordSem(xTaskGetTickCount(), binaryProbe, acquired, ok == pdTRUE,
+              uxSemaphoreGetCount(binaryProbe), 2);
+}
+
 static void low(void *arg)
 {
     for (;;) {
@@ -37,6 +109,7 @@ static void low(void *arg)
 
 static void high(void *arg)
 {
+    runSemaphoreProbe();
     for (;;) {
         xSemaphoreTake(startHigh, portMAX_DELAY);
         xSemaphoreTake(busLock, portMAX_DELAY);
@@ -79,10 +152,13 @@ void Reset_Handler(void)
     startHigh = xSemaphoreCreateBinary();
     releaseLow = xSemaphoreCreateBinary();
     tokens = xSemaphoreCreateCounting(3, 0);
+    countProbe = xSemaphoreCreateCounting(5, 2);
+    binaryProbe = xSemaphoreCreateBinary();
+    if (!countProbe || !binaryProbe) fault();
     inputs = xEventGroupCreate();
     if (!busLock || !startHigh || !releaseLow || !tokens || !inputs) fault();
     if (xTaskCreate(low, "Low", 256, NULL, 1, &lowHandle) != pdPASS ||
-        xTaskCreate(high, "High", 256, NULL, 4, NULL) != pdPASS ||
+        xTaskCreate(high, "High", 256, NULL, 4, &highHandle) != pdPASS ||
         xTaskCreate(events, "Events", 256, NULL, 3, NULL) != pdPASS ||
         xTaskCreate(keys, "Keys", 256, NULL, 2, NULL) != pdPASS) fault();
     vTaskStartScheduler();

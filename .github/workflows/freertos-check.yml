@@ -20,17 +20,31 @@ jobs:
           ref: dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
           path: kernel
           persist-credentials: false
-      - name: Rebuild the opt-in task event demo
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: def7d2df2b0506d3d249334974f51e427c17a41c
+          path: sync-kernel
+          persist-credentials: false
+      - name: Rebuild both instrumented FreeRTOS demos
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
           bash Source/Firmware/FreeRTOS/build.sh kernel
+          bash Source/Firmware/SyncRTOS/build.sh "$PWD/sync-kernel"
+          arm-none-eabi-nm -S Source/Firmware/SyncRTOS/sync-demo.elf | grep ' studioSemaphores$'
           arm-none-eabi-nm -S Source/Firmware/freertos-demo.elf | grep ' studioTaskEvents$'
       - uses: actions/upload-artifact@v4
         with:
           name: task-events
           path: Source/Firmware/freertos-demo.elf
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: semaphore-events
+          path: Source/Firmware/SyncRTOS/sync-demo.elf
           if-no-files-found: error
           retention-days: 14
   lab:
@@ -69,6 +83,10 @@ jobs:
         with:
           name: task-events
           path: ${{ runner.temp }}/task-events
+      - uses: actions/download-artifact@v4
+        with:
+          name: semaphore-events
+          path: ${{ runner.temp }}/semaphore-events
       - name: Run the bundled ELF with Renode 1.17.1
         run: |
           set -euo pipefail
@@ -98,6 +116,8 @@ jobs:
           trap - EXIT
           cleanup
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/semaphore-events/sync-demo.elf" --sync-rtos | tee "$RUNNER_TEMP/sem.log"
+          grep -F 'PASS [semaphores.wake|' "$RUNNER_TEMP/sem.log"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos

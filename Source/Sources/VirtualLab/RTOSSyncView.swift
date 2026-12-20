@@ -1,3 +1,4 @@
+import AppKit
 import LabCore
 import SwiftUI
 
@@ -27,12 +28,21 @@ struct RTOSSyncView: View {
                     ForEach(Array(report.warnings.enumerated()),id: \.offset) { _, text in
                         Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
+                    if let problem = report.semaphoreTraceError {
+                        Label(problem, systemImage: "info.circle").foregroundStyle(.secondary)
+                    }
+                    if let trace = report.semaphoreTrace {
+                        SemaphoreEvents(trace: trace, objects: report.objects)
+                    }
                     ForEach(locks) { lock in lockRow(lock) }
                     ForEach(report.objects.filter { $0.capacity == nil }) { group in eventRow(group) }
                     ForEach(report.objects.filter { $0.kind.contains("信号量") }) { sem in
                         HStack {
                             Text(sem.kind).foregroundStyle(.secondary)
                             Text(sem.name).bold().lineLimit(1).help(hex(sem.id))
+                            if let initial = report.semaphoreTrace?.initial[sem.id] {
+                                Text("初值 \(initial)").foregroundStyle(.secondary)
+                            }
                             ProgressView(value: Double(sem.value),total: Double(sem.capacity ?? 1))
                                 .frame(maxWidth: 130)
                             Text("\(sem.value) / \(sem.capacity ?? 1)").monospacedDigit()
@@ -134,5 +144,42 @@ struct RTOSSyncView: View {
             .background(set ? Color.blue : Color.secondary.opacity(0.10),in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Color.orange : Color.clear,lineWidth: 2))
             .accessibilityLabel("事件位 \(index)，\(set ? "已置位" : "未置位")\(active ? "，有任务等待" : "")")
+    }
+}
+
+private struct SemaphoreEvents: View {
+    let trace: RTOSSemaphoreTrace
+    let objects: [RTOSSyncReport.Object]
+
+    var body: some View {
+        DisclosureGroup("信号量实验 · \(trace.events.count) 条操作") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("任务 \(hex(trace.task)) · 释放、唤醒与等待返回分别记录")
+                    Spacer()
+                    Button("复制事件 CSV") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(trace.csv(), forType: .string)
+                    }
+                }
+                ForEach(trace.events) { e in
+                    HStack {
+                        Text("#\(e.id) · Tick \(e.tick)").frame(width: 116, alignment: .leading)
+                        Text(objects.first { $0.id == e.address }?.name ?? hex(e.address))
+                        Text(e.operation.label)
+                        Spacer()
+                        if let woken = e.higherPriorityWoken {
+                            Text(woken ? "唤醒更高优先级任务" : "未报告高优先级唤醒")
+                        }
+                        if let success = e.success {
+                            Text(success ? "成功" : "失败").foregroundStyle(success ? Color.green : Color.orange)
+                        } else if e.operation != .switchIn && e.operation != .wait {
+                            Text("返回值未知")
+                        }
+                        Text(e.count.map { "计数 \($0)" } ?? "计数 —").frame(width: 65)
+                    }.font(.callout.monospacedDigit())
+                }
+            }.padding(.top, 8)
+        }.padding(10).studioGlass()
     }
 }

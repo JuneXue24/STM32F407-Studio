@@ -419,6 +419,30 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     }
     try lab.advance(milliseconds: 25)
     let initial = try sample()
+    if initial.objects.contains(where: { $0.name == "countProbe" }) {
+        guard let log = initial.semaphoreTrace else {
+            throw LabFailure(initial.semaphoreTraceError ?? "新同步固件缺少 FSM1 信号量操作记录")
+        }
+        let counter = try object(initial,"countProbe"), binary = try object(initial,"binaryProbe")
+        let counts = log.events.filter { $0.address == counter.id }
+        let waits = log.events.filter { $0.address == binary.id }
+        try checkCase("semaphores.count", source: .firmware,
+                      log.initial[counter.id] == 2 && counter.capacity == 5 && counter.value == 5 &&
+                      counts.compactMap(\.count) == [1,0,0,0,1,2,3,4,5,5] &&
+                      counts.compactMap(\.success) == [true,true,false,false,true,true,true,true,true,false] &&
+                      counts[3].operation == .timedTake && counts[3].tick &- counts[2].tick >= 3,
+                      "计数信号量初值 2，耗尽后立即失败及等待超时，连续释放至 5 后再释放失败")
+        try checkCase("semaphores.wake", source: .firmware,
+                      log.initial[binary.id] == 0 && binary.capacity == 1 && binary.value == 0 &&
+                      waits.map(\.operation) == [.wait, .interruptGive, .switchIn, .takeResult] &&
+                      waits[1].higherPriorityWoken == true && waits[1].success == true &&
+                      waits[2].success == nil && waits[3].success == true,
+                      "空二值信号量等待、SysTick 释放、High 切入和获取返回逐条验证")
+        let again = try sample()
+        try checkCase("semaphores.read_only", source: .mixed,
+                      again.tick == initial.tick && again.semaphoreTrace?.csv() == log.csv(),
+                      "读取信号量历史不推进时间或消费令牌")
+    }
     let lock = try object(initial,"busLock"), gate = try object(initial,"startHigh")
     try check(lock.holder?.name == "Low" && lock.basePriority == 1 && !lock.inherited &&
               gate.kind == "二值信号量" && gate.waits.first?.task.name == "High", "Low 持锁，High 等待二值信号量")

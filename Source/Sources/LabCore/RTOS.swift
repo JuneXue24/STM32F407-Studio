@@ -12,7 +12,7 @@ public enum RTOSCaptureError: LocalizedError {
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
-    static let sizes = ["studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
+    static let sizes = ["studioSemaphores": RTOSSemaphoreTrace.wordCount * 4, "studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
@@ -25,6 +25,7 @@ struct RTOSSymbols {
     let running: UInt32?
     let trace: UInt32?
     let schedule: UInt32?
+    let semaphores: UInt32?
     let directory: UInt32?
     let stacks: UInt32?
     let depth: UInt32?
@@ -49,6 +50,7 @@ struct RTOSSymbols {
         running = try unique("xSchedulerRunning")
         trace = try unique("studioRTOS")
         schedule = try? unique("studioTaskEvents")
+        semaphores = try? unique("studioSemaphores")
         directory = try unique("studioTasks")
         stacks = try? unique("studioStacks")
         depth = try? unique("studioBeaconDepth")
@@ -290,7 +292,17 @@ public extension LabSession {
         }
         if includeSync || includeDiagnosis, let table = result.table {
             do {
-                result.syncReport = try rtosDebug.get().synchronization(table, bytes: pausedRAM)
+                var report = try rtosDebug.get().synchronization(table, bytes: pausedRAM)
+                if includeSync, let address = map.semaphores {
+                    do {
+                        let data = try pausedRAM(address, count: RTOSSemaphoreTrace.wordCount * 4)
+                        let words = try RTOSQueueLayout.unpack(data)
+                        if !words.allSatisfy({ $0 == 0 }) {
+                            report.semaphoreTrace = try RTOSSemaphoreTrace(words, objects: report.objects, tasks: table.tasks)
+                        }
+                    } catch { report.semaphoreTraceError = error.localizedDescription }
+                }
+                result.syncReport = report
             } catch { result.syncError = error.localizedDescription }
         }
         if includeDiagnosis {
