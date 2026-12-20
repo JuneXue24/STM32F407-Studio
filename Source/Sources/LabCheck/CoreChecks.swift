@@ -1640,4 +1640,52 @@ func checkCore(fixture: URL) throws {
               && regBatch.mirrorValues[0x4001_204C] == 0x0FFF
               && regBatch.mirrorValues[0x4001_2C80] == 0xCAFE_BABE,
               "寄存器浏览：F407/F103 独立分层索引、多窗口去重只采一次、危险项仅历史镜像与未映射零总线访问")
+
+    // v0.28.1 中文位域说明离线自检：零值/最大合法值/保留编码、跨位提取、只写与写一清零、时钟树联动及未核实字段守卫
+    let bfClk407 = RegisterBitfieldCatalog.defaultClockTree(for: .xyd407)
+    let bfClk103 = RegisterBitfieldCatalog.defaultClockTree(for: .mini103)
+    let bfPllZero = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "RCC_PLLCFGR")!, value: 0, clockTree: bfClk407)
+    let bfPllMax = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "RCC_PLLCFGR")!, value: (15 << 24) | (1 << 22) | (3 << 16) | (432 << 6) | 63, clockTree: bfClk407)
+    let bfCfgrRes = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "RCC_CFGR")!, value: 0x3, clockTree: bfClk407)
+    let bfBrr = RegisterBitfieldCatalog.decode(
+        descriptor: f407Cat.register(named: "USART1_BRR")!,
+        value: 0x02D9,
+        allValues: [f407Cat.register(named: "USART1_CR1")!.address: 0x200C],
+        clockTree: bfClk407
+    )
+    let bfTim = RegisterBitfieldCatalog.decode(
+        descriptor: f407Cat.register(named: "TIM2_PSC")!,
+        value: 83,
+        allValues: [f407Cat.register(named: "TIM2_ARR")!.address: 999],
+        clockTree: bfClk407
+    )
+    let bfAdc = RegisterBitfieldCatalog.decode(
+        descriptor: f407Cat.register(named: "ADC1_SQR3")!,
+        value: 10 | (11 << 5),
+        allValues: [
+            f407Cat.register(named: "ADC1_SQR1")!.address: 1 << 20,
+            f407Cat.register(named: "ADC_COMMON_CCR")!.address: 1 << 16
+        ],
+        clockTree: bfClk407
+    )
+    let bfDma = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "DMA2_S7CR")!, value: (4 << 25) | (1 << 6) | 1, clockTree: bfClk407)
+    let bfBsrr = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "GPIOC_BSRR")!, value: 0x0010_0000, clockTree: bfClk407)
+    let bfExti = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "EXTI_PR")!, value: 0x0000_0004, clockTree: bfClk407)
+    let bfUnv = RegisterBitfieldCatalog.decode(descriptor: f407Cat.register(named: "SDIO_STA")!, value: 0x0010_0040, clockTree: bfClk407)
+    let bfF103Cr1 = RegisterBitfieldCatalog.decode(descriptor: f103Cat.register(named: "USART1_CR1")!, value: 0x200C, clockTree: bfClk103)
+    try check(bfPllZero.field(named: "PLLM")?.isReserved == true
+              && bfPllMax.field(named: "PLLN")?.state == .valid
+              && bfCfgrRes.field(named: "SW")?.isReserved == true
+              && bfBrr.field(named: "DIV_Mantissa")?.rawValue == 0x2D
+              && bfBrr.field(named: "DIV_Fraction")?.rawValue == 0x9
+              && bfBrr.linkage?.summary.contains("115226") == true
+              && bfTim.linkage?.summary.contains("1000.00 µs") == true
+              && bfAdc.linkage?.summary.contains("IN10 → IN11") == true
+              && bfDma.linkage?.summary.contains("USART1_TX") == true
+              && bfBsrr.field(named: "BR")?.descriptor.access == .w
+              && bfExti.field(named: "PR2")?.descriptor.access == .rc_w1
+              && !bfUnv.isFullyVerified && bfUnv.rawHex == "0x00100040"
+              && bfUnv.unverifiedRegions.first?.isUnverified == true
+              && bfF103Cr1.field(named: "OVER8") == nil,
+              "中文位域说明：零值/最大合法值/保留编码、跨位提取、只写与写一清零、时钟树联动与未核实原始值守卫")
 }

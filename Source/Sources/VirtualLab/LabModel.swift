@@ -124,6 +124,18 @@ final class LabModel: ObservableObject {
     @Published private(set) var lastRegisterRefresh: RegisterRefreshPlan?
     var registers: [UInt32: UInt32] { history.values }
     var changedRegisters: Set<UInt32> { history.changed }
+    /// 与寄存器中文位域说明联动的当前时钟树（优先解析已采样的 RCC 寄存器，否则回退当前芯片默认时钟树）。
+    var currentClockTree: ClockTree {
+        if registerChip == .xyd407,
+           let pllcfgr = registers[0x4002_3804],
+           let cfgr = registers[0x4002_3808] {
+            if let cr = registers[0x4002_3800] {
+                return ClockTree(cr: cr, pllcfgr: pllcfgr, cfgr: cfgr)
+            }
+            return ClockTree(configuration: cfgr, pll: pllcfgr)
+        }
+        return RegisterBitfieldCatalog.defaultClockTree(for: registerChip)
+    }
     var watchedRegister: Register?
     var watchedRegistersByWindow: [String: [UInt32]] = [:]
     @Published var registerPin: Pin?

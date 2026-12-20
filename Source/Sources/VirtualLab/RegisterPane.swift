@@ -134,6 +134,31 @@ struct RegisterPane: View {
                             .font(.caption.monospaced()).foregroundStyle(Studio.accent)
                     }
                     if let value = model.registers[selected] {
+                        let report = RegisterBitfieldCatalog.decode(
+                            descriptor: descriptor,
+                            value: value,
+                            allValues: model.registers,
+                            clockTree: model.currentClockTree
+                        )
+                        HStack(spacing: 8) {
+                            Text("原始值 \(report.rawHex)")
+                                .font(.caption.weight(.semibold).monospaced())
+                            if let reset = report.resetValue {
+                                Text(String(format: "复位值 0x%0*X", descriptor.width.rawValue / 4, reset & descriptor.width.mask))
+                                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let ref = report.reference {
+                                Text(ref)
+                                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            } else {
+                                Text("未核实位域")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
+                            }
+                        }
                         HStack(spacing: 1) {
                             ForEach(0..<32, id: \.self) { i in
                                 let bit = 31 - i
@@ -147,13 +172,39 @@ struct RegisterPane: View {
                                     .help("位 \(bit)")
                             }
                         }.font(.caption.monospaced())
-                        let legacy = descriptor.legacyRegister
-                        let decoded = TimerRegisters.fields(legacy, value: value)
-                        if !decoded.isEmpty {
-                            Text(decoded.joined(separator: "  ·  ")).font(.caption)
+                        if let linkage = report.linkage {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(linkage.category) · \(linkage.summary)")
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(Studio.accent)
+                                Text(linkage.clockSourceNote)
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Studio.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        if !report.fields.isEmpty || !report.unverifiedRegions.isEmpty {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 4) {
+                                    ForEach(report.fields) { field in
+                                        BitfieldRowView(field: field)
+                                    }
+                                    ForEach(report.unverifiedRegions) { region in
+                                        BitfieldRowView(field: region)
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 148)
+                        } else {
+                            let legacy = descriptor.legacyRegister
+                            let decoded = TimerRegisters.fields(legacy, value: value)
+                            if !decoded.isEmpty {
+                                Text(decoded.joined(separator: "  ·  ")).font(.caption)
+                            }
                         }
                         if model.registerChip == .xyd407,
-                           let text = TimerRegisters.summary(legacy.name, values: model.registers, clock: model.lessonClock) {
+                           let text = TimerRegisters.summary(descriptor.legacyRegister.name, values: model.registers, clockTree: model.currentClockTree) {
                             Text(text).font(.caption.monospacedDigit())
                         }
                     }
@@ -247,3 +298,58 @@ private struct RegisterChanges: View {
         (0..<32).filter { mask & (UInt32(1) << $0) != 0 }.map { String($0) }.joined(separator: ", ")
     }
 }
+
+private struct BitfieldRowView: View {
+    let field: DecodedBitfield
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Text(field.descriptor.name)
+                    .font(.caption2.weight(.semibold).monospaced())
+                Text(field.descriptor.bitRangeLabel)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Text(field.descriptor.chineseName)
+                    .font(.caption2)
+                Text(field.descriptor.access.rawValue)
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
+                if field.isReserved {
+                    Text("保留编码")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
+                } else if field.isUnverified {
+                    Text("未核实")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
+                }
+                Spacer()
+                Text(field.decodedText)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(field.isReserved ? Color.orange : (field.isUnverified ? Color.secondary : Color.primary))
+            }
+            if field.descriptor.access == .w || field.descriptor.access == .rc_w1 {
+                Text(field.descriptor.access.ruleNote)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+            }
+            HStack(spacing: 8) {
+                Text("复位 \(field.resetHex)")
+                Text(field.descriptor.chipScope.rawValue)
+                Text(field.descriptor.reference)
+            }
+            .font(.system(size: 9, design: .monospaced))
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 6)
+        .background(Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
+    }
+}
+

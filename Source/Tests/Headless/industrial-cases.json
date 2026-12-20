@@ -854,6 +854,31 @@
       },
       "observation_points": "按芯片/外设/寄存器分层索引（F407 与 F103 独立描述）、宽度/访问属性/读副作用标注、开启多窗口反复刷新前后的 UART 收包、ADC 完成标志与 SDIO FIFO 深度对比",
       "fault_checks": "重复地址跨窗口去重只采一次、危险项（USART_DR/ADC_DR/SDIO_FIFO/SysTick_CTRL/BSRR）仅显历史镜像不发起总线读、未映射区域零总线访问"
+    },
+    {
+      "case": "register-bitfields",
+      "phase": "第九阶段 · 专业调试系统（中文位域说明）",
+      "firmware": "board-fixture.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "regbit.boundary.zero_max_reserved",
+        "regbit.extract.cross_bit_fields",
+        "regbit.access.wo_and_rc_w1_rules",
+        "regbit.linkage.clock_tree_usart_tim_adc_dma",
+        "regbit.unverified.raw_hex_no_guess",
+        "regbit.chip_scope.f407_vs_f103_independent"
+      ],
+      "required_sources": {
+        "regbit.boundary.zero_max_reserved": ["derived"],
+        "regbit.extract.cross_bit_fields": ["derived"],
+        "regbit.access.wo_and_rc_w1_rules": ["derived"],
+        "regbit.linkage.clock_tree_usart_tim_adc_dma": ["mixed"],
+        "regbit.unverified.raw_hex_no_guess": ["derived"],
+        "regbit.chip_scope.f407_vs_f103_independent": ["derived"]
+      },
+      "observation_points": "位域名称/位段/枚举值/复位值/访问规则/芯片范围/手册依据、USART 波特率/TIM 分频/ADC 序列/DMA 请求映射与当前时钟树联动、全程保留原始十六进制值",
+      "fault_checks": "零值/最大合法值/保留编码边界、跨字节位段提取、只写与写一清零说明、未确认字段仅展示原始值与未核实标记严禁猜测"
     }
   ]
 }

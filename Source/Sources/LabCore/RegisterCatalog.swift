@@ -470,14 +470,17 @@ public enum RegisterCatalogIndex {
             }
         }
 
-        // DMA1 / DMA2 控制器安全状态寄存器与只写清标志寄存器
+        // DMA1 / DMA2 控制器安全状态寄存器、只写清标志寄存器及全部 8 路流控制/计数寄存器
         for (dma, base): (String, UInt32) in [("DMA1", 0x4002_6000), ("DMA2", 0x4002_6400)] {
             append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "LISR", address: base + 0x00, width: .bits32, access: .readOnly, description: "低位流 (0–3) 中断状态寄存器"))
             append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "HISR", address: base + 0x04, width: .bits32, access: .readOnly, description: "高位流 (4–7) 中断状态寄存器"))
             append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "LIFCR", address: base + 0x08, width: .bits32, access: .writeOnly, readSideEffect: .writeOnly, description: "低位流中断标志清除寄存器"))
             append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "HIFCR", address: base + 0x0C, width: .bits32, access: .writeOnly, readSideEffect: .writeOnly, description: "高位流中断标志清除寄存器"))
-            append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "S0CR", address: base + 0x10, width: .bits32, access: .readWrite, description: "流 0 配置寄存器"))
-            append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "S0NDTR", address: base + 0x14, width: .bits16, access: .readWrite, description: "流 0 剩余传输计数"))
+            for s in 0..<8 {
+                let streamOffset = 0x10 + UInt32(s * 0x18)
+                append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "S\(s)CR", address: base + streamOffset, width: .bits32, access: .readWrite, description: "流 \(s) 配置寄存器"))
+                append(RegisterDescriptor(chip: chip, peripheral: dma, shortName: "S\(s)NDTR", address: base + streamOffset + 0x04, width: .bits16, access: .readWrite, description: "流 \(s) 剩余传输计数"))
+            }
         }
 
         // CAN1 控制/状态与 FIFO 寄存器
@@ -624,12 +627,16 @@ public enum RegisterCatalogIndex {
             (0x1C, "CCR", .bits16, .readWrite,       .none, "I²C 时钟控制寄存器")
         ])
 
-        makeGroup("DMA1", base: 0x4002_0000, defs: [
-            (0x00, "ISR",    .bits32, .readOnly,  .none, "通道 1–7 中断状态寄存器"),
-            (0x04, "IFCR",   .bits32, .writeOnly, .writeOnly, "中断标志清除寄存器"),
-            (0x08, "CCR1",   .bits32, .readWrite, .none, "通道 1 配置寄存器"),
-            (0x0C, "CNDTR1", .bits16, .readWrite, .none, "通道 1 传输数量寄存器")
-        ])
+        var f103DmaDefs: [(UInt32, String, RegisterWidth, RegisterAccess, RegisterReadSideEffect, String)] = [
+            (0x00, "ISR",  .bits32, .readOnly,  .none, "通道 1–7 中断状态寄存器"),
+            (0x04, "IFCR", .bits32, .writeOnly, .writeOnly, "中断标志清除寄存器")
+        ]
+        for ch in 1...7 {
+            let chOffset = 0x08 + UInt32((ch - 1) * 0x14)
+            f103DmaDefs.append((chOffset, "CCR\(ch)", .bits32, .readWrite, .none, "通道 \(ch) 配置寄存器"))
+            f103DmaDefs.append((chOffset + 0x04, "CNDTR\(ch)", .bits16, .readWrite, .none, "通道 \(ch) 传输数量寄存器"))
+        }
+        makeGroup("DMA1", base: 0x4002_0000, defs: f103DmaDefs)
 
         // F103 TIM1 (0x40012C00) 与 TIM2–TIM4 (0x40000000–0x40000800)，全部为 16 位计数器
         for (tim, base): (String, UInt32) in [

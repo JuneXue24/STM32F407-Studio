@@ -850,3 +850,212 @@ func checkRegisterBrowser(install: RenodeInstallation, firmware: Firmware) throw
     try checkCase("regbrowse.f103.unmapped_and_mirror_isolation", source: .derived, f103OK,
                   "F103 独立目录隔离 F407 专有未映射地址（0x40023830/0x40013C00）并对 F103 危险项仅显镜像")
 }
+
+/// v0.28.1 中文位域说明验收：零值/最大合法值/保留编码、跨位提取、只写与写一清零说明、USART/TIM/ADC/DMA 时钟树联动、未核实字段保留原始值不猜测及 F407/F103 芯片范围独立。
+func checkRegisterBitfields(install: RenodeInstallation, firmware: Firmware) throws {
+    let f407 = RegisterCatalogIndex.f407
+    let f103 = RegisterCatalogIndex.f103
+    let clk407 = RegisterBitfieldCatalog.defaultClockTree(for: .xyd407)
+    let clk103 = RegisterBitfieldCatalog.defaultClockTree(for: .mini103)
+
+    // 1. 零值、最大合法值与保留编码检查（同时核对始终保留原始十六进制值）
+    let pllDesc = f407.register(named: "RCC_PLLCFGR")!
+    let cfgrDesc = f407.register(named: "RCC_CFGR")!
+    let tim1Cr1Desc = f407.register(named: "TIM1_CR1")!
+    let dma2S0CrDesc = f407.register(named: "DMA2_S0CR")!
+    let sqr1Desc = f407.register(named: "ADC1_SQR1")!
+
+    let pllZero = RegisterBitfieldCatalog.decode(descriptor: pllDesc, value: 0x0000_0000, clockTree: clk407)
+    let pllMaxLegal = RegisterBitfieldCatalog.decode(descriptor: pllDesc, value: (15 << 24) | (1 << 22) | (3 << 16) | (432 << 6) | 63, clockTree: clk407)
+    let pllReserved = RegisterBitfieldCatalog.decode(descriptor: pllDesc, value: (1 << 24) | (500 << 6) | 1, clockTree: clk407)
+    let cfgrZero = RegisterBitfieldCatalog.decode(descriptor: cfgrDesc, value: 0x0000_0000, clockTree: clk407)
+    let cfgrMaxLegal = RegisterBitfieldCatalog.decode(descriptor: cfgrDesc, value: 0x0000_0002, clockTree: clk407)
+    let cfgrReserved = RegisterBitfieldCatalog.decode(descriptor: cfgrDesc, value: 0x0000_0003, clockTree: clk407)
+    let ckdReserved = RegisterBitfieldCatalog.decode(descriptor: tim1Cr1Desc, value: 0x0300, clockTree: clk407)
+    let dmaReserved = RegisterBitfieldCatalog.decode(descriptor: dma2S0CrDesc, value: (3 << 13) | (3 << 6), clockTree: clk407)
+    let sqr1Zero = RegisterBitfieldCatalog.decode(descriptor: sqr1Desc, value: 0x0000_0000, clockTree: clk407)
+    let sqr1MaxLegal = RegisterBitfieldCatalog.decode(descriptor: sqr1Desc, value: (15 << 20) | 18, clockTree: clk407)
+    let sqr1Reserved = RegisterBitfieldCatalog.decode(descriptor: sqr1Desc, value: 19, clockTree: clk407)
+
+    let boundaryOK = pllZero.rawHex == "0x00000000"
+        && pllZero.field(named: "PLLM")?.isReserved == true
+        && pllZero.field(named: "PLLN")?.isReserved == true
+        && pllZero.field(named: "PLLQ")?.isReserved == true
+        && pllMaxLegal.field(named: "PLLM")?.state == .valid
+        && pllMaxLegal.field(named: "PLLN")?.state == .valid
+        && pllMaxLegal.field(named: "PLLQ")?.state == .valid
+        && pllReserved.field(named: "PLLM")?.isReserved == true
+        && pllReserved.field(named: "PLLN")?.isReserved == true
+        && pllReserved.field(named: "PLLQ")?.isReserved == true
+        && cfgrZero.field(named: "SW")?.state == .valid
+        && cfgrMaxLegal.field(named: "SW")?.state == .valid
+        && cfgrReserved.field(named: "SW")?.isReserved == true
+        && ckdReserved.field(named: "CKD")?.isReserved == true
+        && dmaReserved.field(named: "DIR")?.isReserved == true
+        && dmaReserved.field(named: "MSIZE")?.isReserved == true
+        && sqr1Zero.field(named: "SQ13")?.state == .valid
+        && sqr1MaxLegal.field(named: "SQ13")?.state == .valid
+        && sqr1MaxLegal.field(named: "L")?.state == .valid
+        && sqr1Reserved.field(named: "SQ13")?.isReserved == true
+    try checkCase("regbit.boundary.zero_max_reserved", source: .derived, boundaryOK,
+                  "零值、最大合法值与保留编码均准确识别，并全程保留原始十六进制值")
+
+    // 2. 跨字节/跨半字节位段提取核对
+    let brrDesc = f407.register(named: "USART1_BRR")!
+    let brrVal: UInt32 = (0x2D9 << 4) | 0xA // 0x2D9A: Mantissa=729 (跨 bit 4..15), Fraction=10
+    let brrRep = RegisterBitfieldCatalog.decode(descriptor: brrDesc, value: brrVal, clockTree: clk407)
+    let pllNVal: UInt32 = (7 << 24) | (1 << 22) | (336 << 6) | 25
+    let pllNRep = RegisterBitfieldCatalog.decode(descriptor: pllDesc, value: pllNVal, clockTree: clk407)
+    let sqr3Desc = f407.register(named: "ADC1_SQR3")!
+    let sqr3Val: UInt32 = 10 | (11 << 5) | (18 << 10) | (5 << 15)
+    let sqr3Rep = RegisterBitfieldCatalog.decode(descriptor: sqr3Desc, value: sqr3Val, clockTree: clk407)
+    let dma2S7CrDesc = f407.register(named: "DMA2_S7CR")!
+    let dma2S7Val: UInt32 = (4 << 25) | (1 << 10) | (1 << 6) | 1
+    let dma2S7Rep = RegisterBitfieldCatalog.decode(descriptor: dma2S7CrDesc, value: dma2S7Val, clockTree: clk407)
+
+    let crossBitOK = brrRep.rawHex == "0x2D9A"
+        && brrRep.field(named: "DIV_Mantissa")?.rawValue == 0x2D9
+        && brrRep.field(named: "DIV_Fraction")?.rawValue == 0xA
+        && pllNRep.field(named: "PLLN")?.rawValue == 336
+        && pllNRep.field(named: "PLLM")?.rawValue == 25
+        && pllNRep.field(named: "PLLQ")?.rawValue == 7
+        && sqr3Rep.field(named: "SQ1")?.rawValue == 10
+        && sqr3Rep.field(named: "SQ2")?.rawValue == 11
+        && sqr3Rep.field(named: "SQ3")?.rawValue == 18
+        && sqr3Rep.field(named: "SQ4")?.rawValue == 5
+        && dma2S7Rep.field(named: "CHSEL")?.rawValue == 4
+    try checkCase("regbit.extract.cross_bit_fields", source: .derived, crossBitOK,
+                  "跨字节与跨半字节位段（BRR Mantissa[15:4]、PLLN[14:6]、SQR3 SQ2/SQ3/SQ4、CHSEL[27:25]）提取精确无误")
+
+    // 3. 只写 (w) 与写一清零 (rc_w1) 访问规则与中文说明核对
+    let bsrrRep = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "GPIOC_BSRR")!, value: 0x0010_0000, clockTree: clk407)
+    let lifcrRep = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "DMA2_LIFCR")!, value: 0x0000_0030, clockTree: clk407)
+    let extiPrRep = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "EXTI_PR")!, value: 0x0000_0005, clockTree: clk407)
+    let canMsrRep = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "CAN1_MSR")!, value: 0x0000_0004, clockTree: clk407)
+    let f103BrrRep = RegisterBitfieldCatalog.decode(descriptor: f103.register(named: "GPIOA_BRR")!, value: 0x0001, clockTree: clk103)
+    let f103IfcrRep = RegisterBitfieldCatalog.decode(descriptor: f103.register(named: "DMA1_IFCR")!, value: 0x0002, clockTree: clk103)
+
+    let accessRulesOK = bsrrRep.field(named: "BR")?.descriptor.access == .w
+        && bsrrRep.field(named: "BS")?.descriptor.access == .w
+        && BitfieldAccessRule.w.ruleNote.contains("只写")
+        && lifcrRep.field(named: "CTCIF0")?.descriptor.access == .w
+        && f103BrrRep.field(named: "BR")?.descriptor.access == .w
+        && f103IfcrRep.field(named: "CTCIF1")?.descriptor.access == .w
+        && extiPrRep.field(named: "PR0")?.descriptor.access == .rc_w1
+        && extiPrRep.field(named: "PR2")?.rawValue == 1
+        && canMsrRep.field(named: "ERRI")?.descriptor.access == .rc_w1
+        && BitfieldAccessRule.rc_w1.ruleNote.contains("写一清零")
+        && BitfieldAccessRule.rc_w1.ruleNote.contains("避免读-改-写")
+    try checkCase("regbit.access.wo_and_rc_w1_rules", source: .derived, accessRulesOK,
+                  "只写 (BSRR/BRR/IFCR) 与写一清零 (EXTI_PR/CAN1_MSR) 访问规则与防误清说明完整")
+
+    // 4. USART 波特率、TIM 分频、ADC 序列、DMA 请求映射与当前时钟树联动（含实测固件采样联动）
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 15)
+    let liveBatch = try lab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "bitfield-probe", addresses: [
+            0x4002_3800, 0x4002_3804, 0x4002_3808, // RCC_CR/PLLCFGR/CFGR
+            0x4001_1008, 0x4001_100C               // USART1_BRR/CR1
+        ])],
+        chip: .xyd407
+    )
+    let liveClock = ClockTree(
+        cr: liveBatch.freshValues[0x4002_3800] ?? ClockTree.resetCR,
+        pllcfgr: liveBatch.freshValues[0x4002_3804] ?? ClockTree.resetPLLCFGR,
+        cfgr: liveBatch.freshValues[0x4002_3808] ?? 0
+    )
+    let liveBrrVal = liveBatch.freshValues[0x4001_1008] ?? 0
+    let liveUartRep = RegisterBitfieldCatalog.decode(
+        descriptor: f407.register(named: "USART1_BRR")!,
+        value: liveBrrVal,
+        allValues: liveBatch.freshValues,
+        clockTree: liveClock
+    )
+
+    // 168 MHz 时钟树下四类联动
+    let uart115200 = RegisterBitfieldCatalog.decode(
+        descriptor: f407.register(named: "USART1_BRR")!,
+        value: 0x02D9, // 84 MHz / 729 ≈ 115226 bps
+        allValues: [f407.register(named: "USART1_CR1")!.address: 0x200C],
+        clockTree: clk407
+    )
+    let tim2Psc = RegisterBitfieldCatalog.decode(
+        descriptor: f407.register(named: "TIM2_PSC")!,
+        value: 83,
+        allValues: [
+            f407.register(named: "TIM2_ARR")!.address: 999,
+            f407.register(named: "TIM2_CR1")!.address: 1
+        ],
+        clockTree: clk407
+    )
+    let adcSeq = RegisterBitfieldCatalog.decode(
+        descriptor: f407.register(named: "ADC1_SQR3")!,
+        value: 10 | (11 << 5),
+        allValues: [
+            f407.register(named: "ADC1_SQR1")!.address: 1 << 20, // L=1 => 2 路
+            f407.register(named: "ADC_COMMON_CCR")!.address: 1 << 16 // ADCPRE=1 => /4 (21 MHz)
+        ],
+        clockTree: clk407
+    )
+    let dmaUsart1Tx = RegisterBitfieldCatalog.decode(
+        descriptor: dma2S7CrDesc,
+        value: (4 << 25) | (1 << 6) | 1,
+        clockTree: clk407
+    )
+    let f103DmaCh4 = RegisterBitfieldCatalog.decode(
+        descriptor: f103.register(named: "DMA1_CCR4")!,
+        value: (1 << 4) | 1,
+        clockTree: clk103
+    )
+
+    let linkageOK = liveUartRep.linkage?.category == "USART 波特率"
+        && uart115200.linkage?.summary.contains("115226") == true
+        && tim2Psc.linkage?.category == "TIM 分频与周期"
+        && tim2Psc.linkage?.summary.contains("1000.00 µs") == true
+        && adcSeq.linkage?.category == "ADC 转换序列"
+        && adcSeq.linkage?.summary.contains("21.00 MHz") == true
+        && adcSeq.linkage?.summary.contains("IN10 → IN11") == true
+        && dmaUsart1Tx.linkage?.category == "DMA 请求映射"
+        && dmaUsart1Tx.linkage?.summary.contains("USART1_TX") == true
+        && f103DmaCh4.linkage?.summary.contains("USART1_TX") == true
+    try checkCase("regbit.linkage.clock_tree_usart_tim_adc_dma", source: .mixed, linkageOK,
+                  "USART 波特率、TIM 分频周期、ADC 序列/ADCCLK 与 DMA 请求映射均与当前时钟树联动")
+
+    // 5. 未核实寄存器与未核实非零位段仅展示原始十六进制值与「未核实」标记，严禁猜测含义
+    let unverifiedRegDesc = f407.register(named: "SDIO_STA")!
+    let unverifiedRep = RegisterBitfieldCatalog.decode(descriptor: unverifiedRegDesc, value: 0x0010_0040, clockTree: clk407)
+    let rccCrUncovered = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "RCC_CR")!, value: 0x8000_0083, clockTree: clk407)
+
+    let unverifiedOK = !unverifiedRep.isFullyVerified
+        && unverifiedRep.fields.isEmpty
+        && unverifiedRep.rawHex == "0x00100040"
+        && unverifiedRep.unverifiedRegions.count == 1
+        && unverifiedRep.unverifiedRegions[0].isUnverified
+        && unverifiedRep.unverifiedRegions[0].decodedText.contains("未核实")
+        && unverifiedRep.unverifiedRegions[0].decodedText.contains("0x00100040")
+        && !rccCrUncovered.isFullyVerified
+        && rccCrUncovered.unverifiedRegions.count == 1
+        && rccCrUncovered.unverifiedRegions[0].isUnverified
+        && rccCrUncovered.unverifiedRegions[0].rawValue == 0x8000_0000
+    try checkCase("regbit.unverified.raw_hex_no_guess", source: .derived, unverifiedOK,
+                  "未确认寄存器与未覆盖非零位段均明确标为「未核实」并展示原始十六进制值，不猜测含义")
+
+    // 6. 芯片适用范围隔离（F407 与 F103 位域及手册依据各自独立）
+    let f407Cr1 = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "USART1_CR1")!, value: 0xA00C, clockTree: clk407)
+    let f103Cr1 = RegisterBitfieldCatalog.decode(descriptor: f103.register(named: "USART1_CR1")!, value: 0x200C, clockTree: clk103)
+    let f103Crl = RegisterBitfieldCatalog.decode(descriptor: f103.register(named: "GPIOA_CRL")!, value: 0x4444_4443, clockTree: clk103)
+    let f407Moder = RegisterBitfieldCatalog.decode(descriptor: f407.register(named: "GPIOA_MODER")!, value: 0xA800_0001, clockTree: clk407)
+    let f103Cfgr = RegisterBitfieldCatalog.decode(descriptor: f103.register(named: "RCC_CFGR")!, value: (7 << 18) | (1 << 16) | (2 << 14), clockTree: clk103)
+
+    let scopeOK = f407Cr1.field(named: "OVER8")?.rawValue == 1
+        && f103Cr1.field(named: "OVER8") == nil
+        && f407Moder.reference?.contains("RM0090") == true
+        && f103Crl.reference?.contains("RM0008") == true
+        && f103Crl.field(named: "MODE0")?.rawValue == 3
+        && f103Cfgr.field(named: "PLLMUL")?.rawValue == 7
+        && f103Cfgr.field(named: "ADCPRE")?.rawValue == 2
+        && f103Cfgr.fields.allSatisfy { $0.descriptor.chipScope.applies(to: .mini103) }
+        && f407Moder.fields.allSatisfy { $0.descriptor.chipScope.applies(to: .xyd407) }
+    try checkCase("regbit.chip_scope.f407_vs_f103_independent", source: .derived, scopeOK,
+                  "F407 (RM0090) 与 F103 (RM0008) 位域芯片适用范围与手册依据严格独立")
+}
