@@ -71,4 +71,16 @@ private func checkQueueExamples(_ lab: LabSession) throws {
     let again = try capture()
     try checkCase("queues.read_only", source: .mixed, report.csv() == again.csv(),
                   "重复读取队列不改变 Tick、顺序和消息数量")
+    try lab.advance(milliseconds: 25)
+    let snapshot = try lab.rtosSnapshot(includeRuntime: true)
+    if let problem = snapshot.wakeStudyError { throw LabFailure(problem) }
+    if let study = snapshot.wakeStudy {
+        print("WAKE",study.csv())
+        let repeated = try lab.rtosSnapshot(includeRuntime: true)
+        try checkCase("irq.wake", source: .mixed,
+                      study.rows.map(\.explicitYield) == [true,false] && study.rows.allSatisfy { $0.paired } &&
+                      study.rows.allSatisfy { ($0.response ?? 0) >= ($0.readyToSwitch ?? UInt32.max) } &&
+                      repeated.wakeStudy?.csv() == study.csv(),
+                      "两轮 SysTick FromISR 均完成就绪、PendSV 切入和任务恢复，只有首轮显式请求切换")
+    }
 }

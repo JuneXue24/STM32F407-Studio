@@ -126,7 +126,8 @@ jobs:
           ditto "$mount/Renode.app" "$RUNNER_TEMP/Renode.app"
           trap - EXIT
           cleanup
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events | tee "$RUNNER_TEMP/irq.log"
+          grep -F 'PASS [irq.wake|' "$RUNNER_TEMP/irq.log"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/semaphore-events/sync-demo.elf" --sync-rtos | tee "$RUNNER_TEMP/sem.log"
           grep -F 'PASS [semaphores.wake|' "$RUNNER_TEMP/sem.log"
           grep -F 'PASS [locks.nested|' "$RUNNER_TEMP/sem.log"

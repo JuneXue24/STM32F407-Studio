@@ -33,9 +33,72 @@ static volatile uint64_t tickCycles;
 /* 单独加载的教学固件通过 K3+K4 启动一次，原有单键实验保持不变。 */
 volatile uint32_t studioQueueDemo;
 static QueueHandle_t mailbox;
+
+/* WAK1 各阶段由执行它的上下文写入。两个独立样本不复用时间戳。 */
+volatile uint32_t studioWakeEvents[4 + 2 * 12];
+static StaticTask_t wakeTCB;
+static StackType_t wakeStack[256];
+static TaskHandle_t wakeTaskHandle;
+static volatile uint32_t irqStart;
+static volatile unsigned armed;
+static volatile uint32_t *wakeRow(void)
+{
+    return &studioWakeEvents[4 + 12 * (studioWakeEvents[2] & 1U)];
+}
+
+static void wakeWorker(void *arg)
+{
+    for (unsigned round = 0; round < 2; ++round) {
+        armed = 1;
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        volatile uint32_t *row = wakeRow();
+        row[9] = (uint32_t)studioDemoClock();
+        row[0] |= 64U;
+        studioWakeEvents[2] = round + 1;
+    }
+    for (;;) vTaskSuspend(NULL);
+}
+
+void studioWakeHook(unsigned op, const void *task, uint32_t exception)
+{
+    if (!wakeTaskHandle || task != wakeTaskHandle || studioWakeEvents[2] >= 2) return;
+    volatile uint32_t *row = wakeRow();
+    if (!(row[0] & 1U)) return;
+    if (op == 1 && !(row[0] & 4U)) {
+        row[5] = (uint32_t)studioDemoClock();
+        row[10] = exception;
+        row[0] |= 4U;
+    } else if (op == 2 && !(row[0] & 32U)) {
+        row[8] = (uint32_t)studioDemoClock();
+        row[11] = exception;
+        row[0] |= 32U;
+    }
+}
+
+static void wakeFromTick(void)
+{
+    if (!armed || !wakeTaskHandle || studioWakeEvents[2] >= 2) return;
+    armed = 0;
+    volatile uint32_t *row = wakeRow();
+    BaseType_t higher = pdFALSE;
+    row[1] = studioWakeEvents[2] == 0;
+    row[3] = irqStart;
+    row[4] = (uint32_t)studioDemoClock();
+    row[0] = 3U;
+    vTaskNotifyGiveFromISR(wakeTaskHandle, &higher);
+    row[2] = higher != pdFALSE;
+    row[6] = (uint32_t)studioDemoClock();
+    row[0] |= 8U;
+    if (row[1] && higher) {
+        portYIELD_FROM_ISR(higher);
+        row[7] = (uint32_t)studioDemoClock();
+        row[0] |= 16U;
+    }
+}
 void vApplicationTickHook(void)
 {
     tickCycles += PERIOD;
+    wakeFromTick();
     if (studioQueueDemo == 1) {
         uint32_t value = 0;
         if (xQueuePeekFromISR(mailbox, &value) == pdPASS && value == 2 &&
@@ -66,7 +129,9 @@ uint64_t studioDemoClock(void)
 static void studioSysTick(void)
 {
 #if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
-    studioCPUEvent(2, 15, studioDemoClock() + PERIOD);
+    uint64_t stamp = studioDemoClock() + PERIOD;
+    irqStart = (uint32_t)stamp;
+    studioCPUEvent(2, 15, stamp);
 #endif
     xPortSysTickHandler();
 #if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
@@ -165,6 +230,12 @@ static void queueExamples(void)
     xQueueOverwrite(mailbox, &v);
     v = 2;
     xQueueOverwrite(mailbox, &v);
+    /* 复用 K3+K4 实验入口，单键操作不增加任务或改变原有负载。 */
+    wakeTaskHandle = xTaskCreateStatic(wakeWorker, "IRQWorker", 256, NULL, 4, wakeStack, &wakeTCB);
+    if (!wakeTaskHandle) { studioQueueDemo = 3; return; }
+    studioWakeEvents[0] = 0x314b4157U;
+    studioWakeEvents[1] = configCPU_CLOCK_HZ;
+    studioWakeEvents[3] = (uintptr_t)wakeTaskHandle;
     studioQueueDemo = 1;
 }
 

@@ -205,6 +205,10 @@ void studioTaskEvent(unsigned op, const void *target, unsigned line)
     if (n != UINT32_MAX) {
         uint32_t ipsr;
         __asm volatile ("mrs %0, ipsr" : "=r"(ipsr));
+#if defined(STUDIO_WAKE_EVENTS) && STUDIO_WAKE_EVENTS
+        extern void studioWakeHook(unsigned, const void *, uint32_t);
+        if (op == 1 || op == 2) studioWakeHook(op, target, ipsr);
+#endif
         const void *actor = (ipsr || !xSchedulerRunning || op == 2) ? NULL : pxCurrentTCB;
         if (!target) target = pxCurrentTCB;
         volatile uint32_t *out = &studioTaskEvents[4 + (n % 32) * 8];

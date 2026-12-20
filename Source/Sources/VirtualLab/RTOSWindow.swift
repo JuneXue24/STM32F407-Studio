@@ -18,7 +18,7 @@ struct RTOSWindow: View {
     @StudioState private var page: RTOSPage = .tasks
     @StudioState private var stackSelection: UInt32?
     @StudioState private var queueSelection: UInt32?
-    @StudioState private var showCPUWindow = false
+    @StudioState private var cpuSource = 0
     @StudioState private var runtimeStart: RTOSRuntime?
     @StudioState private var threshold = 25
     @StudioState private var filter: RTOSTaskState?
@@ -65,7 +65,7 @@ struct RTOSWindow: View {
                 }
                 RTOSOverview(sample: sample, selection: $selection, timelineAddress: $timelineAddress, page: $page, filter: $filter, query: $query,
                              stackSelection: $stackSelection, threshold: $threshold, demo: demo,
-                             runtimeStart: $runtimeStart, showCPUWindow: $showCPUWindow, stale: !notice.isEmpty,
+                             runtimeStart: $runtimeStart, cpuSource: $cpuSource, stale: !notice.isEmpty,
                              advance: { model.advanceFirmware(milliseconds: 200) },
                              toggle: { model.pulse(Board.keys[1], milliseconds: 8) },
                              queueSelection: $queueSelection,
@@ -119,7 +119,7 @@ struct RTOSWindow: View {
             queueSelection = nil
             timelineAddress = nil
             runtimeStart = nil
-            showCPUWindow = false
+            cpuSource = 0
             query = ""
             filter = nil
             if let image = model.firmware {
@@ -147,7 +147,7 @@ struct RTOSWindow: View {
                 timelineAddress = nil
                 previous = nil
                 runtimeStart = nil
-                showCPUWindow = false
+                cpuSource = 0
                 historyStart = nil
                 historyEnd = nil
                 diagnosisPanel = .live
@@ -259,7 +259,8 @@ struct RTOSWindow: View {
         case .stacks: return sample?.stacks?.rows.isEmpty == false || sample?.pointers.isEmpty == false
         case .queues: return sample?.queues?.queues.isEmpty == false
         case .runtime:
-            if showCPUWindow, let window = sample?.cpuWindow { return !window.slices.isEmpty }
+            if cpuSource == 2, let study = sample?.wakeStudy { return !study.rows.isEmpty }
+            if cpuSource == 1, let window = sample?.cpuWindow { return !window.slices.isEmpty }
             guard let runtime = sample?.runtime, let report = try? runtime.report(since: runtimeStart) else { return false }
             return report.duration > 0
         case .timeline: return sample?.events.isEmpty == false
@@ -285,7 +286,10 @@ struct RTOSWindow: View {
             csv = comparison ? snapshot.comparison?.csv() : snapshot.probe?.csv()
             kind = comparison ? "sample-comparison" : "samples"
         case .runtime:
-            if showCPUWindow, let window = snapshot.cpuWindow {
+            if cpuSource == 2, let study = snapshot.wakeStudy {
+                csv = study.csv()
+                kind = "irq-wake"
+            } else if cpuSource == 1, let window = snapshot.cpuWindow {
                 csv = window.csv()
                 kind = "cpu-events"
             } else {
@@ -324,7 +328,7 @@ private struct RTOSOverview: View {
     @Binding var threshold: Int
     let demo: Bool
     @Binding var runtimeStart: RTOSRuntime?
-    @Binding var showCPUWindow: Bool
+    @Binding var cpuSource: Int
     let stale: Bool
     let advance: () -> Void
     let toggle: () -> Void
@@ -494,13 +498,19 @@ private struct RTOSOverview: View {
                     if let problem = sample.cpuWindowError {
                         Text(problem).font(.caption).foregroundStyle(.orange)
                     }
-                    if sample.cpuWindow != nil {
-                        Picker("统计来源", selection: $showCPUWindow) {
-                            Text("内核累计 / 区间").tag(false)
-                            Text("最近事件窗口").tag(true)
+                    if let issue = sample.wakeStudyError {
+                        Text(issue).font(.caption).foregroundStyle(.orange)
+                    }
+                    if sample.cpuWindow != nil || sample.wakeStudy != nil {
+                        Picker("统计来源", selection: $cpuSource) {
+                            Text("内核累计 / 区间").tag(0)
+                            if sample.cpuWindow != nil { Text("最近事件窗口").tag(1) }
+                            if sample.wakeStudy != nil { Text("中断唤醒").tag(2) }
                         }.pickerStyle(.segmented)
                     }
-                    if showCPUWindow, let window = sample.cpuWindow {
+                    if cpuSource == 2, let study = sample.wakeStudy {
+                        RTOSWakeView(study: study, start: startExamples, advance: advance, demo: demo)
+                    } else if cpuSource == 1, let window = sample.cpuWindow {
                         RTOSCPUWindowView(window: window, advance: advance)
                     } else {
                         RTOSRuntimeView(runtime: runtime, start: $runtimeStart, demo: demo, stale: stale,
