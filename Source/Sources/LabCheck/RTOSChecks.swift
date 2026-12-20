@@ -583,6 +583,24 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     try check(!limit.matched && limit.elapsedMS == 120,"未命中堆阈值时有界停止")
     let again = try lab.scanRTOS(.contention)
     try check(again.matched && again.elapsedMS == 0,"当前存在锁争用")
+    if recovered.experiment?.cycleState != nil {
+        guard let cycle = recovered.cycles.first,
+              case .persistent = recovered.evidence(for: cycle, history: offline) else {
+            throw LabFailure("多次采集未保留双锁等待证据")
+        }
+        let cleared = try sample(3)
+        let trace = try lab.rtosSnapshot(includeDiagnosis: true).history
+        try checkCase("locks.recovery", source: .mixed,
+                      cleared.experiment?.cycleState == 0 && cleared.cycles.isEmpty &&
+                      cleared.resolvedCycles(history: trace).count == 1 &&
+                      trace.entries.contains { !$0.report.cycles.isEmpty },
+                      "K3 取消等待后原持有者释放锁，当前告警撤销且历史仍保留")
+        let repeated = try sample(3)
+        let ended = try sample(3)
+        try checkCase("locks.repeat", source: .firmware,
+                      repeated.cycles.count == 1 && ended.experiment?.cycleState == 0 && ended.cycles.isEmpty,
+                      "同一会话可再次建立与解除双锁等待环")
+    }
     let fresh = try LabSession(install: install,firmware: firmware)
     try fresh.advance(milliseconds: 25)
     try fresh.pulse(Board.keys[1],milliseconds: 8)

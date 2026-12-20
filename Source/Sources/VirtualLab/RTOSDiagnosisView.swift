@@ -6,6 +6,7 @@ struct RTOSDiagnosisView: View {
     let demo: Bool
     let key: (Int) -> Void
     let finish: () -> Void
+    var history: RTOSHistory? = nil
 
     private var involved: Set<UInt32> { Set(report.cycles.flatMap { $0.edges.map(\.id) }) }
 
@@ -14,13 +15,18 @@ struct RTOSDiagnosisView: View {
             if demo, let x = report.experiment { controls(x) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    ForEach(report.resolvedCycles(history: history)) { cycle in
+                        Label("等待环已解除 · " + cycle.path, systemImage: "checkmark.circle")
+                            .foregroundStyle(.green).textSelection(.enabled)
+                    }
                     ForEach(report.cycles) { cycle in
+                        let evidence = report.evidence(for: cycle, history: history)
                         VStack(alignment: .leading,spacing: 5) {
-                            Label(cycle.timed ? "循环等待 · 存在超时退出条件" : "疑似死锁 · 循环内任务均无限期等待",
+                            Label(evidence.title,
                                   systemImage: "exclamationmark.triangle.fill").bold()
                             Text(cycle.path).textSelection(.enabled)
-                            if demo { Text("其他任务仍可运行。停止并重新载入实验可重置两把锁。").font(.caption) }
-                        }.foregroundStyle(cycle.timed ? Color.orange : Color.red)
+                            if demo { Text(report.experiment?.cycleState == 15 ? "再次按 K3 取消 Alpha 等待，让持有者依次释放两把锁。" : "其他任务仍可运行。重新载入实验可重置两把锁。").font(.caption) }
+                        }.foregroundStyle(evidence.color)
                             .frame(maxWidth: .infinity,alignment: .leading).padding(10).studioGlass()
                     }
                     if let heap = report.heap {
@@ -62,7 +68,8 @@ struct RTOSDiagnosisView: View {
                 Button("K2 互斥锁") { key(1) }.disabled(x.mode != 0)
                 Button("推进 130 ms",action: finish).buttonStyle(.borderedProminent)
                 Spacer()
-                Button("K3 循环等待") { key(2) }.disabled(!report.cycles.isEmpty)
+                Button(x.cycleState == 15 ? "K3 解除等待环" : "K3 循环等待") { key(2) }
+                    .disabled(x.cycleState.map { $0 != 0 && $0 != 15 } ?? !report.cycles.isEmpty)
                 Button("K4 分配 / 回收") { key(3) }
             }
             HStack {
@@ -146,5 +153,12 @@ struct RTOSHeapStrip: View {
                 Text("\(heap.freeCount) 个空闲块 · 最大连续块 \(heap.largest) B")
             }.foregroundStyle(.secondary).font(.caption)
         }.font(.callout.monospacedDigit()).padding(12).studioGlass()
+    }
+}
+
+private extension RTOSDiagnosis.Evidence {
+    var color: Color {
+        if case .persistent = self { return .red }
+        return .orange
     }
 }

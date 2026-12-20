@@ -21,6 +21,8 @@ const uintptr_t vectors[16] = {
 SemaphoreHandle_t lockA, lockB, guardMutex, guardBinary;
 static TaskHandle_t lowTask, highTask, mediumTask, firstTask, secondTask;
 volatile uint32_t diagMode, diagBinaryTicks, diagMutexTicks;
+/* 低两位表示尚未收尾的任务，高两位表示已发起第二次取锁。 */
+volatile uint32_t diagCycleState;
 static volatile uint32_t highDone, mediumDone;
 static void *blocks[3];
 
@@ -71,14 +73,27 @@ static void high(void *unused)
     }
 }
 
-/* Deliberate circular wait, confined to these two tasks. Restart to reset. */
+/* K3 第二次按下只取消 Alpha 的等待。两把锁始终由持有者释放。 */
 static void circular(void *reverse)
 {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    xSemaphoreTake(reverse ? lockB : lockA, portMAX_DELAY);
-    vTaskDelay(5);
-    xSemaphoreTake(reverse ? lockA : lockB, portMAX_DELAY);
-    fault();
+    SemaphoreHandle_t own = reverse ? lockB : lockA;
+    SemaphoreHandle_t other = reverse ? lockA : lockB;
+    uint32_t bit = reverse ? 2U : 1U;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (xSemaphoreTake(own, portMAX_DELAY) != pdTRUE) fault();
+        vTaskDelay(5);
+        taskENTER_CRITICAL();
+        diagCycleState |= bit << 2;
+        taskEXIT_CRITICAL();
+        if (xSemaphoreTake(other, portMAX_DELAY) == pdTRUE) {
+            xSemaphoreGive(other);
+        }
+        xSemaphoreGive(own);
+        taskENTER_CRITICAL();
+        diagCycleState &= ~(bit | (bit << 2));
+        taskEXIT_CRITICAL();
+    }
 }
 
 static void changeHeap(void)
@@ -99,7 +114,7 @@ static void changeHeap(void)
 
 static void keys(void *unused)
 {
-    unsigned previous = 0, started = 0;
+    unsigned previous = 0;
     for (;;) {
         unsigned down = (REG(0x40020010) & 1U) | ((~REG(0x40021010) >> 1) & 14U);
         unsigned edge = down & ~previous;
@@ -110,10 +125,14 @@ static void keys(void *unused)
             diagMode = (edge & 1) ? 1 : 2;
             xTaskNotifyGive(lowTask);
         }
-        if (!started && (edge & 4)) {
-            started = 1;
-            xTaskNotifyGive(firstTask);
-            xTaskNotifyGive(secondTask);
+        if (edge & 4) {
+            if (diagCycleState == 0) {
+                diagCycleState = 3;
+                xTaskNotifyGive(firstTask);
+                xTaskNotifyGive(secondTask);
+            } else if (diagCycleState == 15) {
+                xTaskAbortDelay(firstTask);
+            }
         }
         if (edge & 8) changeHeap();
         vTaskDelay(2);

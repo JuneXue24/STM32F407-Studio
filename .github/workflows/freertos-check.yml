@@ -26,12 +26,13 @@ jobs:
           ref: def7d2df2b0506d3d249334974f51e427c17a41c
           path: sync-kernel
           persist-credentials: false
-      - name: Rebuild both instrumented FreeRTOS demos
+      - name: Rebuild instrumented FreeRTOS demos
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
           bash Source/Firmware/FreeRTOS/build.sh kernel
+          bash Source/Firmware/Diagnosis/build.sh "$PWD/sync-kernel"
           bash Source/Firmware/SyncRTOS/build.sh "$PWD/sync-kernel"
           arm-none-eabi-nm -S Source/Firmware/SyncRTOS/sync-demo.elf | grep ' studioSemaphores$'
           arm-none-eabi-nm -S Source/Firmware/freertos-demo.elf | grep ' studioTaskEvents$'
@@ -45,6 +46,12 @@ jobs:
         with:
           name: semaphore-events
           path: Source/Firmware/SyncRTOS/sync-demo.elf
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnosis-events
+          path: Source/Firmware/Diagnosis/diagnosis-demo.elf
           if-no-files-found: error
           retention-days: 14
   lab:
@@ -87,6 +94,10 @@ jobs:
         with:
           name: semaphore-events
           path: ${{ runner.temp }}/semaphore-events
+      - uses: actions/download-artifact@v4
+        with:
+          name: diagnosis-events
+          path: ${{ runner.temp }}/diagnosis-events
       - name: Run the bundled ELF with Renode 1.17.1
         run: |
           set -euo pipefail
@@ -126,8 +137,16 @@ jobs:
           if ! cmp -s "$RUNNER_TEMP/semaphore-events/sync-demo.elf" Source/Firmware/sync-demo.elf; then
             "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos
           fi
+          rebuilt="$RUNNER_TEMP/diagnosis-events/diagnosis-demo.elf"
+          if ! cmp -s "$rebuilt" Source/Firmware/diagnosis-demo.elf; then
+            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$rebuilt" --diagnosis | tee "$RUNNER_TEMP/recovery.log"
+            grep -F 'PASS [locks.recovery|' "$RUNNER_TEMP/recovery.log"
+          fi
           STUDIO_DIAG_EXPORT="$RUNNER_TEMP/FreeRTOS-Diagnosis.json" \
-            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis
+            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis | tee "$RUNNER_TEMP/diagnosis.log"
+          if cmp -s "$rebuilt" Source/Firmware/diagnosis-demo.elf; then
+            grep -F 'PASS [locks.recovery|' "$RUNNER_TEMP/diagnosis.log"
+          fi
           test -s "$RUNNER_TEMP/FreeRTOS-Diagnosis.json"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault

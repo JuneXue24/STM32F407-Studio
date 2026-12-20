@@ -12,7 +12,7 @@ public struct RTOSDiagnosis: Sendable, Equatable, Codable {
     public struct Cycle: Identifiable, Sendable, Equatable, Codable {
         public let edges: [Edge]
         public var id: UInt32 { edges[0].id }
-        public var timed: Bool { edges.contains { $0.task.wake != nil } }
+        public var timed: Bool { edges.contains { $0.task.wake != nil || $0.task.remaining != nil } }
         public var path: String {
             (edges.map { "\($0.task.name) → \($0.resource)" } + [edges[0].task.name]).joined(separator: " → ")
         }
@@ -21,6 +21,7 @@ public struct RTOSDiagnosis: Sendable, Equatable, Codable {
         public let mode: UInt32
         public let binaryTicks: UInt32
         public let mutexTicks: UInt32
+        public internal(set) var cycleState: UInt32? = nil
     }
     public let tick: UInt32?
     public let rows: [Edge]
@@ -67,7 +68,8 @@ public struct RTOSDiagnosis: Sendable, Equatable, Codable {
         for o in sync?.objects ?? [] {
             for w in o.waits {
                 let reason = w.mask == 0 ? "获取" + o.kind : "等待\(w.all ? "全部" : "任一")位 " + hex(w.mask)
-                add(w.task,reason,o.name,o.id,o.holder)
+                let mutex = o.kind == "互斥锁" || o.kind == "递归互斥锁"
+                add(w.task,reason,o.name,o.id,mutex ? o.holder : nil)
             }
         }
         for n in sync?.notifications ?? [] where n.state == "等待中" {
@@ -115,7 +117,12 @@ extension RTOSDebugInfo {
         guard fields.count == 3, fields.allSatisfy({ $0.size == 4 }) else { return nil }
         let data = try read(fields.map(\.address))
         guard data.count == 3, data[0] <= 2 else { return nil }
-        return .init(mode: data[0],binaryTicks: data[1],mutexTicks: data[2])
+        var result = RTOSDiagnosis.Experiment(mode: data[0],binaryTicks: data[1],mutexTicks: data[2])
+        if let field = object("diagCycleState"), field.size == 4,
+           let value = try read([field.address]).first, value <= 15 {
+            result.cycleState = value
+        }
+        return result
     }
 }
 

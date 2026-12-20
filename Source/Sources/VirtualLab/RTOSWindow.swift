@@ -431,7 +431,7 @@ private struct RTOSOverview: View {
                     if diagnosisPanel == .live {
                         RTOSScanView(rule: $scanRule,threshold: $scanThreshold,result: sample.lastScan,run: scanAction)
                             .disabled(stale)
-                        RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish)
+                        RTOSDiagnosisView(report: report, demo: diagnosisDemo, key: queueKey, finish: finish, history: sample.history)
                             .disabled(stale)
                     }
                 } else {
