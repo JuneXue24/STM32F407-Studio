@@ -196,3 +196,150 @@ func checkSourceLocation(install: RenodeInstallation, firmware: Firmware) throws
     try checkCase("sourceloc.cache.sha256_isolation_and_readonly", source: .derived, cacheOK,
                   "按固件 SHA-256 隔离行表/路径映射缓存，恢复执行后旧快照只读")
 }
+
+/// v0.27.1 断点、条件和单步验收：循环计数到 5 命中条件断点、进入/跨过/跳出函数、递归与中断插入、无法读取条件暂停提示、预算继续/取消及临时断点清理不丢失用户断点。
+func checkBreakpointsAndStepping(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    let lines = SourceLines(firmware: firmware)
+    let entry = firmware.resetVector & ~1
+    guard let entryLoc = lines.lookup(entry) else {
+        throw LabFailure("FAIL debug-step-demo.elf 缺少 DWARF 入口行号")
+    }
+    let fileID = entryLoc.fileID
+    let symbols = DebugWatch.symbols(firmware)
+    guard let loopCounter = symbols.first(where: { $0.name == "loop_counter" }),
+          let accumSum = symbols.first(where: { $0.name == "accum_sum" }),
+          let factResult = symbols.first(where: { $0.name == "fact_result" }),
+          let irqCount = symbols.first(where: { $0.name == "irq_count" }) else {
+        throw LabFailure("FAIL debug-step-demo.elf 缺少预期全局符号")
+    }
+
+    // 1. 源码行解析为可执行地址集合，循环计数到 5 时命中条件断点，条件不成立自动继续
+    var table = DebugBreakpointTable()
+    let line23Addrs = table.toggleSourceLine(fileID: fileID, line: 23, lines: lines)
+    guard !line23Addrs.isEmpty else {
+        throw LabFailure("FAIL 未解析到 debug-step-demo.c 第 23 行可执行地址")
+    }
+    let condAt5 = DebugCondition(watch: loopCounter, comparison: .equal, threshold: 5)
+    for addr in line23Addrs { table.setCondition(condAt5, at: addr) }
+
+    let hit5 = try lab.debugRun(.breakpoint, lines: lines, targets: table.userAddresses,
+                                conditions: table.userConditions, limit: 1024)
+    let snap5 = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+    let hit5OK = hit5.stop == .breakpoint
+        && hit5.hitBreakpointKind == .user
+        && hit5.conditionEvaluatedCount >= 5
+        && snap5.watched[loopCounter.address] == 5
+        && snap5.watched[accumSum.address] == 10
+        && lab.activeTemporaryBreakpoints.isEmpty
+    try checkCase("stepbp.loop.condition_hit_at_5", source: .firmware, hit5OK,
+                  "循环计数到 5 时命中条件断点，前 4 次条件不成立自动继续")
+
+    // 2. 验证进入、跳出、跨过函数，单步临时断点自动清理且不丢失用户断点
+    let entered = try lab.debugRun(.into, lines: lines, targets: [], limit: 32)
+    let insideSnap = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+    let insideLine = lines.lookup(insideSnap.pc)?.line ?? 0
+    let exited = try lab.debugRun(.out, lines: lines, targets: [], limit: 32)
+    let afterOutSnap = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+
+    // 清除第 23 行条件继续到下一次迭代 (i = 6)，验证跨过 helper_add 不进入
+    for addr in line23Addrs { table.setCondition(nil, at: addr) }
+    let hit6 = try lab.debugRun(.breakpoint, lines: lines, targets: table.userAddresses, limit: 256)
+    let overCall = try lab.debugRun(.over, lines: lines, targets: [], limit: 64)
+    let afterOverSnap = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+    let stepFuncsOK = entered.stop == .completed
+        && insideSnap.frames.count == 1
+        && (34...36).contains(insideLine)
+        && exited.stop == .completed
+        && afterOutSnap.frames.isEmpty
+        && hit6.stop == .breakpoint
+        && overCall.stop == .completed
+        && afterOverSnap.frames.isEmpty
+        && (afterOverSnap.watched[accumSum.address] ?? 0) >= 21
+        && lab.activeTemporaryBreakpoints.isEmpty
+    try checkCase("stepbp.step.into_over_out_function", source: .firmware, stepFuncsOK,
+                  "源码单步进入、跳出与跨过 helper_add，临时断点已清理")
+
+    // 3. 验证递归调用栈深度与软中断插入
+    let line26Addrs = lines.breakpoints(fileID: fileID)[26] ?? []
+    let line27Addrs = lines.breakpoints(fileID: fileID)[27] ?? []
+    guard !line26Addrs.isEmpty, !line27Addrs.isEmpty else {
+        throw LabFailure("FAIL 缺少第 26/27 行断点地址")
+    }
+    let atFact = try lab.debugRun(.breakpoint, lines: lines, targets: line26Addrs, limit: 512)
+    var maxRecursionDepth = 0
+    for _ in 0..<12 {
+        _ = try lab.debugRun(.into, lines: lines, targets: [], limit: 32)
+        let s = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+        maxRecursionDepth = max(maxRecursionDepth, s.frames.count)
+        if maxRecursionDepth >= 2 { break }
+    }
+    let atIRQCall = try lab.debugRun(.breakpoint, lines: lines, targets: line27Addrs, limit: 512)
+    let beforeIRQSnap = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+    let overIRQ = try lab.debugRun(.over, lines: lines, targets: [], limit: 128)
+    let afterIRQSnap = try lab.debugSnapshot(base: 0x20000000, watches: symbols, lines: lines)
+    let recAndIrqOK = atFact.stop == .breakpoint
+        && maxRecursionDepth >= 2
+        && atIRQCall.stop == .breakpoint
+        && beforeIRQSnap.watched[factResult.address] == 6
+        && overIRQ.stop == .completed
+        && overIRQ.interruptedCount >= 1
+        && afterIRQSnap.watched[irqCount.address] == 1
+        && lab.activeTemporaryBreakpoints.isEmpty
+    try checkCase("stepbp.step.recursion_and_interrupt", source: .firmware, recAndIrqOK,
+                  "递归 factorial(3)=6 深度 ≥ 2 与 trigger_irq0 软中断插入均正常完成")
+
+    // 4. 无法安全读取条件时暂停并提示，且保留已有用户断点
+    let loopLineAddrs = lines.breakpoints(fileID: fileID)[30] ?? []
+    guard !loopLineAddrs.isEmpty else { throw LabFailure("FAIL 缺少第 30 行断点地址") }
+    var unsafeTable = DebugBreakpointTable()
+    for addr in loopLineAddrs {
+        unsafeTable.setUserBreakpoint(at: addr, sourceFileID: fileID, sourceLine: 30,
+                                      condition: DebugCondition(watch: DebugWatch(name: "USART1_DR", address: 0x4001_1004),
+                                                                comparison: .equal, threshold: 0))
+    }
+    let condErr = try lab.debugRun(.breakpoint, lines: lines, targets: unsafeTable.userAddresses,
+                                   conditions: unsafeTable.userConditions, limit: 64)
+    let condErrOK = condErr.stop == .conditionError
+        && condErr.conditionNotice != nil
+        && condErr.hitBreakpointKind == .user
+        && unsafeTable.userAddresses == loopLineAddrs
+    try checkCase("stepbp.condition.unreadable_pauses", source: .firmware, condErrOK,
+                  "外设 MMIO 危险/不可读条件触发暂停并提示，未丢失用户断点")
+
+    // 5. 达到指令预算后能继续操作，取消令牌立即中止，已有用户断点不丢失
+    let preservedUserAddrs = unsafeTable.userAddresses
+    let budgetHit = try lab.debugRun(.breakpoint, lines: lines, targets: [entry], limit: 2)
+    let afterBudgetStep = try lab.debugRun(.instruction, lines: lines, targets: [], limit: 4)
+    let cancelToken = DebugCancellationToken()
+    cancelToken.cancel()
+    let cancelled = try lab.debugRun(.breakpoint, lines: lines, targets: [entry], limit: 64, cancellation: cancelToken)
+    let budgetCancelOK = budgetHit.stop == .limit && budgetHit.steps == 2
+        && afterBudgetStep.stop == .completed && afterBudgetStep.steps == 1
+        && cancelled.stop == .cancelled && cancelled.steps == 0
+        && cancelled.temporaryBreakpointsCleaned
+        && unsafeTable.userAddresses == preservedUserAddrs
+    try checkCase("stepbp.budget.continue_and_cancel", source: .firmware, budgetCancelOK,
+                  "达到指令预算后可继续单步、取消令牌立即中止，已有用户断点不丢失")
+
+    // 6. 断点表用户项与临时项隔离及安全内存读取约束
+    var checkTable = DebugBreakpointTable()
+    let toggled = checkTable.toggleSourceLine(fileID: fileID, line: 23, lines: lines)
+    for addr in toggled { checkTable.setCondition(condAt5, at: addr) }
+    checkTable.addTemporaryBreakpoint(at: entry)
+    let beforeClearTemp = checkTable.temporaryAddresses
+    checkTable.clearTemporaryBreakpoints()
+    let tableOK = !toggled.isEmpty
+        && beforeClearTemp == [entry]
+        && checkTable.temporaryAddresses.isEmpty
+        && checkTable.userAddresses == toggled
+        && checkTable.userConditions.count == toggled.count
+        && DebugCondition.isSafeReadableAddress(0x2000_0000)
+        && DebugCondition.isSafeReadableAddress(0x0800_0200)
+        && DebugCondition.isSafeReadableAddress(0x1000_0000)
+        && !DebugCondition.isSafeReadableAddress(0x2000_0001)
+        && !DebugCondition.isSafeReadableAddress(0x4001_1004)
+        && !DebugCondition.isSafeReadableAddress(0xE000_ED04)
+    try checkCase("stepbp.table.user_vs_temporary_cleanup", source: .derived, tableOK,
+                  "用户断点与临时断点严格隔离，清理临时项保留用户断点且条件仅允许安全可读内存")
+}

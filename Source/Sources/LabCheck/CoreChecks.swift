@@ -1376,4 +1376,47 @@ func checkCore(fixture: URL) throws {
               && srcCache.remapper(for: synFW.sha256).projectRoot == tmpSrc
               && !baseSnap.isReadOnly && roSnap.isReadOnly && roSnap.pauseSequence == 3,
               "C 源码定位：编译单元与行表索引、同名 C 文件消歧、Windows/中文根目录重映射、优化跳跃/缺文件诊断及摘要隔离缓存")
+
+    // v0.27.1 断点、条件和单步离线自检：debug-step-demo.elf、源码行解析、无副作用安全条件求值、用户/临时断点隔离与取消令牌
+    let stepFW = try Firmware(url: fwDir.appendingPathComponent("debug-step-demo.elf"))
+    let stepLines = srcCache.index(for: stepFW)
+    let stepEntry = stepFW.resetVector & ~1
+    let stepSymbols = Set(DebugWatch.symbols(stepFW).map(\.name))
+    let stepFileID = stepLines.lookup(stepEntry)?.fileID ?? ""
+    var bpTable = DebugBreakpointTable()
+    let line23Set = bpTable.toggleSourceLine(fileID: stepFileID, line: 23, lines: stepLines)
+    let safeCond = DebugCondition(watch: DebugWatch(name: "loop_counter", address: 0x2000_0000), comparison: .equal, threshold: 5)
+    let mmioCond = DebugCondition(watch: DebugWatch(name: "USART1_DR", address: 0x4001_1004), comparison: .equal, threshold: 0)
+    for addr in line23Set { bpTable.setCondition(safeCond, at: addr) }
+    bpTable.addTemporaryBreakpoint(at: stepEntry)
+    let tempBefore = bpTable.temporaryAddresses
+    bpTable.clearTemporaryBreakpoints()
+    let evalHit = safeCond.evaluate { _ in 5 }
+    let evalMiss = safeCond.evaluate { _ in 3 }
+    let evalMMIO = mmioCond.evaluate { _ in 0 }
+    var evalOK = false
+    if case .matched(5) = evalHit, case .notMatched(3) = evalMiss, case .unreadable = evalMMIO {
+        evalOK = true
+    }
+    let cancelTok = DebugCancellationToken()
+    let beforeCancel = cancelTok.isCancelled
+    cancelTok.cancel()
+    let afterCancel = cancelTok.isCancelled
+    cancelTok.reset()
+    let irqFrame = DebugFrame(call: stepEntry, destination: stepEntry + 4, resume: stepEntry,
+                              stackPointer: 0x2001_FFE0, kind: .interrupt, exceptionNumber: 16)
+    try check(stepSymbols.isSuperset(of: ["loop_counter", "accum_sum", "fact_result", "irq_count"])
+              && stepLines.lookup(stepEntry)?.basename == "debug-step-demo.c"
+              && !line23Set.isEmpty && tempBefore == [stepEntry]
+              && bpTable.temporaryAddresses.isEmpty && bpTable.userAddresses == line23Set
+              && bpTable.userConditions.count == line23Set.count
+              && DebugCondition.isSafeReadableAddress(0x2000_0000)
+              && DebugCondition.isSafeReadableAddress(0x0800_0200)
+              && DebugCondition.isSafeReadableAddress(0x1000_0000)
+              && !DebugCondition.isSafeReadableAddress(0x2000_0001)
+              && !DebugCondition.isSafeReadableAddress(0x4001_1004)
+              && !DebugCondition.isSafeReadableAddress(0xE000_ED04)
+              && evalOK && !beforeCancel && afterCancel && !cancelTok.isCancelled
+              && irqFrame.kind == .interrupt && irqFrame.exceptionNumber == 16,
+              "断点、条件和单步：debug-step-demo 符号/行表、源码行断点集合、无副作用安全条件求值、用户/临时断点隔离与取消令牌")
 }

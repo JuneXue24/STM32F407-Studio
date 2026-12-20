@@ -754,6 +754,31 @@
       },
       "observation_points": "build-debug-demo.py 样例符号与 DWARF 行表对照、编译单元/地址区间索引、两个同名 C 文件独立定位与断点隔离、Windows 盘符与中文路径重映射",
       "fault_checks": "源文件丢失/无行号表覆盖/优化后行号非单调跳跃均显示明确原因并保留地址视图、按固件 SHA-256 隔离缓存且恢复执行后旧快照只读"
+    },
+    {
+      "case": "step-bp",
+      "phase": "第九阶段 · 专业调试系统（断点、条件和单步）",
+      "firmware": "debug-step-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "stepbp.loop.condition_hit_at_5",
+        "stepbp.step.into_over_out_function",
+        "stepbp.step.recursion_and_interrupt",
+        "stepbp.condition.unreadable_pauses",
+        "stepbp.budget.continue_and_cancel",
+        "stepbp.table.user_vs_temporary_cleanup"
+      ],
+      "required_sources": {
+        "stepbp.loop.condition_hit_at_5": ["firmware"],
+        "stepbp.step.into_over_out_function": ["firmware"],
+        "stepbp.step.recursion_and_interrupt": ["firmware"],
+        "stepbp.condition.unreadable_pauses": ["firmware"],
+        "stepbp.budget.continue_and_cancel": ["firmware"],
+        "stepbp.table.user_vs_temporary_cleanup": ["derived"]
+      },
+      "observation_points": "源码行解析为可执行地址集合、循环计数到 5 命中条件断点、条件不成立自动继续、进入/跨过/跳出函数、递归 factorial(3) 与 IRQ0 中断插入",
+      "fault_checks": "外设 MMIO 或非法地址条件暂停并提示、达到执行预算后继续操作、取消令牌立即中止、清理临时断点不丢失已有用户断点"
     }
   ]
 }

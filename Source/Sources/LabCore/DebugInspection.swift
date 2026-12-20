@@ -4,6 +4,13 @@ public struct DebugCondition: Equatable, Sendable {
     public enum Comparison: String, CaseIterable, Sendable {
         case equal = "==", different = "!=", less = "<", atMost = "<=", greater = ">", atLeast = ">="
     }
+    /// 条件求值结果：严格区分成立、不成立与无法安全读取（禁止副作用读取或用零值替代）。
+    public enum ConditionEvaluation: Equatable, Sendable {
+        case matched(value: UInt32)
+        case notMatched(value: UInt32)
+        case unreadable(reason: String)
+    }
+
     public let watch: DebugWatch
     public let comparison: Comparison
     public let threshold: UInt32
@@ -12,6 +19,39 @@ public struct DebugCondition: Equatable, Sendable {
         self.watch = watch
         self.comparison = comparison
         self.threshold = threshold
+    }
+
+    /// 仅允许无读副作用且 4 字节对齐的安全内存区间（SRAM / CCM / Flash），严格禁止外设 MMIO 与 PPB/SCS。
+    public static func isSafeReadableAddress(_ address: UInt32) -> Bool {
+        DebugAddress.readable(address, count: 4)
+    }
+
+    /// 返回不安全或非法读取原因；返回 `nil` 表示可无副作用安全读取。
+    public func validateSafety() -> String? {
+        let addr = watch.address
+        if addr % 4 != 0 {
+            return "断点条件地址 \(hex(addr)) 未按 4 字节对齐，无法安全读取，已暂停执行。"
+        }
+        if (0x4000_0000...0x5FFF_FFFF).contains(addr) || addr >= 0xE000_0000 {
+            return "断点条件地址 \(hex(addr)) 位于外设/内核寄存器空间（可能产生读副作用），已拒绝读取并暂停执行。"
+        }
+        if !Self.isSafeReadableAddress(addr) {
+            return "断点条件地址 \(hex(addr)) 超出可读内存范围（Flash/SRAM/CCM），无法求值，已暂停执行。"
+        }
+        return nil
+    }
+
+    /// 以只读、无副作用方式求值断点条件；读取异常或越界时返回 `.unreadable` 并提示原因。
+    public func evaluate(readWord: (UInt32) throws -> UInt32) -> ConditionEvaluation {
+        if let unsafe = validateSafety() {
+            return .unreadable(reason: unsafe)
+        }
+        do {
+            let value = try readWord(watch.address)
+            return matches(value) ? .matched(value: value) : .notMatched(value: value)
+        } catch {
+            return .unreadable(reason: "读取断点条件 \(watch.name) [\(hex(watch.address))] 失败：\(error.localizedDescription)")
+        }
     }
 
     public func matches(_ value: UInt32) -> Bool {
@@ -75,9 +115,19 @@ extension LabSession {
         return array.decode(bytes)
     }
 
+    func evaluateBreakpointCondition(at pc: UInt32, conditions: [UInt32: DebugCondition]) -> DebugCondition.ConditionEvaluation? {
+        guard let condition = conditions[pc] else { return nil }
+        return condition.evaluate { address in
+            try readWords([address])[0]
+        }
+    }
+
     func acceptsBreakpoint(at pc: UInt32, conditions: [UInt32: DebugCondition]) throws -> Bool {
-        guard let condition = conditions[pc] else { return true }
-        guard DebugWatch.valid(condition.watch.address) else { throw LabFailure("断点条件只能读取对齐的 RAM 字。") }
-        return condition.matches(try readWords([condition.watch.address])[0])
+        guard let evaluation = evaluateBreakpointCondition(at: pc, conditions: conditions) else { return true }
+        switch evaluation {
+        case .matched: return true
+        case .notMatched: return false
+        case .unreadable(let reason): throw LabFailure(reason)
+        }
     }
 }

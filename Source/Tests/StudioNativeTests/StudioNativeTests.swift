@@ -917,4 +917,71 @@ struct StudioNativeTests {
         let roSnap = liveSnap.markedReadOnly()
         #expect(!liveSnap.isReadOnly && roSnap.isReadOnly && roSnap.pauseSequence == 5 && roSnap.readableRanges.count == 3)
     }
+
+    @Test("v0.27.1 断点、条件和单步：源码行断点解析、无副作用安全条件求值、用户/临时断点隔离、取消令牌与验收固件")
+    func breakpointsConditionsSteppingAndProbeFirmware() throws {
+        // 1. debug-step-demo.elf 向量、全局符号与 DWARF 行表校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/debug-step-demo.elf"))
+        #expect(fw.stackPointer == 0x2002_0000 && fw.vectorAddress == 0x0800_0000 && (fw.resetVector & 1) == 1)
+        let lines = SourceLines(firmware: fw)
+        let entry = fw.resetVector & ~1
+        let entryLoc = try #require(lines.lookup(entry))
+        #expect(entryLoc.basename == "debug-step-demo.c")
+        let symbolNames = Set(DebugWatch.symbols(fw).map(\.name))
+        #expect(symbolNames.isSuperset(of: ["loop_counter", "accum_sum", "fact_result", "irq_count"]))
+
+        // 2. 源码行解析为可执行地址集合 + 用户断点/临时断点严格隔离
+        var table = DebugBreakpointTable()
+        let line23Addrs = table.toggleSourceLine(fileID: entryLoc.fileID, line: 23, lines: lines)
+        #expect(!line23Addrs.isEmpty)
+        let condAt5 = DebugCondition(watch: DebugWatch(name: "loop_counter", address: 0x2000_0000), comparison: .equal, threshold: 5)
+        for addr in line23Addrs { table.setCondition(condAt5, at: addr) }
+        let addedTemp = table.addTemporaryBreakpoint(at: entry)
+        #expect(addedTemp)
+        #expect(table.temporaryAddresses == [entry])
+        table.clearTemporaryBreakpoints()
+        #expect(table.temporaryAddresses.isEmpty)
+        #expect(table.userAddresses == line23Addrs)
+        #expect(table.userConditions.count == line23Addrs.count)
+        // 再次切换同一源码行可准确移除用户断点
+        _ = table.toggleSourceLine(fileID: entryLoc.fileID, line: 23, lines: lines)
+        #expect(table.userAddresses.isEmpty)
+
+        // 3. 无副作用安全内存读取与条件求值
+        #expect(DebugCondition.isSafeReadableAddress(0x2000_0000))
+        #expect(DebugCondition.isSafeReadableAddress(0x0800_0200))
+        #expect(DebugCondition.isSafeReadableAddress(0x1000_0000))
+        #expect(!DebugCondition.isSafeReadableAddress(0x2000_0001))
+        #expect(!DebugCondition.isSafeReadableAddress(0x4001_1004))
+        #expect(!DebugCondition.isSafeReadableAddress(0xE000_ED04))
+
+        let hitEval = condAt5.evaluate { _ in 5 }
+        let missEval = condAt5.evaluate { _ in 4 }
+        let mmioCond = DebugCondition(watch: DebugWatch(name: "USART1_DR", address: 0x4001_1004), comparison: .equal, threshold: 0)
+        var readCalledForMMIO = false
+        let mmioEval = mmioCond.evaluate { _ in
+            readCalledForMMIO = true
+            return 0
+        }
+        let failReadEval = condAt5.evaluate { _ in throw LabFailure("读取失败") }
+        #expect(!readCalledForMMIO)
+        if case .matched(5) = hitEval {} else { Issue.record("预期 .matched(5)") }
+        if case .notMatched(4) = missEval {} else { Issue.record("预期 .notMatched(4)") }
+        if case .unreadable(let msg) = mmioEval { #expect(msg.contains("外设/内核寄存器") && msg.contains("读副作用")) } else { Issue.record("预期 MMIO 拒绝") }
+        if case .unreadable = failReadEval {} else { Issue.record("预期读取异常返回 .unreadable") }
+
+        // 4. 取消令牌与中断帧类型区分
+        let token = DebugCancellationToken()
+        #expect(!token.isCancelled)
+        token.cancel()
+        #expect(token.isCancelled)
+        token.reset()
+        #expect(!token.isCancelled)
+
+        let callFrame = DebugFrame(call: entry, destination: entry + 8, resume: entry + 4, stackPointer: 0x2001_FFF0)
+        let irqFrame = DebugFrame(call: entry + 4, destination: entry + 16, resume: entry + 4,
+                                  stackPointer: 0x2001_FFD0, kind: .interrupt, exceptionNumber: 16)
+        #expect(callFrame.kind == .call && callFrame.exceptionNumber == 0)
+        #expect(irqFrame.kind == .interrupt && irqFrame.exceptionNumber == 16)
+    }
 }

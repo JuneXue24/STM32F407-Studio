@@ -63,6 +63,8 @@ public final class LabSession {
     lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }
     private var backupReady = false
     var debugFrames: [DebugFrame] = []
+    /// 跨函数单步（over/out）期间使用的临时断点，与用户断点严格隔离并在退出/异常时自动清理。
+    public internal(set) var activeTemporaryBreakpoints: Set<UInt32> = []
     private var stepped = false
     public private(set) var running = false
     /// 暂停点单调递增序号：每次进入新的暂停边界时递增，确保不同时间点的快照不混拼。

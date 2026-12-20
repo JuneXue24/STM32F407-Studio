@@ -69,8 +69,16 @@ final class LabModel: ObservableObject {
     @Published var debugSourceName = ""
     @Published var debugSourceFileID = ""
     @Published var debugRemapper = SourcePathRemapper()
+    @Published var debugBudget = 128
+    @Published var debugRunning = false
+    @Published var debugConditionWarning: String?
+    var debugCancellation: DebugCancellationToken?
     @Published var freezeOnHit = false
     var debugWindowVisible = false
+
+    func cancelDebugRun() {
+        debugCancellation?.cancel()
+    }
     var eepromWindowVisible = false
     var norWindowVisible = false
     @Published private(set) var watchingTasks = false

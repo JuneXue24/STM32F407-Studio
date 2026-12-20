@@ -104,6 +104,26 @@ class FirmwareBuildTests(unittest.TestCase):
         for name in ("input_value", "sum", "doubled", "debug-demo.c", "0x8000200"):
             self.assertIn(name, result.stdout)
 
+    def test_debug_step_demo_symbols_and_lines(self):
+        output = self.work / "debug-step.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-step-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        if sys.platform == "darwin" and not shutil.which("readelf"):
+            symbols = subprocess.check_output(["xcrun", "nm", str(output)], text=True)
+            lines = subprocess.check_output(["xcrun", "dwarfdump", "--debug-line", str(output)], text=True)
+            for name in ("loop_counter", "accum_sum", "fact_result", "irq_count"):
+                self.assertIn(name, symbols)
+            self.assertIn("debug-step-demo.c", lines)
+            self.assertRegex(lines, r"0x0*8000200\b")
+            return
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for name in ("loop_counter", "accum_sum", "fact_result", "irq_count", "debug-step-demo.c", "0x8000200"):
+            self.assertIn(name, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

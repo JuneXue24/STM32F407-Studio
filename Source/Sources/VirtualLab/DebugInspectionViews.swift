@@ -56,7 +56,7 @@ private struct ConditionEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("条件断点 · " + hex(pc)).font(.headline)
-            Text("当程序到达此地址时，比较 32 位无符号值。").font(.caption)
+            Text("仅允许无读副作用的安全内存读取（Flash/SRAM/CCM 对齐 32 位值），禁止读取外设寄存器。").font(.caption)
             HStack {
                 TextField("RAM 地址（十六进制）", text: $address)
                 Menu("监视项") {

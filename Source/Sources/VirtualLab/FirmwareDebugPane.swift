@@ -13,17 +13,28 @@ extension LabModel {
         let conditions = debugConditions, array = debugArray
         let image = lines == nil ? firmware : nil
         let remapper = debugRemapper
+        let budget = max(1, min(LabSession.maxDebugStepBudget, debugBudget))
+        let token = mode == nil ? nil : DebugCancellationToken()
         let priorLocation = cpuSnapshot?.sourceResolution?.location ?? cpuSnapshot.flatMap { lines?.lookup($0.pc) }
         let priorPC = cpuSnapshot?.pc
+        debugCancellation = token
+        debugRunning = mode != nil
         busy = true
         Task {
-            defer { busy = false }
+            defer {
+                busy = false
+                debugRunning = false
+                debugCancellation = nil
+            }
             do {
                 let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
                     let mapping = lines ?? image.map { SourceIndexCache.shared.index(for: $0) }
                     if let edit { try session.editDebugWord(edit.address, expected: edit.old, value: edit.new) }
-                    let result = try mode.map { try session.debugRun($0, lines: mapping, targets: targets, conditions: conditions, remapper: remapper) }
+                    let result = try mode.map {
+                        try session.debugRun($0, lines: mapping, targets: targets, conditions: conditions,
+                                             limit: budget, remapper: remapper, cancellation: token)
+                    }
                     let cpu = try session.debugSnapshot(base: base, watches: watches, array: array,
                                                         lines: mapping, remapper: remapper,
                                                         previousLocation: priorLocation, previousPC: priorPC)
@@ -35,11 +46,13 @@ extension LabModel {
                 previousCPU = cpuSnapshot?.markedReadOnly()
                 cpuSnapshot = value.0
                 accept(value.3)
+                debugConditionWarning = nil
                 if let result = value.1 {
                     switch result.stop {
                     case .breakpoint:
                         debugNotice = "命中断点 " + hex(result.pc)
                         if let condition = conditions[result.pc] { debugNotice += " · " + condition.description }
+                        if result.interruptedCount > 0 { debugNotice += " · 途经 \(result.interruptedCount) 次中断" }
                         if freezeOnHit && instruments.collecting && !instruments.busy {
                             do {
                                 try await instruments.finish(self)
@@ -49,8 +62,15 @@ extension LabModel {
                                 instruments.report(error)
                             }
                         }
-                    case .limit: debugNotice = "已达 128 条上限，尚未到达目标"
-                    case .completed: debugNotice = "已执行 \(result.steps) 条指令"
+                    case .limit:
+                        debugNotice = "已达 \(budget) 条指令预算上限，可继续操作（已保留 \(debugBreakpoints.count) 个用户断点）"
+                    case .cancelled:
+                        debugNotice = result.conditionNotice ?? "已取消执行，已有用户断点已保留"
+                    case .conditionError:
+                        debugConditionWarning = result.conditionNotice ?? "断点条件无法安全读取，已暂停执行。"
+                        debugNotice = "条件求值暂停 " + hex(result.pc)
+                    case .completed:
+                        debugNotice = "已执行 \(result.steps) 条指令" + (result.interruptedCount > 0 ? "（途经 \(result.interruptedCount) 次中断）" : "")
                     }
                 } else if let edit {
                     debugNotice = hex(edit.address) + " 已写入并读回 " + hex(edit.new)
@@ -105,50 +125,69 @@ struct FirmwareDebugPane: View {
                     Label("打开独立源码调试窗口", systemImage: "macwindow.badge.plus")
                 }
             }
-            controls
+            HStack(spacing: 8) {
+                controls.disabled(model.busy)
+                if model.debugRunning {
+                    Button("取消执行") { model.cancelDebugRun() }
+                        .tint(.red)
+                }
+            }
             if paused {
-                Text("每次最多 128 条指令。顶部普通运行不检查断点。").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text("执行预算").font(.caption).foregroundStyle(.secondary)
+                    Picker("执行预算", selection: $model.debugBudget) {
+                        ForEach([64, 128, 512, 1024], id: \.self) { n in
+                            Text("\(n) 条指令").tag(n)
+                        }
+                    }.labelsHidden().fixedSize()
+                    Text("顶部普通运行不检查断点；达预算后可继续操作且不丢失用户断点。").font(.caption).foregroundStyle(.secondary)
+                }.disabled(model.busy)
+                if let warning = model.debugConditionWarning {
+                    Text(warning).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                }
                 if let snap = model.cpuSnapshot {
                     Text(model.debugNotice).foregroundStyle(Studio.accent).textSelection(.enabled)
-                    if standalone {
-                        HSplitView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                sourceView(snap)
-                                ScrollView { code(snap) }
-                            }.padding(.trailing, 10).frame(minWidth: 410, maxWidth: .infinity)
+                    Group {
+                        if standalone {
+                            HSplitView {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    sourceView(snap)
+                                    ScrollView { code(snap) }
+                                }.padding(.trailing, 10).frame(minWidth: 410, maxWidth: .infinity)
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        boardStatus
+                                        BreakpointList(model: model)
+                                        DebugWatchPane(model: model, snap: snap, expanded: true)
+                                        DebugArrayPane(model: model, snap: snap)
+                                        core(snap)
+                                        stack(snap)
+                                        memory(snap)
+                                    }.padding(.leading, 10)
+                                }.frame(minWidth: 415, idealWidth: 455, maxWidth: 670)
+                            }
+                        } else {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    boardStatus
-                                    BreakpointList(model: model)
-                                    DebugWatchPane(model: model, snap: snap, expanded: true)
-                                    DebugArrayPane(model: model, snap: snap)
                                     core(snap)
+                                    sourceView(snap)
+                                    BreakpointList(model: model)
                                     stack(snap)
+                                    DebugWatchPane(model: model, snap: snap)
+                                    DebugArrayPane(model: model, snap: snap)
+                                    code(snap)
                                     memory(snap)
-                                }.padding(.leading, 10)
-                            }.frame(minWidth: 415, idealWidth: 455, maxWidth: 670)
-                        }
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                core(snap)
-                                sourceView(snap)
-                                BreakpointList(model: model)
-                                stack(snap)
-                                DebugWatchPane(model: model, snap: snap)
-                                DebugArrayPane(model: model, snap: snap)
-                                code(snap)
-                                memory(snap)
+                                }
                             }
                         }
-                    }
+                    }.disabled(model.busy)
                 }
             } else {
                 Text("暂停后可检查指令、设置断点和对比内存变化。").foregroundStyle(.secondary)
             }
         }
         .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .controlSize(.small).disabled(model.busy)
+        .controlSize(.small)
         .onAppear { address = hex(base); refreshIfNeeded() }
         .onChange(of: model.busy) { _, busy in if !busy { refreshIfNeeded() } }
         .onChange(of: base) { _, value in address = hex(value) }
@@ -332,9 +371,12 @@ struct FirmwareDebugPane: View {
                     let frame = snap.frames[index]
                     let line = model.debugLines?.lookup(frame.call)
                     let label = line.map { (model.debugLines?.descriptor(for: $0)?.displayName ?? $0.basename) + ":\($0.line)" }
-                    Text((label ?? hex(frame.call)) +
+                    let prefix = frame.kind == .interrupt ? "[中断 #\(frame.exceptionNumber)] " : ""
+                    Text(prefix + (label ?? hex(frame.call)) +
                          " → " + hex(frame.destination) + "  返回 " + hex(frame.resume))
-                        .font(.caption.monospaced()).textSelection(.enabled)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(frame.kind == .interrupt ? Color.orange : Color.primary)
+                        .textSelection(.enabled)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
