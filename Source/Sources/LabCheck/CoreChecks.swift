@@ -9,6 +9,7 @@ func checkCore(fixture: URL) throws {
     try check(Set(Register.all.map(\.address)).count == Register.all.count, "寄存器索引无重复地址")
     try check(Board.asset("STM32F407_XYD_V32", "repl") != nil
               && Board.asset("XYDSyscfg", "cs") != nil
+              && Board.asset("XYDRCC", "cs") != nil
               && Board.asset("XYDRS485", "cs") != nil
               && Board.asset("XYDCAN", "cs") != nil
               && Board.asset("XYDSensors", "cs") != nil
@@ -927,10 +928,35 @@ func checkCore(fixture: URL) throws {
               && (try? LineEnding.none.encode("ZZ", hexMode: true)) == nil, "拒绝无效 HEX")
     try check(decodeSerialText(Data([0xD1, 0xD3, 0xCA, 0xB1])) == "延时", "Keil 字符串的 GB18030 解码")
 
-    let cfgr: UInt32 = (2 << 2) | (5 << 10) | (4 << 13)
-    let pll: UInt32 = (1 << 22) | (336 << 6) | 25
+    let cfgr: UInt32 = (2 << 0) | (2 << 2) | (5 << 10) | (4 << 13)
+    let pll: UInt32 = (7 << 24) | (1 << 22) | (336 << 6) | 25
     let tree = ClockTree(configuration: cfgr, pll: pll)
-    try check(tree.system == 168_000_000 && tree.apb1 == 42_000_000 && tree.apb2 == 84_000_000, "RCC 理论时钟计算")
+    try check(tree.system == 168_000_000 && tree.ahb == 168_000_000
+              && tree.apb1 == 42_000_000 && tree.apb2 == 84_000_000
+              && tree.timAPB1 == 84_000_000 && tree.timAPB2 == 168_000_000
+              && tree.pll48 == 48_000_000 && tree.pll.validationIssues().isEmpty
+              && tree.timerClockHz(forTimer: 2) == 84_000_000
+              && tree.timerClockHz(forTimer: 1) == 168_000_000
+              && tree.uartClockHz(forUART: 1) == 84_000_000
+              && tree.uartClockHz(forUART: 2) == 42_000_000, "RCC 理论时钟树与定时器倍频输入计算")
+    let switchingTree = ClockTree(cr: ClockTree.resetCR | (1 << 16), pllcfgr: pll, cfgr: 0x0000_0002)
+    try check(switchingTree.requestedSource == .pll && switchingTree.effectiveSource == .hsi
+              && switchingTree.isSwitching && switchingTree.hseState == .stabilizing
+              && switchingTree.system == 16_000_000 && switchingTree.requestedSystem == 168_000_000,
+              "RCC 区分请求源 (SW) 与实际生效源 (SWS) 及起振中状态")
+    let hsiTimUS = ClockTree.expectedTimerPeriodUS(timerClockHz: 16_000_000, psc: 15, arr: 999) ?? 0
+    let pllTimUS = ClockTree.expectedTimerPeriodUS(timerClockHz: 84_000_000, psc: 83, arr: 999) ?? 0
+    let uartByteUS = ClockTree.expectedUARTByteIntervalUS(pclkHz: 16_000_000, brr: 139) ?? 0
+    try check(abs(hsiTimUS - 1000.0) < 0.01 && abs(pllTimUS - 1000.0) < 0.01 && abs(uartByteUS - 86.875) < 0.1,
+              "RCC 定时器周期与 UART 字节间隔理论推算")
+    let rccSnapRaw = "03030083 07405419 0000940A 25000000 1 1 1 1 1 1 0|usart1,dynamic,84000000,84000000,-;usart2,dynamic,42000000,42000000,-;tim_apb1,dynamic,84000000,84000000,-;tim_apb2,dynamic,168000000,168000000,-;systick,static_only,168000000,16000000,Renode NVIC SysTick 频率固定"
+    let rccSnap = try ClockTreeSnapshot.parse(rccSnapRaw)
+    try check(rccSnap.tree.system == 168_000_000 && rccSnap.dynamicEnabled && rccSnap.switchCount == 1
+              && rccSnap.spuriousTimerUpdates == 0 && rccSnap.endpoints.count == 5
+              && rccSnap.endpoints.last?.reclockMode == .staticOnly
+              && rccSnap.endpoints.last?.limitation != nil
+              && (try? ClockTreeSnapshot.parse("BAD")) == nil,
+              "XYDRCC 运行时快照与静态受限端点解析")
 
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000

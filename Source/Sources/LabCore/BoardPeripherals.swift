@@ -20,6 +20,7 @@ public struct BoardOptions: Sendable {
     public var norModel: NORFlashModel = .w25q64
     public var i2cAddress: Int?
     public var lessonClock:LessonClock = .course
+    public var dynamicClockTree = false
     public var lessons: [LessonAttachment] = []
     public var rs485: [RS485Attachment] = []
     public var modbusSlaves: [ModbusSlaveAttachment] = []

@@ -42,9 +42,11 @@ public struct RenodeInstallation: Sendable {
     }
 
     func prepare(directory: URL, boot: BoardBoot = .flash, lessonClock: LessonClock? = nil,
-                 canControllers: Set<Int> = [], replaceEthernet: Bool = false) throws {
+                 canControllers: Set<Int> = [], replaceEthernet: Bool = false,
+                 dynamicClockTree: Bool = false) throws {
         var source = try String(contentsOf: platform, encoding: .utf8)
         // 仅改写会话副本。原生 CAN2 引用了原生 CAN1，替换 CAN1 时需一起卸下。
+        // 同步移除官方平台中的 rcc，由 STM32F407_XYD_V32.repl 中的 Lab.XYDRCC 单独拥有 0x40023800。
         var replacements = [String]()
         if canControllers.contains(1) { replacements.append("can1: CAN.STMCAN") }
         if !canControllers.isEmpty { replacements.append("can2: CAN.STMCAN") }
@@ -55,6 +57,9 @@ public struct RenodeInstallation: Sendable {
             if let block = source.range(of: pattern, options: .regularExpression) {
                 source.removeSubrange(block)
             }
+        }
+        if let rccBlock = source.range(of: #"(?m)^rcc:[^\n]*\n(?:[ \t]+[^\n]*\n)*"#, options: .regularExpression) {
+            source.removeSubrange(rccBlock)
         }
         // Replace the generic, 256 MiB FSMC placeholder with the real NE1/A16 panel.
         guard let fsmc = source.range(of: #"(?ms)^fsmcBank1:[^\n]*\n(?:[ \t]+[^\n]*\n)+"#, options: .regularExpression) else {
@@ -69,7 +74,19 @@ public struct RenodeInstallation: Sendable {
             .allSatisfy({ $0.contains("ApplySVD") || $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }) else {
             throw LabFailure("此 Renode STM32F4 平台新增了远程依赖，请使用已验证版本。")
         }
-        if let clock=lessonClock {
+        if dynamicClockTree {
+            var inTimer = false
+            source = source.components(separatedBy: .newlines).map { line in
+                if line.first.map({ !$0.isWhitespace }) == true {
+                    inTimer = line.hasPrefix("timer") && line.contains(": Timers.STM32_Timer ")
+                }
+                if inTimer, line.trimmingCharacters(in: .whitespaces).hasPrefix("frequency:") {
+                    return "    frequency: 16000000"
+                }
+                return line
+            }.joined(separator: "\n")
+            source = source.replacingOccurrences(of: "systickFrequency: 72000000", with: "systickFrequency: 16000000")
+        } else if let clock=lessonClock {
             var timerMHz:Int?
             source=source.components(separatedBy:.newlines).map { line in
                 if line.first.map({!$0.isWhitespace}) == true {
@@ -113,9 +130,18 @@ public struct RenodeInstallation: Sendable {
         }
         try lines.joined(separator: "\n").write(to: directory.appendingPathComponent("stm32f4-offline.repl"),
                                                   atomically: true, encoding: .utf8)
-        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs"), ("XYDTrace", "cs"), ("XYDRS485", "cs"), ("XYDCAN", "cs"), ("XYDSensors", "cs"), ("XYDMotor", "cs"), ("XYDExternalSRAM", "cs"), ("XYDUSBMSC", "cs"), ("XYDPowerCut", "cs"), ("XYDW5500", "cs"), ("XYDEthernet", "cs"), ("XYDVirtualSwitch", "cs"), ("XYDNetDebug", "cs"), ("XYDMQTT", "cs"), ("XYDModbusTCP", "cs"), ("XYDI2S", "cs"), ("XYDINMP441", "cs"), ("XYDWM8978", "cs"), ("XYDSpectrum", "cs")] {
+        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDRCC", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs"), ("XYDTrace", "cs"), ("XYDRS485", "cs"), ("XYDCAN", "cs"), ("XYDSensors", "cs"), ("XYDMotor", "cs"), ("XYDExternalSRAM", "cs"), ("XYDUSBMSC", "cs"), ("XYDPowerCut", "cs"), ("XYDW5500", "cs"), ("XYDEthernet", "cs"), ("XYDVirtualSwitch", "cs"), ("XYDNetDebug", "cs"), ("XYDMQTT", "cs"), ("XYDModbusTCP", "cs"), ("XYDI2S", "cs"), ("XYDINMP441", "cs"), ("XYDWM8978", "cs"), ("XYDSpectrum", "cs")] {
             guard let url = Board.asset(name, ext) else { throw LabFailure("应用缺少平台资源 \(name)。") }
             try FileManager.default.copyItem(at: url, to: directory.appendingPathComponent("\(name).\(ext)"))
+        }
+        if dynamicClockTree {
+            let boardRepl = directory.appendingPathComponent("STM32F407_XYD_V32.repl")
+            var boardSource = try String(contentsOf: boardRepl, encoding: .utf8)
+            boardSource = boardSource
+                .replacingOccurrences(of: "    dynamicClock: false", with: "    dynamicClock: true")
+                .replacingOccurrences(of: "usart1:\n    frequency: 84000000", with: "usart1:\n    frequency: 16000000")
+                .replacingOccurrences(of: "usart2:\n    frequency: 42000000", with: "usart2:\n    frequency: 16000000")
+            try boardSource.write(to: boardRepl, atomically: true, encoding: .utf8)
         }
     }
 }

@@ -285,23 +285,54 @@ private struct Workbench: View {
     }
 
     private var clocks: some View {
-        let clocks = model.registers[0x40023808].flatMap { cfgr in
-            model.registers[0x40023804].map { pll in ClockTree(configuration: cfgr, pll: pll) }
+        let tree = model.registers[0x40023808].flatMap { cfgr in
+            model.registers[0x40023804].map { pll in
+                ClockTree(cr: model.registers[0x40023800] ?? ClockTree.resetCR, pllcfgr: pll, cfgr: cfgr)
+            }
         }
-        return VStack(alignment: .leading, spacing: 11) {
-            Text("寄存器计算值").font(.headline)
-            item("HSE", "25 MHz")
-            item("LSE", "32.768 kHz")
-            Divider()
-            item("SYSCLK", mhz(clocks?.system))
-            item("HCLK", mhz(clocks?.ahb))
-            item("PCLK1", mhz(clocks?.apb1))
-            item("PCLK2", mhz(clocks?.apb2))
-            Text("以上结果由 RCC 寄存器推导。Renode 的时钟和定时器精度取决于所选外设模型。")
-                .font(.caption).foregroundStyle(.secondary)
-            Spacer()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 11) {
+                Text("RCC 时钟树与 PLL").font(.headline)
+                item("HSI / HSE / LSE", "16 MHz / 25 MHz / 32.768 kHz")
+                if let tree {
+                    item("振荡器状态", "HSI \(tree.hsiState.rawValue) · HSE \(tree.hseState.rawValue) · PLL \(tree.pllState.rawValue)")
+                    item("系统时钟源", tree.isSwitching
+                         ? "请求 \(tree.requestedSource.label) → 生效 \(tree.effectiveSource.label)"
+                         : tree.effectiveSource.label)
+                }
+                Divider()
+                item("SYSCLK", mhz(tree?.system))
+                item("HCLK (AHB)", mhz(tree?.ahb))
+                item("PCLK1 (APB1)", mhz(tree?.apb1))
+                item("PCLK2 (APB2)", mhz(tree?.apb2))
+                item("TIM2–7 (APB1)", mhz(tree?.timAPB1))
+                item("TIM1 / TIM8 (APB2)", mhz(tree?.timAPB2))
+                if let pll48 = tree?.pll48 {
+                    item("PLL48CLK (USB/SDIO)", mhz(pll48))
+                }
+                if let tree {
+                    let issues = tree.pll.validationIssues(hseHz: tree.hseHz)
+                    if tree.pllState != .off && !issues.isEmpty {
+                        Text("PLL 参数告警：" + issues.joined(separator: "；"))
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                    Divider()
+                    Text("端点改频能力").font(.subheadline.weight(.semibold))
+                    ForEach(tree.endpoints()) { ep in
+                        VStack(alignment: .leading, spacing: 2) {
+                            item(ep.label, "\(mhz(ep.targetHz)) · \(ep.reclockMode.label)")
+                            if let limit = ep.limitation {
+                                Text(limit).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Text("以上结果由 RCC 寄存器推导。无法运行中动态改频的端点（如 SysTick）已标明限制。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(14)
         }
-        .padding(14)
     }
 
     private func mhz(_ hz: UInt32?) -> String {

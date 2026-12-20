@@ -79,7 +79,8 @@ public final class LabSession {
         do {
             try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.contains { !$0.kind.isAnalog } ? options.lessonClock : nil,
                                 canControllers: Set(options.canTransceivers.map { $0.config.controller }),
-                                replaceEthernet: !options.ethernetPHYs.isEmpty)
+                                replaceEthernet: !options.ethernetPHYs.isEmpty,
+                                dynamicClockTree: options.dynamicClockTree)
             try options.prepare(in: directory)
             try firmware.data.write(to: directory.appendingPathComponent("firmware.axf"), options: .atomic)
             monitor = try RenodeMonitor(install: install, directory: directory)
@@ -120,7 +121,7 @@ public final class LabSession {
             if !options.inmp441Mics.isEmpty { extras.append("XYDINMP441") }
             if !options.wm8978Codecs.isEmpty { extras.append("XYDWM8978") }
             if !options.spectrumAnalyzers.isEmpty { extras.append("XYDSpectrum") }
-            for resource in (["XYDTrace", "XYDSyscfg", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
+            for resource in (["XYDTrace", "XYDSyscfg", "XYDRCC", "XYDStorage", "XYDDisplay", "XYDUSB", "XYDWire", "XYDSdio"] + extras) { try command("include @\(resource).cs", timeout: 25) }
             try command("mach create \"XYD-F407\"")
             progress("载入 STM32F407 平台")
             try command("machine LoadPlatformDescription @STM32F407_XYD_V32.repl", timeout: 42)

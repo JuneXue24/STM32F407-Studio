@@ -171,4 +171,53 @@ struct StudioNativeTests {
             try illegalWiringDoc.write(to: refProject, embed: true)
         }
     }
+
+    /// v0.23.0 RCC 时钟树、PLL 参数边界、定时器/UART 周期推算及双探针 ELF 校验。
+    @Test func rccClockTreeAndProbeFirmwares() throws {
+        // 1. 上电复位默认 HSI 16 MHz
+        let resetTree = ClockTree()
+        #expect(resetTree.hsiState == .ready)
+        #expect(resetTree.hseState == .off)
+        #expect(resetTree.pllState == .off)
+        #expect(resetTree.effectiveSource == .hsi)
+        #expect(!resetTree.isSwitching)
+        #expect(resetTree.system == 16_000_000)
+        #expect(resetTree.timAPB1 == 16_000_000)
+        #expect(resetTree.timAPB2 == 16_000_000)
+
+        // 2. 标准 25 MHz HSE -> 168 MHz PLL (PLLM=25, PLLN=336, PLLP=2, PLLQ=7, APB1=/4, APB2=/2)
+        let pllTree = ClockTree(
+            cr: 0x0303_0083,
+            pllcfgr: 0x0740_5419,
+            cfgr: 0x0000_940A,
+            hseHz: 25_000_000
+        )
+        #expect(pllTree.effectiveSource == .pll)
+        #expect(pllTree.system == 168_000_000)
+        #expect(pllTree.ahb == 168_000_000)
+        #expect(pllTree.apb1 == 42_000_000)
+        #expect(pllTree.apb2 == 84_000_000)
+        #expect(pllTree.timAPB1 == 84_000_000)
+        #expect(pllTree.timAPB2 == 168_000_000)
+        #expect(pllTree.pll48 == 48_000_000)
+        #expect(pllTree.pll.validationIssues().isEmpty)
+
+        // 3. 越界 PLL 配置检出（VCO 超限 / SYSCLK > 168 MHz）
+        let badPLL = PLLConfig(pllcfgr: (1 << 22) | (400 << 6) | 10)
+        #expect(!badPLL.validationIssues().isEmpty)
+
+        // 4. 定时器周期与 UART 字节间隔推算
+        let periodUS = ClockTree.expectedTimerPeriodUS(timerClockHz: 84_000_000, psc: 83, arr: 999)
+        let byteUS = ClockTree.expectedUARTByteIntervalUS(pclkHz: 84_000_000, brr: 729)
+        #expect(periodUS != nil && abs(periodUS! - 1000.0) < 0.01)
+        #expect(byteUS != nil && abs(byteUS! - 86.786) < 0.5)
+
+        // 5. HSI 与 PLL 双探针固件 ELF 向量校验
+        for name in ["rcc-hsi-demo.elf", "rcc-pll-demo.elf"] {
+            let fw = try Firmware(url: source.appendingPathComponent("Firmware/\(name)"))
+            #expect(fw.stackPointer == 0x20020000)
+            #expect(fw.vectorAddress == 0x08000000)
+            #expect(fw.resetVector & 1 == 1)
+        }
+    }
 }

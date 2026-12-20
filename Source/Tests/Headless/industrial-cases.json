@@ -458,6 +458,29 @@
       },
       "observation_points": "六项工业故障注入（偏心/堵转/MQTT断线/PLC忙/丢包/错误协议ID）与自动恢复验证",
       "fault_checks": "注入期间停止转发且响应特征匹配，撤除后转速与三端通信恢复"
+    },
+    {
+      "case": "rcc-clock",
+      "phase": "第八阶段 · 内核与总线（RCC 时钟树与 PLL）",
+      "firmware": "rcc-pll-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 5,
+      "expected_ids": [
+        "rcc.hsi.boot_and_clocks",
+        "rcc.pll.lock_and_switch",
+        "rcc.pll.no_spurious_timer_update",
+        "rcc.reset.default_hsi_restore",
+        "rcc.hse.timeout_fallback"
+      ],
+      "required_sources": {
+        "rcc.hsi.boot_and_clocks": ["firmware"],
+        "rcc.pll.lock_and_switch": ["firmware"],
+        "rcc.pll.no_spurious_timer_update": ["firmware"],
+        "rcc.reset.default_hsi_restore": ["model"],
+        "rcc.hse.timeout_fallback": ["firmware"]
+      },
+      "observation_points": "HSI 16 MHz 与 PLL 168 MHz 双探针固件的时钟源/锁定状态、TIM2 周期计数、USART1 输出与静态受限端点回报",
+      "fault_checks": "运行中切频不产生额外定时器更新事件、HSE 未就绪触发超时回退至 HSI、复位后恢复默认 HSI 16 MHz"
     }
   ]
 }

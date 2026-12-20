@@ -112,32 +112,6 @@ public struct Register: Identifiable, Sendable {
     }()
 }
 
-public struct ClockTree {
-    public let system: UInt32?
-    public let ahb: UInt32?
-    public let apb1: UInt32?
-    public let apb2: UInt32?
-    public init(configuration: UInt32, pll: UInt32) {
-        let source = (configuration >> 2) & 3
-        let divider = pll & 63
-        let multiplier = (pll >> 6) & 511
-        let outputDivider = ((pll >> 16) & 3) * 2 + 2
-        let pllInput: UInt64 = (pll & (1 << 22)) == 0 ? 16_000_000 : 25_000_000
-        switch source {
-        case 0: system = 16_000_000
-        case 1: system = 25_000_000
-        case 2 where divider != 0:
-            system = UInt32(exactly: pllInput * UInt64(multiplier) / UInt64(divider * outputDivider))
-        default: system = nil
-        }
-        let ahbDividers: [UInt32] = [1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 8, 16, 64, 128, 256, 512]
-        let apbDividers: [UInt32] = [1, 1, 1, 1, 2, 4, 8, 16]
-        ahb = system.map { $0 / ahbDividers[Int((configuration >> 4) & 15)] }
-        apb1 = ahb.map { $0 / apbDividers[Int((configuration >> 10) & 7)] }
-        apb2 = ahb.map { $0 / apbDividers[Int((configuration >> 13) & 7)] }
-    }
-}
-
 /// Keil ARM Compiler 5 can retain GB18030 literals from a Chinese source file.
 public func decodeSerialText(_ bytes: Data) -> String {
     if let utf8 = String(data: bytes, encoding: .utf8) { return utf8 }

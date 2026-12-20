@@ -10,6 +10,10 @@ ccm: Memory.MappedMemory @ sysbus 0x10000000
 syscfg: Lab.XYDSyscfg @ sysbus 0x40013800
     [0-15] -> exti@[0-15]
 
+rcc: Lab.XYDRCC @ sysbus 0x40023800
+    hseFrequency: 25000000
+    dynamicClock: false
+
 trace: Lab.XYDTrace @ sysbus
 
 adc1: Analog.STM32_ADC @ sysbus 0x40012000

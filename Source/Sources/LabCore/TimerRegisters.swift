@@ -67,4 +67,19 @@ public enum TimerRegisters {
         let text = String(format: "预设时钟推算 · 计数 %.5g Hz · 更新间隔 %.5g µs", hz, update * 1e6)
         return n == 6 || n == 7 ? text : text + String(format: " · PWM 基频 %.5g Hz", hz / ticks)
     }
+
+    public static func summary(_ name: String, values: [UInt32: UInt32], clockTree: ClockTree) -> String? {
+        guard name.hasPrefix("TIM"), let n = Int(name.dropFirst(3).prefix(1)), (1...8).contains(n) else { return nil }
+        let base = bases[n-1]
+        guard let cr = values[base], let psc = values[base+40], let arr = values[base+44], arr != 0,
+              let inputHz = clockTree.timerClockHz(forTimer: n) else { return nil }
+        if let smcr = values[base+8], smcr & 0x4007 != 0 { return "使用外部或从模式时钟，未推算周期。" }
+        let center = (cr & 0x60) != 0
+        let rcr = values[base+48] ?? 0
+        guard let updateUS = ClockTree.expectedTimerPeriodUS(timerClockHz: inputHz, psc: psc, arr: arr, centerAligned: center, rcr: rcr) else { return nil }
+        let hz = Double(inputHz) / Double(psc + 1)
+        let ticks = center ? 2.0 * Double(arr) : Double(arr) + 1.0
+        let text = String(format: "RCC 时钟树推算 · 计数 %.5g Hz · 更新间隔 %.5g µs", hz, updateUS)
+        return n == 6 || n == 7 ? text : text + String(format: " · PWM 基频 %.5g Hz", hz / ticks)
+    }
 }
