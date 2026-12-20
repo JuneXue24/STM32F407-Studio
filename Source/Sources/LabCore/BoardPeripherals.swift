@@ -543,6 +543,11 @@ public extension LabSession {
     internal func mountSensors() throws {
         guard !settings.tmp102Sensors.isEmpty || !settings.ina180Sensors.isEmpty || !settings.ina219Sensors.isEmpty || !settings.adxl345Sensors.isEmpty || !settings.mpu6050Sensors.isEmpty || !settings.voltageDividers.isEmpty else { return }
         var definitions = [String]()
+        let devices = settings.tmp102Sensors.map(\.device) + settings.ina219Sensors.map(\.device)
+            + settings.adxl345Sensors.map(\.device) + settings.mpu6050Sensors.map(\.device)
+        if !devices.isEmpty {
+            definitions += ["sensorTransactions: Lab.XYDSensorTransactions @ sysbus", "    controller: i2c2"]
+        }
         for sensor in settings.tmp102Sensors {
             let cfg = try sensor.config.checked()
             definitions += [
@@ -643,6 +648,10 @@ public extension LabSession {
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("sensors.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @sensors.repl")
+        if !devices.isEmpty {
+            for device in devices { try command("sysbus.sensorTransactions Track sysbus.i2c2.\(device)") }
+            try command("sysbus.sensorTransactions Attach")
+        }
     }
     func tmp102Snapshot(_ id: UUID) throws -> TMP102Snapshot {
         guard let sensor = settings.tmp102Sensors.first(where: { $0.id == id }) else {

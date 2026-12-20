@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Antmicro.Renode.Core;
+using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Analog;
 using Antmicro.Renode.Peripherals.I2C;
 using Antmicro.Renode.Peripherals.Timers;
@@ -9,6 +10,41 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
+    // STM32F1_I2C 可将一次连读拆成多次 Read(1)，且读完不一定调用 FinishTransmission。
+    // 下一次 START 是明确的读边界。仅重置从机字节偏移，保留各自的寄存器指针。
+    public sealed class XYDSensorTransactions : IPeripheral
+    {
+        public XYDSensorTransactions(IMachine machine, STM32F1_I2C controller)
+        {
+            this.machine = machine;
+            this.controller = controller;
+        }
+
+        public void Attach()
+        {
+            machine.SystemBus.SetHookBeforePeripheralWrite<uint>(controller, Observe);
+            machine.SystemBus.SetHookBeforePeripheralWrite<ushort>(controller,
+                (value, offset) => (ushort)Observe(value, offset));
+        }
+
+        public void Track(II2CPeripheral sensor) { devices.Add(sensor); }
+
+        private uint Observe(uint value, long offset)
+        {
+            if(offset == 0 && (value & 0x100) != 0) Reset();
+            return value;
+        }
+
+        public void Reset()
+        {
+            foreach(var device in devices) device.FinishTransmission();
+        }
+
+        private readonly IMachine machine;
+        private readonly STM32F1_I2C controller;
+        private readonly List<II2CPeripheral> devices = new List<II2CPeripheral>();
+    }
+
     // Texas Instruments TMP102 I2C Digital Temperature Sensor (addresses 0x48–0x4B on I2C2).
     // Supports 12-bit / 13-bit extended temperature encoding, T_LOW/T_HIGH comparator & interrupt alert modes,
     // configurable ALERT polarity, and hardware GPIO Alert pin output.
@@ -35,6 +71,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly bool initialAlertActiveHigh;
         private readonly object gate = new object();
 
+        private int readOffset;
+        private ushort readWord;
         private byte pointer;
         private int tempDeciC;
         private int tLowDeciC;
@@ -129,6 +167,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(data == null || data.Length == 0) return;
             lock(gate)
             {
+                readOffset = 0;
                 pointer = (byte)(data[0] & 0x03);
                 if(data.Length >= 3)
                 {
@@ -160,29 +199,39 @@ namespace Antmicro.Renode.Peripherals.Lab
             var result = new byte[n];
             lock(gate)
             {
-                readCount++;
-                ushort word = 0;
-                switch(pointer)
+                // Renode 可能逐字节回调。整个读事务锁存一次，低字节不能重新采样。
+                if(readOffset == 0)
                 {
-                    case 0x00: word = EncodeTemp(tempDeciC, ExtendedModeLocked); break;
-                    case 0x01: word = configReg; break;
-                    case 0x02: word = EncodeTemp(tLowDeciC, ExtendedModeLocked); break;
-                    case 0x03: word = EncodeTemp(tHighDeciC, ExtendedModeLocked); break;
-                }
-                result[0] = (byte)(word >> 8);
-                if(n > 1) result[1] = (byte)(word & 0xFF);
-                for(int i = 2; i < n; i++) result[i] = 0xFF;
+                    readCount++;
+                    readWord = 0;
+                    switch(pointer)
+                    {
+                        case 0x00: readWord = EncodeTemp(tempDeciC, ExtendedModeLocked); break;
+                        case 0x01: readWord = configReg; break;
+                        case 0x02: readWord = EncodeTemp(tLowDeciC, ExtendedModeLocked); break;
+                        case 0x03: readWord = EncodeTemp(tHighDeciC, ExtendedModeLocked); break;
+                    }
 
-                if(InterruptModeLocked && alertActive)
+                    if(InterruptModeLocked && alertActive)
+                    {
+                        alertActive = false;
+                        EvaluateAlertLocked();
+                    }
+                }
+                for(int i = 0; i < n; i++)
                 {
-                    alertActive = false;
-                    EvaluateAlertLocked();
+                    result[i] = readOffset == 0 ? (byte)(readWord >> 8)
+                              : readOffset == 1 ? (byte)readWord : (byte)0xFF;
+                    if(readOffset < 2) readOffset++;
                 }
             }
             return result;
         }
 
-        public void FinishTransmission() {}
+        public void FinishTransmission()
+        {
+            lock(gate) { readOffset = 0; }
+        }
 
         public string Snapshot()
         {
@@ -198,6 +247,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
+                readOffset = 0;
                 pointer = 0;
                 tempDeciC = initialTempDeciC;
                 tLowDeciC = initialLowDeciC;
@@ -336,6 +386,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly ushort initialCalibration;
         private readonly object gate = new object();
 
+        private int readOffset;
+        private ushort readWord;
         private byte pointer;
         private int busMV;
         private int currentMA;
@@ -422,6 +474,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(data == null || data.Length == 0) return;
             lock(gate)
             {
+                readOffset = 0;
                 pointer = (byte)(data[0] & 0x07);
                 if(data.Length >= 3)
                 {
@@ -453,26 +506,36 @@ namespace Antmicro.Renode.Peripherals.Lab
             var result = new byte[n];
             lock(gate)
             {
-                readCount++;
-                ComputeRegistersLocked(out short shuntReg, out ushort busReg, out short curReg, out ushort pwrReg, out _);
-                ushort word = 0;
-                switch(pointer)
+                // Renode 可能逐字节回调。整个读事务锁存一次，低字节不能重新采样。
+                if(readOffset == 0)
                 {
-                    case 0x00: word = configReg; break;
-                    case 0x01: word = unchecked((ushort)shuntReg); break;
-                    case 0x02: word = busReg; break;
-                    case 0x03: word = pwrReg; break;
-                    case 0x04: word = unchecked((ushort)curReg); break;
-                    case 0x05: word = calReg; break;
+                    readCount++;
+                    ComputeRegistersLocked(out short shuntReg, out ushort busReg, out short curReg, out ushort pwrReg, out _);
+                    readWord = 0;
+                    switch(pointer)
+                    {
+                        case 0x00: readWord = configReg; break;
+                        case 0x01: readWord = unchecked((ushort)shuntReg); break;
+                        case 0x02: readWord = busReg; break;
+                        case 0x03: readWord = pwrReg; break;
+                        case 0x04: readWord = unchecked((ushort)curReg); break;
+                        case 0x05: readWord = calReg; break;
+                    }
                 }
-                result[0] = (byte)(word >> 8);
-                if(n > 1) result[1] = (byte)(word & 0xFF);
-                for(int i = 2; i < n; i++) result[i] = 0xFF;
+                for(int i = 0; i < n; i++)
+                {
+                    result[i] = readOffset == 0 ? (byte)(readWord >> 8)
+                              : readOffset == 1 ? (byte)readWord : (byte)0xFF;
+                    if(readOffset < 2) readOffset++;
+                }
             }
             return result;
         }
 
-        public void FinishTransmission() {}
+        public void FinishTransmission()
+        {
+            lock(gate) { readOffset = 0; }
+        }
 
         public string Snapshot()
         {
@@ -488,6 +551,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
+                readOffset = 0;
                 pointer = 0;
                 busMV = initialBusMV;
                 currentMA = initialCurrentMA;
@@ -544,6 +608,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Queue<Sample> fifo = new Queue<Sample>(32);
         private readonly object gate = new object();
 
+        private int readOffset;
+        private Sample activeSample;
+        private bool sampleLoaded;
         private byte pointer;
         private sbyte ofsX, ofsY, ofsZ;
         private byte bwRate;
@@ -699,6 +766,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(data == null || data.Length == 0) return;
             lock(gate)
             {
+                readOffset = 0; sampleLoaded = false;
                 pointer = data[0];
                 for(int i = 1; i < data.Length; i++)
                 {
@@ -786,13 +854,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             var result = new byte[n];
             lock(gate)
             {
-                readCount++;
-                Sample activeSample = default;
-                bool sampleLoaded = false;
+                // DATAX0 到 DATAZ1 的六次 DR 读取只能取出一个 FIFO 样本。
+                if(readOffset == 0) readCount++;
                 bool consumedFifo = false;
                 for(int i = 0; i < n; i++)
                 {
-                    byte reg = (byte)(pointer + i);
+                    byte reg = (byte)(pointer + readOffset++);
                     result[i] = ReadRegisterLocked(reg, ref activeSample, ref sampleLoaded, ref consumedFifo);
                 }
                 if(consumedFifo) UpdateInterruptsLocked();
@@ -800,7 +867,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             return result;
         }
 
-        public void FinishTransmission() {}
+        public void FinishTransmission()
+        {
+            lock(gate) { readOffset = 0; sampleLoaded = false; }
+        }
 
         public string Snapshot()
         {
@@ -816,6 +886,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
+                readOffset = 0; sampleLoaded = false;
                 pointer = 0;
                 ofsX = ofsY = ofsZ = 0;
                 bwRate = 0x0A;    // 100 Hz
@@ -876,6 +947,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly LimitTimer sampleTimer;
         private readonly object gate = new object();
 
+        private int readOffset;
+        private short readAX, readAY, readAZ, readTemp, readGX, readGY, readGZ;
         private byte pointer;
         private byte smplrtDiv;
         private byte dlpfConfig;
@@ -1046,6 +1119,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(data == null || data.Length == 0) return;
             lock(gate)
             {
+                readOffset = 0;
                 pointer = data[0];
                 for(int i = 1; i < data.Length; i++)
                 {
@@ -1076,14 +1150,17 @@ namespace Antmicro.Renode.Peripherals.Lab
             var result = new byte[n];
             lock(gate)
             {
-                readCount++;
-                short ax = EncodeAccelLocked(axMG), ay = EncodeAccelLocked(ayMG), az = EncodeAccelLocked(azMG);
-                short tp = EncodeTempLocked();
-                short gx = EncodeGyroLocked(gxDeciDPS), gy = EncodeGyroLocked(gyDeciDPS), gz = EncodeGyroLocked(gzDeciDPS);
+                if(readOffset == 0)
+                {
+                    readCount++;
+                    readAX = EncodeAccelLocked(axMG); readAY = EncodeAccelLocked(ayMG); readAZ = EncodeAccelLocked(azMG);
+                    readTemp = EncodeTempLocked();
+                    readGX = EncodeGyroLocked(gxDeciDPS); readGY = EncodeGyroLocked(gyDeciDPS); readGZ = EncodeGyroLocked(gzDeciDPS);
+                }
                 bool clearInt = false;
                 for(int i = 0; i < n; i++)
                 {
-                    byte reg = (byte)(pointer + i);
+                    byte reg = (byte)(pointer + readOffset++);
                     switch(reg)
                     {
                         case 0x19: result[i] = smplrtDiv; break;
@@ -1094,20 +1171,20 @@ namespace Antmicro.Renode.Peripherals.Lab
                         case 0x37: result[i] = intPinCfg; break;
                         case 0x38: result[i] = intEnable; break;
                         case 0x3A: result[i] = intStatus; clearInt = true; break;
-                        case 0x3B: result[i] = (byte)((ax >> 8) & 0xFF); break;
-                        case 0x3C: result[i] = (byte)(ax & 0xFF); break;
-                        case 0x3D: result[i] = (byte)((ay >> 8) & 0xFF); break;
-                        case 0x3E: result[i] = (byte)(ay & 0xFF); break;
-                        case 0x3F: result[i] = (byte)((az >> 8) & 0xFF); break;
-                        case 0x40: result[i] = (byte)(az & 0xFF); break;
-                        case 0x41: result[i] = (byte)((tp >> 8) & 0xFF); break;
-                        case 0x42: result[i] = (byte)(tp & 0xFF); break;
-                        case 0x43: result[i] = (byte)((gx >> 8) & 0xFF); break;
-                        case 0x44: result[i] = (byte)(gx & 0xFF); break;
-                        case 0x45: result[i] = (byte)((gy >> 8) & 0xFF); break;
-                        case 0x46: result[i] = (byte)(gy & 0xFF); break;
-                        case 0x47: result[i] = (byte)((gz >> 8) & 0xFF); break;
-                        case 0x48: result[i] = (byte)(gz & 0xFF); break;
+                        case 0x3B: result[i] = (byte)((readAX >> 8) & 0xFF); break;
+                        case 0x3C: result[i] = (byte)(readAX & 0xFF); break;
+                        case 0x3D: result[i] = (byte)((readAY >> 8) & 0xFF); break;
+                        case 0x3E: result[i] = (byte)(readAY & 0xFF); break;
+                        case 0x3F: result[i] = (byte)((readAZ >> 8) & 0xFF); break;
+                        case 0x40: result[i] = (byte)(readAZ & 0xFF); break;
+                        case 0x41: result[i] = (byte)((readTemp >> 8) & 0xFF); break;
+                        case 0x42: result[i] = (byte)(readTemp & 0xFF); break;
+                        case 0x43: result[i] = (byte)((readGX >> 8) & 0xFF); break;
+                        case 0x44: result[i] = (byte)(readGX & 0xFF); break;
+                        case 0x45: result[i] = (byte)((readGY >> 8) & 0xFF); break;
+                        case 0x46: result[i] = (byte)(readGY & 0xFF); break;
+                        case 0x47: result[i] = (byte)((readGZ >> 8) & 0xFF); break;
+                        case 0x48: result[i] = (byte)(readGZ & 0xFF); break;
                         case 0x6B: result[i] = pwrMgmt1; break;
                         case 0x75: result[i] = 0x68; break; // WHO_AM_I
                         default: result[i] = 0; break;
@@ -1122,7 +1199,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             return result;
         }
 
-        public void FinishTransmission() {}
+        public void FinishTransmission()
+        {
+            lock(gate) { readOffset = 0; }
+        }
 
         public string Snapshot()
         {
@@ -1138,6 +1218,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void ResetInternalLocked()
         {
+            readOffset = 0;
             pointer = 0;
             smplrtDiv = 0x07;
             dlpfConfig = 0x00;

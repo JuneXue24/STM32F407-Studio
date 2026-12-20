@@ -10,8 +10,8 @@ root = Path(__file__).resolve().parents[1]
 cases = """rs485 modbus-slave usb-rs485 can usb-can can-node tmp102 ina180 ina219 adxl345
 mpu6050 voltage-divider tb6612 dc-motor motor-encoder dc-psu motor-bench w25q128 ext-sram
 microsd usb-msc power-cut w5500 eth-phy eth-switch net-assistant mqtt modbus-tcp i2s
-inmp441 wm8978 spectrum joint""".split()
-fixtures = {'rs485': 'rs485-demo', 'modbus-slave': 'modbus-rtu-demo', 'usb-rs485': 'modbus-rtu-demo',
+inmp441 wm8978 spectrum joint sensor-burst""".split()
+fixtures = {'sensor-burst': 'sensor-burst', 'rs485': 'rs485-demo', 'modbus-slave': 'modbus-rtu-demo', 'usb-rs485': 'modbus-rtu-demo',
             'can': 'can-demo', 'usb-can': 'can-demo', 'can-node': 'can-demo'}
 
 def run(case):

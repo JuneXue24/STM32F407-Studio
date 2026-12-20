@@ -302,7 +302,10 @@ public final class LabSession {
 
     public func read(_ registers: [Register]) throws -> [UInt32: UInt32] {
         guard !registers.isEmpty else { return [:] }
-        return Dictionary(uniqueKeysWithValues: zip(registers.map(\.address), try readWords(registers.map(\.address))))
+        // 同一寄存器可能来自不同观察分组。只读一次，避免重复键触发运行时异常。
+        var seen = Set<UInt32>()
+        let addresses = registers.map(\.address).filter { seen.insert($0).inserted }
+        return Dictionary(uniqueKeysWithValues: zip(addresses, try readWords(addresses)))
     }
 
     public func symbol(_ name: String) throws -> UInt32 {
