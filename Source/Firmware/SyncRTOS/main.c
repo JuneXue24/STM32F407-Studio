@@ -157,6 +157,76 @@ static void lowStudy(void)
     }
 }
 
+/* FSG1：每行记录 Tick、操作、执行任务、事件组或通知索引、操作数、
+ * 操作前的值或 API 返回快照、操作后的值和结果。32 条独立环形记录。 */
+volatile uint32_t studioSignals[4 + 32 * 8];
+enum { postBits = 1, waitAllBegin, waitAnyResult, waitAllResult,
+       incrementValue, setValueBits, noOverwrite, overwrite, notifyResult };
+#define EVENT_MASK ((1u << 2) | (1u << 6))
+static void signalEvent(unsigned op, uint32_t operand, uint32_t value,
+                        uint32_t after, unsigned result)
+{
+    taskENTER_CRITICAL();
+    unsigned n = studioSignals[2];
+    if (n != UINT32_MAX) {
+        studioSignals[1] = 1;
+        volatile uint32_t *row = studioSignals + 4 + (n % 32) * 8;
+        row[0] = xTaskGetTickCount();
+        row[1] = op;
+        row[2] = (uintptr_t)xTaskGetCurrentTaskHandle();
+        row[3] = op <= waitAllResult ? (uintptr_t)inputs : 1;
+        row[4] = operand;
+        row[5] = value;
+        row[6] = after;
+        row[7] = result;
+        studioSignals[0] = 0x31475346u;
+        studioSignals[2] = n + 1;
+        studioSignals[1] = 0;
+    }
+    taskEXIT_CRITICAL();
+}
+
+static void reportWait(BaseType_t all, TickType_t ticks)
+{
+    if (all) signalEvent(waitAllBegin, EVENT_MASK, xEventGroupGetBits(inputs), 0, 2);
+    EventBits_t value = xEventGroupWaitBits(inputs, EVENT_MASK, pdTRUE, all, ticks);
+    unsigned matched = all ? (value & EVENT_MASK) == EVENT_MASK : (value & EVENT_MASK) != 0;
+    signalEvent(all ? waitAllResult : waitAnyResult, EVENT_MASK, value,
+                xEventGroupGetBits(inputs), matched);
+}
+
+static void setInputs(EventBits_t mask)
+{
+    /* 先记录发起操作。事件组可能在 SetBits 返回前已被更高优先级任务清位。 */
+    signalEvent(postBits, mask, xEventGroupGetBits(inputs), 0, 2);
+    xEventGroupSetBits(inputs, mask);
+}
+
+static void sendNotice(unsigned op, uint32_t value, eNotifyAction action)
+{
+    uint32_t before;
+    BaseType_t ok = xTaskNotifyAndQueryIndexed(highHandle, 1, value, action, &before);
+    signalEvent(op, value, before, ulTaskNotifyValueClearIndexed(highHandle, 1, 0), ok == pdPASS);
+}
+
+static void runSignals(void)
+{
+    /* 仅操作 High 的索引 1，原有实验继续使用任务通知索引 0。 */
+    setInputs(1u << 2);
+    reportWait(pdFALSE, 0);
+    reportWait(pdTRUE, 2);
+    sendNotice(incrementValue, 0, eIncrement);
+    sendNotice(incrementValue, 0, eIncrement);
+    sendNotice(setValueBits, 0x40, eSetBits);
+    sendNotice(noOverwrite, 0x99, eSetValueWithoutOverwrite);
+    sendNotice(overwrite, 0x45, eSetValueWithOverwrite);
+    uint32_t value = 0;
+    BaseType_t ok = xTaskNotifyWaitIndexed(1, 0, EVENT_MASK, &value, 0);
+    signalEvent(notifyResult, EVENT_MASK, value, ulTaskNotifyValueClearIndexed(highHandle, 1, 0), ok == pdTRUE);
+    ok = xTaskNotifyWaitIndexed(1, 0, 0, &value, 2);
+    signalEvent(notifyResult, 0, value, ulTaskNotifyValueClearIndexed(highHandle, 1, 0), ok == pdTRUE);
+}
+
 static void low(void *arg)
 {
     lowStudy();
@@ -173,6 +243,7 @@ static void low(void *arg)
 
 static void high(void *arg)
 {
+    runSignals();
     runSemaphoreProbe();
     xTaskNotifyGive(lowHandle);
     for (unsigned i = 0; i < 3; ++i) {
@@ -196,7 +267,7 @@ static void events(void *arg)
         lockSample(mediumRuns);
     }
     for (;;) {
-        xEventGroupWaitBits(inputs, (1U<<2) | (1U<<6), pdTRUE, pdTRUE, portMAX_DELAY);
+        reportWait(pdTRUE, portMAX_DELAY);
         if (xSemaphoreGive(tokens) == pdTRUE) xTaskNotifyGive(lowHandle);
     }
 }
@@ -210,8 +281,8 @@ static void keys(void *arg)
         previous = down;
         if (edge & 1) xSemaphoreGive(startHigh);
         if (edge & 2) xSemaphoreGive(releaseLow);
-        if (edge & 4) xEventGroupSetBits(inputs, 1U<<2);
-        if (edge & 8) xEventGroupSetBits(inputs, 1U<<6);
+        if (edge & 4) setInputs(1U<<2);
+        if (edge & 8) setInputs(1U<<6);
         vTaskDelay(2);
     }
 }

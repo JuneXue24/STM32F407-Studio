@@ -38,6 +38,10 @@ struct RTOSSyncView: View {
                         Label(problem, systemImage: "info.circle").foregroundStyle(.secondary)
                     }
                     if let study = report.lockStudy { LockStudyPanel(study: study) }
+                    if let problem = report.signalTraceError {
+                        Label(problem, systemImage: "info.circle").foregroundStyle(.secondary)
+                    }
+                    if let trace = report.signalTrace { SignalTracePanel(trace: trace) }
                     ForEach(locks) { lock in lockRow(lock) }
                     ForEach(report.objects.filter { $0.capacity == nil }) { group in eventRow(group) }
                     ForEach(report.objects.filter { $0.kind.contains("信号量") }) { sem in
@@ -227,5 +231,52 @@ private struct LockStudyPanel: View {
         if scenario == .binary { return e.available ? "令牌可用" : "无令牌" }
         let name = e.owner == study.low ? "Low" : e.owner == study.high ? "High" : "空闲"
         return scenario == .nested ? "锁一 \(name) · 锁二 \(e.otherOwner == nil ? "空闲" : "Low")" : "锁一 \(name)"
+    }
+}
+
+private struct SignalTracePanel: View {
+    let trace: RTOSSignalTrace
+    @StudioState private var group = true
+
+    var body: some View {
+        DisclosureGroup("事件组与任务通知 · 已覆盖 \(trace.dropped) 条") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Picker("实验", selection: $group) {
+                        Text("事件组").tag(true)
+                        Text("任务通知").tag(false)
+                    }.pickerStyle(.segmented)
+                    Button("复制事件 CSV") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(trace.csv(), forType: .string)
+                    }
+                }
+                Text(group ? "K3 置位 bit2，K4 置位 bit6。等待返回的快照与清位后的读数分别记录。" :
+                    "High 使用通知索引 1。操作前的数值和通知是否待处理是两个不同条件。")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(trace.events.reversed().filter { $0.action.group == group }) { e in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text("#\(e.id) · Tick \(e.tick)")
+                            Text(e.action.label).bold()
+                            Text(group ? hex(e.target) : "索引 \(e.target)")
+                            Spacer()
+                            Text(e.result).foregroundStyle(e.success == false ? Color.orange : Color.primary)
+                        }
+                        Text(details(e)).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+            }.padding(.top, 8)
+        }.padding(10).studioGlass()
+    }
+
+    private func details(_ event: RTOSSignalTrace.Event) -> String {
+        var result = "任务 " + hex(event.task)
+        if event.action != .increment {
+            result += (event.action.group || event.action.waiting ? " · 掩码 " : " · 参数 ") + hex(event.operand)
+        }
+        result += (event.action.waiting ? " · 返回快照 " : " · 操作前 ") + hex(event.value)
+        if let after = event.after { result += " · 操作后 " + hex(after) }
+        return result
     }
 }

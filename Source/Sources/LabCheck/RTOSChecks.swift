@@ -443,6 +443,20 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
                       again.tick == initial.tick && again.semaphoreTrace?.csv() == log.csv(),
                       "读取信号量历史不推进时间或消费令牌")
     }
+    if let problem = initial.signalTraceError { throw LabFailure(problem) }
+    if let log = initial.signalTrace {
+        let notices = log.events.filter { !$0.action.group && $0.target == 1 }
+        try checkCase("signals.notification", source: .firmware,
+                      notices.map(\.action) == [.increment,.increment,.bits,.noOverwrite,.overwrite,.notification,.notification] &&
+                      notices.compactMap(\.after) == [1,2,0x42,0x42,0x45,1,1] &&
+                      notices.compactMap(\.success) == [true,true,true,false,true,true,false] &&
+                      notices[5].value == 0x45,
+                      "High 索引 1 计数累积、置位、不覆盖失败、覆盖成功、退出清位及等待超时")
+        try checkCase("signals.any", source: .firmware,
+                      log.events.contains { $0.action == .anyResult && $0.value == 4 && $0.after == 0 && $0.success == true } &&
+                      log.events.contains { $0.action == .allResult && $0.success == false && $0.value == 0 },
+                      "任一满足时返回 bit2，退出清位，等待全部位时可超时")
+    }
     if let problem = initial.lockStudyError { throw LabFailure(problem) }
     if let study = initial.lockStudy {
         try checkLockStudy(study)
@@ -469,6 +483,15 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try check(partial.value == 4 && w?.task.name == "Events" && w?.mask == 0x44 &&
               w?.all == true && w?.clear == true, "K3 单独置位，Events 仍等待全部位并请求清位")
     let complete = try sample(4)
+    if let initialLog = initial.signalTrace {
+        let oldCount = initialLog.events.filter { $0.action == .allResult }.count
+        let partialCount = partial.signalTrace?.events.filter { $0.action == .allResult }.count
+        let last = complete.signalTrace?.events.last { $0.action == .allResult }
+        try checkCase("signals.all", source: .firmware,
+                      partialCount == oldCount && last?.operand == 0x44 && last?.value == 0x44 &&
+                      last?.success == true && last?.after == 0,
+                      "K3 单独置位不返回，K4 后返回快照 0x44，再读取时两个事件位均已清零")
+    }
     try check(try object(complete,"inputs").value == 0 && object(complete,"tokens").value == 1 &&
               low(complete)?.value == 1 && low(complete)?.state == "已收到", "K4 满足条件，清位并累积通知")
     for _ in 0..<3 { try lab.pulse(Board.keys[2],milliseconds: 8); try lab.pulse(Board.keys[3],milliseconds: 8) }

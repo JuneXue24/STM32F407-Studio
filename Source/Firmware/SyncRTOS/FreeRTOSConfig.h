@@ -12,3 +12,6 @@ void studioSemaphoreSwitch(const void *task);
 
 #define INCLUDE_uxTaskPriorityGet 1
 #define INCLUDE_xSemaphoreGetMutexHolder 1
+
+#define configTASK_NOTIFICATION_ARRAY_ENTRIES 2
+#define INCLUDE_xTaskGetCurrentTaskHandle 1
