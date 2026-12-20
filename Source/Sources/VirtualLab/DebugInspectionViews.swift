@@ -21,7 +21,10 @@ struct BreakpointList: View {
                         Image(systemName: model.debugConditions[pc] == nil ? "circle.fill" : "diamond.fill")
                             .foregroundStyle(.red)
                         Text(hex(pc)).monospaced()
-                        if let location = model.debugLines?.lookup(pc) { Text("第 \(location.line) 行") }
+                        if let location = model.debugLines?.lookup(pc) {
+                            let label = model.debugLines?.descriptor(for: location)?.displayName ?? location.basename
+                            Text("\(label):\(location.line)").font(.caption)
+                        }
                         Spacer()
                         Button("条件…") { editing = pc }
                             .popover(isPresented: Binding(get: { editing == pc }, set: { if !$0 { editing = nil } })) {

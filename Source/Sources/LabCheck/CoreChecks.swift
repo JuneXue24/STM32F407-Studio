@@ -1298,4 +1298,82 @@ func checkCore(fixture: URL) throws {
               && sampleMD.contains("## 已通过") && sampleMD.contains("## 固件配置错误")
               && sampleMD.contains("## 模拟器缺口") && sampleMD.contains("## 证据不足"),
               "Keil 课堂工程相对别名清单、ELF/符号/结构布局核对、去符号黑盒切换与四分类回归报告")
+
+    // v0.27.0 C 源码定位离线自检：debug-demo.elf 符号/行表对照、同名 C 文件消歧、Windows/中文重映射、异常诊断保留地址视图与摘要缓存隔离
+    let demoFW = try Firmware(url: fwDir.appendingPathComponent("debug-demo.elf"))
+    let srcCache = SourceIndexCache()
+    let demoLines = srcCache.index(for: demoFW)
+    let demoSymbols = Set(DebugWatch.symbols(demoFW).map(\.name))
+    let demoEntry = demoFW.resetVector & ~1
+    let tmpSrc = FileManager.default.temporaryDirectory.appendingPathComponent("stm32-src-core-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpSrc.appendingPathComponent("工程/模块A"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: tmpSrc.appendingPathComponent("工程/模块B"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: tmpSrc.appendingPathComponent("工程/传感器"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpSrc) }
+    let fA = tmpSrc.appendingPathComponent("工程/模块A/utils.c")
+    let fB = tmpSrc.appendingPathComponent("工程/模块B/utils.c")
+    let fCN = tmpSrc.appendingPathComponent("工程/传感器/采样.c")
+    try "int a(void) { return 1; }\n".write(to: fA, atomically: true, encoding: .utf8)
+    try "int b(void) { return 2; }\n".write(to: fB, atomically: true, encoding: .utf8)
+    try "int sample(void) { return 3; }\n".write(to: fCN, atomically: true, encoding: .utf8)
+    let synELFData = SourceLines.buildSyntheticDebugLineELF(baseFirmware: demoFW, units: [
+        SyntheticDWARFUnit(
+            includeDirectories: ["C:\\Proj\\工程\\模块A"],
+            files: [.init(name: "utils.c", directoryIndex: 1)],
+            rows: [
+                .init(address: 0x0800_0200, fileIndex: 1, line: 10),
+                .init(address: 0x0800_0204, fileIndex: 1, line: 22),
+                .init(address: 0x0800_0208, fileIndex: 1, line: 12)
+            ],
+            endAddress: 0x0800_020C
+        ),
+        SyntheticDWARFUnit(
+            includeDirectories: ["D:\\Proj\\工程\\模块B", "C:\\Proj\\工程\\传感器"],
+            files: [
+                .init(name: "utils.c", directoryIndex: 1),
+                .init(name: "采样.c", directoryIndex: 2),
+                .init(name: "missing.c", directoryIndex: 2)
+            ],
+            rows: [
+                .init(address: 0x0800_0220, fileIndex: 1, line: 10),
+                .init(address: 0x0800_0224, fileIndex: 2, line: 15),
+                .init(address: 0x0800_0228, fileIndex: 3, line: 30)
+            ],
+            endAddress: 0x0800_022C
+        )
+    ])!
+    let synELFURL = tmpSrc.appendingPathComponent("multi-cu.elf")
+    try synELFData.write(to: synELFURL)
+    let synFW = try Firmware(url: synELFURL)
+    let synLines = srcCache.index(for: synFW)
+    let remap = SourcePathRemapper(projectRoot: tmpSrc)
+    srcCache.setRemapper(remap, for: synFW.sha256)
+    let rA = synLines.resolve(0x0800_0200, remapper: remap)
+    let rB = synLines.resolve(0x0800_0220, remapper: remap)
+    let rCN = synLines.resolve(0x0800_0224, remapper: remap)
+    let rMiss = synLines.resolve(0x0800_0228, remapper: remap)
+    let rUncov = synLines.resolve(0x0800_0214, remapper: remap)
+    let rJump = synLines.resolve(0x0800_0208, remapper: remap, previous: synLines.lookup(0x0800_0204), previousPC: 0x0800_0204)
+    let baseSnap = DebugSnapshot(pc: 0x0800_0200, array: nil, elements: [], watched: [:], frames: [],
+                                 registers: ["PC": 0x0800_0200], instructions: [], memory: Data(), base: 0x2000_0000,
+                                 pauseSequence: 3, firmwareSHA256: synFW.sha256, sourceResolution: rA)
+    let roSnap = baseSnap.markedReadOnly()
+    var missAndUncovOK = false
+    if case .sourceFileMissing = rMiss.status, case .noLineCoverage = rUncov.status {
+        missAndUncovOK = rMiss.preservesAddressView && rMiss.reason != nil && rUncov.preservesAddressView && rUncov.reason != nil
+    }
+    try check(!demoLines.compilationUnits.isEmpty && demoLines.lookup(demoEntry)?.basename == "debug-demo.c"
+              && demoSymbols.isSuperset(of: ["input_value", "sum", "doubled"])
+              && synLines.compilationUnits.count == 2
+              && rA.location?.fileID != rB.location?.fileID
+              && rA.localURL?.standardizedFileURL == fA.standardizedFileURL
+              && rB.localURL?.standardizedFileURL == fB.standardizedFileURL
+              && rCN.fileDescriptor?.windowsDrive == "C:"
+              && rCN.localURL?.standardizedFileURL == fCN.standardizedFileURL
+              && missAndUncovOK
+              && rJump.isOptimizedJump && rJump.preservesAddressView && !synLines.detectOptimizedLineJumps().isEmpty
+              && srcCache.remapper(for: demoFW.sha256).projectRoot == nil
+              && srcCache.remapper(for: synFW.sha256).projectRoot == tmpSrc
+              && !baseSnap.isReadOnly && roSnap.isReadOnly && roSnap.pauseSequence == 3,
+              "C 源码定位：编译单元与行表索引、同名 C 文件消歧、Windows/中文根目录重映射、优化跳跃/缺文件诊断及摘要隔离缓存")
 }

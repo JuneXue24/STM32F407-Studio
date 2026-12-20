@@ -78,6 +78,24 @@ public struct DebugInstruction: Identifiable, Sendable {
     }
 }
 
+public struct DebugMemoryRange: Equatable, Sendable {
+    public let name: String
+    public let start: UInt32
+    public let end: UInt32
+
+    public init(name: String, start: UInt32, end: UInt32) {
+        self.name = name
+        self.start = start
+        self.end = end
+    }
+
+    public static let standardReadable: [DebugMemoryRange] = [
+        DebugMemoryRange(name: "Flash", start: Board.flash.lowerBound, end: Board.flash.upperBound),
+        DebugMemoryRange(name: "SRAM", start: Board.sram.lowerBound, end: Board.sram.upperBound),
+        DebugMemoryRange(name: "CCM", start: Board.ccm.lowerBound, end: Board.ccm.upperBound)
+    ]
+}
+
 public struct DebugSnapshot: Sendable {
     public let pc: UInt32
     public let array: DebugArray?
@@ -88,6 +106,49 @@ public struct DebugSnapshot: Sendable {
     public let instructions: [DebugInstruction]
     public let memory: Data
     public let base: UInt32
+    /// 当前快照所属的暂停点序号，用于严格隔离不同时间点的调试状态。
+    public let pauseSequence: UInt64
+    /// 当前快照对应的固件 SHA-256 摘要。
+    public let firmwareSHA256: String
+    /// 当前 PC 的源码定位结果（含缺失、无行表覆盖、优化跳跃原因，始终保留地址视图）。
+    public let sourceResolution: SourceResolution?
+    /// 当前固件可安全读取的内存范围。
+    public let readableRanges: [DebugMemoryRange]
+    /// 采集本次快照时的读取失败原因列表（非致命项在此记录）。
+    public let readErrors: [String]
+    /// 恢复执行后旧快照标记为只读，防止与新暂停点的数据混拼。
+    public let isReadOnly: Bool
+
+    public init(pc: UInt32, array: DebugArray?, elements: [UInt32], watched: [UInt32: UInt32],
+                frames: [DebugFrame], registers: [String: UInt32], instructions: [DebugInstruction],
+                memory: Data, base: UInt32, pauseSequence: UInt64 = 0, firmwareSHA256: String = "",
+                sourceResolution: SourceResolution? = nil,
+                readableRanges: [DebugMemoryRange] = DebugMemoryRange.standardReadable,
+                readErrors: [String] = [], isReadOnly: Bool = false) {
+        self.pc = pc
+        self.array = array
+        self.elements = elements
+        self.watched = watched
+        self.frames = frames
+        self.registers = registers
+        self.instructions = instructions
+        self.memory = memory
+        self.base = base
+        self.pauseSequence = pauseSequence
+        self.firmwareSHA256 = firmwareSHA256
+        self.sourceResolution = sourceResolution
+        self.readableRanges = readableRanges
+        self.readErrors = readErrors
+        self.isReadOnly = isReadOnly
+    }
+
+    public func markedReadOnly() -> DebugSnapshot {
+        DebugSnapshot(pc: pc, array: array, elements: elements, watched: watched, frames: frames,
+                      registers: registers, instructions: instructions, memory: memory, base: base,
+                      pauseSequence: pauseSequence, firmwareSHA256: firmwareSHA256,
+                      sourceResolution: sourceResolution, readableRanges: readableRanges,
+                      readErrors: readErrors, isReadOnly: true)
+    }
 }
 
 public enum DebugAddress {
@@ -119,18 +180,27 @@ public extension LabSession {
         return data
     }
 
-    func debugSnapshot(base: UInt32, watches: [DebugWatch] = [], array: DebugArray? = nil) throws -> DebugSnapshot {
+    func debugSnapshot(base: UInt32, watches: [DebugWatch] = [], array: DebugArray? = nil,
+                       lines: SourceLines? = nil, remapper: SourcePathRemapper = .init(),
+                       previousLocation: SourceLocation? = nil, previousPC: UInt32? = nil) throws -> DebugSnapshot {
         guard !running else { throw LabFailure("请先暂停固件。") }
+        var readErrors: [String] = []
         var registers = try debugRegisters()
         for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
         guard let current = registers["PC"] else { throw LabFailure("无法读取 PC。") }
         let pc = current & ~1
-        var lines: [DebugInstruction] = []
+        var decodedLines: [DebugInstruction] = []
         if DebugAddress.code(pc) {
             let aligned = pc & ~3
             let limit = Board.flash.contains(pc) ? Board.flash.upperBound : Board.sram.upperBound
-            let bytes = try debugMemory(aligned, count: min(32, Int(limit - aligned)))
-            lines = DebugInstruction.decode(Data(bytes.dropFirst(Int(pc-aligned))), at: pc)
+            do {
+                let bytes = try debugMemory(aligned, count: min(32, Int(limit - aligned)))
+                decodedLines = DebugInstruction.decode(Data(bytes.dropFirst(Int(pc-aligned))), at: pc)
+            } catch {
+                readErrors.append("反汇编指令读取失败（\(hex(pc))）：\(error.localizedDescription)")
+            }
+        } else {
+            readErrors.append("PC \(hex(pc)) 不在可解码的 Flash 或 SRAM 范围内。")
         }
         let addresses = Set(watches.map(\.address)).sorted()
         guard addresses.count <= 12, addresses.allSatisfy(DebugWatch.valid) else {
@@ -139,8 +209,13 @@ public extension LabSession {
         let values = try readWords(addresses)
         let watched = Dictionary(uniqueKeysWithValues: zip(addresses, values))
         let elements = try array.map { try debugArrayValues($0) } ?? []
-        return DebugSnapshot(pc: pc, array: array, elements: elements, watched: watched, frames: debugFrames, registers: registers, instructions: lines,
-                             memory: try debugMemory(base), base: base)
+        let resolution = lines?.resolve(pc, remapper: remapper, previous: previousLocation, previousPC: previousPC)
+        let memory = try debugMemory(base)
+        return DebugSnapshot(pc: pc, array: array, elements: elements, watched: watched, frames: debugFrames,
+                             registers: registers, instructions: decodedLines, memory: memory, base: base,
+                             pauseSequence: pauseSequence, firmwareSHA256: firmwareSHA256,
+                             sourceResolution: resolution, readableRanges: DebugMemoryRange.standardReadable,
+                             readErrors: readErrors, isReadOnly: false)
     }
 
     // Always leave the CPU paused. A breakpoint on the current PC is stepped over exactly once.

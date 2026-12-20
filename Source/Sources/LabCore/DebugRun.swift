@@ -13,6 +13,17 @@ public struct DebugResult: Sendable {
     public let pc: UInt32
     public let steps: Int
     public let stop: DebugStop
+    public let pauseSequence: UInt64
+    public let sourceResolution: SourceResolution?
+
+    public init(pc: UInt32, steps: Int, stop: DebugStop, pauseSequence: UInt64 = 0,
+                sourceResolution: SourceResolution? = nil) {
+        self.pc = pc
+        self.steps = steps
+        self.stop = stop
+        self.pauseSequence = pauseSequence
+        self.sourceResolution = sourceResolution
+    }
 }
 
 extension LabSession {
@@ -32,7 +43,8 @@ extension LabSession {
     // Track only calls observed here. Ordinary runs invalidate the trace, so a stale
     // LR after a nested call can never be mistaken for the caller's return address.
     public func debugRun(_ mode: DebugMode, lines: SourceLines?, targets: Set<UInt32>,
-                         conditions: [UInt32: DebugCondition] = [:], limit: Int = 128) throws -> DebugResult {
+                         conditions: [UInt32: DebugCondition] = [:], limit: Int = 128,
+                         remapper: SourcePathRemapper = .init()) throws -> DebugResult {
         guard !running, (1...128).contains(limit), targets.allSatisfy(DebugAddress.code),
               mode != .breakpoint || !targets.isEmpty else { throw LabFailure("请暂停并检查断点地址。") }
         guard conditions.allSatisfy({ targets.contains($0.key) && DebugWatch.valid($0.value.watch.address) }) else {
@@ -41,6 +53,7 @@ extension LabSession {
         let startDepth = debugFrames.count
         guard mode != .out || startDepth > 0 else { throw LabFailure("没有跟踪到调用，无法跳出。") }
         var pc = try valuesFor("sysbus.cpu GetRegister 15", count: 1)[0] & ~1
+        let startPC = pc
         let origin = lines?.lookup(pc)
         if (mode == .into || mode == .over) && origin == nil {
             throw LabFailure("当前没有源码行号，请使用指令单步。")
@@ -71,7 +84,10 @@ extension LabSession {
                 } else if step == limit {
                     stop = .limit
                 } else { continue }
-                return DebugResult(pc: pc, steps: step, stop: stop)
+                bumpPauseSequence()
+                let resolution = lines?.resolve(pc, remapper: remapper, previous: origin, previousPC: startPC)
+                return DebugResult(pc: pc, steps: step, stop: stop, pauseSequence: pauseSequence,
+                                   sourceResolution: resolution)
             }
         } catch {
             debugFrames.removeAll()

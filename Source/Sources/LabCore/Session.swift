@@ -65,8 +65,15 @@ public final class LabSession {
     var debugFrames: [DebugFrame] = []
     private var stepped = false
     public private(set) var running = false
+    /// 暂停点单调递增序号：每次进入新的暂停边界时递增，确保不同时间点的快照不混拼。
+    public private(set) var pauseSequence: UInt64 = 1
+    public var firmwareSHA256: String { rtosImage.sha256 }
     public var version: String { monitor.version }
     public var log: String { monitor.transcript }
+
+    func bumpPauseSequence() {
+        pauseSequence &+= 1
+    }
 
     /// A session is confined to the caller's serial executor.
     public init(install: RenodeInstallation, firmware: Firmware, options: BoardOptions = .init(), log progress: (String) -> Void = { _ in }) throws {
@@ -177,11 +184,13 @@ public final class LabSession {
         guard running else { return }
         try command("pause")
         running = false
+        bumpPauseSequence()
     }
 
     public func step() throws {
         debugFrames.removeAll()
         try stepCPU()
+        bumpPauseSequence()
     }
 
     func stepCPU() throws {
@@ -198,6 +207,7 @@ public final class LabSession {
         try setContinuous()
         let period = String(format: "%d.%03d", milliseconds / 1000, milliseconds % 1000)
         try command("emulation RunFor \"\(period)\"", timeout: 35)
+        bumpPauseSequence()
     }
 
     public func advance(microseconds: Int) throws {

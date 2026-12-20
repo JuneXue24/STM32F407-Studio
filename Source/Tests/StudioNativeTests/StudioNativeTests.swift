@@ -808,4 +808,113 @@ struct StudioNativeTests {
         #expect(report.passed.count == 1 && report.firmwareConfigErrors.count == 1 && report.simulatorGaps.count == 1 && report.insufficientEvidence.count == 1)
         #expect(md.contains("## 已通过") && md.contains("## 固件配置错误") && md.contains("## 模拟器缺口") && md.contains("## 证据不足"))
     }
+
+    @Test("v0.27.0 C 源码定位：编译单元索引、同名 C 文件消歧、Windows/中文路径重映射、异常诊断与摘要缓存隔离")
+    func cSourceLocationIndexRemapAndCache() throws {
+        // 1. 对照 Scripts/build-debug-demo.py 生成样例的符号与 DWARF 行表
+        let demoFW = try Firmware(url: source.appendingPathComponent("Firmware/debug-demo.elf"))
+        let cache = SourceIndexCache()
+        let demoLines = cache.index(for: demoFW)
+        let demoSymbols = Set(DebugWatch.symbols(demoFW).map(\.name))
+        let entry = demoFW.resetVector & ~1
+        #expect(!demoLines.compilationUnits.isEmpty)
+        #expect(!demoLines.addressRanges.isEmpty)
+        #expect(demoLines.lookup(entry)?.basename == "debug-demo.c")
+        #expect(demoSymbols.isSuperset(of: ["input_value", "sum", "doubled"]))
+
+        // 2. 构建双编译单元 DWARF v4 ELF：含两个同名 utils.c、Windows 盘符、中文路径、丢失文件、未覆盖间隙与优化行号跳跃
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("studio-sourceloc-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp.appendingPathComponent("工程/模块A"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tmp.appendingPathComponent("工程/模块B"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tmp.appendingPathComponent("工程/传感器"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileA = tmp.appendingPathComponent("工程/模块A/utils.c")
+        let fileB = tmp.appendingPathComponent("工程/模块B/utils.c")
+        let fileCN = tmp.appendingPathComponent("工程/传感器/采样.c")
+        try "int a(void) { return 1; }\n".write(to: fileA, atomically: true, encoding: .utf8)
+        try "int b(void) { return 2; }\n".write(to: fileB, atomically: true, encoding: .utf8)
+        try "int sample(void) { return 3; }\n".write(to: fileCN, atomically: true, encoding: .utf8)
+
+        let synData = try #require(SourceLines.buildSyntheticDebugLineELF(baseFirmware: demoFW, units: [
+            SyntheticDWARFUnit(
+                includeDirectories: ["C:\\Work\\工程\\模块A"],
+                files: [.init(name: "utils.c", directoryIndex: 1)],
+                rows: [
+                    .init(address: 0x0800_0200, fileIndex: 1, line: 10),
+                    .init(address: 0x0800_0204, fileIndex: 1, line: 24),
+                    .init(address: 0x0800_0208, fileIndex: 1, line: 12)
+                ],
+                endAddress: 0x0800_020C
+            ),
+            SyntheticDWARFUnit(
+                includeDirectories: ["D:\\Repo\\工程\\模块B", "C:\\Work\\工程\\传感器"],
+                files: [
+                    .init(name: "utils.c", directoryIndex: 1),
+                    .init(name: "采样.c", directoryIndex: 2),
+                    .init(name: "missing.c", directoryIndex: 2)
+                ],
+                rows: [
+                    .init(address: 0x0800_0220, fileIndex: 1, line: 10),
+                    .init(address: 0x0800_0224, fileIndex: 2, line: 15),
+                    .init(address: 0x0800_0228, fileIndex: 3, line: 30)
+                ],
+                endAddress: 0x0800_022C
+            )
+        ]))
+        let synURL = tmp.appendingPathComponent("multi-cu.elf")
+        try synData.write(to: synURL)
+        let synFW = try Firmware(url: synURL)
+        let synLines = cache.index(for: synFW)
+        let remapper = SourcePathRemapper(projectRoot: tmp)
+
+        // 两个同名 C 文件独立定位且断点互不串扰
+        let locA = try #require(synLines.lookup(0x0800_0200))
+        let locB = try #require(synLines.lookup(0x0800_0220))
+        #expect(locA.fileID != locB.fileID)
+        let resA = synLines.resolve(0x0800_0200, remapper: remapper)
+        let resB = synLines.resolve(0x0800_0220, remapper: remapper)
+        #expect(resA.fileDescriptor?.hasSameNameCollision == true)
+        #expect(resB.fileDescriptor?.hasSameNameCollision == true)
+        #expect(resA.fileDescriptor?.displayName == "模块A/utils.c")
+        #expect(resB.fileDescriptor?.displayName == "模块B/utils.c")
+        #expect(resA.localURL?.standardizedFileURL == fileA.standardizedFileURL)
+        #expect(resB.localURL?.standardizedFileURL == fileB.standardizedFileURL)
+        #expect(synLines.breakpoints(fileID: locA.fileID)[10] == [0x0800_0200])
+        #expect(synLines.breakpoints(fileID: locB.fileID)[10] == [0x0800_0220])
+
+        // Windows 盘符 + 中文路径重映射
+        let resCN = synLines.resolve(0x0800_0224, remapper: remapper)
+        #expect(resCN.fileDescriptor?.windowsDrive == "C:")
+        #expect(resCN.localURL?.standardizedFileURL == fileCN.standardizedFileURL)
+        #expect(resCN.reason == nil)
+
+        // 源文件丢失、行表无覆盖、优化后行号跳跃：均给出原因并保留地址视图
+        let resMissing = synLines.resolve(0x0800_0228, remapper: remapper)
+        if case .sourceFileMissing = resMissing.status {
+            #expect(resMissing.preservesAddressView && resMissing.reason != nil)
+        } else {
+            Issue.record("预期 sourceFileMissing 状态")
+        }
+        let resUncovered = synLines.resolve(0x0800_0214, remapper: remapper)
+        if case .noLineCoverage = resUncovered.status {
+            #expect(resUncovered.preservesAddressView && resUncovered.reason != nil)
+        } else {
+            Issue.record("预期 noLineCoverage 状态")
+        }
+        let resJump = synLines.resolve(0x0800_0208, remapper: remapper, previous: synLines.lookup(0x0800_0204), previousPC: 0x0800_0204)
+        #expect(resJump.isOptimizedJump && resJump.preservesAddressView && resJump.reason != nil)
+        #expect(synLines.detectOptimizedLineJumps().contains { $0.fromLine == 24 && $0.toLine == 12 })
+
+        // 按固件 SHA-256 隔离缓存 & 恢复执行后旧快照只读
+        cache.setRemapper(remapper, for: synFW.sha256)
+        #expect(demoFW.sha256 != synFW.sha256)
+        #expect(cache.remapper(for: demoFW.sha256).projectRoot == nil)
+        #expect(cache.remapper(for: synFW.sha256).projectRoot == tmp)
+        let liveSnap = DebugSnapshot(pc: 0x0800_0200, array: nil, elements: [], watched: [:], frames: [],
+                                     registers: ["PC": 0x0800_0200], instructions: [], memory: Data(),
+                                     base: 0x2000_0000, pauseSequence: 5, firmwareSHA256: synFW.sha256,
+                                     sourceResolution: resA)
+        let roSnap = liveSnap.markedReadOnly()
+        #expect(!liveSnap.isReadOnly && roSnap.isReadOnly && roSnap.pauseSequence == 5 && roSnap.readableRanges.count == 3)
+    }
 }

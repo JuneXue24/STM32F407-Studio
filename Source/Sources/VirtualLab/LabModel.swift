@@ -46,9 +46,11 @@ final class LabModel: ObservableObject {
                 debugArray = nil
                 debugSource = []
                 debugSourceName = ""
+                debugSourceFileID = ""
                 debugLines = nil
                 debugSymbols = []
                 debugWatches = []
+                debugRemapper = firmware.map { SourceIndexCache.shared.remapper(for: $0.sha256) } ?? SourcePathRemapper()
                 clearCPU()
             }
         }
@@ -65,6 +67,8 @@ final class LabModel: ObservableObject {
     @Published var debugArray: DebugArray?
     @Published var debugSource: [String] = []
     @Published var debugSourceName = ""
+    @Published var debugSourceFileID = ""
+    @Published var debugRemapper = SourcePathRemapper()
     @Published var freezeOnHit = false
     var debugWindowVisible = false
     var eepromWindowVisible = false
@@ -511,7 +515,11 @@ final class LabModel: ObservableObject {
                     let next = try operation(session)
                     return (next, try session.snapshot(), try session.read(capture))
                 }
-                if let next = result.0 { state = next; cpuSnapshot = nil }
+                if let next = result.0 {
+                    state = next
+                    if next == .running, let old = cpuSnapshot { previousCPU = old.markedReadOnly() }
+                    cpuSnapshot = nil
+                }
                 accept(result.1)
                 if !result.2.isEmpty { history.record(result.2) }
                 onSuccess?()
