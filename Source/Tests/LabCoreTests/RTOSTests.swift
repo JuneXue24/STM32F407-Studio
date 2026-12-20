@@ -19,6 +19,9 @@ final class RTOSTests: XCTestCase {
         XCTAssertNotNil(kernel.tick)
         XCTAssertNotNil(kernel.count)
         XCTAssertNotNil(kernel.trace)
+        XCTAssertNotNil(kernel.schedule)
+        XCTAssertNotNil(kernel.queueKinds)
+        XCTAssertNotNil(kernel.queueDemo)
         XCTAssertNotNil(kernel.directory)
         XCTAssertNotNil(kernel.stacks)
         XCTAssertNotNil(kernel.runtime)
@@ -579,7 +582,8 @@ extension RTOSTests {
 
     func testSyncFieldsAndWaitFlags() throws {
         let info = try syncImage()
-        XCTAssertEqual(info.semaphoreHandles, ["startHigh","releaseLow","busLock","tokens"])
+        XCTAssertEqual(info.semaphoreHandles, ["startHigh","releaseLow","busLock","tokens","binaryProbe","countProbe"])
+        XCTAssertEqual(info.object("studioSemaphores")?.size, RTOSSemaphoreTrace.wordCount * 4)
         XCTAssertEqual(info.eventHandles, ["inputs"])
         let tcb = try info.record("tskTaskControlBlock")
         XCTAssertEqual(tcb.lengths["ucNotifyState"], 1)
@@ -601,7 +605,7 @@ extension RTOSTests {
             return size == 4 ? Data([0,0,0,0x40]) : Data(repeating: 0,count: size)
         }
         XCTAssertTrue(r.objects.isEmpty)
-        XCTAssertEqual(r.warnings.count,5)
+        XCTAssertEqual(r.warnings.count,7)
         XCTAssertThrowsError(try info.synchronization(table) { _,_ in Data() })
     }
 }

@@ -161,7 +161,7 @@ FTM1 使用 144 B RAM。前 20 个字给出格式、容量、写入标志、任�
 
 在任务目录基础上，启用 INCLUDE_xTaskGetCurrentTaskHandle，在 FreeRTOSConfig.h 末尾包含 [StudioQueues.h](Firmware/FreeRTOS/StudioQueues.h)，编译 [StudioQueues.c](Firmware/FreeRTOS/StudioQueues.c) 和内核 queue.c，保留 studioQueues、studioTasks 等符号，完整重编。已有队列钩子时先合并。可在创建成功后调用 `studioQueueName(handle, "Samples")` 设置名称，最多记录 12 字节。未接入时仍可使用原有功能。
 
-支持 FreeRTOS-Kernel V11.1.0 单核、32 位指针和 Tick、普通非零宽度消息队列。FQU1 占 576 B，包含 16 字布局头、4 个 8 字登记槽和 16 个 6 字事件。布局偏移由 queue.c 编译器计算，代次用于隔离句柄复用。事件覆盖任务上下文的收发、等待、失败、队首插入与覆盖，重编 Build 129 的教学固件后还可记录窥视、FromISR 操作和异常号。未记录复位操作。队列面板点「扩展队列实验」触发 K3+K4 并推进 25 ms，可查看 Chars、Pointers 和 Mailbox。信号量与互斥锁不在此页显示。
+支持 FreeRTOS-Kernel V11.1.0 单核、32 位指针和 Tick、普通非零宽度消息队列。FQU1 占 576 B，包含 16 字布局头、4 个 8 字登记槽和 16 个 6 字事件。布局偏移由 queue.c 编译器计算，代次用于隔离句柄复用。事件覆盖任务上下文的收发、等待、失败、队首插入与覆盖，Build 131 内置教学固件可记录窥视、FromISR 操作和异常号。未记录复位操作。队列面板点「扩展队列实验」触发 K3+K4 并推进 25 ms，可查看 Chars、Pointers 和 Mailbox。信号量与互斥锁不在此页显示。
 
 [Swift 解码器](Sources/LabCore/RTOSQueues.swift) 只在暂停且选中队列页时读取。队列最多 256 条、每条最多 64 B、总存储最多 4096 B。超限或布局损坏时本页拒绝读取。校验 SRAM 或 CCM 地址、对象大小与区域重叠后，按 pcReadFrom 的下一槽起读，最多分两段读取有效消息。等待方通过 TCB 的事件容器与内核列表地址关联，不沿链表指针追踪。参见[K3、K4 对照实验](../使用说明.md#rtos-queues)。
 
