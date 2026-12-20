@@ -1094,6 +1094,31 @@ func checkCore(fixture: URL) throws {
               && (try? TimerBreakDeadTimeSnapshot.parse("BAD")) == nil,
               "TIM1/TIM8 死区四分段边界、CKD 缩放、有效极性重叠分析、BDTR 字段与快照解析")
 
+    let dmaInvRaw = "DMAINV_2|" + (0..<8).map { i in
+        if i == 0 {
+            return "0,managed_copy,MEM2MEM,0,0,2,normal,0,32,32,1,1,20000104,20000204,00000000,4,0,30,1,1,0,0,0,none"
+        }
+        if i == 2 {
+            return "2,managed_copy,MEM2MEM,0,0,2,double_buffer,1,32,32,1,1,20000104,20000404,20000424,2,2,20,2,2,0,2,0,none"
+        }
+        if i == 7 {
+            return "7,managed_tx,USART1_TX(CH3!),3,0,1,normal,0,8,8,0,1,40011004,20000104,00000000,4,4,08,0,0,1,0,0,invalid_channel"
+        }
+        return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+    }.joined(separator: ";")
+    let dmaInv = try DMAControllerSnapshot.parse(dmaInvRaw)
+    try check(dmaInv.controller == 2 && dmaInv.streams.count == 8
+              && dmaInv.stream(0)?.pathOwnership == .managedCopy && dmaInv.stream(0)?.htif == true && dmaInv.stream(0)?.tcif == true
+              && dmaInv.stream(2)?.workMode == .doubleBuffer && dmaInv.stream(2)?.memory1Address == 0x2000_0424 && dmaInv.stream(2)?.switchCount == 2
+              && dmaInv.stream(7)?.lastError == .invalidChannel && dmaInv.stream(7)?.teif == true
+              && DMATransferValidator.validate(controller: 1, stream: 0, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0104, m0ar: 0x2000_0204) == .dma1M2MUnsupported
+              && DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0104, m0ar: 0x1000_0000) == .outOfBounds
+              && DMATransferValidator.validate(controller: 2, stream: 0, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0102, m0ar: 0x2000_0204) == .misaligned
+              && DMATransferValidator.validate(controller: 2, stream: 7, cr: 0x0600_0441, ndtr: 4, par: 0x4001_1004, m0ar: 0x2000_0104) == .invalidChannel
+              && DMATransferValidator.validate(controller: 2, stream: 0, cr: 0x0004_5681, ndtr: 2, par: 0x2000_0104, m0ar: 0x2000_0404, m1ar: 0x2000_0424) == .none
+              && (try? DMAControllerSnapshot.parse("BAD")) == nil,
+              "DMA1/DMA2 16 路流盘点解析、普通/双缓冲模式与非法通道/越界/DMA1 M2M 校验")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")

@@ -487,4 +487,51 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    @Test("DMA1/DMA2 通用传输：流盘点解析、合法性校验与验收固件")
+    func dmaGeneralController() throws {
+        // 1. DMAControllerSnapshot 8 路流解析
+        let raw = "DMAINV_2|" + (0..<8).map { i in
+            switch i {
+            case 0:
+                return "0,managed_copy,MEM2MEM,0,0,2,normal,0,32,32,1,1,20000104,20000204,00000000,4,0,30,1,1,0,0,0,none"
+            case 1:
+                return "1,managed_copy,MEM2MEM,1,2,2,circular,0,32,32,1,1,20000104,20000304,00000000,2,1,30,3,3,0,0,1,mid_transfer_disable"
+            case 2:
+                return "2,managed_copy,MEM2MEM,0,0,2,double_buffer,0,32,32,1,1,20000104,20000404,20000424,2,2,20,2,2,0,2,0,none"
+            case 7:
+                return "7,managed_tx,USART1_TX(CH3!),3,0,1,normal,0,8,8,0,1,40011004,20000104,00000000,4,4,08,0,0,1,0,0,invalid_channel"
+            default:
+                return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+            }
+        }.joined(separator: ";")
+        let snap = try DMAControllerSnapshot.parse(raw)
+        #expect(snap.controller == 2 && snap.streams.count == 8)
+        let s0 = try #require(snap.stream(0))
+        #expect(s0.channel == 0 && s0.priority == 0 && s0.htif && s0.tcif && !s0.teif && s0.pathOwnership == .managedCopy)
+        let s1 = try #require(snap.stream(1))
+        #expect(s1.workMode == .circular && s1.abortCount == 1 && s1.lastError == .midTransferDisable)
+        let s2 = try #require(snap.stream(2))
+        #expect(s2.workMode == .doubleBuffer && s2.memory1Address == 0x2000_0424 && s2.switchCount == 2)
+        let s7 = try #require(snap.stream(7))
+        #expect(s7.channel == 3 && s7.teif && s7.lastError == .invalidChannel && s7.requestSource == "USART1_TX(CH3!)")
+        #expect(throws: LabFailure.self) { _ = try DMAControllerSnapshot.parse("BAD") }
+
+        // 2. DMATransferValidator 规则（禁止静默修正通道、DMA1 禁止 M2M、CCM 越界与对齐检查）
+        #expect(DMATransferValidator.validate(controller: 1, stream: 0, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0104, m0ar: 0x2000_0204) == .dma1M2MUnsupported)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0104, m0ar: 0x1000_0000) == .outOfBounds)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 0, cr: 0x0000_5681, ndtr: 4, par: 0x2000_0102, m0ar: 0x2000_0204) == .misaligned)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 0, cr: 0x0000_5681, ndtr: 0, par: 0x2000_0104, m0ar: 0x2000_0204) == .zeroNDTR)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 7, cr: 0x0600_0441, ndtr: 4, par: 0x4001_1004, m0ar: 0x2000_0104) == .invalidChannel)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 0, cr: (1 << 25) | 0x0000_0401, ndtr: 4, par: 0x4001_204C, m0ar: 0x2000_0204) == .invalidChannel)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 0, cr: 0x0000_0401, ndtr: 4, par: 0x4001_204C, m0ar: 0x2000_0204) == .none)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 2, cr: 0x0004_5681, ndtr: 2, par: 0x0800_0000, m0ar: 0x2000_0404, m1ar: 0x2000_0424) == .none)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 2, cr: 0x0004_5681, ndtr: 2, par: 0x2000_0104, m0ar: 0x2000_0404, m1ar: 0x1000_0000) == .outOfBounds)
+
+        // 3. dma-general-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/dma-general-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }
