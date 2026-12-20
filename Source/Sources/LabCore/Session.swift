@@ -53,6 +53,7 @@ public final class LabSession {
     let settings: BoardOptions
     let rtosSessionID = UUID()
     private let rtosImage: Firmware
+    var taskStateHistory = RTOSTaskStateHistory()
     var lastRTOSScan: RTOSScanResult?
     var diagnosisHistory = RTOSHistory()
     var hasTaskWatch = false

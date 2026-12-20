@@ -228,6 +228,15 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
               recoveredQueue.events.last?.id == 17, "收发恢复并保留最新 16 条队列事件")
     let final = try capture(queues: true)
     let catalog = try lab.rtosObjects()
+    let taskKeys = catalog.entries.filter { $0.kind == "任务" }.compactMap(\.lifetime)
+    try check(taskKeys.count == 6 && Set(taskKeys.map(\.generation)).count == 6,
+              "教学任务从 StudioRuntime 获得可区分的创建代次")
+    let firstState = try lab.rtosSnapshot(includeTaskStates: true)
+    let sameState = try lab.rtosSnapshot(includeTaskStates: true)
+    try check(firstState.tick == sameState.tick && sameState.taskStates.points.count == 1 &&
+              sameState.taskStates.points.first?.generations.count == taskKeys.count &&
+              sameState.events.map(\.id) == firstState.events.map(\.id),
+              "同一暂停刷新不增加状态记录，不推进时间或增加切入事件")
     let queueKeys = catalog.entries.filter { $0.kind == "消息队列" }.compactMap(\.lifetime)
     try check(!queueKeys.isEmpty && queueKeys.count == final.queues?.queues.count &&
               queueKeys.allSatisfy { key in

@@ -14,6 +14,7 @@ struct RTOSWindow: View {
     @StudioState private var notice = ""
     @StudioState private var refresh = 0
     @StudioState private var selection: UInt32?
+    @StudioState private var timelineAddress: UInt32?
     @StudioState private var page: RTOSPage = .tasks
     @StudioState private var stackSelection: UInt32?
     @StudioState private var queueSelection: UInt32?
@@ -61,7 +62,7 @@ struct RTOSWindow: View {
                           systemImage: "clock.badge.exclamationmark")
                         .foregroundStyle(.orange).font(.callout)
                 }
-                RTOSOverview(sample: sample, selection: $selection, page: $page, filter: $filter, query: $query,
+                RTOSOverview(sample: sample, selection: $selection, timelineAddress: $timelineAddress, page: $page, filter: $filter, query: $query,
                              stackSelection: $stackSelection, threshold: $threshold, demo: demo,
                              runtimeStart: $runtimeStart, stale: !notice.isEmpty,
                              advance: { model.advanceFirmware(milliseconds: 200) },
@@ -109,6 +110,7 @@ struct RTOSWindow: View {
             page = diagnosisDemo ? .diagnosis : syncDemo ? .sync : .tasks
             stackSelection = nil
             queueSelection = nil
+            timelineAddress = nil
             runtimeStart = nil
             query = ""
             filter = nil
@@ -134,6 +136,7 @@ struct RTOSWindow: View {
             notice = ""
             selection = nil
             guard model.available else {
+                timelineAddress = nil
                 previous = nil
                 runtimeStart = nil
                 historyStart = nil
@@ -151,7 +154,8 @@ struct RTOSWindow: View {
                 let includeQueues = page == .queues
                 let next = try await model.worker.run(priority: .normal) { session in
                     try session?.rtosSnapshot(includeStacks: includeStacks, includeRuntime: includeRuntime,
-                                              includeQueues: includeQueues, includeSync: includeSync, includeDiagnosis: includeDiagnosis, includeWatch: includeWatch)
+                                              includeQueues: includeQueues, includeSync: includeSync, includeDiagnosis: includeDiagnosis, includeWatch: includeWatch,
+                                              includeTaskStates: includeWatch)
                 }
                 guard !Task.isCancelled else { return }
                 if let next {
@@ -296,6 +300,8 @@ private extension RTOSSnapshot {
 private struct RTOSOverview: View {
     let sample: RTOSSnapshot
     @Binding var selection: UInt32?
+    @Binding var timelineAddress: UInt32?
+    @StudioState private var showingStates = false
     @Binding var page: RTOSPage
     @Binding var filter: RTOSTaskState?
     @Binding var query: String
@@ -332,7 +338,15 @@ private struct RTOSOverview: View {
             .sorted { ($0.priority, $0.tcb) > ($1.priority, $1.tcb) }
     }
     private var selected: RTOSSwitch? {
-        sample.events.first { $0.id == selection } ?? sample.events.last
+        filteredEvents.first { $0.id == selection } ?? filteredEvents.last
+    }
+
+    private var filteredEvents: [RTOSSwitch] {
+        sample.switches(for: activeAddress)
+    }
+
+    private var activeAddress: UInt32? {
+        tasks.contains { $0.tcb == timelineAddress } ? timelineAddress : nil
     }
 
     private var pageDescription: String {
@@ -378,6 +392,12 @@ private struct RTOSOverview: View {
                     }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 644)
                 Spacer()
+                if page == .timeline {
+                    Button("状态记录") { showingStates = true }
+                        .sheet(isPresented: $showingStates) {
+                            RTOSStateSheet(history: sample.taskStates)
+                        }
+                }
                 Text(pageDescription)
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -424,6 +444,7 @@ private struct RTOSOverview: View {
             } else if page == .tasks {
                 if let table = sample.table {
                     RTOSTaskList(table: table, events: sample.events, state: $filter, search: $query) { id in
+                        timelineAddress = nil
                         selection = id
                         page = .timeline
                     }
@@ -479,15 +500,25 @@ private struct RTOSOverview: View {
             } else {
                 HStack {
                     Text("任务时间轴").font(.headline)
-                    Text("按切入时的优先级排序").font(.caption).foregroundStyle(.secondary)
+                    Picker("任务", selection: Binding(get: { activeAddress }, set: { value in
+                        timelineAddress = value
+                        selection = nil
+                    })) {
+                        Text("全部任务").tag(UInt32?.none)
+                        ForEach(tasks, id: \.tcb) { task in
+                            Text(task.name + " · " + hex(task.tcb)).tag(Optional(task.tcb))
+                        }
+                    }.labelsHidden().frame(width: 245)
                     Spacer()
-                    Text("保留 \(sample.events.count) 条 · 已覆盖 \(sample.dropped) 条")
+                    Text("显示 \(filteredEvents.count) / \(sample.events.count) 条 · 已覆盖 \(sample.dropped) 条")
                         .font(.callout.monospacedDigit())
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(tasks.enumerated()), id: \.element.tcb) { index, task in
-                            lane(task, tint: color(index))
+                            if activeAddress == nil || activeAddress == task.tcb {
+                                lane(task, tint: color(index))
+                            }
                         }
                     }.padding(.vertical, 4)
                 }.frame(height: min(192, CGFloat(tasks.count) * 42 + 10))
@@ -508,7 +539,7 @@ private struct RTOSOverview: View {
                     }
                 }
                 ScrollViewReader { proxy in
-                    List(sample.events.reversed(), selection: $selection) { event in
+                    List(filteredEvents.reversed(), selection: $selection) { event in
                         HStack(spacing: 16) {
                             Text("#\(event.id)").frame(width: 96, alignment: .leading)
                             Text("Tick \(event.tick)").frame(width: 140, alignment: .leading)
@@ -538,7 +569,6 @@ private struct RTOSOverview: View {
     }
 
     private func lane(_ task: RTOSSwitch, tint: Color) -> some View {
-        let origin = sample.events.first?.tick ?? 0
         let span = max(1, sample.events.reduce(UInt64(0)) { $0 + UInt64($1.elapsed ?? 0) })
         return HStack(spacing: 10) {
             Circle().fill(tint).frame(width: 9, height: 9)
@@ -555,7 +585,7 @@ private struct RTOSOverview: View {
                             .contentShape(Rectangle())
                             .onTapGesture { selection = event.id }
                             .help("#\(event.id) · Tick \(event.tick) · \(duration(event))")
-                            .offset(x: CGFloat(event.tick &- origin) * scale)
+                            .offset(x: CGFloat(sample.tickOffset(of: event)) * scale)
                     }
                 }
             }

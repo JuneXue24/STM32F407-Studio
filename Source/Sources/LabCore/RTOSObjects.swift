@@ -71,9 +71,11 @@ public struct RTOSObjectCatalog: Sendable {
         if let table = snapshot.table {
             for task in table.tasks {
                 let source = snapshot.automatic ? "TCB 与内核链表" : "StudioTasks 目录"
-                let number = taskNumbers[task.tcb]
-                add("任务", task.name, task.tcb, "tskTaskControlBlock",
-                    number == nil ? source : source + " · uxTCBNumber", generation: number)
+                // StudioRuntime 与 StudioTasks 共享并校验槽位，比单独读取 TCB 字段更可靠。
+                let registered = snapshot.runtime?.counters.first { $0.task.tcb == task.tcb }?.generation
+                let number = registered ?? taskNumbers[task.tcb]
+                let origin = registered != nil ? " · StudioRuntime" : (number == nil ? "" : " · uxTCBNumber")
+                add("任务", task.name, task.tcb, "tskTaskControlBlock", source + origin, generation: number)
             }
         }
         if let current = snapshot.current, snapshot.table?.tasks.contains(where: { $0.tcb == current }) != true {
@@ -100,10 +102,18 @@ public struct RTOSObjectCatalog: Sendable {
 public extension LabSession {
     /// 显式打开对象清单时才读队列、同步对象和可选的任务创建序号。
     func rtosObjects() throws -> RTOSObjectCatalog {
-        let sample = try rtosSnapshot(includeQueues: true, includeSync: true)
+        let sample = try rtosSnapshot(includeRuntime: true, includeQueues: true, includeSync: true)
+        return RTOSObjectCatalog(snapshot: sample, firmware: firmwareSHA256, session: rtosSessionID,
+                                 info: try? rtosDebug.get(), taskNumbers: taskGenerations(sample))
+    }
+
+    internal func taskGenerations(_ sample: RTOSSnapshot) -> [UInt32: UInt32] {
+        if let runtime = sample.runtime {
+            return Dictionary(uniqueKeysWithValues: runtime.counters.map { ($0.task.tcb, $0.generation) })
+        }
         let info = try? rtosDebug.get()
         var numbers: [UInt32: UInt32] = [:]
-        if let table = sample.table, let layout = try? info?.record("tskTaskControlBlock"),
+        if sample.automatic, let table = sample.table, let layout = try? info?.record("tskTaskControlBlock"),
            let offset = try? layout.offset("uxTCBNumber"), offset.isMultiple(of: 4), offset + 4 <= layout.size {
             let tasks = table.tasks.filter { FlashComparison.validBuffer($0.tcb, count: layout.size) }
             let addresses = tasks.map { $0.tcb + UInt32(offset) }
@@ -113,7 +123,6 @@ public extension LabSession {
                 }
             }
         }
-        return RTOSObjectCatalog(snapshot: sample, firmware: firmwareSHA256, session: rtosSessionID,
-                                 info: info, taskNumbers: numbers)
+        return numbers
     }
 }

@@ -75,9 +75,9 @@ public struct RTOSInspection: Sendable {
         let sync = tasks && tcb != nil && (sem+events > 0 || notifications)
         add("同步与通知",sync,sync ? "候选信息" : "未确认",
             "信号量与锁句柄 \(sem) · 事件组句柄 \(events) · 通知数组\(notifications ? "已识别" : "未识别")。")
-        let generation = tcb?.offsets["uxTCBNumber"] != nil || map.queues != nil
+        let generation = runtime || tcb?.offsets["uxTCBNumber"] != nil || map.queues != nil
         add("内核对象代次", generation, generation ? "有候选来源" : "仅当前快照",
-            "固件 \(firmware.sha256.prefix(12)) · 任务需有效 uxTCBNumber，教学队列需创建序号。不能根据地址推断创建代次。")
+            "固件 \(firmware.sha256.prefix(12)) · 任务需 StudioRuntime 或有效 uxTCBNumber，教学队列需创建序号。不能根据地址推断创建代次。")
         let required = ["ucHeap","xStart","pxEnd","xFreeBytesRemaining","xMinimumEverFreeBytesRemaining"]
         let heap = required.allSatisfy { info?.object($0) != nil } && (try? info?.record("A_BLOCK_LINK")) != nil
         add("堆块诊断",heap,heap ? "heap_4 候选" : "未确认","需要单区 heap_4 及调试类型。暂停时还会校验空闲链表和计数。")

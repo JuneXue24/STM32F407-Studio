@@ -82,6 +82,7 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var queueError: String?
     public fileprivate(set) var lastScan: RTOSScanResult?
     public fileprivate(set) var history = RTOSHistory()
+    public fileprivate(set) var taskStates = RTOSTaskStateHistory()
     public fileprivate(set) var diagnosis: RTOSDiagnosis?
     public fileprivate(set) var syncReport: RTOSSyncReport?
     public fileprivate(set) var syncError: String?
@@ -188,7 +189,8 @@ public struct RTOSSnapshot: Sendable {
 public extension LabSession {
     func rtosSnapshot(includeStacks: Bool = false, includeRuntime: Bool = false,
                       includeQueues: Bool = false, includeSync: Bool = false,
-                      includeDiagnosis: Bool = false, includeWatch: Bool = false) throws -> RTOSSnapshot {
+                      includeDiagnosis: Bool = false, includeWatch: Bool = false,
+                      includeTaskStates: Bool = false) throws -> RTOSSnapshot {
         guard !running else { throw LabFailure("请暂停仿真再读取调度快照。") }
         let map = try rtosSymbols.get()
         func value(_ address: UInt32?) throws -> UInt32? {
@@ -250,7 +252,7 @@ public extension LabSession {
                     result.queueError = error.localizedDescription
                 }
             }
-            if includeRuntime, let base = map.runtime, let table = result.table {
+            if includeRuntime || includeTaskStates, let base = map.runtime, let table = result.table {
                 do {
                     let addresses = (0..<RTOSRuntime.wordCount).map { base + UInt32($0 * 4) }
                     result.runtime = try RTOSRuntime.decode(readWords(addresses), directory: words,
@@ -294,6 +296,12 @@ public extension LabSession {
             diagnosisHistory.record(report)
             result.history = diagnosisHistory
             result.lastScan = lastRTOSScan
+        }
+        if includeTaskStates {
+            let generations = taskGenerations(result)
+            taskStateHistory.observe(pause: pauseSequence, tick: result.tick, table: result.table,
+                                     generations: generations)
+            result.taskStates = taskStateHistory
         }
         return result
     }
