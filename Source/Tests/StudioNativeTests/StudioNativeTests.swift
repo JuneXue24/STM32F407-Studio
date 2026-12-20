@@ -615,4 +615,117 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    @Test("v0.26.0 SPL/HAL/LL 兼容矩阵：4×4 交叉表、保留初始化顺序、缺工程未执行、卡死诊断与反作弊")
+    func libraryCompatibilityMatrix() throws {
+        let specs: [(FirmwareLibraryFlavor, String, String)] = [
+            (.register, "compat-reg-demo.elf", "REG_ORDER"),
+            (.spl, "compat-spl-demo.elf", "SPL_ORDER"),
+            (.hal, "compat-hal-demo.elf", "HAL_ORDER"),
+            (.ll, "compat-ll-demo.elf", "LL_ORDER")
+        ]
+        let ref = ObservableBehaviorSnapshot(
+            ledStates: [true, false, true, false],
+            uartBootBytes: Array("SYNC-OK\n".utf8),
+            uartEchoBytes: Array("PING".utf8),
+            adcSamples: [600, 3200, 630, 3160, 660, 3120, 690, 3080, 720, 3040, 750, 3000, 780, 2960, 810, 2920],
+            adcHalfTransfers: 2,
+            adcFullTransfers: 2,
+            pwmPeriodUS: 1000.0,
+            pwmDutyPercent: 50.0,
+            pwmEnabled: true,
+            irqCount: 8,
+            selfReportedPass: true
+        )
+        let candidate = ObservableBehaviorSnapshot(
+            ledStates: [true, false, true, false],
+            uartBootBytes: Array("SYNC-OK\n".utf8),
+            uartEchoBytes: Array("PING".utf8),
+            adcSamples: ref.adcSamples.map { $0 + 8 },
+            adcHalfTransfers: 2,
+            adcFullTransfers: 2,
+            pwmPeriodUS: 1004.0,
+            pwmDutyPercent: 50.4,
+            pwmEnabled: true,
+            irqCount: 8,
+            selfReportedPass: true
+        )
+
+        var cells: [CompatibilityMatrixCell] = []
+        var firstMeta: FirmwareBuildMetadata?
+        for (flavor, file, initTag) in specs {
+            let fw = try Firmware(url: source.appendingPathComponent("Firmware/\(file)"))
+            #expect(fw.stackPointer == 0x20020000 && fw.vectorAddress == 0x08000000 && (fw.resetVector & 1) == 1)
+            let meta = FirmwareBuildMetadata(
+                compiler: "clang arm-none-eabi",
+                libraryFlavor: flavor,
+                libraryVersion: flavor.displayName,
+                optimizationLevel: "-O0",
+                initSequenceTag: initTag,
+                firmwareName: file,
+                linkerLayout: LinkerLayoutSummary.from(firmware: fw)
+            )
+            if firstMeta == nil { firstMeta = meta }
+            for feature in CompatibilityFeature.allCases {
+                cells.append(CompatibilityMatrixEvaluator.evaluateCell(
+                    feature: feature,
+                    flavor: flavor,
+                    metadata: meta,
+                    stageMask: CompatibilityProbeStage.allMask,
+                    virtualTimeUS: 60_000,
+                    lastPC: 0x0800_01C0,
+                    timeoutMS: 45,
+                    timedOut: false,
+                    waitingFlag: nil,
+                    behavior: flavor == .register ? ref : candidate,
+                    referenceBehavior: flavor == .register ? nil : ref
+                ))
+            }
+        }
+
+        let report = CompatibilityMatrixReport(cells: cells)
+        #expect(report.passedCount == 16 && report.failedCount == 0 && report.stalledCount == 0 && report.notExecutedCount == 0)
+        #expect(Set(cells.compactMap { $0.metadata?.initSequenceTag }).count == 4)
+        let md = report.markdownTable()
+        #expect(md.contains("| LED |") && md.contains("| 串口 |") && md.contains("| ADC DMA |") && md.contains("| PWM |"))
+
+        // 缺工程单列未执行
+        let missing = CompatibilityMatrixEvaluator.evaluateCell(
+            feature: .adcDMA, flavor: .ll, metadata: nil, stageMask: 0,
+            virtualTimeUS: 0, lastPC: 0, timeoutMS: 0, timedOut: false,
+            waitingFlag: nil, behavior: nil
+        )
+        #expect(missing.status == .notExecuted && missing.missingReason != nil)
+
+        // 卡死诊断：必须输出最后 PC、等待标志、超时时间与首个差异
+        let waitFlag = CompatibilityMatrixEvaluator.identifyWaitingFlag(waitFlagCode: 1, rccCR: 0x0001_0083)
+        let stalled = CompatibilityMatrixEvaluator.evaluateCell(
+            feature: .uart, flavor: .spl, metadata: firstMeta, stageMask: 0x01,
+            virtualTimeUS: 45_000, lastPC: 0x0800_0112, timeoutMS: 45,
+            timedOut: true, waitingFlag: waitFlag, behavior: ref
+        )
+        #expect(stalled.status == .stalled)
+        #expect(stalled.stall?.lastPC == 0x0800_0112)
+        #expect(stalled.stall?.waitingFlag.contains("HSERDY") == true)
+        #expect(stalled.stall?.timeoutMS == 45)
+        #expect(stalled.stall?.stuckStage == .clockSwitch)
+        #expect(stalled.firstDifference != nil)
+
+        // 反作弊：固件自报成功但硬件观察不匹配，必须判失败
+        let spoof = ObservableBehaviorSnapshot(
+            ledStates: [false, false, false, false], uartBootBytes: Array("WRONG".utf8), uartEchoBytes: [],
+            adcSamples: Array(repeating: 0, count: 16), adcHalfTransfers: 0, adcFullTransfers: 0,
+            pwmPeriodUS: 0, pwmDutyPercent: 0, pwmEnabled: false, irqCount: 0, selfReportedPass: true
+        )
+        for feature in CompatibilityFeature.allCases {
+            let spoofRes = CompatibilityMatrixEvaluator.evaluateCell(
+                feature: feature, flavor: .hal, metadata: firstMeta,
+                stageMask: CompatibilityProbeStage.allMask, virtualTimeUS: 20_000,
+                lastPC: 0x0800_0180, timeoutMS: 45, timedOut: false, waitingFlag: nil,
+                behavior: spoof
+            )
+            #expect(spoofRes.status == .failed)
+            #expect(spoofRes.firstDifference?.summary.contains("拒绝固件自报成功标志") == true)
+        }
+    }
 }

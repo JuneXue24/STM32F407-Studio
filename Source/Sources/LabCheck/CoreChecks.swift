@@ -1154,4 +1154,88 @@ func checkCore(fixture: URL) throws {
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")
+
+    // v0.26.0 SPL / HAL / LL / 寄存器 4×4 兼容矩阵离线自检
+    let fwDir = fixture.deletingLastPathComponent()
+    let compatFiles: [(FirmwareLibraryFlavor, String, String)] = [
+        (.register, "compat-reg-demo.elf", "RCC_ALL->GPIO->TIM4->USART1->DMA2_ADC1->NVIC"),
+        (.spl, "compat-spl-demo.elf", "SystemInit->GPIO_Init->USART_Init->DMA_ADC_Init->TIM4_Init->NVIC"),
+        (.hal, "compat-hal-demo.elf", "HAL_Init->SystemClock_Config->HAL_MspInit->TIM4->UART->ADC_DMA->NVIC"),
+        (.ll, "compat-ll-demo.elf", "LL_RCC->PreConfigAll->BatchEnable->NVIC->ADC_LED_UART")
+    ]
+    let refBehavior = ObservableBehaviorSnapshot(
+        ledStates: [true, false, true, false],
+        uartBootBytes: Array("SYNC-OK\n".utf8),
+        uartEchoBytes: Array("PING".utf8),
+        adcSamples: [600, 3200, 630, 3160, 660, 3120, 690, 3080, 720, 3040, 750, 3000, 780, 2960, 810, 2920],
+        adcHalfTransfers: 2,
+        adcFullTransfers: 2,
+        pwmPeriodUS: 1000.0,
+        pwmDutyPercent: 50.0,
+        pwmEnabled: true,
+        irqCount: 8,
+        selfReportedPass: true
+    )
+    var compatCells: [CompatibilityMatrixCell] = []
+    var compatMetaCount = 0
+    for (flavor, name, orderTag) in compatFiles {
+        let fw = try Firmware(url: fwDir.appendingPathComponent(name))
+        let meta = FirmwareBuildMetadata(
+            compiler: "clang arm-none-eabi",
+            libraryFlavor: flavor,
+            libraryVersion: flavor.displayName,
+            optimizationLevel: "-O0",
+            initSequenceTag: orderTag,
+            firmwareName: name,
+            linkerLayout: LinkerLayoutSummary.from(firmware: fw)
+        )
+        if meta.linkerLayout.vectorTableAddress == 0x0800_0000 && meta.linkerLayout.initialSP == 0x2002_0000 {
+            compatMetaCount += 1
+        }
+        for feature in CompatibilityFeature.allCases {
+            compatCells.append(CompatibilityMatrixEvaluator.evaluateCell(
+                feature: feature,
+                flavor: flavor,
+                metadata: meta,
+                stageMask: CompatibilityProbeStage.allMask,
+                virtualTimeUS: 50_000,
+                lastPC: 0x0800_0180,
+                timeoutMS: 45,
+                timedOut: false,
+                waitingFlag: nil,
+                behavior: refBehavior,
+                referenceBehavior: flavor == .register ? nil : refBehavior
+            ))
+        }
+    }
+    let compatReport = CompatibilityMatrixReport(cells: compatCells)
+    let missingCell = CompatibilityMatrixEvaluator.evaluateCell(
+        feature: .pwm, flavor: .hal, metadata: nil, stageMask: 0,
+        virtualTimeUS: 0, lastPC: 0, timeoutMS: 0, timedOut: false,
+        waitingFlag: nil, behavior: nil, missingReason: "未提供 HAL 版 PWM 工程"
+    )
+    let stallFlag = CompatibilityMatrixEvaluator.identifyWaitingFlag(waitFlagCode: 9, rccCR: 0x0303_0083)
+    let stallCell = CompatibilityMatrixEvaluator.evaluateCell(
+        feature: .uart, flavor: .hal, metadata: compatCells.first?.metadata,
+        stageMask: 0x0F, virtualTimeUS: 45_000, lastPC: 0x0800_0244, timeoutMS: 45,
+        timedOut: true, waitingFlag: stallFlag, behavior: refBehavior
+    )
+    let spoofBehavior = ObservableBehaviorSnapshot(
+        ledStates: [false, false, false, false], uartBootBytes: [], uartEchoBytes: [],
+        adcSamples: [], adcHalfTransfers: 0, adcFullTransfers: 0,
+        pwmPeriodUS: 0, pwmDutyPercent: 0, pwmEnabled: false, irqCount: 0, selfReportedPass: true
+    )
+    let spoofCell = CompatibilityMatrixEvaluator.evaluateCell(
+        feature: .led, flavor: .hal, metadata: compatCells.first?.metadata,
+        stageMask: CompatibilityProbeStage.allMask, virtualTimeUS: 10_000,
+        lastPC: 0x0800_0180, timeoutMS: 45, timedOut: false, waitingFlag: nil,
+        behavior: spoofBehavior
+    )
+    try check(compatMetaCount == 4
+              && compatReport.passedCount == 16 && compatReport.markdownTable().contains("| ADC DMA |")
+              && missingCell.status == .notExecuted
+              && stallCell.status == .stalled && stallCell.stall?.lastPC == 0x0800_0244
+              && stallCell.stall?.waitingFlag.contains("PLLI2SRDY") == true && stallCell.stall?.timeoutMS == 45
+              && spoofCell.status == .failed && spoofCell.firstDifference?.summary.contains("拒绝固件自报成功标志") == true,
+              "SPL/HAL/LL/寄存器四版 4×4 兼容矩阵、缺失工程单列未执行、卡死诊断与反自报成功守卫")
 }

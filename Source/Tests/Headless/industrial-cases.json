@@ -679,6 +679,31 @@
       },
       "observation_points": "USART1/2 不定长 IDLE 分帧与双串口隔离、独立 TX/LINE_TC、SPI1 全双工 W25Q64 256B 页边界、I²C1 AT24C02 8B 分页与重复 START/LAST、I²C2 TMP102 半读再读及同序号关联日志",
       "fault_checks": "SPI1/I2C1 错误通道映射触发 TEIF、传输中途撤销保留剩余计数且禁止重复完成中断"
+    },
+    {
+      "case": "compat-matrix",
+      "phase": "第八阶段 · 仿真真实性与固件兼容性（SPL、HAL、LL 兼容矩阵）",
+      "firmware": "compat-reg-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "compat.matrix.four_flavors_led_parity",
+        "compat.matrix.four_flavors_uart_parity",
+        "compat.matrix.four_flavors_adc_dma_parity",
+        "compat.matrix.four_flavors_pwm_parity",
+        "compat.matrix.missing_project_not_executed",
+        "compat.matrix.stall_diagnostics_and_no_spoof"
+      ],
+      "required_sources": {
+        "compat.matrix.four_flavors_led_parity": ["firmware"],
+        "compat.matrix.four_flavors_uart_parity": ["firmware"],
+        "compat.matrix.four_flavors_adc_dma_parity": ["firmware"],
+        "compat.matrix.four_flavors_pwm_parity": ["firmware"],
+        "compat.matrix.missing_project_not_executed": ["derived"],
+        "compat.matrix.stall_diagnostics_and_no_spoof": ["mixed"]
+      },
+      "observation_points": "同一接线和输入下的寄存器/SPL/HAL/LL 四版最小工程在 LED、串口、ADC DMA 和 PWM 四项上的 4×4 交叉表、五段探针与构建/链接布局记录（保留不同初始化顺序）",
+      "fault_checks": "缺失工程单列未执行、受控卡死输出最后 PC/等待标志/超时时间/首个差异、拒绝凭库名或自报位注入成功标志"
     }
   ]
 }

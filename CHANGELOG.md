@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.26.0 · Build 111](docs/releases/v0.26.0.md) · 开发中
+
+推进第八阶段「仿真真实性与固件兼容性」，建立 SPL、HAL、LL 与寄存器版 4×4 驱动库兼容矩阵：新增 `LibraryCompatibilityMatrix.swift`（`FirmwareLibraryFlavor`、`CompatibilityFeature`、`CompatibilityProbeStage`、`LinkerLayoutSummary`、`FirmwareBuildMetadata`、`StageProbeRecord`、`ObservableBehaviorSnapshot`、`StallDiagnostics`、`CompatibilityMatrixCell`、`CompatibilityMatrixEvaluator` 与 `CompatibilityMatrixReport`），记录编译器、库版本、优化级别、链接布局及初始化顺序标签，按启动、时钟切换、外设初始化、中断和业务输出五段探针追踪执行，先按外部硬件可观察行为交叉比对并明确保留各库不同初始化顺序；缺工程单元单列「未执行」（`NOT_EXECUTED`），任意版本卡住时强制输出最后 `PC`、等待标志、超时时间与首个差异，并建立反作弊守卫拒绝凭库名或固件自报位注入成功标志；新增同一接线与输入下的四套零重定位最小探针工程 `compat-reg-demo.S/.elf`、`compat-spl-demo.S/.elf`、`compat-hal-demo.S/.elf`、`compat-ll-demo.S/.elf`（覆盖 PC4–PC7 LED、USART1 115200 启动帧与 RXNE 中断回显、ADC1+DMA2 两通道循环采集、TIM4 CH1 1 kHz 50% PWM 与受控卡死钩子）；新增 `CompatibilityMatrixChecks.swift` 与 `stm32-lab-check --compat-matrix`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift`/`StudioNativeTests.swift` 离线测试。
+
 ## [v0.25.2 · Build 110](docs/releases/v0.25.2.md) · 开发中
 
 推进第九阶段「定时器与 DMA」收官，完成 STM32F407 UART、SPI、I²C 联动 DMA 与同序号事务关联：升级 `XYDSyscfg.cs` 中的 `XYDSerialDMA` 为全部外设总线建立单调递增关联日志 `BusDMAJournal()`（`BUSDMA_<controller>`），分离 UART 发送请求（`TX_ARM`/`TX_TC`）、接收请求（`RX_REQ`/`RX_TC`）、IDLE 分帧（`IDLE_FRAME`）及线路发送完成（`LINE_TC`）；新增 `managed_spi` 引擎对齐 SPI1 全双工收发（`DMA2 S3/S5 CH3 TX` 与 `S0/S2 CH3 RX` 同拍锁步并记录 `PB14` 片选边界 `cs_low`/`cs_high`）；新增 `managed_i2c` 引擎支持 I²C1（`DMA1 S6/S7 CH1 TX`、`S0/S5 CH1 RX`）与 I²C2（`DMA1 S7 CH7 TX`、`S2/S3 CH7 RX`），显式区分寄存器指针（`REG_PTR`）、重复 START、尾字节 `CR2.LAST` 清 `ACK`（`TAIL_NACK`）、`AF` NACK 故障映射与 STOP；完善错误通道映射拒绝（`TEIF` + `invalid_channel`）与传输中途撤销 `ABORT`（`tcFiredForArm` 守卫杜绝重复完成中断）；新增 `PeripheralDMA.swift`（`PeripheralDMABus`、`BusDMATransaction`、`BusDMAJournalSnapshot`、`BusDMACorrelator` 与 `LabSession.busDMAJournal`），同步扩展 `DMAController.swift` 路径归属与 SPI1/I2C1/I2C2 校验；新增 `bus-dma-demo.S/.elf` 探针固件、`stm32-lab-check --bus-dma`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift`/`StudioNativeTests.swift` 离线测试。
