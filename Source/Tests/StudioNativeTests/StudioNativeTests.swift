@@ -6,6 +6,56 @@ private let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
 
 struct StudioNativeTests {
+    @Test
+    func memoryGuardPhysicalAndObjectEdges() {
+        let object = MemoryRegion(name: "rx", kind: .userWatched, source: .userDefined,
+                                  base: 0x2000_0010, byteLength: 16)
+        let map = MemoryMap(profileName: "test", flashRange: 0x0800_0000...0x0800_FFFF,
+                            sramRanges: [0x2000_0000...0x2001_FFFF], regions: [object])
+        let dma = MemoryWriteEvent(address: 0x2001_FFFE, byteLength: 4,
+                                   source: .dma(controller: 2, stream: 0), virtualTimeUS: 7)
+        let edge = MemoryGuardAnalyzer.evaluateWrite(dma, in: map)
+        #expect(edge.firstOverflowAddress == 0x2002_0000)
+        #expect(edge.overflowBytes == 2 && edge.verdict == .dmaOutOfBounds)
+        let both = MemoryWriteEvent(address: 0x2000_000E, byteLength: 21,
+                                    source: .cpu, virtualTimeUS: 9, expectedRegionName: "rx")
+        let obs = MemoryGuardAnalyzer.evaluateWrite(both, in: map)
+        #expect(obs.firstOverflowAddress == both.address && obs.overflowBytes == 5)
+        let missing = MemoryWriteEvent(address: object.base, byteLength: 1,
+                                       source: .debugger, virtualTimeUS: 2, expectedRegionName: "missing")
+        #expect(!MemoryGuardAnalyzer.evaluateWrite(missing, in: map).canDetermineBounds)
+    }
+
+    @Test
+    func memoryGuardStackBoundaries() {
+        let map = MemoryMap(profileName: "test", flashRange: 0x0800_0000...0x0800_FFFF,
+                            sramRanges: [0x2000_0000...0x2001_FFFF], regions: [])
+        func state(_ sp: UInt32, top: UInt32 = 0x2002_0000) -> StackHealthState {
+            let stack = TaskStackDescriptor(name: "MSP", base: top - 256, initialTop: top,
+                                            capacityBytes: 256, currentSP: sp)
+            return MemoryGuardAnalyzer.evaluateStack(stack, memoryMap: map, virtualTimeUS: 1).state
+        }
+        #expect(state(0x2002_0000) == .healthy)
+        #expect(state(0x2001_FF00) == .nearLimit)
+        #expect(state(0x2001_FEFC) == .overflowed)
+        #expect(state(0x2001_FF04, top: 0x2001_FF00) == .corruptedSP)
+    }
+
+    @Test
+    func memoryGuardFirstObservationAndEvidence() {
+        let map = MemoryMap(profileName: "test", flashRange: 0x0800_0000...0x0800_FFFF,
+                            sramRanges: [0x2000_0000...0x2001_FFFF], regions: [])
+        let events = [UInt64(8), 4].map {
+            MemoryWriteEvent(address: 0x2002_0000, byteLength: 4, source: .cpu, virtualTimeUS: $0)
+        }
+        let zone = MemorySentinelZone(name: "tail", base: 0x2000_0010, wordCount: 1,
+                                      expectedPattern: 1, isReservedSentinelZone: true)
+        let report = MemoryGuardAnalyzer.analyze(memoryMap: map, virtualTimeUS: 10,
+            writeEvents: events, sentinelZones: [zone], readWord: { _ in 0 })
+        #expect(report.writeObservations.map(\.firstSeenVirtualTimeUS) == [4, 4])
+        #expect(report.violations.last?.source == .unknown)
+    }
+
     @Test func temperatureByteOrder() {
         #expect(TMP102Codec.encodeTemperature(deciC: 255, extended: false) == 0x1980)
         #expect(TMP102Codec.encodeTemperature(deciC: -55, extended: false) == 0xFA80)
@@ -1726,7 +1776,7 @@ struct StudioNativeTests {
             currentSP: 0x2000_0060,
             scannedFreeBytes: 32,
             warningRemainingPercent: 20,
-            guardSentinelBase: 0x2000_0020,
+            guardSentinelBase: 0x2000_0030,
             guardSentinelWords: 4
         )
         let map = MemoryMapBuilder.build(firmware: fw, taskStacks: [taskStack], userRegions: [userRx])
@@ -1738,7 +1788,7 @@ struct StudioNativeTests {
 
         // 1. 最后一个合法字节写入不误报
         let lastLegal = MemoryGuardAnalyzer.evaluateWrite(
-            MemoryWriteEvent(address: 0x2000_003F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
+            MemoryWriteEvent(address: 0x2000_001F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
             in: map
         )
         #expect(lastLegal.verdict == .legalLastByte)
@@ -1747,11 +1797,11 @@ struct StudioNativeTests {
 
         // 2. CPU 跨边界写：报告越界首地址、来源与首次可见时刻
         let cross = MemoryGuardAnalyzer.evaluateWrite(
-            MemoryWriteEvent(address: 0x2000_003E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
+            MemoryWriteEvent(address: 0x2000_001E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
             in: map
         )
         #expect(cross.verdict == .crossBoundaryWrite)
-        #expect(cross.firstOverflowAddress == 0x2000_0040)
+        #expect(cross.firstOverflowAddress == 0x2000_0020)
         #expect(cross.overflowBytes == 2)
         #expect(cross.event.source == .cpu)
         #expect(cross.firstSeenVirtualTimeUS == 250)
@@ -1789,8 +1839,8 @@ struct StudioNativeTests {
             virtualTimeUS: 600,
             writeEvents: [lastLegal.event, cross.event, dmaOOB.event, dbgWrite.event, heapObs.event],
             sentinelZones: [
-                MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
-                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+                MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0010, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
+                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
             ],
             taskStacks: [taskStack],
             readWord: { _ in 0xCAFE_BABE }
@@ -1809,10 +1859,10 @@ struct StudioNativeTests {
             observationMode: .reservedSentinel,
             virtualTimeUS: 900,
             sentinelZones: [
-                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
             ],
             taskStacks: [taskStack],
-            readWord: { addr in addr == 0x2000_0020 ? 0xBAD0_0001 : 0xCAFE_BABE }
+            readWord: { addr in addr == 0x2000_0030 ? 0xBAD0_0001 : 0xCAFE_BABE }
         )
         #expect(overflowRep.stackReports.first?.state == .overflowed)
         #expect(overflowRep.violations.contains(where: { $0.kind == .stackOverflow && $0.firstSeenVirtualTimeUS == 900 }))

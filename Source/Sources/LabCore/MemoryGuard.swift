@@ -336,11 +336,16 @@ public enum MemoryMapBuilder {
 
         // 2. 链接符号：对象符号 + 栈/堆边界符号
         var symAddrByName: [String: UInt32] = [:]
+        let hasDemoRecord = parsed.symbols.contains { $0.name == "g_memguard_record" && $0.isObject && $0.size == 64 }
         for sym in parsed.symbols {
             symAddrByName[sym.name] = sym.address
-            if sym.isObject, sym.size > 0, sym.address >= 0x1000_0000 {
+            if sym.isObject, sym.size > 0, profile.ramBanks.contains(where: {
+                $0.contains(sym.address) && UInt64(sym.address) + UInt64(sym.size) <= UInt64($0.upperBound)
+            }) {
                 let lowerName = sym.name.lowercased()
-                let isReservedSentinel = lowerName.contains("sentinel") || lowerName.contains("stack_guard")
+                // 名字包含 sentinel 并不能证明是预留区，仅识别示例明确声明的保护字。
+                let isReservedSentinel = ["g_sentinel_head", "g_sentinel_tail", "g_task_stack_guard"].contains(sym.name)
+                    && sym.size == 16 && hasDemoRecord
                 let isHeapPool = lowerName.contains("heap_pool") || lowerName == "ucHeap".lowercased()
                 let kind: MemoryRegionKind = isReservedSentinel
                     ? .reservedSentinel
@@ -358,16 +363,21 @@ public enum MemoryMapBuilder {
         }
 
         // 2a. 主栈区间（优先链接符号，回退至向量表初始 MSP）
-        let stackTop = firstSymbol(in: symAddrByName, candidates: stackTopSymbols) ?? firmware.stackPointer
-        let stackLimitSym = firstSymbol(in: symAddrByName, candidates: stackLimitSymbols)
+        let candidate = firstSymbol(in: symAddrByName, candidates: stackTopSymbols) ?? firmware.stackPointer
+        let bank = profile.ramBanks.first { candidate > $0.lowerBound && candidate <= $0.upperBound }
+        let stackTop = bank == nil ? firmware.stackPointer : candidate
+        let stackBank = bank ?? profile.ramBanks.first { stackTop > $0.lowerBound && stackTop <= $0.upperBound }
+        let stackLimitSym = firstSymbol(in: symAddrByName, candidates: stackLimitSymbols).flatMap {
+            stackBank?.contains($0) == true && $0 < stackTop ? $0 : nil
+        }
         let mainStackBase: UInt32
         let mainStackLen: Int
         if let limit = stackLimitSym, limit < stackTop {
             mainStackBase = limit
             mainStackLen = Int(stackTop - limit)
         } else {
-            let cap = UInt32(max(256, defaultMainStackBytes))
-            mainStackBase = stackTop > cap ? (stackTop - cap) : profile.sram.lowerBound
+            let cap = UInt32(clamping: max(256, defaultMainStackBytes))
+            mainStackBase = max(stackBank?.lowerBound ?? stackTop, stackTop > cap ? stackTop - cap : 0)
             mainStackLen = Int(stackTop - mainStackBase)
         }
         if mainStackLen > 0 {
@@ -548,12 +558,14 @@ public enum MemoryWriteSource: Sendable, Codable, Equatable {
     case cpu
     case dma(controller: Int, stream: Int)
     case debugger
+    case unknown
 
     public var label: String {
         switch self {
         case .cpu: return "CPU"
         case .dma(let c, let s): return "DMA\(c) Stream\(s)"
         case .debugger: return "调试器"
+        case .unknown: return "来源未确认"
         }
     }
 }
@@ -644,6 +656,7 @@ public struct MemoryWriteEvent: Sendable, Codable, Equatable {
     public let pc: UInt32?
     /// 可选：已知预期目标区域名称（如精确对象名或 DMA 目标缓冲区名）
     public let expectedRegionName: String?
+    var historyKey: String { "\(source.label):\(hex(address)):\(byteLength):\(expectedRegionName ?? "")" }
 
     public init(
         address: UInt32,
@@ -879,7 +892,10 @@ public struct MemoryGuardFirmwareRecord: Sendable, Codable, Equatable {
     public let simulatedTaskSP: UInt32
     public let doneMarker: UInt32
 
-    public var isValid: Bool { magic == Self.expectedMagic && guardedBufBytes > 0 }
+    public var isValid: Bool {
+        magic == Self.expectedMagic && (1...3).contains(scenario) && doneMarker == scenario
+            && guardedBufBytes == 16 && taskStackBytes == 256 && heapPoolBytes == 256
+    }
 
     public init?(words: [UInt32]) {
         guard words.count >= Self.wordCount, words[0] == Self.expectedMagic else { return nil }
@@ -1006,7 +1022,7 @@ public enum MemoryGuardAnalyzer {
         let start = UInt64(event.address)
         let end = start + UInt64(event.byteLength)
         let lastWritten = UInt32(min(UInt64(UInt32.max), end - 1))
-        let trackingKey = "\(event.source.label):\(hex(event.address)):\(event.byteLength)"
+        let trackingKey = event.historyKey
         let firstSeen = previousFirstSeen[trackingKey] ?? event.virtualTimeUS
 
         // 1. 优先检查是否超出芯片物理 RAM（例如 DMA 越界或野指针写到非 RAM）
@@ -1014,6 +1030,14 @@ public enum MemoryGuardAnalyzer {
             let isDMA: Bool
             if case .dma = event.source { isDMA = true } else { isDMA = false }
             let verdict: MemoryBoundaryVerdict = isDMA ? .dmaOutOfBounds : .outOfBounds
+            // 只统计落在 RAM 外的字节，起点在 RAM 内时以第一个越界地址定位。
+            let bank = memoryMap.sramRanges.first { $0.contains(event.address) }
+            let firstBad = bank.map { UInt32(clamping: UInt64($0.upperBound) + 1) } ?? event.address
+            let inside = memoryMap.sramRanges.reduce(0) { sum, range in
+                let lo = max(start, UInt64(range.lowerBound))
+                let hi = min(end, UInt64(range.upperBound) + 1)
+                return sum + (hi > lo ? Int(hi - lo) : 0)
+            }
             let reason = isDMA
                 ? "\(event.source.label) 写入 \(hex(event.address))（\(event.byteLength) B）超出芯片物理 SRAM 范围"
                 : "\(event.source.label) 写入 \(hex(event.address))（\(event.byteLength) B）超出可写物理 SRAM 范围"
@@ -1022,8 +1046,8 @@ public enum MemoryGuardAnalyzer {
                 verdict: verdict,
                 canDetermineBounds: true,
                 matchedRegionName: event.expectedRegionName,
-                firstOverflowAddress: event.address,
-                overflowBytes: event.byteLength,
+                firstOverflowAddress: firstBad,
+                overflowBytes: event.byteLength - inside,
                 firstSeenVirtualTimeUS: firstSeen,
                 explanation: reason
             )
@@ -1031,8 +1055,9 @@ public enum MemoryGuardAnalyzer {
 
         // 2. 确定目标参考区域（优先显式指定的预期区域，其次起始地址最精细区域）
         let targetRegion: MemoryRegion?
-        if let expected = event.expectedRegionName, let named = memoryMap.region(named: expected) {
-            targetRegion = named
+        if let expected = event.expectedRegionName {
+            // 指定对象不存在时，不能用更大的 .bss 段代替它判为合法。
+            targetRegion = memoryMap.region(named: expected)
         } else {
             targetRegion = memoryMap.mostSpecificRegion(at: event.address)
         }
@@ -1102,7 +1127,7 @@ public enum MemoryGuardAnalyzer {
             let overflowCount: Int
             if start < UInt64(region.base) {
                 overflowAddr = event.address
-                overflowCount = Int(UInt64(region.base) - start)
+                overflowCount = event.byteLength - Int(min(end, region.endExclusive) - UInt64(region.base))
             } else {
                 overflowAddr = UInt32(min(UInt64(UInt32.max), region.endExclusive))
                 overflowCount = Int(end - region.endExclusive)
@@ -1152,7 +1177,11 @@ public enum MemoryGuardAnalyzer {
                 ))
                 continue
             }
-            guard mode == .reservedSentinel || mode == .observeOnly else { continue }
+            guard zone.wordCount > 0, zone.wordCount <= 65536, zone.base.isMultiple(of: 4),
+                  UInt64(zone.base) + UInt64(zone.byteLength) <= UInt64(UInt32.max) + 1 else {
+                reports.append(MemorySentinelReport(zone: zone, status: .unreadable(reason: "哨兵地址或长度无效"), firstSeenVirtualTimeUS: nil))
+                continue
+            }
             var foundCorruption: MemorySentinelStatus?
             var readFailure: String?
             for idx in 0..<zone.wordCount {
@@ -1203,14 +1232,16 @@ public enum MemoryGuardAnalyzer {
 
         // 检查 SP 合法性
         if let sp = stack.currentSP {
-            if !memoryMap.isWithinPhysicalRAM(sp, length: 4) || (sp & 3) != 0 {
+            // 空的下降栈允许 SP 指向 RAM 末尾后一字节，但不允许超过本栈的上界。
+            let empty = sp == stack.initialTop && sp >= 4 && memoryMap.isWithinPhysicalRAM(sp - 4, length: 4)
+            if sp > stack.initialTop || (!empty && !memoryMap.isWithinPhysicalRAM(sp, length: 4)) || (sp & 3) != 0 {
                 return StackWaterlineReport(
                     id: stack.id, name: stack.name, base: stack.base, initialTop: stack.initialTop,
                     capacityBytes: stack.capacityBytes, currentSP: sp, usedBySPBytes: nil,
                     peakUsedBytes: nil, remainingBytes: nil, remainingPercent: nil,
                     warningRemainingPercent: stack.warningRemainingPercent,
                     state: .corruptedSP, firstSeenVirtualTimeUS: firstSeen,
-                    detail: "SP \(hex(sp)) 未 4 字节对齐或超出物理 SRAM 范围。"
+                    detail: "SP \(hex(sp)) 未对齐、超出物理 SRAM 或超过当前栈顶。"
                 )
             }
             if sp < stack.base {
@@ -1265,11 +1296,11 @@ public enum MemoryGuardAnalyzer {
                     usedBySPBytes: spUsed, peakUsedBytes: stack.capacityBytes,
                     remainingBytes: 0, remainingPercent: 0,
                     warningRemainingPercent: stack.warningRemainingPercent,
-                    state: .overflowed, firstSeenVirtualTimeUS: firstSeen,
+                    state: .nearLimit, firstSeenVirtualTimeUS: firstSeen,
                     detail: "栈底填充区已耗尽（剩余 0 B），存在栈溢出风险。"
                 )
             }
-            if rem * 100 <= cap * stack.warningRemainingPercent {
+            if let remPct, remPct <= Double(stack.warningRemainingPercent) {
                 return StackWaterlineReport(
                     id: stack.id, name: stack.name, base: stack.base, initialTop: stack.initialTop,
                     capacityBytes: stack.capacityBytes, currentSP: stack.currentSP,
@@ -1313,8 +1344,13 @@ public enum MemoryGuardAnalyzer {
             previousFirstSeen: previousFirstSeen,
             readWord: readWord
         )
+        var firstTimes = previousFirstSeen
+        for event in writeEvents {
+            let key = event.historyKey
+            firstTimes[key] = min(firstTimes[key] ?? event.virtualTimeUS, event.virtualTimeUS)
+        }
         let writeObservations = writeEvents.map {
-            evaluateWrite($0, in: memoryMap, previousFirstSeen: previousFirstSeen)
+            evaluateWrite($0, in: memoryMap, previousFirstSeen: firstTimes)
         }
         let stackReports = taskStacks.map {
             evaluateStack($0, memoryMap: memoryMap, virtualTimeUS: virtualTimeUS, sentinelReports: sentinelReports, previousFirstSeen: previousFirstSeen)
@@ -1347,7 +1383,7 @@ public enum MemoryGuardAnalyzer {
                     severity: .critical,
                     writeAddress: addr,
                     byteLength: 4,
-                    source: .cpu,
+                    source: .unknown,
                     firstSeenVirtualTimeUS: s.firstSeenVirtualTimeUS ?? virtualTimeUS,
                     regionName: s.zone.name,
                     summary: "预留哨兵「\(s.zone.name)」[\(idx)] 被改写",
@@ -1416,12 +1452,13 @@ public enum MemoryGuardAnalyzer {
 public extension LabSession {
     /// 只读解析固件 g_memguard_record（若当前固件包含该演示符号）
     func readMemoryGuardFirmwareRecord(at address: UInt32) throws -> MemoryGuardFirmwareRecord? {
-        var words: [UInt32] = []
-        words.reserveCapacity(MemoryGuardFirmwareRecord.wordCount)
-        for idx in 0..<MemoryGuardFirmwareRecord.wordCount {
-            words.append(try readRAMWord(address &+ UInt32(idx * 4)))
-        }
-        return MemoryGuardFirmwareRecord(words: words)
+        let count = MemoryGuardFirmwareRecord.wordCount
+        guard !running, address.isMultiple(of: 4), [Board.sram, Board.ccm].contains(where: {
+            $0.contains(address) && UInt64(address) + UInt64(count * 4) <= UInt64($0.upperBound)
+        }) else { throw LabFailure("记录必须位于暂停会话的同一 RAM 区间。") }
+        let words = try readWords((0..<count).map { address + UInt32($0 * 4) })
+        guard let record = MemoryGuardFirmwareRecord(words: words), record.isValid else { return nil }
+        return record
     }
 
     /// 严格只读执行内存越界与栈溢出分析（不向用户内存写入任何字节）
@@ -1433,37 +1470,46 @@ public extension LabSession {
         extraSentinelZones: [MemorySentinelZone] = [],
         taskStacks: [TaskStackDescriptor] = [],
         firmwareRecordAddress: UInt32? = nil,
-        virtualTimeUS: UInt64 = 0,
+        virtualTimeUS suppliedTime: UInt64? = nil,
         previousFirstSeen: [String: UInt64] = [:]
     ) throws -> MemoryGuardReport {
-        var fwRecord: MemoryGuardFirmwareRecord?
-        if let recAddr = firmwareRecordAddress {
-            fwRecord = try? readMemoryGuardFirmwareRecord(at: recAddr)
-        } else if let symAddr = try? symbol("g_memguard_record") {
-            fwRecord = try? readMemoryGuardFirmwareRecord(at: symAddr)
+        guard !running, firmware.sha256 == firmwareSHA256 else { throw LabFailure("请暂停并使用当前会话的固件。") }
+        let virtualTimeUS: UInt64
+        if let suppliedTime { virtualTimeUS = suppliedTime }
+        else {
+            let raw = try tagged("sysbus.trace ObservationTime", "OBS_US_")
+            guard let time = UInt64(raw) else { throw LabFailure("无法读取暂停时刻。") }
+            virtualTimeUS = time
         }
-
+        let recAddr = firmwareRecordAddress ?? DebugWatch.record("g_memguard_record", words: MemoryGuardFirmwareRecord.wordCount, in: firmware)?.address
+        let fwRecord = try recAddr.flatMap { try readMemoryGuardFirmwareRecord(at: $0) }
         var stacks = taskStacks
+        if stacks.isEmpty, (try? rtosSymbols.get().stacks) != nil,
+           let rows = try rtosSnapshot(includeStacks: true).stacks?.rows {
+            stacks = rows.map { TaskStackDescriptor(rtosStack: $0) }
+        }
         var sentinels = extraSentinelZones
         var writes = extraWriteEvents
 
-        // 读取当前 CPU MSP 纳入主栈水位评估
-        if let cpu = try? debugSnapshot(base: 0x2000_0000) {
-            let map0 = MemoryMapBuilder.build(firmware: firmware, taskStacks: stacks, userRegions: userRegions)
-            if let mainStack = map0.regions.first(where: { $0.kind == .mainStack }) {
-                stacks.append(TaskStackDescriptor(
-                    id: "msp:main",
-                    name: mainStack.name,
-                    base: mainStack.base,
-                    initialTop: UInt32(min(UInt64(UInt32.max), mainStack.endExclusive)),
-                    capacityBytes: mainStack.byteLength,
-                    currentSP: cpu.registers["MSP"] ?? cpu.registers["SP"]
-                ))
-            }
+        // PSP 活跃时 SP 不是 MSP。缺少栈底符号时不把估计的 4 KiB 当成确定边界。
+        var map = MemoryMapBuilder.build(firmware: firmware, taskStacks: stacks, userRegions: userRegions)
+        if let main = map.regions.first(where: { $0.kind == .mainStack && $0.source == .linkerSymbol }),
+           let msp = try? valuesFor("sysbus.cpu MSPCURR", count: 1).first {
+            stacks.append(TaskStackDescriptor(id: "msp:main", name: main.name, base: main.base,
+                initialTop: UInt32(clamping: main.endExclusive), capacityBytes: main.byteLength, currentSP: msp))
         }
 
         // 若存在可控演示固件记录，自动挂载其明确预留的哨兵区与模拟任务栈
-        if let rec = fwRecord, rec.isValid {
+        if let rec = fwRecord {
+            // 只对固件显式导出的演示区间做只读扫描，不能信任 SRAM 内的任意长度或指针。
+            let zones = [("g_guarded_buf", rec.guardedBufBase, 16), ("g_task_stack", rec.taskStackBase, 256),
+                         ("g_sentinel_head", rec.sentinelHeadBase, 16), ("g_sentinel_tail", rec.sentinelTailBase, 16),
+                         ("g_task_stack_guard", rec.taskStackGuardBase, 16), ("g_heap_pool", rec.heapPoolBase, 256)]
+            for (name, base, length) in zones {
+                guard map.isWithinPhysicalRAM(base, length: length), base.isMultiple(of: 4),
+                      map.regions.contains(where: { $0.source == .linkerSymbol && $0.name == name && $0.base == base && $0.byteLength == length })
+                else { throw LabFailure("演示固件记录与 ELF 对象不一致：" + name) }
+            }
             sentinels.append(MemorySentinelZone(
                 name: "g_sentinel_head",
                 base: rec.sentinelHeadBase,
@@ -1487,12 +1533,8 @@ public extension LabSession {
             ))
 
             // 扫描模拟任务栈低端连续 0xA5A5A5A5 填充字数
-            var freeWords = 0
-            let totalWords = rec.taskStackBytes / 4
-            for i in 0..<totalWords {
-                let w = (try? readRAMWord(rec.taskStackBase &+ UInt32(i * 4))) ?? 0
-                if w == 0xA5A5_5A5A { freeWords += 1 } else { break }
-            }
+            let stackWords = try readWords((0..<(rec.taskStackBytes / 4)).map { rec.taskStackBase + UInt32($0 * 4) })
+            let freeWords = stackWords.prefix { $0 == 0xA5A5_A5A5 }.count
             stacks.append(TaskStackDescriptor(
                 id: "demo:task_stack",
                 name: "g_task_stack",
@@ -1507,6 +1549,7 @@ public extension LabSession {
                 guardSentinelWords: 4
             ))
 
+            map = MemoryMapBuilder.build(firmware: firmware, taskStacks: stacks.filter { $0.id != "msp:main" }, userRegions: userRegions)
             if rec.lastWriteAddress != 0 && rec.lastWriteLength > 0 {
                 writes.append(MemoryWriteEvent(
                     address: rec.lastWriteAddress,
@@ -1518,8 +1561,8 @@ public extension LabSession {
             }
         }
 
-        let map = MemoryMapBuilder.build(firmware: firmware, taskStacks: stacks, userRegions: userRegions)
-        return MemoryGuardAnalyzer.analyze(
+        let history = memoryGuardHistory.merging(previousFirstSeen) { _, supplied in supplied }
+        let report = MemoryGuardAnalyzer.analyze(
             memoryMap: map,
             observationMode: observationMode,
             virtualTimeUS: virtualTimeUS,
@@ -1527,8 +1570,14 @@ public extension LabSession {
             sentinelZones: sentinels,
             taskStacks: stacks,
             firmwareRecord: fwRecord,
-            previousFirstSeen: previousFirstSeen,
+            previousFirstSeen: history,
             readWord: { addr in try self.readRAMWord(addr) }
         )
+        // 只保留本次仍存在的事件。恢复后再次出现的异常有独立的首次可见时刻。
+        memoryGuardHistory.removeAll(keepingCapacity: true)
+        for obs in report.writeObservations { memoryGuardHistory[obs.event.historyKey] = obs.firstSeenVirtualTimeUS }
+        for zone in report.sentinelReports { memoryGuardHistory[zone.zone.id] = zone.firstSeenVirtualTimeUS }
+        for stack in report.stackReports { memoryGuardHistory[stack.id] = stack.firstSeenVirtualTimeUS }
+        return report
     }
 }

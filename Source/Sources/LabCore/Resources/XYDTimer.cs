@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.Timers;
@@ -18,7 +19,7 @@ namespace Antmicro.Renode.Peripherals.Lab
     // - 输入捕获（IC1..IC4）：按边沿（上升/下降/双边）、ICxF 滤波门限与 ICxPSC 预分频锁存精确 CNT，
     //   置位 CCxIF/CCxOF（过捕获）并按 DIER.CCxIE 门控中断；读 CCRx 自动清除 CCxIF。
     // - 编码器模式（SMCR.SMS = 1/2/3）：仅接受 A/B 合法正交相位序列，区分方向变化 (CR1.DIR) 与 0<->ARR 回绕。
-    public sealed class XYDTimer : IDoubleWordPeripheral, IWordPeripheral, IKnownSize, IGPIOReceiver
+    public sealed class XYDTimer : IDoubleWordPeripheral, IWordPeripheral, IKnownSize, IGPIOReceiver, INumberedGPIOOutput
     {
         public XYDTimer(
             IMachine machine,
@@ -58,6 +59,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             Channel2N = new GPIO();
             Channel3N = new GPIO();
             channelOutputs = new GPIO[] { Channel1, Channel2, Channel3, Channel4 };
+            // 保留 Renode 官方平台 timerN 的 0…3 号 AF 输出接线。
+            Connections = new Dictionary<int, IGPIO> {
+                { 0, Channel1 }, { 1, Channel2 }, { 2, Channel3 }, { 3, Channel4 }
+            };
             compOutputs = new GPIO[] { Channel1N, Channel2N, Channel3N };
 
             scheduleTimer = new LimitTimer(
@@ -90,6 +95,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             Reset();
         }
 
+        public IReadOnlyDictionary<int, IGPIO> Connections { get; }
         public GPIO IRQ { get; }
         public GPIO Channel1 { get; }
         public GPIO Channel2 { get; }

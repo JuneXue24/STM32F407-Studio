@@ -20,13 +20,13 @@ public struct HardFaultSCBRegisters: Equatable, Codable, Sendable {
     public let shcsr: UInt32
     public let cfsr: UInt32
     public let hfsr: UInt32
-    public let dfsr: UInt32
+    public let dfsr: UInt32?
     public let mmfar: UInt32
     public let bfar: UInt32
-    public let afsr: UInt32
+    public let afsr: UInt32?
 
     public init(icsr: UInt32 = 0, shcsr: UInt32 = 0, cfsr: UInt32 = 0, hfsr: UInt32 = 0,
-                dfsr: UInt32 = 0, mmfar: UInt32 = 0, bfar: UInt32 = 0, afsr: UInt32 = 0) {
+                dfsr: UInt32? = nil, mmfar: UInt32 = 0, bfar: UInt32 = 0, afsr: UInt32? = nil) {
         self.icsr = icsr
         self.shcsr = shcsr
         self.cfsr = cfsr
@@ -352,10 +352,10 @@ public struct HardFaultFirmwareRecord: Equatable, Codable, Sendable {
             shcsr: words[10],
             cfsr: words[6],
             hfsr: words[7],
-            dfsr: 0,
+            dfsr: nil,
             mmfar: words[8],
             bfar: words[9],
-            afsr: 0
+            afsr: nil
         )
         return HardFaultFirmwareRecord(
             magic: words[0],
@@ -984,13 +984,17 @@ public extension LabSession {
     /// 只读读取 Cortex-M SCB 故障状态与故障地址寄存器（不写入/清除任何位）。
     func readHardFaultSCBRegisters() throws -> HardFaultSCBRegisters {
         guard !running else { throw LabFailure("请先暂停固件再读取 SCB 故障寄存器。") }
-        let vals = try readWords(HardFaultSCBRegisters.allAddresses)
-        guard vals.count == HardFaultSCBRegisters.allAddresses.count else {
+        // Renode 1.17.1 的 NVIC 未实现 DFSR/AFSR。读取它们的异步告警还会截断相邻的数值。
+        let scb = HardFaultSCBRegisters.self
+        let addresses = [scb.icsrAddress, scb.shcsrAddress, scb.cfsrAddress, scb.hfsrAddress,
+                         scb.mmfarAddress, scb.bfarAddress]
+        let vals = try readWords(addresses)
+        guard vals.count == addresses.count else {
             throw LabFailure("读取 SCB 故障寄存器失败。")
         }
         return HardFaultSCBRegisters(
             icsr: vals[0], shcsr: vals[1], cfsr: vals[2], hfsr: vals[3],
-            dfsr: vals[4], mmfar: vals[5], bfar: vals[6], afsr: vals[7]
+            mmfar: vals[4], bfar: vals[5]
         )
     }
 

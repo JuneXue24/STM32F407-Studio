@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """在独立 Renode 会话内运行工业外设回归，按预期清单核对用例 ID、来源与条数并汇总失败与未跑项。"""
+from __future__ import annotations
+
 import argparse
 import concurrent.futures
 import json

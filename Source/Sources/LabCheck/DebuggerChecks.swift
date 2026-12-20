@@ -1414,7 +1414,7 @@ func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
     let lines = SourceLines(firmware: firmware)
     let functions = DebugFunctionIndex(firmware: firmware)
     let symbols = DebugWatch.symbols(firmware)
-    guard let recSym = symbols.first(where: { $0.name == "g_fault_record" }),
+    guard let recSym = DebugWatch.record("g_fault_record", words: HardFaultFirmwareRecord.wordCount, in: firmware),
           let scenSym = symbols.first(where: { $0.name == "g_fault_scenario" }),
           let fnUndef = functions.functions.first(where: { $0.name == "trigger_undef_instr" }),
           let fnDispatch = functions.functions.first(where: { $0.name == "dispatch_fault_scenario" }),
@@ -1569,7 +1569,7 @@ func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
     let json = try report1.exportJSON()
     let decoded = try JSONDecoder().decode(HardFaultReport.self, from: json)
     let lab3 = try LabSession(install: install, firmware: firmware)
-    try lab3.editDebugWord(scenSym.address, expected: 1, value: 3)
+    try lab3.editDebugWord(scenSym.address, expected: 0, value: 3)
     try lab3.advance(milliseconds: 5)
     let cpu3 = try lab3.debugSnapshot(base: recSym.address, lines: lines)
     let report3 = try lab3.analyzeHardFault(
@@ -1587,6 +1587,9 @@ func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
         && !report3.frameValidity.isValid
         && report3.confirmedFaultAddress == nil
         && report3.crossCheck?.isConsistent == true
+    if !crossOK {
+        print("HardFault 复核", report1.crossCheck?.discrepancies ?? [], report3.frameValidity, report3.crossCheck?.discrepancies ?? [])
+    }
     try checkCase("hardfault.firmware_record.cross_check_and_export", source: .firmware, crossOK,
                   "场景 1 与场景 3 (损坏 PSP 栈帧) 均与固件故障处理函数 22 字记录交叉核对一致且支持报告导出")
 }
@@ -1595,7 +1598,7 @@ func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
 func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
     let symbols = DebugWatch.symbols(firmware)
     guard let scenSym = symbols.first(where: { $0.name == "g_memguard_scenario" }),
-          let recSym = symbols.first(where: { $0.name == "g_memguard_record" }) else {
+          let recSym = DebugWatch.record("g_memguard_record", words: MemoryGuardFirmwareRecord.wordCount, in: firmware) else {
         throw LabFailure("FAIL debug-memguard-demo.elf 缺少 g_memguard_scenario / g_memguard_record 符号")
     }
 
@@ -1607,8 +1610,7 @@ func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
         firmware: firmware,
         observationMode: .reservedSentinel,
         userRegions: [userSpec],
-        firmwareRecordAddress: recSym.address,
-        virtualTimeUS: 1_000
+        firmwareRecordAddress: recSym.address
     )
     let mapOK = rep1.memoryMap.region(named: "g_guarded_buf") != nil
         && rep1.memoryMap.region(named: "g_task_stack") != nil
@@ -1618,28 +1620,38 @@ func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
         && rep1.firmwareRecord?.scenario == 1
         && rep1.writeObservations.contains(where: { $0.verdict == .legalLastByte && !$0.verdict.isViolation })
         && rep1.violations.isEmpty
+    if !mapOK { print(rep1.markdownReport()) }
     try checkCase("memguard.map_and_last_legal_byte", source: .firmware, mapOK,
                   "由 ELF 段、链接符号、任务栈与用户区间生成内存地图，写入 g_guarded_buf 最后一个合法字节不误报")
 
     // 2. 场景 2：CPU 跨边界写触发告警并破坏预留尾哨兵，报告写入位置、来源与首次可见时刻
     let lab2 = try LabSession(install: install, firmware: firmware)
-    try lab2.editDebugWord(scenSym.address, expected: 1, value: 2)
+    try lab2.editDebugWord(scenSym.address, expected: 0, value: 2)
     try lab2.advance(milliseconds: 5)
     let rep2 = try lab2.analyzeMemoryGuard(
         firmware: firmware,
         observationMode: .reservedSentinel,
         userRegions: [userSpec],
-        firmwareRecordAddress: recSym.address,
-        virtualTimeUS: 2_500
+        firmwareRecordAddress: recSym.address
     )
-    let crossOK = rep2.firmwareRecord?.scenario == 2
+    guard let rec2 = rep2.firmwareRecord else { throw LabFailure("缺少完整写入记录") }
+    let tail = try lab2.readRAMWord(rec2.sentinelTailBase)
+    let lastWord = try lab2.readRAMWord(rec2.guardedBufBase + 12)
+    try lab2.advance(milliseconds: 1)
+    let again = try lab2.analyzeMemoryGuard(firmware: firmware)
+    let crossOK = rec2.scenario == 2
+        && rec2.guardedBufBase + 16 == rec2.sentinelTailBase
+        && lastWord == 0xB2B11D1C && tail == 0xDEADF00D
+        && rep2.virtualTimeUS == 5_000 && again.virtualTimeUS > rep2.virtualTimeUS
+        && again.firstViolationTimeUS == rep2.virtualTimeUS
         && rep2.writeObservations.contains(where: {
             $0.verdict == .crossBoundaryWrite
                 && $0.event.source == .cpu
-                && $0.firstSeenVirtualTimeUS == 2_500
+                && $0.firstSeenVirtualTimeUS == rep2.virtualTimeUS
         })
         && rep2.sentinelReports.contains(where: { $0.zone.name == "g_sentinel_tail" && $0.status.isCorrupted })
-        && rep2.violations.contains(where: { $0.kind == .crossBoundaryWrite && $0.source == .cpu && $0.firstSeenVirtualTimeUS == 2_500 })
+        && rep2.violations.contains(where: { $0.kind == .crossBoundaryWrite && $0.source == .cpu && $0.firstSeenVirtualTimeUS == rep2.virtualTimeUS })
+    if !crossOK { print(rep2.markdownReport(), hex(lastWord), hex(tail), again.virtualTimeUS, again.firstViolationTimeUS as Any) }
     try checkCase("memguard.cpu_cross_boundary_write", source: .firmware, crossOK,
                   "CPU 跨边界写检出越界并命中预留尾哨兵，准确报告写入位置、触发来源与首次可见时刻")
 
@@ -1672,19 +1684,19 @@ func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
 
     // 4. 场景 3：任务栈接近上限（剩余 <= 20%）与栈底预留哨兵溢出判定
     let lab3 = try LabSession(install: install, firmware: firmware)
-    try lab3.editDebugWord(scenSym.address, expected: 1, value: 3)
+    try lab3.editDebugWord(scenSym.address, expected: 0, value: 3)
     try lab3.advance(milliseconds: 5)
     let rep3 = try lab3.analyzeMemoryGuard(
         firmware: firmware,
         observationMode: .reservedSentinel,
         userRegions: [userSpec],
-        firmwareRecordAddress: recSym.address,
-        virtualTimeUS: 4_800
+        firmwareRecordAddress: recSym.address
     )
     let taskStackRep = rep3.stackReports.first(where: { $0.name == "g_task_stack" })
     let stackOK = rep3.firmwareRecord?.scenario == 3
         && taskStackRep?.state == .nearLimit
-        && rep3.violations.contains(where: { $0.kind == .stackNearLimit && $0.firstSeenVirtualTimeUS == 4_800 })
+        && taskStackRep?.remainingBytes == 32
+        && rep3.violations.contains(where: { $0.kind == .stackNearLimit && $0.firstSeenVirtualTimeUS == rep3.virtualTimeUS })
     try checkCase("memguard.task_stack_near_limit_and_overflow", source: .firmware, stackOK,
                   "任务栈水位接近上限时准确触发 stackNearLimit 告警并记录首次可见时刻")
 
@@ -1704,7 +1716,7 @@ func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
     // 6. 观察模式不修改用户内存，哨兵仅用于明确预留的测试区
     let nonReservedZone = MemorySentinelZone(
         name: "g_guarded_buf",
-        base: rep1.firmwareRecord?.guardedBufBase ?? 0x2000_0030,
+        base: rep1.firmwareRecord?.guardedBufBase ?? 0x2000_0010,
         wordCount: 4,
         expectedPattern: 0xA5A5_5A5A,
         isReservedSentinelZone: false
@@ -1717,11 +1729,12 @@ func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
         readWord: { _ in 0x1122_3344 }
     )
     let md = rep2.markdownReport()
-    let guardOK = !guardRep.mutatesUserMemory
+    let unchangedTail = try lab2.readRAMWord(rec2.sentinelTailBase)
+    let guardOK = unchangedTail == tail && !again.mutatesUserMemory && !guardRep.mutatesUserMemory
         && guardRep.observationMode == .observeOnly
         && guardRep.sentinelReports.first?.status.isRejected == true
         && md.contains("内存越界与栈溢出诊断报告")
-        && md.contains("2500 µs")
+        && md.contains("5000 µs")
     try checkCase("memguard.observe_readonly_and_reserved_sentinel_guard", source: .derived, guardOK,
                   "观察模式严格只读不修改用户内存，非预留区拒绝部署哨兵且报告含写入位置、来源与首次可见时刻")
 }

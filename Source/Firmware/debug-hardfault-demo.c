@@ -124,8 +124,8 @@ void trigger_access_fault(void) {
 __attribute__((noinline))
 void trigger_corrupted_stack(void) {
     g_fault_marker = 0x33330003u;
-    /* 将 PSP 指向非法越界且未对齐地址后切换至 PSP 并触发未定义指令 */
-    uint32_t bad_psp = 0x20020004u;
+    /* 预留对齐余量，确保异常入栈后帧尾仍超出 SRAM。 */
+    uint32_t bad_psp = 0x20020010u;
     __asm volatile(
         "msr psp, %0\n"
         "movs r1, #2\n"

@@ -62,6 +62,7 @@ public final class LabSession {
     lazy var rtosDebug = Result { try RTOSDebugInfo(self.rtosImage) }
     lazy var rtosSymbols = Result { try RTOSSymbols(DebugWatch.ramObjects(self.rtosImage, sizes: RTOSSymbols.sizes)) }
     private var backupReady = false
+    var memoryGuardHistory: [String: UInt64] = [:]
     var debugFrames: [DebugFrame] = []
     /// 跨函数单步（over/out）期间使用的临时断点，与用户断点严格隔离并在退出/异常时自动清理。
     public internal(set) var activeTemporaryBreakpoints: Set<UInt32> = []

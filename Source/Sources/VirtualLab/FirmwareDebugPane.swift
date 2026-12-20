@@ -27,7 +27,6 @@ extension LabModel {
                 debugCancellation = nil
             }
             do {
-                let existingSymbols = debugSymbols
                 let activeFirmware = firmware
                 let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?, DebugFunctionIndex?, DebugCallStack?, DebugDisassemblyWindow?, HardFaultReport?, MemoryGuardReport?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
@@ -61,8 +60,7 @@ extension LabModel {
                         disasm = nil
                     }
                     let loadedSymbols = image.map(DebugWatch.symbols)
-                    let activeSymbols = loadedSymbols ?? existingSymbols
-                    let faultRecAddr = activeSymbols.first(where: { $0.name == "g_fault_record" })?.address
+                    let faultRecAddr = activeFirmware.flatMap { DebugWatch.record("g_fault_record", words: HardFaultFirmwareRecord.wordCount, in: $0)?.address }
                     let hardFault = try? session.analyzeHardFault(
                         registers: cpu.registers,
                         functionIndex: fnIdx,
@@ -70,12 +68,10 @@ extension LabModel {
                         remapper: remapper,
                         firmwareRecordAddress: faultRecAddr
                     )
-                    let memRecAddr = activeSymbols.first(where: { $0.name == "g_memguard_record" })?.address
                     let memGuard: MemoryGuardReport? = activeFirmware.flatMap { fw in
                         try? session.analyzeMemoryGuard(
                             firmware: fw,
-                            observationMode: .observeOnly,
-                            firmwareRecordAddress: memRecAddr
+                            observationMode: .observeOnly
                         )
                     }
                     return (cpu, result, mapping, try session.snapshot(), loadedSymbols, typeIdx, vars, fnIdx, callStack, disasm, hardFault, memGuard)

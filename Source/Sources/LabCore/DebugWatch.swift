@@ -17,6 +17,12 @@ public struct DebugWatch: Hashable, Sendable {
         ramObjects(firmware, sizes: nil)
     }
 
+    // 记录数组不是可编辑的单字变量。只读路径按协议长度匹配，拒绝同名歧义。
+    package static func record(_ name: String, words: Int, in firmware: Firmware) -> DebugWatch? {
+        let matches = ramObjects(firmware, sizes: [name: words * 4])
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     // A named opt-in allows kernel-private objects without exposing them as editable watches.
     static func ramObjects(_ firmware: Firmware, sizes: [String:Int]?) -> [DebugWatch] {
         var watches = Set<DebugWatch>()

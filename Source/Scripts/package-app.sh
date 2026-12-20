@@ -8,6 +8,8 @@ mkdir -p "$destination"
 destination="$(cd "$destination" && pwd)"
 cd "$root"
 version="$(cat VERSION)"
+build_number="$(cat BUILD_NUMBER)"
+[[ "$build_number" =~ ^[1-9][0-9]*$ ]]
 export MACOSX_DEPLOYMENT_TARGET=27.0
 if [[ "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -lt 27 ]]; then
     echo "需要 Xcode 27 或更高版本和 macOS 27 SDK。" >&2
@@ -56,6 +58,14 @@ python3 Scripts/build-fixture.py "$bundle/Contents/Resources/ack-demo.elf" Firmw
 python3 Scripts/build-fixture.py "$bundle/Contents/Resources/irq-demo.elf" Firmware/irq-demo.S
 python3 Scripts/build-debug-demo.py "$bundle/Contents/Resources/debug-demo.elf"
 install -m 644 Firmware/debug-demo.c "$bundle/Contents/Resources/debug-demo.c"
+# 离线自检与调试器使用同一套固件和符号。只打包仓库公开样例。
+for demo in compat-reg compat-spl compat-hal compat-ll keil-classroom debug-step debug-vars debug-stack debug-hardfault debug-memguard; do
+    install -m 644 "Firmware/$demo-demo.elf" "$bundle/Contents/Resources/"
+done
+for demo in debug-step debug-vars debug-stack debug-hardfault debug-memguard; do
+    install -m 644 "Firmware/$demo-demo.c" "$bundle/Contents/Resources/"
+done
+install -m 644 Tests/Headless/keil-classroom-manifest.json "$bundle/Contents/Resources/"
 cp -R ../Modules "$bundle/Contents/Resources/Modules"
 iconset="$app/AppIcon.iconset"
 mkdir "$iconset"
@@ -97,7 +107,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>STM32F407 Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>100</string>
+<key>CFBundleVersion</key><string>$build_number</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>

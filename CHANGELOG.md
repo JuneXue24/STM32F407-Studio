@@ -9,6 +9,7 @@
 新增「内存越界与栈溢出」调试诊断模块：由 ELF 段、链接符号、任务栈和用户设定区间生成内存地图，对已知边界启用只读写观察与预留测试区哨兵，区分 CPU、DMA 与调试器写入并报告写入位置、触发来源与首次可见时刻，同时对未知堆对象边界明确标记「无法判断」。
   - 核心引擎（`Source/Sources/LabCore/MemoryGuard.swift`）：新增 `MemoryMapRegion`、`MemoryGuardEngine`、`MemoryGuardReport`、`MemoryWriteSource`（CPU / DMA / Debugger）、`MemoryBoundaryVerdict` 与 `MemoryGuardFirmwareRecord`；严格守卫观察模式只读（不篡改用户内存）及哨兵仅用于明确预留测试区，覆盖最后一个合法字节、跨边界写、DMA 越界、任务栈接近上限/溢出及未知堆对象边界。
   - 固件样例与 UI（`Source/Firmware/debug-memguard-demo.elf`、`Source/Sources/VirtualLab/MemoryGuardPanel.swift`）：新增受控内存守卫固件与调试器「内存守卫」独立面板，展示内存地图、任务栈水位、哨兵/越界告警（含写入位置、触发来源与首次可见时刻）、场景触发与 Markdown 报告导出。
+  - 复核修正了诊断记录定位、栈顶误报、跨界字节计数和首次观察时间。恢复定时器输出连接，补齐包内自检资源，校准构建号。DMA 与调试器来源按输入事件验证，范围见版本记录。
   - 验证与回归：`stm32-lab-check --mem-guard` 与 `--self-test` 离线自检、`StudioNativeTests` 单元测试、`industrial-cases.json` 工业用例登记及 `test_firmware.py` 符号回归。
 
 ## [v0.29.0 · Build 121](docs/releases/v0.29.0.md) · 开发中

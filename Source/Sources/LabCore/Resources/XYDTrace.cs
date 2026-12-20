@@ -567,6 +567,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
 
         public long WireTime() { return Now(true); }
+        public string ObservationTime() => "OBS_US_" + (Now(false) / 1000);
         public long MediaTime() { return Now(false); }
         private long Now(bool synchronize)
         {

@@ -91,6 +91,15 @@ for required_var in [
     assert required_var in bss_names, f"missing {required_var}: {bss_names}"
 
 
+# 先验证交界两侧的真实 ELF 地址，禁止在布局变化时生成错误的演示固件。
+for left, right in [(b"g_sentinel_head", b"g_guarded_buf"),
+                    (b"g_guarded_buf", b"g_sentinel_tail"),
+                    (b"g_task_stack_guard", b"g_task_stack")]:
+    addr, size = bss_names[left]
+    if addr + size != bss_names[right][0]:
+        raise ValueError(f"non-contiguous demo zones: {left!r}, {right!r}")
+
+
 def patch_movw_movt(buf, pos, target, is_movt):
     hw1, hw2 = struct.unpack_from("<HH", buf, pos)
     imm4 = hw1 & 0xF

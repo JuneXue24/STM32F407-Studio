@@ -1240,7 +1240,9 @@ func checkCore(fixture: URL) throws {
               "SPL/HAL/LL/寄存器四版 4×4 兼容矩阵、缺失工程单列未执行、卡死诊断与反自报成功守卫")
 
     // v0.26.1 Keil 课堂工程回归离线自检：相对别名清单、ELF/符号/结构布局静态核对、去符号黑盒、6 分组与四分类报告
-    let keilManifestURL = fwDir.deletingLastPathComponent().appendingPathComponent("Tests/Headless/keil-classroom-manifest.json")
+    let bundledManifest = fwDir.appendingPathComponent("keil-classroom-manifest.json")
+    let keilManifestURL = FileManager.default.fileExists(atPath: bundledManifest.path)
+        ? bundledManifest : fwDir.deletingLastPathComponent().appendingPathComponent("Tests/Headless/keil-classroom-manifest.json")
     let keilManifest = try JSONDecoder().decode(ClassroomManifest.self, from: Data(contentsOf: keilManifestURL))
     try keilManifest.validate()
     let badAbsManifest = ClassroomManifest(
@@ -1852,16 +1854,16 @@ func checkCore(fixture: URL) throws {
         currentSP: 0x2000_0060,
         scannedFreeBytes: 32,
         warningRemainingPercent: 20,
-        guardSentinelBase: 0x2000_0020,
+        guardSentinelBase: 0x2000_0030,
         guardSentinelWords: 4
     )
     let mgMap = MemoryMapBuilder.build(firmware: mgFw, taskStacks: [mgTask], userRegions: [mgUser])
     let mgLastLegal = MemoryGuardAnalyzer.evaluateWrite(
-        MemoryWriteEvent(address: 0x2000_003F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
+        MemoryWriteEvent(address: 0x2000_001F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
         in: mgMap
     )
     let mgCross = MemoryGuardAnalyzer.evaluateWrite(
-        MemoryWriteEvent(address: 0x2000_003E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
+        MemoryWriteEvent(address: 0x2000_001E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
         in: mgMap
     )
     let mgDMA = MemoryGuardAnalyzer.evaluateWrite(
@@ -1878,16 +1880,16 @@ func checkCore(fixture: URL) throws {
         virtualTimeUS: 600,
         writeEvents: [mgLastLegal.event, mgCross.event, mgDMA.event, mgHeap.event],
         sentinelZones: [
-            MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
-            MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+            MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0010, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
+            MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
         ],
         taskStacks: [mgTask],
-        readWord: { addr in addr == 0x2000_0020 ? 0xCAFE_BABE : 0xCAFE_BABE }
+        readWord: { addr in addr == 0x2000_0030 ? 0xCAFE_BABE : 0xCAFE_BABE }
     )
     try check(mgMap.region(named: "g_guarded_buf") != nil
               && mgMap.region(named: "user_dma_rx") != nil
               && mgLastLegal.verdict == .legalLastByte && !mgLastLegal.verdict.isViolation
-              && mgCross.verdict == .crossBoundaryWrite && mgCross.firstOverflowAddress == 0x2000_0040 && mgCross.overflowBytes == 2
+              && mgCross.verdict == .crossBoundaryWrite && mgCross.firstOverflowAddress == 0x2000_0020 && mgCross.overflowBytes == 2
               && mgDMA.verdict == .dmaOutOfBounds && mgDMA.firstOverflowAddress == 0x2000_0420 && mgDMA.overflowBytes == 4
               && mgHeap.verdict == .unknownHeapBoundary && !mgHeap.canDetermineBounds
               && !mgReport.mutatesUserMemory

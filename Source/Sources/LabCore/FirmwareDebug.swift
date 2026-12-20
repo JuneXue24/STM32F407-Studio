@@ -265,8 +265,8 @@ public extension LabSession {
         var readErrors: [String] = []
         var registers = try debugRegisters()
         for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
-        for (name, cmd) in [("MSP", "sysbus.cpu MSP"), ("PSP", "sysbus.cpu PSP"),
-                            ("CONTROL", "sysbus.cpu Control"), ("XPSR", "sysbus.cpu XPSR")] {
+        for (name, cmd) in [("MSP", "sysbus.cpu MSPCURR"), ("PSP", "sysbus.cpu PSPCURR"),
+                            ("CONTROL", "sysbus.cpu Control"), ("XPSR", "sysbus.cpu CPSR")] {
             if let v = try? valuesFor(cmd, count: 1).first {
                 registers[name] = v
             }

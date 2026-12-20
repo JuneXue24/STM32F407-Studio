@@ -24,6 +24,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang binutils
       - name: Compile fixtures and verify ELF contracts
         run: python3 -m unittest discover -s Source/Tests/Headless -p 'test_firmware.py' -v
+      - name: Check industrial case IDs and coverage
+        run: python3 -m unittest discover -s Source/Tests/Headless -p 'test_industrial_manifest.py' -v
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

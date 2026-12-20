@@ -98,7 +98,7 @@ class FirmwareBuildTests(unittest.TestCase):
             self.assertIn("debug-demo.c", lines)
             self.assertRegex(lines, r"0x0*8000200\b")
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=decodedline", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for name in ("input_value", "sum", "doubled", "debug-demo.c", "0x8000200"):
@@ -118,7 +118,7 @@ class FirmwareBuildTests(unittest.TestCase):
             self.assertIn("debug-step-demo.c", lines)
             self.assertRegex(lines, r"0x0*8000200\b")
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=decodedline", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for name in ("loop_counter", "accum_sum", "fact_result", "irq_count", "debug-step-demo.c", "0x8000200"):
@@ -138,7 +138,7 @@ class FirmwareBuildTests(unittest.TestCase):
             for token in ("SensorPacket", "ListNode", "inspect_locals", "shadow_val", "DW_TAG_lexical_block"):
                 self.assertIn(token, info)
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=info", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=info", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for token in ("g_packet", "g_node_a", "g_node_b", "g_null_ptr", "SensorPacket", "ListNode", "shadow_val"):
@@ -161,7 +161,7 @@ class FirmwareBuildTests(unittest.TestCase):
             self.assertIn("debug-stack-demo.c", lines)
             self.assertRegex(lines, r"0x0*8000200\b")
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=decodedline", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for token in ("level1_top", "level2_mid", "level3_leaf", "recurse_sum",
@@ -184,7 +184,7 @@ class FirmwareBuildTests(unittest.TestCase):
             self.assertIn("debug-hardfault-demo.c", lines)
             self.assertRegex(lines, r"0x0*8000200\b")
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=decodedline", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for token in ("hardfault_handler", "trigger_undef_instr", "trigger_access_fault",
@@ -212,7 +212,7 @@ class FirmwareBuildTests(unittest.TestCase):
             self.assertIn("debug-memguard-demo.c", lines)
             self.assertRegex(lines, r"0x0*8000200\b")
             return
-        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+        result = subprocess.run(["readelf", "--wide", "--symbols", "--debug-dump=decodedline", str(output)],
                                 capture_output=True, text=True, check=True)
         self.assertNotIn("Warning", result.stderr)
         for token in (*expected_symbols, "debug-memguard-demo.c"):

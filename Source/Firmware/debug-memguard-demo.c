@@ -28,11 +28,13 @@ __attribute__((noinline))
 void init_memguard_zones(void) {
     for (uint32_t i = 0; i < 4u; i++) {
         g_sentinel_head[i] = 0xA5A55A5Au;
-        g_sentinel_tail[i] = 0xDEADBEEFu;
-        g_task_stack_guard[i] = 0xCAFEBABEu;
     }
     for (uint32_t i = 0; i < 16u; i++) {
         g_guarded_buf[i] = (uint8_t)(0x10u + i);
+    }
+    for (uint32_t i = 0; i < 4u; i++) {
+        g_sentinel_tail[i] = 0xDEADBEEFu;
+        g_task_stack_guard[i] = 0xCAFEBABEu;
     }
     for (uint32_t i = 0; i < 64u; i++) {
         g_task_stack[i] = 0xA5A5A5A5u;
@@ -69,10 +71,8 @@ __attribute__((noinline))
 void run_cross_boundary_write(void) {
     /* 从最后 2 个合法字节跨入预留尾哨兵 2 字节（总 4 字节跨边界写） */
     volatile uint8_t *tail = (volatile uint8_t *)&g_guarded_buf[14];
-    tail[0] = 0xB1u;
-    tail[1] = 0xB2u;
-    /* 显式写入紧邻的预留尾哨兵首字 */
-    g_sentinel_tail[0] = 0xBAD0F00Du;
+    /* 构建脚本校验相邻布局。单次非对齐 STR 只覆盖预留区的低两个字节。 */
+    __asm__ volatile ("str %1, [%0]" :: "r"(tail), "r"(0xF00DB2B1u) : "memory");
     g_memguard_record[11] = (uint32_t)(uintptr_t)&g_guarded_buf[14];
     g_memguard_record[12] = 4u;
     g_memguard_record[14] = 2u;

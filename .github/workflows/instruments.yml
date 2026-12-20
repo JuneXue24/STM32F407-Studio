@@ -47,6 +47,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == v0.11.0 ]]; then
             test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 61
           fi
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$(cat Source/BUILD_NUMBER)"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$(cat Source/VERSION)"
           test "$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")" = "27.0"
           for binary in "$app/MacOS/STM32VirtualLab" "$app/Helpers/stm32-lab-check"; do
