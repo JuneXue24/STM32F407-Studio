@@ -126,6 +126,12 @@ jobs:
           ditto "$mount/Renode.app" "$RUNNER_TEMP/Renode.app"
           trap - EXIT
           cleanup
+          lab_check="$RUNNER_TEMP/lab/.build/debug/LabCheck"
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/rtu-sequence.elf" Source/Firmware/rtu-sequence.S
+          "$lab_check" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/rtu-sequence.elf" --rtu-sequence
+          "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/rs485-demo.elf --rs485
+          "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/modbus-rtu-demo.elf --modbus-slave
+          "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/board-fixture.elf --usb-rs485
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events | tee "$RUNNER_TEMP/irq.log"
           grep -F 'PASS [irq.wake|' "$RUNNER_TEMP/irq.log"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/semaphore-events/sync-demo.elf" --sync-rtos | tee "$RUNNER_TEMP/sem.log"

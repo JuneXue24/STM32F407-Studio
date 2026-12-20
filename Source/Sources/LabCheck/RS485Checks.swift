@@ -116,3 +116,46 @@ func checkUSBRS485(install: RenodeInstallation, firmware: Firmware) throws {
     let timeoutSnap = try session.usbRS485Snapshot(masterID)
     try check(timeoutSnap.timeouts >= 1, "静默丢帧异常触发 USB-RS485 响应超时计数")
 }
+
+func checkRTUSequence(install: RenodeInstallation, firmware: Firmware) throws {
+    let rsID = UUID(), slaveID = UUID()
+    var options = BoardOptions()
+    options.rs485 = [RS485Attachment(id: rsID, config: RS485Configuration(chip: .max3485, uart: 2, dePin: "PA4", rePin: ""))]
+    options.modbusSlaves = [ModbusSlaveAttachment(id: slaveID, config: ModbusSlaveConfiguration(uart: 2, slaveAddress: 1, temperatureDeciC: 250, humidityDeciRH: 550, responseDelayUS: 500))]
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.advance(milliseconds: 180)
+    let bus = try session.rs485Snapshot(rsID)
+    let slave = try session.modbusSlaveSnapshot(slaveID)
+    let completed = try session.readRAMWord(0x20000100)
+    print("RTU frames=\(completed) tx=\(bus.txBytes) cut=\(bus.truncatedDE) requests=\(slave.requests) replies=\(slave.responses) crc=\(slave.crcErrors)")
+    try check(completed == 8, "固件完成八次请求和接收窗口")
+    var replies: [[UInt8]] = []
+    for i in 0..<8 {
+        let base = UInt32(0x20000000 + i * 32)
+        let count = Int(try session.readRAMWord(base + 16))
+        try check(count <= 16, "固件接收长度未越过本轮缓冲区")
+        var data: [UInt8] = []
+        for offset in stride(from: 0, to: count, by: 4) {
+            let word = try session.readRAMWord(base + UInt32(offset))
+            for k in 0..<4 where offset + k < count {
+                data.append(UInt8(truncatingIfNeeded: word >> (8*k)))
+            }
+        }
+        print("RTU round=\(i+1) bytes=\(data)")
+        try check(data.isEmpty || ModbusCRC16.verify(Data(data)), "接收帧校验")
+        replies.append(data)
+    }
+    try checkCase("rtu.write",source: .mixed,
+                  replies[0].dropLast(2).elementsEqual([1,6,0,6,0x12,0x34]) &&
+                  replies[1].dropLast(2).elementsEqual([1,3,2,0x12,0x34]) &&
+                  replies[2].dropLast(2).elementsEqual([1,0x83,2]),
+                  "FC06 写入、FC03 读回和地址越界异常均由 MCU 收到")
+    try checkCase("rtu.silence",source: .mixed,
+                  replies[3...6].allSatisfy { $0.isEmpty } && slave.crcErrors == 1 &&
+                  slave.requests == 5 && slave.responses == 4,
+                  "广播、坏 CRC、离线地址与提前撤销 DE 均无响应")
+    try checkCase("rtu.recover",source: .mixed,
+                  bus.truncatedDE == 1 && bus.txBytes == 56 && !bus.deHigh &&
+                  replies[7].dropLast(2).elementsEqual([1,3,2,0x56,0x78]),
+                  "广播更新有效，截断写入没有生效，下一帧恢复通信")
+}

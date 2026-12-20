@@ -24,6 +24,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.sharedRe = sharedRe;
             this.turnaroundUS = Math.Max(0, turnaroundUS);
             this.chip = string.IsNullOrWhiteSpace(chip) ? "MAX3485" : chip;
+            shiftTimer = new LimitTimer(machine.ClockSource, 1000000, this, "rs485Shift",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            shiftTimer.LimitReached += OnShiftComplete;
             uart.CharReceived += OnUartTx;
             Reset();
         }
@@ -45,6 +48,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool reEnabled;
         private long txBytes, rxBytes, droppedNoDE, truncatedDE, echoBytes, collisions, maskedRx;
         private long txBusyUntilNS;
+        private readonly LimitTimer shiftTimer;
+        private readonly Queue<(byte Value, ulong Baud, ulong US)> shifting =
+            new Queue<(byte Value, ulong Baud, ulong US)>();
         private long sequence;
 
         internal ulong CurrentBaudRate => uart.BaudRate > 0 ? uart.BaudRate : 115200UL;
@@ -93,10 +99,14 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(number == 0)
                 {
                     if(deHigh == value) return;
-                    if(deHigh && !value && now < txBusyUntilNS)
+                    if(deHigh && !value && (shifting.Count != 0 || now < txBusyUntilNS))
                     {
                         truncatedDE++;
-                        int remUS = (int)Math.Min(int.MaxValue, (txBusyUntilNS - now + 999) / 1000);
+                        shiftTimer.Enabled = false;
+                        if(shifting.Count != 0) Record(now, "DROP_SHIFT", shifting.Count);
+                        shifting.Clear();
+                        int remUS = (int)Math.Min(int.MaxValue, Math.Max(0L, txBusyUntilNS - now + 999) / 1000);
+                        txBusyUntilNS = 0;
                         Record(now, "TRUNCATE_DE", remUS);
                     }
                     deHigh = value;
@@ -113,49 +123,73 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        // USART 回调仅说明写入移位通道。每个 8N1 字符完成后才向观察端与从站交付。
         private void OnUartTx(byte value)
         {
-            bool echo = false;
-            XYDModbusSlave[] targets = null;
-            XYDUSBRS485Master activeMaster = null;
-            ulong baud = 115200UL;
             lock(gate)
             {
                 long now = NowNS();
-                baud = uart.BaudRate > 0 ? uart.BaudRate : 115200UL;
-                long charNS = (long)((10_000_000_000UL + baud - 1UL) / baud);
                 if(!deHigh)
                 {
                     droppedNoDE++;
                     Record(now, "DROP_NO_DE", value);
                     return;
                 }
+                if(shifting.Count == 256)
+                {
+                    Record(now, "DROP_OVERFLOW", value);
+                    return;
+                }
+                ulong baud = CurrentBaudRate;
+                ulong us = Math.Max(1UL, (10000000UL + baud - 1UL) / baud);
+                shifting.Enqueue((value, baud, us));
+                // 方向保护时间只加在整批字节末尾，不按字节累加。
+                long guardNS = (long)turnaroundUS * 1000L;
+                txBusyUntilNS = Math.Max(txBusyUntilNS - guardNS, now) + (long)us * 1000L + guardNS;
+                if(shifting.Count == 1) StartShift();
+            }
+        }
+
+        private void StartShift()
+        {
+            shiftTimer.Enabled = false;
+            shiftTimer.Limit = shifting.Peek().US;
+            shiftTimer.ResetValue();
+            shiftTimer.Enabled = true;
+        }
+
+        private void OnShiftComplete()
+        {
+            byte value;
+            ulong baud;
+            bool echo;
+            XYDModbusSlave[] targets;
+            XYDUSBRS485Master activeMaster;
+            lock(gate)
+            {
+                if(!deHigh || shifting.Count == 0) return;
+                var item = shifting.Dequeue();
+                value = item.Value;
+                baud = item.Baud;
+                long now = NowNS();
                 txBytes++;
                 if(busPreview.Count == 256) busPreview.Dequeue();
                 busPreview.Enqueue(value);
-                txBusyUntilNS = Math.Max(txBusyUntilNS, now) + charNS + (long)turnaroundUS * 1000L;
                 Record(now, "TX", value);
-                if(slaves.Count > 0) targets = slaves.ToArray();
+                targets = slaves.ToArray();
                 activeMaster = master;
-                if(reEnabled)
+                echo = reEnabled;
+                if(echo)
                 {
                     echoBytes++;
                     Record(now, "ECHO", value);
-                    echo = true;
                 }
+                if(shifting.Count != 0) StartShift();
+                else txBusyUntilNS = now + (long)turnaroundUS * 1000L;
             }
-            if(activeMaster != null)
-            {
-                activeMaster.ObserveMcuByte(value, baud);
-            }
-            if(targets != null)
-            {
-                foreach(var slave in targets) slave.ReceiveBusByte(value, baud);
-            }
-            if(echo)
-            {
-                uart.WriteChar(value);
-            }
+            activeMaster?.ObserveMcuByte(value, baud);
+            foreach(var slave in targets) slave.ReceiveBusByte(value, baud);
+            if(echo) uart.WriteChar(value);
         }
 
         // Broadcast bytes from USB-RS485 virtual master onto A/B bus (both MCU RX and all virtual slaves).
@@ -251,6 +285,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 reEnabled = true;
                 txBytes = rxBytes = droppedNoDE = truncatedDE = echoBytes = collisions = maskedRx = 0;
                 txBusyUntilNS = 0;
+                shiftTimer.Enabled = false;
+                shifting.Clear();
                 sequence = 0;
                 busPreview.Clear();
                 events.Clear();
@@ -299,6 +335,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Queue<string> events = new Queue<string>();
 
         private byte[] pendingReply;
+        private long lastByteNS, requestEndNS;
+        private bool invalidFrame;
         private long requests, responses, crcErrors, exceptions, sequence;
 
         internal static ushort Crc16(byte[] data, int length)
@@ -338,7 +376,15 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
+                long now = bus.NowNS();
+                // 以每个字符完成的时间为界，减去下一个 8N1 字符的移位时间。
+                ulong characterUS = (10000000UL + baud - 1UL) / baud;
+                ulong t15 = baud > 19200UL ? 750UL : (16500000UL + baud - 1UL) / baud;
+                if(rxFrame.Count != 0 && now - lastByteNS > (long)(t15 + characterUS) * 1000L)
+                    invalidFrame = true;
+                lastByteNS = now;
                 if(rxFrame.Count < 256) rxFrame.Add(value);
+                else invalidFrame = true;
                 ulong t35 = baud > 19200UL ? 1750UL : Math.Max(1750UL, (38_500_000UL + baud - 1UL) / baud);
                 frameTimer.Enabled = false;
                 frameTimer.Limit = t35;
@@ -355,6 +401,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(rxFrame.Count == 0) return;
                 frame = rxFrame.ToArray();
                 rxFrame.Clear();
+                if(invalidFrame)
+                {
+                    invalidFrame = false;
+                    Record("RTU_FRAMING", frame.Length);
+                    return;
+                }
             }
             ProcessFrame(frame);
         }
@@ -372,6 +424,8 @@ namespace Antmicro.Renode.Peripherals.Lab
 
                 ushort expected = Crc16(frame, frame.Length - 2);
                 ushort actual = (ushort)(frame[frame.Length - 2] | (frame[frame.Length - 1] << 8));
+                string check = expected == actual ? "OK" : "BAD";
+                Record(FormattableString.Invariant($"RTU_A{addr:X2}_F{frame[1]:X2}_{check}"), frame.Length);
                 if(expected != actual)
                 {
                     crcErrors++;
@@ -485,6 +539,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
                 if(reply != null)
                 {
+                    requestEndNS = lastByteNS;
                     pendingReply = reply;
                     replyTimer.Enabled = false;
                     replyTimer.Limit = (ulong)responseDelayUS;
@@ -528,6 +583,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(reply == null) return;
                 responses++;
                 Record("RESP", reply.Length);
+                // 包括 t3.5 定界和虚拟从站处理延时，单位微秒。
+                Record("LATENCY_US", (int)Math.Min(int.MaxValue, Math.Max(0L, bus.NowNS() - requestEndNS) / 1000L));
             }
             bus.DeliverFromSlave(myAddr, reply);
         }
@@ -577,6 +634,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 frameTimer.Enabled = false;
                 replyTimer.Enabled = false;
                 pendingReply = null;
+                lastByteNS = requestEndNS = 0;
+                invalidFrame = false;
                 rxFrame.Clear();
                 events.Clear();
                 Array.Clear(registers, 0, registers.Length);
@@ -629,6 +688,16 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int faultNoiseByte = 0xFF;
         private byte[] delayedPayload;
         private bool awaitingReply;
+        private byte expectedAddress, expectedFunction;
+
+        // 无关流量、CRC 错误和其他从站迟到的响应均不能结束当前等待。
+        private void MatchResponse(byte[] frame, bool valid)
+        {
+            if(!awaitingReply || !valid || frame.Length < 5 || frame[0] != expectedAddress) return;
+            if(frame[1] != expectedFunction && frame[1] != (expectedFunction | 0x80)) return;
+            awaitingReply = false;
+            timeoutTimer.Enabled = false;
+        }
 
         private static bool VerifyCrc(byte[] data)
         {
@@ -695,11 +764,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 rxFrames++;
                 if(!crcOk && data.Length >= 4) crcErrors++;
                 if(crcOk && data[0] >= 1 && data[0] <= 247) activeNodes.Add(data[0]);
-                if(awaitingReply)
-                {
-                    awaitingReply = false;
-                    timeoutTimer.Enabled = false;
-                }
+                MatchResponse(data, crcOk);
                 RecordFrame("MCU", data, crcOk);
             }
         }
@@ -744,11 +809,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 {
                     bool crcOk = VerifyCrc(forward);
                     rxFrames++;
-                    if(awaitingReply)
-                    {
-                        awaitingReply = false;
-                        timeoutTimer.Enabled = false;
-                    }
+                    MatchResponse(forward, crcOk);
                     RecordFrame("SLAVE", forward, crcOk);
                 }
             }
@@ -776,11 +837,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(payload == null) return;
                 bool crcOk = VerifyCrc(payload);
                 rxFrames++;
-                if(awaitingReply)
-                {
-                    awaitingReply = false;
-                    timeoutTimer.Enabled = false;
-                }
+                MatchResponse(payload, crcOk);
                 RecordFrame("SLAVE", payload, crcOk);
             }
             bus.DeliverFromBus(payload);
@@ -847,6 +904,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 RecordFrame("MASTER", payload, VerifyCrc(payload));
                 if(raw[0] != 0)
                 {
+                    expectedAddress = raw[0];
+                    expectedFunction = raw.Length > 1 ? raw[1] : (byte)0;
                     awaitingReply = true;
                     timeoutTimer.Enabled = false;
                     timeoutTimer.Limit = (ulong)responseTimeoutUS;
