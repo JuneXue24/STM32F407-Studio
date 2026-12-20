@@ -144,6 +144,30 @@ class FirmwareBuildTests(unittest.TestCase):
         for token in ("g_packet", "g_node_a", "g_node_b", "g_null_ptr", "SensorPacket", "ListNode", "shadow_val"):
             self.assertIn(token, result.stdout)
 
+    def test_debug_stack_demo_symbols_and_dwarf(self):
+        output = self.work / "debug-stack.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-stack-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        if sys.platform == "darwin" and not shutil.which("readelf"):
+            symbols = subprocess.check_output(["xcrun", "nm", str(output)], text=True)
+            lines = subprocess.check_output(["xcrun", "dwarfdump", "--debug-line", str(output)], text=True)
+            for name in ("level1_top", "level2_mid", "level3_leaf", "recurse_sum",
+                         "irq0_handler", "irq_worker", "pendsv_handler",
+                         "task_entry", "task_worker", "mixed_nosource_entry",
+                         "g_data_decoy", "g_task_stack"):
+                self.assertIn(name, symbols)
+            self.assertIn("debug-stack-demo.c", lines)
+            self.assertRegex(lines, r"0x0*8000200\b")
+            return
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for token in ("level1_top", "level2_mid", "level3_leaf", "recurse_sum",
+                      "pendsv_handler", "mixed_nosource_entry", "debug-stack-demo.c"):
+            self.assertIn(token, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

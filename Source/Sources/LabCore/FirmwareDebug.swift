@@ -1,15 +1,32 @@
 import Foundation
 
-public struct DebugInstruction: Identifiable, Sendable {
+public struct DebugInstruction: Identifiable, Equatable, Sendable {
     public let address: UInt32
     public let bytes: String
     public let assembly: String
+    public let width: Int
     public var id: UInt32 { address }
+
+    public init(address: UInt32, bytes: String, assembly: String, width: Int? = nil) {
+        self.address = address
+        self.bytes = bytes
+        self.assembly = assembly
+        self.width = width ?? (bytes.contains(" ") ? 4 : 2)
+    }
 
     static func callWidth(_ op: Int, _ tail: Int) -> UInt32? {
         if op & 0xff87 == 0x4780 { return 2 }
         if op & 0xf800 == 0xf000 && tail & 0xd000 == 0xd000 { return 4 }
         return nil
+    }
+
+    private static func regName(_ r: Int) -> String {
+        switch r {
+        case 13: return "sp"
+        case 14: return "lr"
+        case 15: return "pc"
+        default: return "r\(r)"
+        }
     }
 
     private static func branchTarget(_ op: Int, _ tail: Int, pc: UInt32) -> UInt32 {
@@ -35,6 +52,25 @@ public struct DebugInstruction: Identifiable, Sendable {
             let imm = op & 255
             let spec: String
             switch op {
+            case 0x0000...0x17ff:
+                let kind = (op >> 11) & 3
+                let shift = (op >> 6) & 31
+                let rm = (op >> 3) & 7
+                let rd = op & 7
+                if kind == 0 && shift == 0 {
+                    spec = "movs r\(rd), r\(rm)"
+                } else {
+                    let name = ["lsls", "lsrs", "asrs"][kind]
+                    spec = "\(name) r\(rd), r\(rm), #\(shift)"
+                }
+            case 0x1800...0x1fff:
+                let rd = op & 7, rn = (op >> 3) & 7, rm = (op >> 6) & 7
+                let isImm = (op & 0x0400) != 0
+                let isSub = (op & 0x0200) != 0
+                spec = (isSub ? "subs" : "adds") + " r\(rd), r\(rn), " + (isImm ? "#\(rm)" : "r\(rm)")
+            case 0xb000...0xb0ff:
+                let sub = (op & 0x80) != 0
+                spec = (sub ? "sub" : "add") + " sp, #\((op & 0x7f) * 4)"
             case 0xb400...0xb5ff, 0xbc00...0xbdff:
                 let push = op & 0x800 == 0
                 var names = (0..<8).filter { op & (1 << $0) != 0 }.map { "r" + String($0) }
@@ -44,6 +80,14 @@ public struct DebugInstruction: Identifiable, Sendable {
             case 0x2000...0x3fff:
                 let name = ["movs","cmp","adds","subs"][(op >> 11) & 3]
                 spec = "\(name) r\(d), #\(imm)"
+            case 0x4400...0x44ff:
+                let rd = ((op >> 4) & 8) | (op & 7)
+                let rm = (op >> 3) & 15
+                spec = "add \(regName(rd)), \(regName(rm))"
+            case 0x4600...0x46ff:
+                let rd = ((op >> 4) & 8) | (op & 7)
+                let rm = (op >> 3) & 15
+                spec = "mov \(regName(rd)), \(regName(rm))"
             case 0x4800...0x4fff:
                 let literal = ((pc &+ 4) & ~3) &+ UInt32(imm * 4)
                 spec = "ldr r\(d), [pc, #\(imm*4)]  → " + hex(literal)
@@ -52,9 +96,14 @@ public struct DebugInstruction: Identifiable, Sendable {
                 let name = ["str","ldr","strb","ldrb","strh","ldrh"][group]
                 let offset = ((op >> 6) & 31) * [4,1,2][group / 2]
                 spec = "\(name) r\(op & 7), [r\((op >> 3) & 7), #\(offset)]"
+            case 0x9000...0x9fff:
+                let isLoad = (op & 0x0800) != 0
+                spec = (isLoad ? "ldr" : "str") + " r\(d), [sp, #\(imm * 4)]"
+            case 0xa800...0xafff:
+                spec = "add r\(d), sp, #\(imm * 4)"
             case 0x4700...0x47ff where op & 7 == 0:
                 let reg = (op >> 3) & 15
-                spec = (op & 128 == 0 ? "bx " : "blx ") + (reg == 14 ? "lr" : "r\(reg)")
+                spec = (op & 128 == 0 ? "bx " : "blx ") + regName(reg)
             case 0xd000...0xddff:
                 let condition = ["eq","ne","cs","cc","mi","pl","vs","vc","hi","ls","ge","lt","gt","le"][(op >> 8) & 15]
                 spec = "b" + condition + " " + hex(pc &+ 4 &+ UInt32(truncatingIfNeeded: (imm < 128 ? imm : imm - 256) * 2))
@@ -68,10 +117,39 @@ public struct DebugInstruction: Identifiable, Sendable {
                 } else if wide && (op & 0xfbf0 == 0xf240 || op & 0xfbf0 == 0xf2c0) && half(i+2) & 0x8000 == 0 {
                     let tail = half(i+2)
                     let value = ((op & 15) << 12) | ((op & 1024) << 1) | ((tail & 0x7000) >> 4) | (tail & 255)
-                    spec = (op & 128 == 0 ? "movw" : "movt") + " r\((tail >> 8) & 15), #\(value)"
+                    spec = (op & 128 == 0 ? "movw" : "movt") + " \(regName((tail >> 8) & 15)), #\(value)"
+                } else if wide && (op == 0xe92d || op == 0xe8bd) {
+                    let tail = half(i+2)
+                    var names = (0..<13).filter { tail & (1 << $0) != 0 }.map { "r\($0)" }
+                    if tail & 0x4000 != 0 { names.append("lr") }
+                    if tail & 0x8000 != 0 { names.append("pc") }
+                    spec = (op == 0xe92d ? "push.w {" : "pop.w {") + names.joined(separator: ", ") + "}"
+                } else if wide && op == 0xf3bf {
+                    let tail = half(i+2)
+                    if (tail & 0xfff0) == 0x8f60 { spec = "isb sy" }
+                    else if (tail & 0xfff0) == 0x8f40 { spec = "dsb sy" }
+                    else if (tail & 0xfff0) == 0x8f50 { spec = "dmb sy" }
+                    else { spec = "barrier.w" }
+                } else if wide && (op & 0xfff0) == 0xf380 {
+                    let tail = half(i+2)
+                    let sysReg = tail & 0xff
+                    let sysName = sysReg == 8 ? "msp" : (sysReg == 9 ? "psp" : (sysReg == 20 ? "control" : "sys#\(sysReg)"))
+                    spec = "msr \(sysName), \(regName(op & 15))"
+                } else if wide && op == 0xf3ef {
+                    let tail = half(i+2)
+                    let sysReg = tail & 0xff
+                    let sysName = sysReg == 8 ? "msp" : (sysReg == 9 ? "psp" : (sysReg == 20 ? "control" : "sys#\(sysReg)"))
+                    spec = "mrs \(regName((tail >> 8) & 15)), \(sysName)"
+                } else if wide && op == 0xf04f && (half(i+2) & 0x8000) == 0 {
+                    let tail = half(i+2)
+                    spec = "mov.w \(regName((tail >> 8) & 15)), #\(tail & 0xff)"
+                } else if wide && (op & 0xfbe0) == 0xf100 && (half(i+2) & 0x8000) == 0 {
+                    let tail = half(i+2)
+                    let rn = op & 15, rd = (tail >> 8) & 15
+                    spec = "add.w \(regName(rd)), \(regName(rn)), #\(tail & 0xff)"
                 } else { spec = wide ? "未解码 · 32 位" : "未解码 · 16 位" }
             }
-            result.append(DebugInstruction(address: pc, bytes: raw, assembly: spec))
+            result.append(DebugInstruction(address: pc, bytes: raw, assembly: spec, width: wide ? 4 : 2))
             i += wide ? 4 : 2
         }
         return result
@@ -187,6 +265,12 @@ public extension LabSession {
         var readErrors: [String] = []
         var registers = try debugRegisters()
         for index in 4...12 { registers["R\(index)"] = try valuesFor("sysbus.cpu GetRegister \(index)", count: 1)[0] }
+        for (name, cmd) in [("MSP", "sysbus.cpu MSP"), ("PSP", "sysbus.cpu PSP"),
+                            ("CONTROL", "sysbus.cpu Control"), ("XPSR", "sysbus.cpu XPSR")] {
+            if let v = try? valuesFor(cmd, count: 1).first {
+                registers[name] = v
+            }
+        }
         guard let current = registers["PC"] else { throw LabFailure("无法读取 PC。") }
         let pc = current & ~1
         var decodedLines: [DebugInstruction] = []

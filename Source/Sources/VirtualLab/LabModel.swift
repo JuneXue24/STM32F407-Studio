@@ -49,7 +49,12 @@ final class LabModel: ObservableObject {
                 debugSourceFileID = ""
                 debugLines = nil
                 debugTypes = nil
+                debugFunctions = nil
                 debugVariables = nil
+                debugCallStack = nil
+                debugDisassembly = nil
+                selectedDisasmAddress = nil
+                selectedSourceLine = nil
                 debugSymbols = []
                 debugWatches = []
                 debugRemapper = firmware.map { SourceIndexCache.shared.remapper(for: $0.sha256) } ?? SourcePathRemapper()
@@ -94,14 +99,23 @@ final class LabModel: ObservableObject {
     @Published var debugFocus = 0
     @Published var debugWatches: [DebugWatch] = []
     @Published var debugVariables: DebugVariableEvaluationResult?
+    @Published var debugCallStack: DebugCallStack?
+    @Published var debugDisassembly: DebugDisassemblyWindow?
+    @Published var selectedDisasmAddress: UInt32?
+    @Published var selectedSourceLine: Int?
     var debugSymbols: [DebugWatch] = []
     var debugLines: SourceLines?
     var debugTypes: DebugTypeIndex?
+    var debugFunctions: DebugFunctionIndex?
 
     private func clearCPU() {
         cpuSnapshot = nil
         previousCPU = nil
         debugVariables = nil
+        debugCallStack = nil
+        debugDisassembly = nil
+        selectedDisasmAddress = nil
+        selectedSourceLine = nil
         debugNotice = ""
     }
     @Published private(set) var snapshot: BoardSnapshot?

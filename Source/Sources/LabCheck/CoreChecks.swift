@@ -1492,4 +1492,119 @@ func checkCore(fixture: URL) throws {
               && vTight.bytesRead <= 20 && vTight.budgetTruncated
               && !DebugVariableEvaluator.isSafeByteRange(0x4001_1004, count: 4),
               "变量、结构体和指针：DWARF 类型索引、有符号成员、同名局部变量遮蔽、空指针、自引用链表截断、越界不可用与字节预算守卫")
+
+    // v0.27.3 调用栈与反汇编离线自检：三级调用、递归、IRQ/PendSV MSP+PSP 异常栈帧、损坏 SP 停止、缺元数据推测上限与防数据区误判、混合宽度无源码边界反汇编与双向定位
+    let stackFW = try Firmware(url: fwDir.appendingPathComponent("debug-stack-demo.elf"))
+    let fnIdx = DebugFunctionIndex(firmware: stackFW)
+    let stackLines = srcCache.index(for: stackFW)
+    let fnReset = fnIdx.functions.first { $0.name == "reset" }!
+    let fnL1 = fnIdx.functions.first { $0.name == "level1_top" }!
+    let fnL2 = fnIdx.functions.first { $0.name == "level2_mid" }!
+    let fnL3 = fnIdx.functions.first { $0.name == "level3_leaf" }!
+    let fnRec = fnIdx.functions.first { $0.name == "recurse_sum" }!
+    let fnPendSV = fnIdx.functions.first { $0.name == "pendsv_handler" }!
+    let fnTaskW = fnIdx.functions.first { $0.name == "task_worker" }!
+    let fnTaskE = fnIdx.functions.first { $0.name == "task_entry" }!
+    let fnNoSrc = fnIdx.functions.first { $0.name == "mixed_nosource_entry" }!
+
+    func firstReturnSite(in fn: DebugFunctionSymbol) -> UInt32 {
+        var addr = fn.startAddress
+        while addr + 4 < fn.endAddress {
+            if fnIdx.isValidReturnSite((addr &+ 4) | 1) { return (addr &+ 4) | 1 }
+            addr &+= 2
+        }
+        return (fn.startAddress &+ 4) | 1
+    }
+    let retInReset = firstReturnSite(in: fnReset)
+    let retInL1 = firstReturnSite(in: fnL1)
+    let retInL2 = firstReturnSite(in: fnL2)
+    let retInRec = firstReturnSite(in: fnRec)
+    let retInTaskE = firstReturnSite(in: fnTaskE)
+
+    // 1) 三级调用链模拟栈展开
+    var csStack = [UInt32: UInt32]()
+    let spL3: UInt32 = 0x2001_FE00
+    let spL2 = spL3 &+ UInt32(fnL3.prologue!.frameSize)
+    let spL1 = spL2 &+ UInt32(fnL2.prologue!.frameSize)
+    let spReset = spL1 &+ UInt32(fnL1.prologue!.frameSize)
+    if let lrOff = fnL3.prologue?.lrOffsetFromSP { csStack[spL3 &+ UInt32(lrOff)] = retInL2 }
+    if let lrOff = fnL2.prologue?.lrOffsetFromSP { csStack[spL2 &+ UInt32(lrOff)] = retInL1 }
+    if let lrOff = fnL1.prologue?.lrOffsetFromSP { csStack[spL1 &+ UInt32(lrOff)] = retInReset }
+    if let lrOff = fnReset.prologue?.lrOffsetFromSP { csStack[spReset &+ UInt32(lrOff)] = 0xFFFF_FFFF }
+    let csReader: DebugCallStackUnwinder.WordReader = { addr, count in
+        (0..<count).map { csStack[addr &+ UInt32($0 * 4)] ?? 0 }
+    }
+    let cs3 = DebugCallStackUnwinder.unwind(
+        registers: ["PC": fnL3.startAddress &+ UInt32(fnL3.prologue!.prologueBytes), "SP": spL3, "MSP": spL3, "LR": retInL2, "XPSR": 0],
+        functionIndex: fnIdx, lines: stackLines, readWords: csReader
+    )
+    let cs3Names = cs3.frames.compactMap(\.functionName)
+
+    // 2) PendSV 任务切换现场 (Handler on MSP -> EXC_RETURN=0xFFFFFFFD -> PSP task_worker -> task_entry)
+    let mspPend: UInt32 = 0x2001_FD00
+    let pspExc: UInt32 = 0x2000_00E0
+    let pspTaskW = pspExc &+ 32
+    let pspTaskE = pspTaskW &+ UInt32(fnTaskW.prologue?.frameSize ?? 0)
+    if let lrOff = fnPendSV.prologue?.lrOffsetFromSP { csStack[mspPend &+ UInt32(lrOff)] = 0xFFFF_FFFD }
+    csStack[pspExc &+ 20] = retInTaskE
+    csStack[pspExc &+ 24] = fnTaskW.startAddress &+ UInt32(fnTaskW.prologue?.prologueBytes ?? 0)
+    csStack[pspExc &+ 28] = 0x0100_0000
+    if let lrOff = fnTaskW.prologue?.lrOffsetFromSP { csStack[pspTaskW &+ UInt32(lrOff)] = retInTaskE }
+    if let lrOff = fnTaskE.prologue?.lrOffsetFromSP { csStack[pspTaskE &+ UInt32(lrOff)] = 0xFFFF_FFFF }
+    let csPend = DebugCallStackUnwinder.unwind(
+        registers: ["PC": fnPendSV.startAddress &+ UInt32(fnPendSV.prologue?.prologueBytes ?? 0),
+                    "SP": mspPend, "MSP": mspPend, "PSP": pspExc, "LR": 0xFFFF_FFFD, "CONTROL": 2, "XPSR": 14],
+        functionIndex: fnIdx, lines: stackLines, readWords: csReader
+    )
+
+    // 3) 损坏 SP 立即停止 + 缺元数据推测深度上限 + 防数据区误判
+    let csBadSP = DebugCallStackUnwinder.unwind(
+        registers: ["PC": fnL3.startAddress, "SP": 0x2001_FFF1, "MSP": 0x2001_FFF1, "LR": retInL2, "XPSR": 0],
+        functionIndex: fnIdx, lines: stackLines, readWords: csReader
+    )
+    var badSPStopped = false
+    if case .corruptedStackPointer = csBadSP.stopReason, csBadSP.frames.count == 1 { badSPStopped = true }
+    let noMetaIdx = fnIdx.strippingFunctionMetadata()
+    let specMockWords: [UInt32] = [0x2000_0101, 0x0800_0005, retInL2, 0xDEAD_BEEF, retInL1, retInRec, retInReset]
+    let csSpec = DebugCallStackUnwinder.unwind(
+        registers: ["PC": fnNoSrc.startAddress, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "LR": 0, "XPSR": 0],
+        functionIndex: noMetaIdx, lines: nil,
+        limits: DebugUnwindLimits(maxFrames: 16, maxSpeculativeDepth: 2, maxStackScanBytes: 64)
+    ) { _, count in Array(specMockWords.prefix(count)) }
+    var specOK = false
+    if case .speculativeLimitReached(2) = csSpec.stopReason,
+       csSpec.frames.filter({ $0.confidence == .candidate }).count == 2 { specOK = true }
+
+    // 4) 混合 16/32 位无源码区域已验证边界反汇编 + 源码区双向定位
+    let flashReader: (UInt32, Int) throws -> Data = { addr, count in
+        var out = Data(capacity: count)
+        var p = addr
+        while out.count < count {
+            let hw = fnIdx.readFlashHalfword(at: p) ?? 0
+            out.append(UInt8(hw & 0xFF))
+            if out.count < count { out.append(UInt8((hw >> 8) & 0xFF)) }
+            p &+= 2
+        }
+        return out
+    }
+    let disNoSrc = DebugDisassemblyWindow.build(pc: fnNoSrc.startAddress, functionIndex: fnIdx, lines: stackLines, readBytes: flashReader)
+    let disL1 = DebugDisassemblyWindow.build(pc: fnL1.startAddress, functionIndex: fnIdx, lines: stackLines, readBytes: flashReader)
+    let bidirRow = disL1.rows.first { $0.sourceLocation != nil }
+    let bidirOK = bidirRow.flatMap { r in
+        r.sourceLocation.map { loc in
+            disL1.rows(forFileID: loc.fileID, line: loc.line).contains(where: { $0.instruction.address == r.instruction.address })
+                && disL1.sourceLocation(forAddress: r.instruction.address) == loc
+        }
+    } ?? false
+    try check(cs3Names == ["level3_leaf", "level2_mid", "level1_top", "reset"]
+              && csPend.activeStack == .msp
+              && csPend.frames.contains(where: { $0.confidence == .exceptionFrame && $0.stackKind == .psp })
+              && csPend.frames.compactMap(\.functionName).contains("task_worker")
+              && badSPStopped && specOK
+              && !fnIdx.isValidReturnSite(0x2000_0101) && !fnIdx.isValidReturnSite(0x0800_0005)
+              && !disNoSrc.hasSourceCoverage
+              && disNoSrc.rows.contains(where: { $0.width == 2 })
+              && disNoSrc.rows.contains(where: { $0.width == 4 })
+              && bidirOK,
+              "调用栈与反汇编：三级调用、PendSV/PSP 异常栈帧、损坏 SP 停止、推测深度上限、防数据区误判与混合宽度双向定位")
 }

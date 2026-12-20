@@ -510,3 +510,158 @@ func checkVariablesStructsPointers(install: RenodeInstallation, firmware: Firmwa
     try checkCase("varstypes.edit.pause_sequence_and_stale_value", source: .firmware, editOK,
                   "编辑变量时严格校验暂停序号与旧值，过期写入被拒且合法写入成功读回 -999")
 }
+
+/// v0.27.3 调用栈与反汇编验收：三级函数调用、递归、普通中断、PSP 任务切换、损坏栈指针停止、缺元数据推测上限与防数据区误判、混合宽度无源码单步及双向定位。
+func checkCallStackAndDisassembly(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    let lines = SourceLines(firmware: firmware)
+    let functions = DebugFunctionIndex(firmware: firmware)
+    guard let fnL3 = functions.functions.first(where: { $0.name == "level3_leaf" }),
+          let fnRec = functions.functions.first(where: { $0.name == "recurse_sum" }),
+          let fnIrqW = functions.functions.first(where: { $0.name == "irq_worker" }),
+          let fnPendSV = functions.functions.first(where: { $0.name == "pendsv_handler" }),
+          let fnNoSrc = functions.functions.first(where: { $0.name == "mixed_nosource_entry" }),
+          let fnL1 = functions.functions.first(where: { $0.name == "level1_top" }) else {
+        throw LabFailure("FAIL debug-stack-demo.elf 缺少预期函数符号")
+    }
+
+    // 1. 三级函数调用 (reset -> level1_top -> level2_mid -> level3_leaf) 与递归调用 (recurse_sum 深度 ≥ 3)
+    let l3Body = fnL3.startAddress &+ UInt32(fnL3.prologue?.prologueBytes ?? 0)
+    let hitL3 = try lab.debugRun(.breakpoint, lines: lines, targets: [l3Body], limit: 256)
+    let snapL3 = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+    let csL3 = try lab.unwindCallStack(registers: snapL3.registers, functionIndex: functions, lines: lines)
+    let namesL3 = csL3.frames.compactMap(\.functionName)
+    let threeLevelOK = hitL3.stop == .breakpoint
+        && namesL3.count >= 4
+        && namesL3[0] == "level3_leaf"
+        && namesL3[1] == "level2_mid"
+        && namesL3[2] == "level1_top"
+        && namesL3[3] == "reset"
+        && csL3.frames.dropFirst().allSatisfy { $0.confidence == .verified }
+
+    // 继续运行到第 3 层递归 recurse_sum(1)
+    let recBody = fnRec.startAddress &+ UInt32(fnRec.prologue?.prologueBytes ?? 0)
+    var maxRecFrames = 0
+    for _ in 0..<4 {
+        let hitRec = try lab.debugRun(.breakpoint, lines: lines, targets: [recBody], limit: 256)
+        guard hitRec.stop == .breakpoint else { break }
+        let snapRec = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+        let csRec = try lab.unwindCallStack(registers: snapRec.registers, functionIndex: functions, lines: lines)
+        let recCount = csRec.frames.filter { $0.functionName == "recurse_sum" }.count
+        maxRecFrames = max(maxRecFrames, recCount)
+        if maxRecFrames >= 3 { break }
+    }
+    try checkCase("callstack.three_level_and_recursion", source: .firmware,
+                  threeLevelOK && maxRecFrames >= 3,
+                  "三级调用链 (level3_leaf→level2_mid→level1_top→reset) 与递归 (recurse_sum 深度 \(maxRecFrames)) 帧核对通过")
+
+    // 2. 普通中断现场：停在 irq_worker，核对经 irq0_handler 与 MSP 异常栈帧返回 reset
+    let irqWBody = fnIrqW.startAddress &+ UInt32(fnIrqW.prologue?.prologueBytes ?? 0)
+    let hitIrq = try lab.debugRun(.breakpoint, lines: lines, targets: [irqWBody], limit: 512)
+    let snapIrq = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+    let csIrq = try lab.unwindCallStack(registers: snapIrq.registers, functionIndex: functions, lines: lines)
+    let namesIrq = csIrq.frames.compactMap(\.functionName)
+    let hasIrqExcFrame = csIrq.frames.contains { $0.confidence == .exceptionFrame && $0.stackKind == .msp }
+    let irqOK = hitIrq.stop == .breakpoint
+        && csIrq.activeStack == .msp
+        && namesIrq.contains("irq_worker")
+        && namesIrq.contains("irq0_handler")
+        && namesIrq.contains("reset")
+        && hasIrqExcFrame
+    try checkCase("callstack.irq_msp_exception_frame", source: .firmware, irqOK,
+                  "普通中断现场核对 irq_worker→irq0_handler→[MSP 异常栈帧]→reset")
+
+    // 3. 混合宽度指令与无源码区域单步、已验证指令边界反汇编与双向源码定位
+    let hitNoSrc = try lab.debugRun(.breakpoint, lines: lines, targets: [fnNoSrc.startAddress], limit: 512)
+    let snapNoSrc1 = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+    let disNoSrc = try lab.disassembleVerifiedWindow(pc: snapNoSrc1.pc, functionIndex: functions, lines: lines)
+    let has16 = disNoSrc.rows.contains { $0.width == 2 }
+    let has32 = disNoSrc.rows.contains { $0.width == 4 }
+    var steppedPCs: [UInt32] = [snapNoSrc1.pc]
+    for _ in 0..<4 {
+        let st = try lab.debugRun(.instruction, lines: lines, targets: [], limit: 4)
+        if st.stop == .completed { steppedPCs.append(st.pc) }
+    }
+    let widthsObserved = Set(zip(steppedPCs, steppedPCs.dropFirst()).map { Int($1 &- $0) })
+    let disL1 = try lab.disassembleVerifiedWindow(pc: fnL1.startAddress, functionIndex: functions, lines: lines)
+    let l1FirstRow = disL1.rows.first { $0.sourceLocation != nil }
+    let bidirOK: Bool
+    if let row = l1FirstRow, let loc = row.sourceLocation {
+        let backRows = disL1.rows(forFileID: loc.fileID, line: loc.line)
+        let backLoc = disL1.sourceLocation(forAddress: row.instruction.address)
+        bidirOK = backRows.contains { $0.instruction.address == row.instruction.address } && backLoc == loc
+    } else {
+        bidirOK = false
+    }
+    let disasmOK = hitNoSrc.stop == .breakpoint
+        && disNoSrc.currentRow?.instruction.address == fnNoSrc.startAddress
+        && !disNoSrc.hasSourceCoverage
+        && has16 && has32
+        && widthsObserved.contains(2) && widthsObserved.contains(4)
+        && bidirOK
+    try checkCase("callstack.disasm_verified_boundary_and_nosource_step", source: .firmware, disasmOK,
+                  "混合 16/32 位无源码区域从已验证边界反汇编并完成单步，源码区支持双向定位")
+
+    // 4. 任务切换现场：切换至 PSP 后触发 PendSV，停在 pendsv_handler (MSP)，经 EXC_RETURN=0xFFFFFFFD 展开至 PSP 任务栈 task_worker -> task_entry -> reset
+    let pendsvBody = fnPendSV.startAddress &+ UInt32(fnPendSV.prologue?.prologueBytes ?? 0)
+    let hitPendSV = try lab.debugRun(.breakpoint, lines: lines, targets: [pendsvBody], limit: 512)
+    let snapPendSV = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+    let csPendSV = try lab.unwindCallStack(registers: snapPendSV.registers, functionIndex: functions, lines: lines)
+    let namesPendSV = csPendSV.frames.compactMap(\.functionName)
+    let hasPSPExc = csPendSV.frames.contains {
+        $0.confidence == .exceptionFrame && $0.stackKind == .psp && (($0.excReturn ?? 0) & 0x4) != 0
+    }
+    let pendsvOK = hitPendSV.stop == .breakpoint
+        && csPendSV.activeStack == .msp
+        && hasPSPExc
+        && namesPendSV.contains("pendsv_handler")
+        && namesPendSV.contains("task_worker")
+        && namesPendSV.contains("task_entry")
+    try checkCase("callstack.psp_task_switch_pendsv", source: .firmware, pendsvOK,
+                  "任务切换现场经 MSP/PendSV 与 EXC_RETURN 异常栈帧恢复 PSP 任务调用链")
+
+    // 5. 损坏的栈指针立即停止展开（0、未对齐、外设 MMIO 越界）
+    var corruptedStopOK = true
+    for badSP: UInt32 in [0x0000_0000, 0x2001_FFF1, 0x4001_1004] {
+        var regs = snapL3.registers
+        regs["SP"] = badSP
+        regs["MSP"] = badSP
+        let csBad = DebugCallStackUnwinder.unwind(
+            registers: regs, functionIndex: functions, lines: lines
+        ) { _, _ in [] }
+        if case .corruptedStackPointer(let addr, _) = csBad.stopReason, addr == badSP, csBad.frames.count == 1 {
+            continue
+        }
+        corruptedStopOK = false
+    }
+    try checkCase("callstack.corrupted_sp_stops_unwind", source: .derived, corruptedStopOK,
+                  "零值、未对齐与越界栈指针均立即停止展开并返回单帧诊断")
+
+    // 6. 缺元数据时限制推测深度、单独标注候选帧，且严禁将数据区诱饵当作调用链
+    let noMetaIndex = functions.strippingFunctionMetadata()
+    let decoyRejected = !functions.isValidReturnSite(0x2000_0101)
+        && !functions.isValidReturnSite(0x2000_0201)
+        && !functions.isValidReturnSite(0x0800_0005)
+        && !functions.isValidReturnSite(0xDEAD_BEEF)
+    let validRet1 = (csL3.frames.dropFirst().first?.pc ?? 0) &+ 5
+    let validRet2 = (csL3.frames.dropFirst(2).first?.pc ?? 0) &+ 5
+    let validRet3 = (csL3.frames.dropFirst(3).first?.pc ?? 0) &+ 5
+    let mockStack: [UInt32] = [0x2000_0101, 0x0800_0005, validRet1, 0xDEAD_BEEF, validRet2, validRet3, validRet1]
+    let csSpec = DebugCallStackUnwinder.unwind(
+        registers: ["PC": fnNoSrc.startAddress, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "LR": 0, "XPSR": 0],
+        functionIndex: noMetaIndex,
+        lines: nil,
+        limits: DebugUnwindLimits(maxFrames: 16, maxSpeculativeDepth: 2, maxStackScanBytes: 64)
+    ) { _, count in Array(mockStack.prefix(count)) }
+    let candidates = csSpec.frames.filter { $0.confidence == .candidate }
+    let specLimitOK: Bool
+    if case .speculativeLimitReached(2) = csSpec.stopReason {
+        specLimitOK = candidates.count == 2 && csSpec.speculativeCount == 2
+            && candidates.allSatisfy { functions.isExecutableCode($0.pc) }
+    } else {
+        specLimitOK = false
+    }
+    try checkCase("callstack.speculative_limit_and_no_data_as_chain", source: .derived,
+                  decoyRejected && specLimitOK,
+                  "缺元数据时严格限制推测深度并单独标注候选帧，拒绝把数据区与向量表当调用链")
+}

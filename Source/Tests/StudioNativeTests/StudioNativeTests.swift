@@ -1099,4 +1099,170 @@ struct StudioNativeTests {
         #expect(!DebugVariableEvaluator.isSafeByteRange(0x4001_1004, count: 4))
         #expect(!DebugVariableEvaluator.isSafeByteRange(0xE000_ED04, count: 4))
     }
+
+    @Test("v0.27.3 调用栈与反汇编：三级调用、递归、IRQ/PendSV 异常栈帧、损坏 SP 停止、推测上限防数据区误判与混合宽度双向定位")
+    func debugCallStackUnwindAndVerifiedDisassembly() throws {
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/debug-stack-demo.elf"))
+        #expect(fw.stackPointer == 0x2002_0000 && fw.vectorAddress == 0x0800_0000 && (fw.resetVector & 1) == 1)
+
+        let fnIdx = DebugFunctionIndex(firmware: fw)
+        let lines = SourceLines(firmware: fw)
+        let fnReset = try #require(fnIdx.functions.first { $0.name == "reset" })
+        let fnL1 = try #require(fnIdx.functions.first { $0.name == "level1_top" })
+        let fnL2 = try #require(fnIdx.functions.first { $0.name == "level2_mid" })
+        let fnL3 = try #require(fnIdx.functions.first { $0.name == "level3_leaf" })
+        let fnRec = try #require(fnIdx.functions.first { $0.name == "recurse_sum" })
+        let fnIrq0 = try #require(fnIdx.functions.first { $0.name == "irq0_handler" })
+        let fnIrqW = try #require(fnIdx.functions.first { $0.name == "irq_worker" })
+        let fnPendSV = try #require(fnIdx.functions.first { $0.name == "pendsv_handler" })
+        let fnTaskW = try #require(fnIdx.functions.first { $0.name == "task_worker" })
+        let fnTaskE = try #require(fnIdx.functions.first { $0.name == "task_entry" })
+        let fnNoSrc = try #require(fnIdx.functions.first { $0.name == "mixed_nosource_entry" })
+
+        func firstReturnSite(in fn: DebugFunctionSymbol) -> UInt32 {
+            var addr = fn.startAddress
+            while addr + 4 < fn.endAddress {
+                if fnIdx.isValidReturnSite((addr &+ 4) | 1) { return (addr &+ 4) | 1 }
+                addr &+= 2
+            }
+            return (fn.startAddress &+ 4) | 1
+        }
+        let retInReset = firstReturnSite(in: fnReset)
+        let retInL1 = firstReturnSite(in: fnL1)
+        let retInL2 = firstReturnSite(in: fnL2)
+        let retInRec = firstReturnSite(in: fnRec)
+        let retInIrq0 = firstReturnSite(in: fnIrq0)
+        let retInTaskE = firstReturnSite(in: fnTaskE)
+
+        var stackMem = [UInt32: UInt32]()
+        let wordReader: DebugCallStackUnwinder.WordReader = { addr, count in
+            (0..<count).map { stackMem[addr &+ UInt32($0 * 4)] ?? 0 }
+        }
+
+        // 1. 三级函数调用 (reset -> level1_top -> level2_mid -> level3_leaf)
+        let spL3: UInt32 = 0x2001_FE00
+        let spL2 = spL3 &+ UInt32(try #require(fnL3.prologue).frameSize)
+        let spL1 = spL2 &+ UInt32(try #require(fnL2.prologue).frameSize)
+        let spReset = spL1 &+ UInt32(try #require(fnL1.prologue).frameSize)
+        if let off = fnL3.prologue?.lrOffsetFromSP { stackMem[spL3 &+ UInt32(off)] = retInL2 }
+        if let off = fnL2.prologue?.lrOffsetFromSP { stackMem[spL2 &+ UInt32(off)] = retInL1 }
+        if let off = fnL1.prologue?.lrOffsetFromSP { stackMem[spL1 &+ UInt32(off)] = retInReset }
+        if let off = fnReset.prologue?.lrOffsetFromSP { stackMem[spReset &+ UInt32(off)] = 0xFFFF_FFFF }
+        let cs3 = DebugCallStackUnwinder.unwind(
+            registers: ["PC": fnL3.startAddress &+ UInt32(fnL3.prologue!.prologueBytes), "SP": spL3, "MSP": spL3, "LR": retInL2, "XPSR": 0],
+            functionIndex: fnIdx, lines: lines, readWords: wordReader
+        )
+        #expect(cs3.frames.compactMap(\.functionName) == ["level3_leaf", "level2_mid", "level1_top", "reset"])
+        #expect(cs3.frames.dropFirst().allSatisfy { $0.confidence == .verified })
+
+        // 2. 递归调用 (recurse_sum 三层递归 -> reset)
+        let recSize = UInt32(try #require(fnRec.prologue).frameSize)
+        let recLrOff = UInt32(try #require(fnRec.prologue?.lrOffsetFromSP))
+        let spR1: UInt32 = 0x2001_FC00
+        let spR2 = spR1 &+ recSize
+        let spR3 = spR2 &+ recSize
+        let spRReset = spR3 &+ recSize
+        stackMem[spR1 &+ recLrOff] = retInRec
+        stackMem[spR2 &+ recLrOff] = retInRec
+        stackMem[spR3 &+ recLrOff] = retInReset
+        if let off = fnReset.prologue?.lrOffsetFromSP { stackMem[spRReset &+ UInt32(off)] = 0xFFFF_FFFF }
+        let csRec = DebugCallStackUnwinder.unwind(
+            registers: ["PC": fnRec.startAddress &+ UInt32(fnRec.prologue!.prologueBytes), "SP": spR1, "MSP": spR1, "LR": retInRec, "XPSR": 0],
+            functionIndex: fnIdx, lines: lines, readWords: wordReader
+        )
+        #expect(csRec.frames.filter { $0.functionName == "recurse_sum" }.count == 3)
+        #expect(csRec.frames.last?.functionName == "reset")
+
+        // 3. 普通中断现场 (irq_worker -> irq0_handler -> [MSP 异常栈帧] -> reset)
+        let mspIrqW: UInt32 = 0x2001_FA00
+        let mspIrq0 = mspIrqW &+ UInt32(fnIrqW.prologue?.frameSize ?? 0)
+        let mspExc = mspIrq0 &+ UInt32(fnIrq0.prologue?.frameSize ?? 0)
+        if let off = fnIrqW.prologue?.lrOffsetFromSP { stackMem[mspIrqW &+ UInt32(off)] = retInIrq0 }
+        if let off = fnIrq0.prologue?.lrOffsetFromSP { stackMem[mspIrq0 &+ UInt32(off)] = 0xFFFF_FFF9 }
+        stackMem[mspExc &+ 20] = 0xFFFF_FFFF
+        stackMem[mspExc &+ 24] = fnReset.startAddress &+ UInt32(fnReset.prologue?.prologueBytes ?? 0)
+        stackMem[mspExc &+ 28] = 0x0100_0000
+        let csIrq = DebugCallStackUnwinder.unwind(
+            registers: ["PC": fnIrqW.startAddress &+ UInt32(fnIrqW.prologue?.prologueBytes ?? 0),
+                        "SP": mspIrqW, "MSP": mspIrqW, "LR": retInIrq0, "XPSR": 16],
+            functionIndex: fnIdx, lines: lines, readWords: wordReader
+        )
+        #expect(csIrq.activeStack == .msp)
+        #expect(csIrq.frames.compactMap(\.functionName) == ["irq_worker", "irq0_handler", "reset"])
+        #expect(csIrq.frames.contains { $0.confidence == .exceptionFrame && $0.stackKind == .msp })
+
+        // 4. PSP 任务切换现场 (pendsv_handler on MSP -> EXC_RETURN=0xFFFFFFFD -> PSP task_worker -> task_entry)
+        let mspPend: UInt32 = 0x2001_F800
+        let pspExc: UInt32 = 0x2000_00E0
+        let pspTaskW = pspExc &+ 32
+        let pspTaskE = pspTaskW &+ UInt32(fnTaskW.prologue?.frameSize ?? 0)
+        if let off = fnPendSV.prologue?.lrOffsetFromSP { stackMem[mspPend &+ UInt32(off)] = 0xFFFF_FFFD }
+        stackMem[pspExc &+ 20] = retInTaskE
+        stackMem[pspExc &+ 24] = fnTaskW.startAddress &+ UInt32(fnTaskW.prologue?.prologueBytes ?? 0)
+        stackMem[pspExc &+ 28] = 0x0100_0000
+        if let off = fnTaskW.prologue?.lrOffsetFromSP { stackMem[pspTaskW &+ UInt32(off)] = retInTaskE }
+        if let off = fnTaskE.prologue?.lrOffsetFromSP { stackMem[pspTaskE &+ UInt32(off)] = 0xFFFF_FFFF }
+        let csPend = DebugCallStackUnwinder.unwind(
+            registers: ["PC": fnPendSV.startAddress &+ UInt32(fnPendSV.prologue?.prologueBytes ?? 0),
+                        "SP": mspPend, "MSP": mspPend, "PSP": pspExc, "LR": 0xFFFF_FFFD, "CONTROL": 2, "XPSR": 14],
+            functionIndex: fnIdx, lines: lines, readWords: wordReader
+        )
+        #expect(csPend.activeStack == .msp)
+        #expect(csPend.frames.compactMap(\.functionName) == ["pendsv_handler", "task_worker", "task_entry"])
+        #expect(csPend.frames.contains { $0.confidence == .exceptionFrame && $0.stackKind == .psp })
+
+        // 5. 损坏栈指针立即停止展开（0、未对齐、外设 MMIO）
+        for badSP: UInt32 in [0, 0x2001_FFF1, 0x4001_1004] {
+            let csBad = DebugCallStackUnwinder.unwind(
+                registers: ["PC": fnL3.startAddress, "SP": badSP, "MSP": badSP, "LR": retInL2, "XPSR": 0],
+                functionIndex: fnIdx, lines: lines, readWords: wordReader
+            )
+            if case .corruptedStackPointer(let addr, _) = csBad.stopReason {
+                #expect(addr == badSP && csBad.frames.count == 1)
+            } else {
+                Issue.record("损坏 SP \(hex(badSP)) 应停止展开")
+            }
+        }
+
+        // 6. 缺元数据推测深度上限 + 候选标注 + 拒绝把数据区和向量表当调用链
+        #expect(!fnIdx.isValidReturnSite(0x2000_0101))
+        #expect(!fnIdx.isValidReturnSite(0x2000_0201))
+        #expect(!fnIdx.isValidReturnSite(0x0800_0005))
+        #expect(!fnIdx.isValidReturnSite(0xDEAD_BEEF))
+        let noMetaIdx = fnIdx.strippingFunctionMetadata()
+        let mockSpecWords: [UInt32] = [0x2000_0101, 0x0800_0005, retInL2, 0xDEAD_BEEF, retInL1, retInRec, retInReset]
+        let csSpec = DebugCallStackUnwinder.unwind(
+            registers: ["PC": fnNoSrc.startAddress, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "LR": 0, "XPSR": 0],
+            functionIndex: noMetaIdx, lines: nil,
+            limits: DebugUnwindLimits(maxFrames: 16, maxSpeculativeDepth: 2, maxStackScanBytes: 64)
+        ) { _, count in Array(mockSpecWords.prefix(count)) }
+        let candidates = csSpec.frames.filter { $0.confidence == .candidate }
+        #expect(candidates.count == 2 && csSpec.speculativeCount == 2)
+        if case .speculativeLimitReached(2) = csSpec.stopReason {} else { Issue.record("应触发推测深度上限 2") }
+
+        // 7. 混合宽度无源码区域已验证边界反汇编与源码区双向定位
+        let flashReader: (UInt32, Int) throws -> Data = { addr, count in
+            var out = Data(capacity: count)
+            var p = addr
+            while out.count < count {
+                let hw = fnIdx.readFlashHalfword(at: p) ?? 0
+                out.append(UInt8(hw & 0xFF))
+                if out.count < count { out.append(UInt8((hw >> 8) & 0xFF)) }
+                p &+= 2
+            }
+            return out
+        }
+        let disNoSrc = DebugDisassemblyWindow.build(pc: fnNoSrc.startAddress, functionIndex: fnIdx, lines: lines, readBytes: flashReader)
+        #expect(!disNoSrc.hasSourceCoverage)
+        #expect(disNoSrc.currentRow?.instruction.address == fnNoSrc.startAddress)
+        #expect(disNoSrc.rows.contains { $0.width == 2 })
+        #expect(disNoSrc.rows.contains { $0.width == 4 })
+        #expect(disNoSrc.rows.allSatisfy { $0.isVerifiedBoundary })
+
+        let disL1 = DebugDisassemblyWindow.build(pc: fnL1.startAddress, functionIndex: fnIdx, lines: lines, readBytes: flashReader)
+        let firstSrcRow = try #require(disL1.rows.first { $0.sourceLocation != nil })
+        let firstLoc = try #require(firstSrcRow.sourceLocation)
+        #expect(disL1.rows(forFileID: firstLoc.fileID, line: firstLoc.line).contains { $0.instruction.address == firstSrcRow.instruction.address })
+        #expect(disL1.sourceLocation(forAddress: firstSrcRow.instruction.address) == firstLoc)
+    }
 }

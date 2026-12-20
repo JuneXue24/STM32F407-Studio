@@ -804,6 +804,31 @@
       },
       "observation_points": "DWARF 2–4 类型索引、按 PC/栈帧求变量位置、对照固件自算 8 项成员地址与有符号值、同名局部变量作用域遮蔽与有限层指针展开",
       "fault_checks": "空指针不解引用、自引用链表循环截断、数组越界与已优化变量显示不可用（禁止零值填充）、读取字节上限/递归深度约束及编辑校验暂停序号与旧值"
+    },
+    {
+      "case": "callstack",
+      "phase": "第九阶段 · 专业调试系统（调用栈与反汇编）",
+      "firmware": "debug-stack-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "callstack.three_level_and_recursion",
+        "callstack.irq_msp_exception_frame",
+        "callstack.disasm_verified_boundary_and_nosource_step",
+        "callstack.psp_task_switch_pendsv",
+        "callstack.corrupted_sp_stops_unwind",
+        "callstack.speculative_limit_and_no_data_as_chain"
+      ],
+      "required_sources": {
+        "callstack.three_level_and_recursion": ["firmware"],
+        "callstack.irq_msp_exception_frame": ["firmware"],
+        "callstack.disasm_verified_boundary_and_nosource_step": ["firmware"],
+        "callstack.psp_task_switch_pendsv": ["firmware"],
+        "callstack.corrupted_sp_stops_unwind": ["derived"],
+        "callstack.speculative_limit_and_no_data_as_chain": ["derived"]
+      },
+      "observation_points": "三级函数调用 (reset→level1_top→level2_mid→level3_leaf)、递归 (recurse_sum 深度≥3)、普通中断 MSP 异常栈帧、PendSV/PSP 任务切换现场及已验证指令边界反汇编与双向源码定位",
+      "fault_checks": "损坏栈指针（零/未对齐/MMIO 越界）立即停止展开、缺元数据时限制推测深度并单独标注候选帧、拒绝把数据区与向量表当调用链、混合 16/32 位无源码区域可正常单步"
     }
   ]
 }

@@ -9,9 +9,9 @@ extension LabModel {
             report(LabFailure("请输入能读取 64 字节的 Flash、SRAM 或 CCM 对齐地址。"))
             return
         }
-        let targets = debugBreakpoints, lines = debugLines, types = debugTypes, watches = debugWatches
+        let targets = debugBreakpoints, lines = debugLines, types = debugTypes, functions = debugFunctions, watches = debugWatches
         let conditions = debugConditions, array = debugArray
-        let image = (lines == nil || types == nil) ? firmware : nil
+        let image = (lines == nil || types == nil || functions == nil) ? firmware : nil
         let remapper = debugRemapper
         let budget = max(1, min(LabSession.maxDebugStepBudget, debugBudget))
         let token = mode == nil ? nil : DebugCancellationToken()
@@ -27,10 +27,11 @@ extension LabModel {
                 debugCancellation = nil
             }
             do {
-                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?) in
+                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?, DebugFunctionIndex?, DebugCallStack?, DebugDisassemblyWindow?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
                     let mapping = lines ?? image.map { SourceIndexCache.shared.index(for: $0) }
                     let typeIdx = types ?? image.map { DebugTypeIndex(firmware: $0) }
+                    let fnIdx = functions ?? image.map { DebugFunctionIndex(firmware: $0) }
                     if let edit {
                         try session.editDebugWord(edit.address, expected: edit.old, value: edit.new,
                                                   expectedPauseSequence: edit.pauseSequence)
@@ -48,12 +49,26 @@ extension LabModel {
                     } else {
                         vars = nil
                     }
-                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols), typeIdx, vars)
+                    let callStack: DebugCallStack?
+                    let disasm: DebugDisassemblyWindow?
+                    if let fnIdx {
+                        callStack = try? session.unwindCallStack(registers: cpu.registers, functionIndex: fnIdx, lines: mapping)
+                        disasm = try? session.disassembleVerifiedWindow(pc: cpu.pc, functionIndex: fnIdx, lines: mapping)
+                    } else {
+                        callStack = nil
+                        disasm = nil
+                    }
+                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols), typeIdx, vars, fnIdx, callStack, disasm)
                 }
                 if mode != nil { state = .paused }
                 debugLines = value.2
                 debugTypes = value.5
                 debugVariables = value.6
+                debugFunctions = value.7
+                debugCallStack = value.8
+                debugDisassembly = value.9
+                selectedDisasmAddress = value.0.pc
+                selectedSourceLine = value.0.sourceResolution?.location?.line ?? value.2?.lookup(value.0.pc)?.line
                 if let symbols = value.4 { debugSymbols = symbols }
                 previousCPU = cpuSnapshot?.markedReadOnly()
                 cpuSnapshot = value.0
@@ -276,7 +291,7 @@ struct FirmwareDebugPane: View {
             }
             DisclosureGroup(isExpanded: $showRegisters) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), alignment: .leading)], alignment: .leading) {
-                    ForEach(["SP","LR"] + (0...12).map { "R" + String($0) }, id: \.self) { name in
+                    ForEach(["SP", "MSP", "PSP", "LR", "CONTROL", "XPSR"] + (0...12).map { "R" + String($0) }, id: \.self) { name in
                         let old = model.previousCPU?.registers[name]
                         Text(name + " " + (snap.registers[name].map(hex) ?? "—"))
                             .foregroundStyle(old != nil && old != snap.registers[name] ? Color.orange : Color.primary)
@@ -339,6 +354,8 @@ struct FirmwareDebugPane: View {
                     ForEach(1..<(source.count + 1), id: \.self) { line in
                         let addresses = lineAddresses[line] ?? []
                         let active = !addresses.isDisjoint(with: model.debugBreakpoints)
+                        let isPC = line == location.line
+                        let isSelected = model.selectedSourceLine == line && !isPC
                         HStack(spacing: 8) {
                             Button {
                                 if active { model.debugBreakpoints.subtract(addresses) }
@@ -351,11 +368,19 @@ struct FirmwareDebugPane: View {
                                     Text(String(line)).frame(minWidth: 32, alignment: .trailing)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(addresses.isEmpty)
-                            Text(source[line-1]).textSelection(.enabled).help(hoverInfo(source[line-1]))
+                            Text(source[line-1])
+                                .textSelection(.enabled)
+                                .help(hoverInfo(source[line-1]))
+                                .onTapGesture {
+                                    model.selectedSourceLine = line
+                                    if let firstAddr = model.debugDisassembly?.rows(forFileID: location.fileID, line: line).first?.instruction.address ?? addresses.min() {
+                                        model.selectedDisasmAddress = firstAddr
+                                    }
+                                }
                         }
-                        .foregroundStyle(line == location.line ? Studio.accent : Color.secondary)
+                        .foregroundStyle(isPC ? Studio.accent : (isSelected ? Color.orange : Color.secondary))
                         .padding(.vertical, 2)
-                        .background(line == location.line ? Studio.accent.opacity(0.12) : .clear)
+                        .background(isPC ? Studio.accent.opacity(0.12) : (isSelected ? Color.orange.opacity(0.12) : .clear))
                         .id(line)
                     }
                 }.font(.callout.monospaced())
@@ -363,6 +388,11 @@ struct FirmwareDebugPane: View {
             .frame(minHeight: standalone ? 245 : 200, maxHeight: standalone ? 430 : 200)
             .onAppear { reader.scrollTo(location.line, anchor: .center) }
             .onChange(of: pc) { _, _ in reader.scrollTo(location.line, anchor: .center) }
+            .onChange(of: model.selectedSourceLine) { _, targetLine in
+                if let targetLine, source.indices.contains(targetLine - 1) {
+                    reader.scrollTo(targetLine, anchor: .center)
+                }
+            }
         }
     }
 
@@ -376,19 +406,58 @@ struct FirmwareDebugPane: View {
     }
 
     private func stack(_ snap: DebugSnapshot) -> some View {
-        DisclosureGroup("调用跟踪 · \(snap.frames.count) 层") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("只记录本调试器跟踪的 BL / BLX，普通运行会清空。").font(.caption)
-                ForEach(snap.frames.indices.reversed(), id: \.self) { index in
-                    let frame = snap.frames[index]
-                    let line = model.debugLines?.lookup(frame.call)
-                    let label = line.map { (model.debugLines?.descriptor(for: $0)?.displayName ?? $0.basename) + ":\($0.line)" }
-                    let prefix = frame.kind == .interrupt ? "[中断 #\(frame.exceptionNumber)] " : ""
-                    Text(prefix + (label ?? hex(frame.call)) +
-                         " → " + hex(frame.destination) + "  返回 " + hex(frame.resume))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(frame.kind == .interrupt ? Color.orange : Color.primary)
-                        .textSelection(.enabled)
+        let callStack = model.debugCallStack
+        let title = callStack.map { "调用栈 · \($0.frames.count) 帧 · \($0.activeStack.rawValue)" } ?? "调用跟踪 · \(snap.frames.count) 层"
+        return DisclosureGroup(title) {
+            VStack(alignment: .leading, spacing: 5) {
+                if let cs = callStack {
+                    HStack(spacing: 8) {
+                        Text("活动栈：\(cs.activeStack.rawValue)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        if let msp = cs.msp { Text("MSP \(hex(msp))").font(.caption2.monospaced()).foregroundStyle(.secondary) }
+                        if let psp = cs.psp, psp != 0 { Text("PSP \(hex(psp))").font(.caption2.monospaced()).foregroundStyle(.secondary) }
+                    }
+                    if cs.stopReason != .reachedEntry {
+                        Text(cs.stopReason.summary)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .textSelection(.enabled)
+                    }
+                    ForEach(cs.frames) { frame in
+                        Button {
+                            model.selectedDisasmAddress = frame.pc
+                            if let loc = frame.sourceLocation { model.selectedSourceLine = loc.line }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text("#\(frame.index)").foregroundStyle(.secondary)
+                                    Text(frame.displayTitle).bold()
+                                    Text("[\(frame.stackKind.rawValue) · \(frame.confidence.rawValue)]")
+                                        .foregroundStyle(frame.confidence == .candidate ? .orange : (frame.confidence == .exceptionFrame ? .purple : .secondary))
+                                    if let src = frame.displaySource { Text(src).foregroundStyle(Studio.accent) }
+                                    Spacer(minLength: 0)
+                                }
+                                if let note = frame.note {
+                                    Text(note).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.caption.monospaced())
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                } else {
+                    Text("只记录本调试器跟踪的 BL / BLX，普通运行会清空。").font(.caption)
+                    ForEach(snap.frames.indices.reversed(), id: \.self) { index in
+                        let frame = snap.frames[index]
+                        let line = model.debugLines?.lookup(frame.call)
+                        let label = line.map { (model.debugLines?.descriptor(for: $0)?.displayName ?? $0.basename) + ":\($0.line)" }
+                        let prefix = frame.kind == .interrupt ? "[中断 #\(frame.exceptionNumber)] " : ""
+                        Text(prefix + (label ?? hex(frame.call)) +
+                             " → " + hex(frame.destination) + "  返回 " + hex(frame.resume))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(frame.kind == .interrupt ? Color.orange : Color.primary)
+                            .textSelection(.enabled)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -448,26 +517,66 @@ struct FirmwareDebugPane: View {
     }
 
     private func code(_ snap: DebugSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("从 PC 向后解码 · 点击指令切换断点").font(.headline)
+        let disasm = model.debugDisassembly
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("反汇编 · 已验证指令边界").font(.headline)
+                Spacer()
+                if let disasm, !disasm.hasSourceCoverage {
+                    Text("无源码区域").font(.caption2).foregroundStyle(.orange)
+                }
+            }
+            if let disasm {
+                Text(disasm.boundaryNote).font(.caption2).foregroundStyle(.secondary)
+            }
             HStack {
                 TextField("十六进制断点地址", text: $target).onSubmit(add)
                 Button("添加", action: add)
             }
-            if snap.instructions.isEmpty { Text("PC 不在可解码的 Flash 或 SRAM 范围。") }
-            ForEach(snap.instructions.prefix(10)) { item in
-                Button {
-                    if !model.debugBreakpoints.insert(item.address).inserted { model.debugBreakpoints.remove(item.address) }
-                } label: {
+            if let disasm, !disasm.rows.isEmpty {
+                ForEach(disasm.rows) { row in
+                    let item = row.instruction
+                    let isSelected = model.selectedDisasmAddress == item.address && !row.isCurrentPC
                     HStack(spacing: 5) {
-                        Image(systemName: model.debugBreakpoints.contains(item.address) ? "circle.fill" : "circle").foregroundStyle(.red)
-                        Text(hex(item.address))
-                        Text(item.bytes).frame(minWidth: 78, alignment: .leading)
-                        Text(item.assembly)
-                        Spacer(minLength: 0)
-                    }.font(.caption.monospaced()).padding(.vertical, 3).contentShape(Rectangle())
-                        .background(item.address == snap.pc ? Studio.accent.opacity(0.16) : Color.clear)
-                }.buttonStyle(.plain)
+                        Button {
+                            if !model.debugBreakpoints.insert(item.address).inserted { model.debugBreakpoints.remove(item.address) }
+                        } label: {
+                            Image(systemName: model.debugBreakpoints.contains(item.address) ? "circle.fill" : "circle").foregroundStyle(.red)
+                        }.buttonStyle(.plain)
+                        Button {
+                            model.selectedDisasmAddress = item.address
+                            if let loc = row.sourceLocation { model.selectedSourceLine = loc.line }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(hex(item.address))
+                                Text(item.bytes).frame(minWidth: 78, alignment: .leading)
+                                Text(item.assembly)
+                                Spacer(minLength: 4)
+                                if let src = row.sourceLabel {
+                                    Text(src).foregroundStyle(.secondary)
+                                }
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    .font(.caption.monospaced()).padding(.vertical, 3)
+                    .background(row.isCurrentPC ? Studio.accent.opacity(0.16) : (isSelected ? Color.orange.opacity(0.14) : Color.clear))
+                }
+            } else {
+                if snap.instructions.isEmpty { Text("PC 不在可解码的 Flash 或 SRAM 范围。") }
+                ForEach(snap.instructions.prefix(10)) { item in
+                    Button {
+                        if !model.debugBreakpoints.insert(item.address).inserted { model.debugBreakpoints.remove(item.address) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: model.debugBreakpoints.contains(item.address) ? "circle.fill" : "circle").foregroundStyle(.red)
+                            Text(hex(item.address))
+                            Text(item.bytes).frame(minWidth: 78, alignment: .leading)
+                            Text(item.assembly)
+                            Spacer(minLength: 0)
+                        }.font(.caption.monospaced()).padding(.vertical, 3).contentShape(Rectangle())
+                            .background(item.address == snap.pc ? Studio.accent.opacity(0.16) : Color.clear)
+                    }.buttonStyle(.plain)
+                }
             }
         }.panelCard()
     }
