@@ -1,8 +1,12 @@
+import AppKit
 import SwiftUI
 import LabCore
 
 struct RTOSStateSheet: View {
     let history: RTOSTaskStateHistory
+    let schedule: RTOSSchedule?
+    let errorText: String?
+    @StudioState private var showEvents = true
     @Environment(\.dismiss) private var dismiss
     @StudioState private var filter = ""
 
@@ -14,8 +18,23 @@ struct RTOSStateSheet: View {
                 Text("保留 \(history.points.count) 次暂停 · 已覆盖 \(history.dropped) 次")
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            Text("只记录打开时间轴时的暂停点。中间状态、唤醒方和源码位置缺少事件证据时留空。")
-                .foregroundStyle(.secondary)
+            if let schedule {
+                Picker("来源", selection: $showEvents) {
+                    Text("固件任务事件").tag(true)
+                    Text("暂停观测").tag(false)
+                }.pickerStyle(.segmented)
+                if showEvents { RTOSScheduleView(schedule: schedule) }
+                else { observations }
+            } else {
+                Text(errorText ?? "当前固件没有 FSE1 任务事件，无法确认唤醒来源及内核源码位置。")
+                    .foregroundStyle(.secondary)
+                observations
+            }
+        }.padding(20).frame(width: 760, height: 540)
+    }
+
+    private var observations: some View {
+        VStack(alignment: .leading) {
             TextField("按任务名或 TCB 地址筛选", text: $filter)
             List {
                 ForEach(history.points.reversed()) { point in
@@ -43,7 +62,7 @@ struct RTOSStateSheet: View {
                     }
                 }
             }
-        }.padding(20).frame(width: 760, height: 540)
+        }
     }
 
     private func matches(_ task: RTOSTask) -> Bool {

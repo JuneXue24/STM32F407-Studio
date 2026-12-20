@@ -29,6 +29,7 @@
 #include <stdint.h>
 uint64_t studioDemoClock(void);
 #endif
+#define STUDIO_TASK_EVENTS 1
 #include "StudioTrace.h"
 
 /* Optional live task directory, independent of the FRT1 switch recorder. */
@@ -40,3 +41,8 @@ uint64_t studioDemoClock(void);
 
 #define INCLUDE_xTaskGetCurrentTaskHandle 1
 #include "StudioQueues.h"
+
+/* 可选 FSE1 任务事件。须同时重编内核及应用，保留 studioTaskEvents 符号。 */
+#if STUDIO_TASK_EVENTS
+#include "StudioTaskEvents.h"
+#endif

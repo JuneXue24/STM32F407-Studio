@@ -26,5 +26,9 @@ void studioFinishStack(void *task, uint32_t depth);
 #endif
 #define configINCLUDE_FREERTOS_TASK_C_ADDITIONS_H 1
 #define traceTASK_CREATE(task) studioRegisterTask(task)
+#if defined(STUDIO_TASK_EVENTS) && STUDIO_TASK_EVENTS
+#define traceTASK_DELETE(task) do { studioTaskEvent(5, (task), __LINE__); studioUnregisterTask(task); } while (0)
+#else
 #define traceTASK_DELETE(task) studioUnregisterTask(task)
+#endif
 #endif

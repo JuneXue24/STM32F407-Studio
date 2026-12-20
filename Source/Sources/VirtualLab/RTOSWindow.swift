@@ -395,7 +395,7 @@ private struct RTOSOverview: View {
                 if page == .timeline {
                     Button("状态记录") { showingStates = true }
                         .sheet(isPresented: $showingStates) {
-                            RTOSStateSheet(history: sample.taskStates)
+                            RTOSStateSheet(history: sample.taskStates, schedule: sample.schedule, errorText: sample.scheduleError)
                         }
                 }
                 Text(pageDescription)

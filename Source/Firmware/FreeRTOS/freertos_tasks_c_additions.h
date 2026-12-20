@@ -148,3 +148,44 @@ void studioUnregisterTask(void *task)
         }
     studioTasks[2] = 0;
 }
+
+#if defined(STUDIO_TASK_EVENTS) && STUDIO_TASK_EVENTS
+/* FSE1，保留最近 32 条。这里使用内核已有的任务槽位，绝不解引用外部地址。 */
+volatile uint32_t studioTaskEvents[4 + 32 * 8];
+static uint32_t studioTaskGeneration(const void *task)
+{
+    if (!task) return 0;
+    for (unsigned i = 0; i < studioSlots; ++i)
+        if (studioTasks[studioHeader+i] == (uintptr_t)task)
+            return studioRuntime[runtimeHeader+i];
+    return 0;
+}
+
+void studioTaskEvent(unsigned op, const void *target, unsigned line)
+{
+    /* 不屏蔽中断。嵌套记录遇到写入中标志时记一次缺口，不覆盖半条记录。 */
+    if (__atomic_exchange_n(&studioTaskEvents[1], 1u, __ATOMIC_ACQUIRE)) {
+        __atomic_fetch_add(&studioTaskEvents[3], 1u, __ATOMIC_RELAXED);
+        return;
+    }
+    uint32_t n = studioTaskEvents[2];
+    if (n != UINT32_MAX) {
+        uint32_t ipsr;
+        __asm volatile ("mrs %0, ipsr" : "=r"(ipsr));
+        const void *actor = (ipsr || !xSchedulerRunning || op == 2) ? NULL : pxCurrentTCB;
+        if (!target) target = pxCurrentTCB;
+        volatile uint32_t *out = &studioTaskEvents[4 + (n % 32) * 8];
+        out[0] = xTickCount;
+        out[1] = op;
+        out[2] = (uintptr_t)target;
+        out[3] = studioTaskGeneration(target);
+        out[4] = (uintptr_t)actor;
+        out[5] = studioTaskGeneration(actor);
+        out[6] = ipsr;
+        out[7] = line;
+        studioTaskEvents[0] = 0x31455346u;
+        studioTaskEvents[2] = n + 1;
+    }
+    __atomic_store_n(&studioTaskEvents[1], 0u, __ATOMIC_RELEASE);
+}
+#endif

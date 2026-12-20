@@ -7,7 +7,34 @@ on:
 permissions:
   contents: read
 jobs:
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: dbf70559b27d39c1fdb68dfb9a32140b6a6777a0
+          path: kernel
+          persist-credentials: false
+      - name: Rebuild the opt-in task event demo
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+          bash Source/Firmware/FreeRTOS/build.sh kernel
+          arm-none-eabi-nm -S Source/Firmware/freertos-demo.elf | grep ' studioTaskEvents$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task-events
+          path: Source/Firmware/freertos-demo.elf
+          if-no-files-found: error
+          retention-days: 3
   lab:
+    needs: instrumented
     runs-on: macos-26
     timeout-minutes: 16
     steps:
@@ -38,6 +65,10 @@ jobs:
           }
           SWIFT
           swift test
+      - uses: actions/download-artifact@v4
+        with:
+          name: task-events
+          path: ${{ runner.temp }}/task-events
       - name: Run the bundled ELF with Renode 1.17.1
         run: |
           set -euo pipefail
@@ -62,6 +93,7 @@ jobs:
             return "$detach_status"
           }
           trap cleanup EXIT
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/task-events/freertos-demo.elf" --task-events
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/freertos-demo.elf --freertos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sync-demo.elf --sync-rtos

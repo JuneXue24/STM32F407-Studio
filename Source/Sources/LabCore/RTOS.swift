@@ -12,7 +12,7 @@ public enum RTOSCaptureError: LocalizedError {
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
-    static let sizes = ["xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
+    static let sizes = ["studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
                         "studioStacks": RTOSStackLayout.wordCount * 4, "studioBeaconDepth": 4,
@@ -23,6 +23,7 @@ struct RTOSSymbols {
     let count: UInt32?
     let running: UInt32?
     let trace: UInt32?
+    let schedule: UInt32?
     let directory: UInt32?
     let stacks: UInt32?
     let depth: UInt32?
@@ -45,6 +46,7 @@ struct RTOSSymbols {
         count = try unique("uxCurrentNumberOfTasks")
         running = try unique("xSchedulerRunning")
         trace = try unique("studioRTOS")
+        schedule = try? unique("studioTaskEvents")
         directory = try unique("studioTasks")
         stacks = try? unique("studioStacks")
         depth = try? unique("studioBeaconDepth")
@@ -83,6 +85,8 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var lastScan: RTOSScanResult?
     public fileprivate(set) var history = RTOSHistory()
     public fileprivate(set) var taskStates = RTOSTaskStateHistory()
+    public fileprivate(set) var schedule: RTOSSchedule?
+    public fileprivate(set) var scheduleError: String?
     public fileprivate(set) var diagnosis: RTOSDiagnosis?
     public fileprivate(set) var syncReport: RTOSSyncReport?
     public fileprivate(set) var syncError: String?
@@ -298,6 +302,15 @@ public extension LabSession {
             result.lastScan = lastRTOSScan
         }
         if includeTaskStates {
+            if let address = map.schedule {
+                do {
+                    let bytes = try pausedRAM(address, count: RTOSSchedule.wordCount * 4)
+                    result.schedule = try RTOSSchedule(RTOSQueueLayout.unpack(bytes))
+                } catch {
+                    // 可选事件区写入中或损坏时，保留可独立验证的任务表和 FRT1 切入记录。
+                    result.scheduleError = error.localizedDescription
+                }
+            }
             let generations = taskGenerations(result)
             taskStateHistory.observe(pause: pauseSequence, tick: result.tick, table: result.table,
                                      generations: generations)
