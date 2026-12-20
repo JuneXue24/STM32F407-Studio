@@ -1732,4 +1732,54 @@ func checkCore(fixture: URL) throws {
               && csvExport.contains("GPIOC_ODR") && csvExport.contains("bus_trace")
               && decodedExport.sessionID == "self-bus" && decodedExport.entries.count == 2,
               "变化高亮与历史：快照漏变标注与总线追踪保留双事件、重复刷新幂等、复位新段无跨轮差分、按位筛选与 CSV/JSON 导出")
+
+    // v0.28.3 DMA 数据流离线自检：UART TX (TC 与 LINE_TC 分离)、ADC 环形 RX (大块聚合与 HT/TC 缓冲区定位)、错误通道零搬运与 CSV 导出
+    let dfDma2 = try DMAControllerSnapshot.parse("DMAINV_2|" + (0..<8).map { i in
+        switch i {
+        case 0: return "0,observe_native,ADC1,0,2,0,circular,1,16,16,0,1,4001204C,20000100,00000000,16,8,30,2,1,0,0,0,none"
+        case 7: return "7,managed_tx,USART1_TX,4,1,1,normal,0,8,8,0,1,40011004,20000200,00000000,12,0,30,1,1,0,0,0,none"
+        default: return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+        }
+    }.joined(separator: ";"))
+    let dfDma1 = try DMAControllerSnapshot.parse("DMAINV_1|" + (0..<8).map { i in
+        i == 6
+            ? "6,managed_tx,USART2_TX(CH7!),7,0,1,normal,0,8,8,0,1,40004404,20000300,00000000,8,8,08,0,0,1,0,0,invalid_channel"
+            : "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+    }.joined(separator: ";"))
+    let dfUartTxRec = dfDma2.stream(7)!
+    let dfAdcRec = dfDma2.stream(0)!
+    let dfBadRec = dfDma1.stream(6)!
+    let dfEvents: [DMAFlowEvent] = [
+        DMAFlowEvent(id: 0, time: 1_000, stream: DMAStream(2, 7)!, mode: "TX", action: "TC", remaining: 0, bank: 0, source: 0x2000_0200, target: 0x4001_1004),
+        DMAFlowEvent(id: 1, time: 1_100, stream: DMAStream(2, 7)!, mode: "IRQ", action: "ENTER", remaining: 0, bank: 0, source: 0, target: 0),
+        DMAFlowEvent(id: 2, time: 1_200, stream: DMAStream(2, 7)!, mode: "IRQ", action: "EXIT", remaining: 0, bank: 0, source: 0, target: 0),
+        DMAFlowEvent(id: 3, time: 1_300, stream: DMAStream(1, 6)!, mode: "TX", action: "ERROR", remaining: 8, bank: 0, source: 0x2000_0300, target: 0x4000_4404)
+    ]
+    let dfJournalNoLine = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done")
+    let dfJournalLine = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done;2,USART1,7,LINE_TC,12,0,33,uart_line_tc")
+    let dfAdcRows = (0..<20).map { "\($0 + 1),\($0 % 2 == 0 ? 10 : 11),\(400 + $0 * 20),\($0 % 16),\(($0 % 16) < 8 ? 0 : 1),\($0 / 16)" }.joined(separator: ";")
+    let dfAdcSnap = try ADCCircularSnapshot.parse("ADCCIRC_0 12 1 1 1 1 0 0 16 8 32 2 1 1 0 0 0 0 0|10,11|3,4|\(dfAdcRows)")
+    let dfMid = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 0, events: dfEvents),
+                                        streams: [dfUartTxRec, dfAdcRec, dfBadRec],
+                                        journals: [dfJournalNoLine], adcCircular: dfAdcSnap, samplePreviewLimit: 6)
+    let dfDone = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 0, events: dfEvents),
+                                         streams: [dfUartTxRec, dfAdcRec, dfBadRec],
+                                         journals: [dfJournalLine], adcCircular: dfAdcSnap, samplePreviewLimit: 6)
+    let dfTxMid = dfMid.segment(controller: 2, stream: 7)
+    let dfTxDone = dfDone.segment(controller: 2, stream: 7)
+    let dfAdcSeg = dfDone.segment(controller: 2, stream: 0)
+    let dfBadSeg = dfDone.segment(controller: 1, stream: 6)
+    let dfHT = dfAdcSeg.flatMap { dfDone.bufferLocation(forSegmentID: $0.id, moment: .halfTransfer) }
+    let dfTC = dfAdcSeg.flatMap { dfDone.bufferLocation(forSegmentID: $0.id, moment: .transferComplete) }
+    try check(dfTxMid?.tcReached == true && dfTxMid?.peripheralLineCompleted == false
+              && dfTxDone?.tcReached == true && dfTxDone?.peripheralLineCompleted == true
+              && dfTxDone?.irqEnterCount == 1 && dfTxDone?.irqExitCount == 1
+              && dfAdcSeg?.sampleSlices.count == 6 && dfAdcSeg?.truncatedSampleCount == 14
+              && dfHT?.startAddress == 0x2000_0100 && dfHT?.inclusiveEndAddress == 0x2000_010F
+              && dfTC?.startAddress == 0x2000_0110 && dfTC?.inclusiveEndAddress == 0x2000_011F
+              && dfBadSeg?.isErrorRejected == true && dfBadSeg?.transferredUnits == 0
+              && dfBadSeg?.htBuffer == nil && dfBadSeg?.tcBuffer == nil && dfBadSeg?.sampleSlices.isEmpty == true
+              && dfDone.rejectedStreamCount == 1
+              && dfDone.exportCSV().contains("dma_tc_reached,peripheral_line_complete,peripheral_line_idle"),
+              "DMA 数据流：UART TX 发送完成与外设线路分离、ADC 环形 RX 区段采样与 HT/TC 缓冲区定位、错误通道零搬运")
 }

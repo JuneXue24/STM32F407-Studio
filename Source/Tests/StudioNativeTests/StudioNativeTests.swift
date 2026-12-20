@@ -1530,4 +1530,86 @@ struct StudioNativeTests {
         #expect(payload.sessionID == "test-bus" && payload.currentSegmentIndex == 1 && payload.entries.count == 3)
         #expect(payload.snapshotModeCaveat.contains("可能漏变"))
     }
+
+    @Test("v0.28.3 DMA 数据流：区段聚合、展开采样、HT/TC 缓冲区定位、外设线路状态分离与错误通道零搬运")
+    func dmaFlowSegmentAggregationBufferLocatorAndErrorGuard() throws {
+        let dma2S7 = try #require(DMAStream(2, 7))
+        let dma2S0 = try #require(DMAStream(2, 0))
+        let dma2S5 = try #require(DMAStream(2, 5))
+        let dma1S6 = try #require(DMAStream(1, 6))
+
+        // 1. UART TX：DMA TC 与外设线路发送完成 (LINE_TC) 分开记录
+        let dma2Snap = try DMAControllerSnapshot.parse("DMAINV_2|" + (0..<8).map { i in
+            switch i {
+            case 0: return "0,observe_native,ADC1,0,2,0,circular,1,16,16,0,1,4001204C,20000100,00000000,16,8,30,2,1,0,0,0,none"
+            case 7: return "7,managed_tx,USART1_TX,4,1,1,normal,0,8,8,0,1,40011004,20000200,00000000,12,0,30,1,1,0,0,0,none"
+            default: return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+            }
+        }.joined(separator: ";"))
+        let dma1Snap = try DMAControllerSnapshot.parse("DMAINV_1|" + (0..<8).map { i in
+            i == 6
+                ? "6,managed_tx,USART2_TX(CH7!),7,0,1,normal,0,8,8,0,1,40004404,20000300,00000000,8,8,08,0,0,1,0,0,invalid_channel"
+                : "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+        }.joined(separator: ";"))
+        let txRec = try #require(dma2Snap.stream(7))
+        let adcRec = try #require(dma2Snap.stream(0))
+        let badRec = try #require(dma1Snap.stream(6))
+        let txEvents = [
+            DMAFlowEvent(id: 0, time: 1_000, stream: dma2S7, mode: "TX", action: "ARM", remaining: 12, bank: 0, source: 0x2000_0200, target: 0x4001_1004),
+            DMAFlowEvent(id: 1, time: 2_000, stream: dma2S7, mode: "TX", action: "HT", remaining: 6, bank: 0, source: 0x2000_0206, target: 0x4001_1004),
+            DMAFlowEvent(id: 2, time: 3_000, stream: dma2S7, mode: "TX", action: "TC", remaining: 0, bank: 0, source: 0x2000_020C, target: 0x4001_1004),
+            DMAFlowEvent(id: 3, time: 3_100, stream: dma2S7, mode: "IRQ", action: "ENTER", remaining: 0, bank: 0, source: 0, target: 0),
+            DMAFlowEvent(id: 4, time: 3_300, stream: dma2S7, mode: "IRQ", action: "EXIT", remaining: 0, bank: 0, source: 0, target: 0)
+        ]
+        let jNoLine = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done")
+        let jLineTC = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done;2,USART1,7,LINE_TC,12,0,33,uart_line_tc")
+
+        let midSnap = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 0, events: txEvents), streams: [txRec], journals: [jNoLine])
+        let doneSnap = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 0, events: txEvents), streams: [txRec], journals: [jLineTC])
+        let midTx = try #require(midSnap.segment(controller: 2, stream: 7))
+        let doneTx = try #require(doneSnap.segment(controller: 2, stream: 7))
+        #expect(midTx.kind == .uartTX && midTx.requestSource == "USART1_TX")
+        #expect(midTx.readAddress == 0x2000_0200 && midTx.writeAddress == 0x4001_1004)
+        #expect(midTx.initialNDTR == 12 && midTx.finalNDTR == 0 && midTx.irqEnterCount == 1 && midTx.irqExitCount == 1)
+        #expect(midTx.tcReached && !midTx.peripheralLineCompleted)
+        #expect(doneTx.tcReached && doneTx.peripheralLineCompleted)
+
+        // 2. ADC 环形 RX：大块传输按区段聚合与展开采样片段，点击 HT/TC 定位到正确半区缓冲
+        let adcRows = (0..<20).map { i in
+            "\(i + 1),\(i % 2 == 0 ? 10 : 11),\(400 + i * 25),\(i % 16),\((i % 16) < 8 ? 0 : 1),\(i / 16)"
+        }.joined(separator: ";")
+        let adcSnap = try ADCCircularSnapshot.parse("ADCCIRC_0 12 1 1 1 1 0 0 16 8 32 2 1 1 0 0 0 0 0|10,11|3,4|\(adcRows)")
+        let adcCorr = DMAFlowAggregator.build(flow: DMAFlow(), streams: [adcRec], adcCircular: adcSnap, samplePreviewLimit: 6)
+        let adcSeg = try #require(adcCorr.segment(controller: 2, stream: 0))
+        #expect(adcSeg.stream == dma2S0 && adcSeg.kind == .adcCircularRX && adcSeg.transferredUnits == 32)
+        #expect(adcSeg.sampleSlices.count == 6 && adcSeg.truncatedSampleCount == 14)
+        let htRegion = try #require(adcCorr.bufferLocation(forSegmentID: adcSeg.id, moment: .halfTransfer))
+        let tcRegion = try #require(adcCorr.bufferLocation(forSegmentID: adcSeg.id, moment: .transferComplete))
+        #expect(htRegion.halfIndex == 0 && htRegion.startAddress == 0x2000_0100 && htRegion.inclusiveEndAddress == 0x2000_010F && htRegion.byteLength == 16)
+        #expect(tcRegion.halfIndex == 1 && tcRegion.startAddress == 0x2000_0110 && tcRegion.inclusiveEndAddress == 0x2000_011F && tcRegion.byteLength == 16)
+
+        // 3. 错误通道配置：严格 0 搬运、无虚构读写地址、无 HT/TC 缓冲区与无采样片段
+        let badEvents = [
+            DMAFlowEvent(id: 0, time: 500, stream: dma1S6, mode: "TX", action: "ERROR", remaining: 8, bank: 0, source: 0x2000_0300, target: 0x4000_4404)
+        ]
+        let badCorr = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 0, events: badEvents), streams: [badRec])
+        let badSeg = try #require(badCorr.segment(controller: 1, stream: 6))
+        #expect(badCorr.rejectedStreamCount == 1 && badCorr.activeStreamCount == 0 && badCorr.totalTransferredUnits == 0)
+        #expect(badSeg.isErrorRejected && badSeg.kind == .invalidChannel && badSeg.transferredUnits == 0)
+        #expect(badSeg.readAddress == 0 && badSeg.writeAddress == 0 && !badSeg.htReached && !badSeg.tcReached)
+        #expect(badSeg.htBuffer == nil && badSeg.tcBuffer == nil && badSeg.sampleSlices.isEmpty)
+        #expect(badCorr.bufferLocation(forSegmentID: badSeg.id, moment: .halfTransfer) == nil)
+        #expect(badCorr.bufferLocation(forSegmentID: badSeg.id, moment: .transferComplete) == nil)
+
+        // 4. UART RX 线路空闲 (IDLE) 与 CSV 导出
+        let rxEvents = [
+            DMAFlowEvent(id: 0, time: 1_000, stream: dma2S5, mode: "RX", action: "REQUEST", remaining: 60, bank: 0, source: 0x4001_1004, target: 0x2000_0400),
+            DMAFlowEvent(id: 1, time: 2_000, stream: dma2S5, mode: "RX", action: "IDLE", remaining: 57, bank: 0, source: 0x4001_1004, target: 0x2000_0400)
+        ]
+        let rxCorr = DMAFlowAggregator.build(flow: DMAFlow(recording: true, dropped: 3, events: rxEvents + badEvents), streams: [badRec])
+        let rxSeg = try #require(rxCorr.segment(controller: 2, stream: 5))
+        #expect(rxSeg.kind == .uartRX && !rxSeg.tcReached && rxSeg.peripheralLineIdle && rxCorr.hasDroppedEvents)
+        let csv = rxCorr.exportCSV()
+        #expect(csv.contains("dma_tc_reached,peripheral_line_complete,peripheral_line_idle") && csv.contains("invalid_channel"))
+    }
 }

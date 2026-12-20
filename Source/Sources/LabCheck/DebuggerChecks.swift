@@ -1222,3 +1222,189 @@ func checkRegisterHistory(install: RenodeInstallation, firmware: Firmware) throw
     try checkCase("reghist.live.session_refresh_and_reset_segment", source: .firmware, liveOK,
                   "真实固件会话核对重复刷新幂等、K1 翻转 PC4 (bit 4) 变化高亮及复位新段零跨轮差分")
 }
+
+/// v0.28.3 DMA 数据流验收：分别验证 UART TX（DMA TC 与外设线路发送完成/空闲分开显示）、ADC 环形 RX（大块传输区段聚合、展开采样片段与 HT/TC 缓冲区定位）、错误通道配置（零搬运、无虚构缓冲区与采样片段）及开关视图不改变真实传输结果。
+func checkDMAFlow(install: RenodeInstallation, firmware: Firmware) throws {
+    let dma2S7 = DMAStream(2, 7)! // USART1_TX
+    let dma2S0 = DMAStream(2, 0)! // ADC1_RX
+    let dma2S5 = DMAStream(2, 5)! // USART1_RX
+    let dma1S6 = DMAStream(1, 6)! // USART2_TX (错误通道用例)
+
+    // 1. UART TX：DMA 写入完成 (TC) 与外设线路发送完成 (LINE_TC) 分开显示
+    let dma2Snap = try DMAControllerSnapshot.parse("DMAINV_2|" + (0..<8).map { i in
+        switch i {
+        case 0:
+            return "0,observe_native,ADC1,0,2,0,circular,1,16,16,0,1,4001204C,20000100,00000000,16,8,30,2,1,0,0,0,none"
+        case 7:
+            return "7,managed_tx,USART1_TX,4,1,1,normal,0,8,8,0,1,40011004,20000200,00000000,12,0,30,1,1,0,0,0,none"
+        default:
+            return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+        }
+    }.joined(separator: ";"))
+    let dma1Snap = try DMAControllerSnapshot.parse("DMAINV_1|" + (0..<8).map { i in
+        if i == 6 {
+            return "6,managed_tx,USART2_TX(CH7!),7,0,1,normal,0,8,8,0,1,40004404,20000300,00000000,8,8,08,0,0,1,0,0,invalid_channel"
+        }
+        return "\(i),idle,CH0,0,0,0,normal,0,8,8,0,0,00000000,00000000,00000000,0,0,00,0,0,0,0,0,none"
+    }.joined(separator: ";"))
+    let uartTxRec = dma2Snap.stream(7)!
+    let adcRec = dma2Snap.stream(0)!
+    let badChanRec = dma1Snap.stream(6)!
+    let uartTxEvents: [DMAFlowEvent] = [
+        DMAFlowEvent(id: 0, time: 1_000, stream: dma2S7, mode: "TX", action: "ARM", remaining: 12, bank: 0, source: 0x2000_0200, target: 0x4001_1004),
+        DMAFlowEvent(id: 1, time: 2_000, stream: dma2S7, mode: "TX", action: "HT", remaining: 6, bank: 0, source: 0x2000_0206, target: 0x4001_1004),
+        DMAFlowEvent(id: 2, time: 3_000, stream: dma2S7, mode: "TX", action: "TC", remaining: 0, bank: 0, source: 0x2000_020C, target: 0x4001_1004),
+        DMAFlowEvent(id: 3, time: 3_100, stream: dma2S7, mode: "IRQ", action: "ENTER", remaining: 0, bank: 0, source: 0, target: 0),
+        DMAFlowEvent(id: 4, time: 3_300, stream: dma2S7, mode: "IRQ", action: "EXIT", remaining: 0, bank: 0, source: 0, target: 0)
+    ]
+    let jDmaDoneOnly = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done")
+    let jWithLineTC = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,12,0,33,dma_tx_done;2,USART1,7,LINE_TC,12,0,33,uart_line_tc")
+
+    let snapBeforeLine = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 0, events: uartTxEvents),
+        streams: [uartTxRec],
+        journals: [jDmaDoneOnly]
+    )
+    let snapAfterLine = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 0, events: uartTxEvents),
+        streams: [uartTxRec],
+        journals: [jWithLineTC]
+    )
+    let segBefore = snapBeforeLine.segment(controller: 2, stream: 7)
+    let segAfter = snapAfterLine.segment(controller: 2, stream: 7)
+    let uartTxOK = segBefore != nil && segAfter != nil
+        && segBefore?.kind == .uartTX
+        && segBefore?.requestSource == "USART1_TX"
+        && segBefore?.readAddress == 0x2000_0200
+        && segBefore?.writeAddress == 0x4001_1004
+        && segBefore?.initialNDTR == 12 && segBefore?.finalNDTR == 0
+        && segBefore?.irqNumber == dma2S7.irq && segBefore?.irqEnterCount == 1 && segBefore?.irqExitCount == 1
+        && segBefore?.tcReached == true && segBefore?.peripheralLineCompleted == false
+        && segBefore?.peripheralLineBadge.contains("等待线路发送完成") == true
+        && segAfter?.tcReached == true && segAfter?.peripheralLineCompleted == true
+        && segAfter?.peripheralLineBadge.contains("LINE_TC") == true
+    try checkCase("dmaflow.uart_tx.separate_dma_tc_and_line_status", source: .derived, uartTxOK,
+                  "UART TX 关联请求源/读写地址/NDTR/中断，并将 DMA TC 与外设线路发送完成 (LINE_TC) 分开显示")
+
+    // 2. ADC 环形 RX：大块传输区段聚合、展开采样片段截断及点击 HT/TC 定位到正确半区缓冲
+    let recentItems = (0..<20).map { i in
+        let slot = i % 16
+        let half = slot < 8 ? 0 : 1
+        let ch = (i % 2 == 0) ? 10 : 11
+        let val = 400 + i * 25
+        return "\(i + 1),\(ch),\(val),\(slot),\(half),\(i / 16)"
+    }.joined(separator: ";")
+    let adcSnap = try ADCCircularSnapshot.parse("ADCCIRC_0 12 1 1 1 1 0 0 16 8 32 2 1 1 0 0 0 0 0|10,11|3,4|\(recentItems)")
+    let adcCorr = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 0, events: []),
+        streams: [adcRec],
+        journals: [],
+        adcCircular: adcSnap,
+        samplePreviewLimit: 6
+    )
+    let adcSeg = adcCorr.segment(controller: 2, stream: 0)
+    let htLoc = adcSeg.flatMap { adcCorr.bufferLocation(forSegmentID: $0.id, moment: .halfTransfer) }
+    let tcLoc = adcSeg.flatMap { adcCorr.bufferLocation(forSegmentID: $0.id, moment: .transferComplete) }
+    let adcOK = adcSeg != nil
+        && adcSeg?.kind == .adcCircularRX
+        && adcSeg?.stream == dma2S0
+        && adcSeg?.readAddress == 0x4001_204C && adcSeg?.writeAddress == 0x2000_0100
+        && adcSeg?.transferredUnits == 32 && adcSeg?.elementBytes == 2
+        && adcSeg?.sampleSlices.count == 6 && adcSeg?.truncatedSampleCount == 14
+        && htLoc?.halfIndex == 0 && htLoc?.startAddress == 0x2000_0100 && htLoc?.inclusiveEndAddress == 0x2000_010F && htLoc?.byteLength == 16
+        && tcLoc?.halfIndex == 1 && tcLoc?.startAddress == 0x2000_0110 && tcLoc?.inclusiveEndAddress == 0x2000_011F && tcLoc?.byteLength == 16
+    try checkCase("dmaflow.adc_circular.bulk_aggregation_and_ht_tc_locator", source: .derived, adcOK,
+                  "ADC 环形 RX 按区段聚合（20 条采样折叠为 6 条预览/省略 14 条），点击 HT/TC 精确定位前半区与后半区缓冲")
+
+    // 3. 错误通道配置：严禁显示虚构搬运、虚构地址、缓冲区或采样片段
+    let badChanEvents = [
+        DMAFlowEvent(id: 0, time: 500, stream: dma1S6, mode: "TX", action: "ERROR", remaining: 8, bank: 0, source: 0x2000_0300, target: 0x4000_4404)
+    ]
+    let badCorr = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 0, events: badChanEvents),
+        streams: [badChanRec]
+    )
+    let badSeg = badCorr.segment(controller: 1, stream: 6)
+    let badOK = badSeg != nil
+        && badCorr.rejectedStreamCount == 1
+        && badCorr.activeStreamCount == 0
+        && badCorr.totalTransferredUnits == 0
+        && badSeg?.isErrorRejected == true
+        && badSeg?.kind == .invalidChannel
+        && badSeg?.transferredUnits == 0
+        && badSeg?.readAddress == 0 && badSeg?.writeAddress == 0
+        && badSeg?.htReached == false && badSeg?.tcReached == false
+        && badSeg?.htBuffer == nil && badSeg?.tcBuffer == nil
+        && badSeg.flatMap({ badCorr.bufferLocation(forSegmentID: $0.id, moment: .halfTransfer) }) == nil
+        && badSeg.flatMap({ badCorr.bufferLocation(forSegmentID: $0.id, moment: .transferComplete) }) == nil
+        && badSeg?.sampleSlices.isEmpty == true
+    try checkCase("dmaflow.error_channel.no_fabricated_transfer", source: .derived, badOK,
+                  "错误通道配置严格标记拒绝（0 搬运、无虚构读写地址/缓冲区/采样片段）")
+
+    // 4. UART RX 线路空闲 (IDLE) 分离与区段 CSV 导出
+    let rxEvents: [DMAFlowEvent] = [
+        DMAFlowEvent(id: 0, time: 1_000, stream: dma2S5, mode: "RX", action: "REQUEST", remaining: 60, bank: 0, source: 0x4001_1004, target: 0x2000_0400),
+        DMAFlowEvent(id: 1, time: 2_000, stream: dma2S5, mode: "RX", action: "IDLE", remaining: 57, bank: 0, source: 0x4001_1004, target: 0x2000_0400)
+    ]
+    let jRxIdle = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,5,IDLE_FRAME,7,57,49,idle_frame")
+    let combinedCorr = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 0, events: uartTxEvents + rxEvents + badChanEvents),
+        streams: [uartTxRec, badChanRec],
+        journals: [jWithLineTC, jRxIdle]
+    )
+    let rxSeg = combinedCorr.segment(controller: 2, stream: 5)
+    let csv = combinedCorr.exportCSV()
+    let rxCsvOK = rxSeg?.kind == .uartRX
+        && rxSeg?.tcReached == false
+        && rxSeg?.peripheralLineIdle == true
+        && rxSeg?.peripheralLineBadge.contains("IDLE") == true
+        && csv.contains("dma_tc_reached,peripheral_line_complete,peripheral_line_idle")
+        && csv.contains("DMA2_Stream7") && csv.contains("DMA2_Stream5") && csv.contains("DMA1_Stream6")
+        && csv.contains("invalid_channel")
+    try checkCase("dmaflow.uart_rx.idle_and_csv_export", source: .derived, rxCsvOK,
+                  "UART RX 线路空闲 (IDLE) 与 DMA TC 分离展示，且 CSV 导出完整保留分离列与错误拒绝标记")
+
+    // 5. 大块传输丢事件告警与只读观测说明
+    let bulkEvents = (0..<24).map { idx in
+        DMAFlowEvent(id: idx, time: Int64(idx * 100), stream: dma2S7, mode: "TX",
+                     action: idx == 23 ? "TC" : (idx == 11 ? "HT" : "REQUEST"),
+                     remaining: 24 - idx, bank: 0, source: 0x2000_0200 &+ UInt32(idx), target: 0x4001_1004)
+    }
+    let bulkCorr = DMAFlowAggregator.build(
+        flow: DMAFlow(recording: true, dropped: 5, events: bulkEvents),
+        samplePreviewLimit: 4
+    )
+    let bulkSeg = bulkCorr.segment(controller: 2, stream: 7)
+    let bulkOK = bulkCorr.hasDroppedEvents && bulkCorr.droppedEvents == 5
+        && bulkSeg?.sampleSlices.count == 4 && bulkSeg?.truncatedSampleCount == 20
+        && bulkCorr.observabilityNote.contains("只读")
+    try checkCase("dmaflow.bulk.sampling_truncation_and_dropped_flag", source: .derived, bulkOK,
+                  "大块传输按区段折叠采样（4 条预览/省略 20 条）并保留环形缓冲覆盖计数与只读说明")
+
+    // 6. 真实固件会话：开启并多次读取 DMA 数据流视图后关闭，与从未打开视图的对照会话传输结果完全一致
+    let probe = Data("DMA-VIEW-TEST".utf8)
+    let baseline = try LabSession(install: install, firmware: firmware)
+    try baseline.advance(milliseconds: 15)
+    _ = try baseline.snapshot()
+    try baseline.send(probe, uart: 1)
+    try baseline.advance(milliseconds: 25)
+    let baselineUART = try baseline.snapshot().uart[0]
+    let baselineFlow = try baseline.dmaFlow()
+
+    let observed = try LabSession(install: install, firmware: firmware)
+    try observed.advance(milliseconds: 15)
+    _ = try observed.snapshot()
+    // 模拟打开视图读取一次 -> 发起传输 -> 刷新视图 -> 关闭视图后推进完成
+    _ = try observed.dmaFlowCorrelation()
+    try observed.send(probe, uart: 1)
+    _ = try observed.dmaFlowCorrelation()
+    try observed.advance(milliseconds: 25)
+    let observedUART = try observed.snapshot().uart[0]
+    let observedFlow = try observed.dmaFlow()
+    let invarianceOK = baselineUART == probe
+        && observedUART == baselineUART
+        && observedFlow.events == baselineFlow.events
+        && observedFlow.dropped == baselineFlow.dropped
+    try checkCase("dmaflow.live.view_toggle_preserves_transfer_result", source: .firmware, invarianceOK,
+                  "开关并反复刷新 DMA 数据流视图前后，串口收发与 DMA 时间轴结果与未开视图对照完全一致")
+}

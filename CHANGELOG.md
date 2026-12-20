@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.28.3 · Build 120](docs/releases/v0.28.3.md) · 开发中
+
+推进第九阶段「专业调试系统」，实现统一事件关联的 DMA 数据流区段聚合、HT/TC 缓冲区定位与外设线路状态分离：升级 `DMAFlow.swift` 复用 `DMAFlow` 与 v0.25 统一事件（`DMAStreamRecord`、`BusDMAJournalSnapshot` 与 `ADCCircularSnapshot`），新增 `DMAFlowTransferKind`、`DMAFlowBufferMoment`、`DMABufferRegion`、`DMAFlowSampleSlice`、`DMAFlowSegment`、`DMAFlowCorrelationSnapshot`、`DMAFlowAggregator` 与严格只读的 `LabSession.dmaFlowCorrelation`，将请求源、Stream、实际读写地址、初值/当前 `NDTR` 与中断进出统一关联；对大块传输按区段折叠并保留展开采样片段与省略计数，支持按半传输（`HT`）与传输完成（`TC`）精确计算目标缓冲区区间；将 DMA 传输完成（`TC`）与外设线路发送完成（`LINE_TC`）/线路空闲（`IDLE`）分开记录，对错误通道配置强制零搬运且绝不生成虚构读写地址、缓冲区或采样片段；升级 `DMAFlowPanel.swift` 与 `SerialDMAWindow.swift` 提供「区段聚合 / 原始事件」切换、分离徽章、可点击 HT/TC 缓冲区定位横幅、可展开采样片段与双模式 CSV 导出；新增 `stm32-lab-check --dma-flow`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。
+
 ## [v0.28.2 · Build 119](docs/releases/v0.28.2.md) · 开发中
 
 推进第九阶段「专业调试系统」，实现寄存器变化高亮、总线追踪区分、复位分段与历史导出：升级 `RegisterHistory.swift` 新增 `RegisterChangeSource`（严格区分 `.snapshotDiff` 快照差分与 `.busTrace` 总线实际写入，快照模式显式标明 `mayMissTransient == true` 可能漏变，总线追踪模式完整保留两次刷新间同一位置位再清零的两条事件）、`RegisterHistorySegment`、`RegisterBusWriteEvent`、`RegisterHistoryFilter` 与 `RegisterHistoryExportPayload`，按会话 ID、分段号、地址与虚拟时间（`µs`）记录前值、后值与变化掩码；保证重复刷新不增加变化条目并清空当次变化高亮，芯片复位时通过 `beginResetSegment` 开启新段清空基线且不与上一轮做无意义差分；支持按位（`0..31`）/掩码/来源/复位分段组合筛选并导出 CSV 与 JSON；升级 `LabModel.swift`（复位重载保留分段隔离并新增 CSV/JSON 导出）与 `RegisterPane.swift`（32 位位条逐位变化高亮、当前分段与来源徽章、历史弹窗快照漏变提示条、按位/来源/分段筛选器及一键导出 CSV/JSON）；新增 `stm32-lab-check --register-history`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。

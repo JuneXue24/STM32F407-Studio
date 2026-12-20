@@ -904,6 +904,31 @@
       },
       "observation_points": "按会话/分段/地址/虚拟时间记录前值、后值与变化掩码、位级变化高亮、按位/来源/分段筛选与 CSV/JSON 导出",
       "fault_checks": "同一位在两次刷新间隔置位再清零时快照模式标明可能漏变而总线追踪保留两条事件、重复刷新不增加变化条目、复位开启新段不与上一轮做无意义差分"
+    },
+    {
+      "case": "dma-flow",
+      "phase": "第九阶段 · 专业调试系统（DMA 数据流）",
+      "firmware": "board-fixture.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "dmaflow.uart_tx.separate_dma_tc_and_line_status",
+        "dmaflow.adc_circular.bulk_aggregation_and_ht_tc_locator",
+        "dmaflow.error_channel.no_fabricated_transfer",
+        "dmaflow.uart_rx.idle_and_csv_export",
+        "dmaflow.bulk.sampling_truncation_and_dropped_flag",
+        "dmaflow.live.view_toggle_preserves_transfer_result"
+      ],
+      "required_sources": {
+        "dmaflow.uart_tx.separate_dma_tc_and_line_status": ["derived"],
+        "dmaflow.adc_circular.bulk_aggregation_and_ht_tc_locator": ["derived"],
+        "dmaflow.error_channel.no_fabricated_transfer": ["derived"],
+        "dmaflow.uart_rx.idle_and_csv_export": ["derived"],
+        "dmaflow.bulk.sampling_truncation_and_dropped_flag": ["derived"],
+        "dmaflow.live.view_toggle_preserves_transfer_result": ["firmware"]
+      },
+      "observation_points": "复用 DMAFlow 与 v0.25 统一事件，关联请求源、Stream、读写地址、NDTR 与中断；大块传输按区段聚合与展开采样片段、HT/TC 缓冲区定位、DMA 发送完成与外设线路发送完成/空闲分开显示",
+      "fault_checks": "错误通道配置严禁显示虚构搬运/地址/缓冲区/采样片段、打开与关闭数据流视图前后传输结果不变"
     }
   ]
 }
