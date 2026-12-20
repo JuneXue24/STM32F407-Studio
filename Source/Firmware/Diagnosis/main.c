@@ -96,9 +96,25 @@ static void circular(void *reverse)
     }
 }
 
+/* 只在诊断固件主动执行。位 0、1 各表示对应的 pvPortMalloc 返回 NULL。
+ * 位 2 仅在两个请求均已完成后发布，收回碎片时清空本轮结果。 */
+volatile uint32_t diagAllocProbes;
+static void probeAllocations(void)
+{
+    const size_t sizes[] = { 7168, 8192 };
+    uint32_t result = 0;
+    for (unsigned i = 0; i < 2; i++) {
+        void *block = pvPortMalloc(sizes[i]);
+        if (block) vPortFree(block);
+        else result |= 1U << i;
+    }
+    diagAllocProbes = result | 4U;
+}
+
 static void changeHeap(void)
 {
     if (blocks[0]) {
+        diagAllocProbes = 0;
         vPortFree(blocks[0]);
         vPortFree(blocks[2]);
         blocks[0] = blocks[2] = NULL;
@@ -109,6 +125,7 @@ static void changeHeap(void)
         }
         vPortFree(blocks[1]);
         blocks[1] = NULL;
+        probeAllocations();
     }
 }
 

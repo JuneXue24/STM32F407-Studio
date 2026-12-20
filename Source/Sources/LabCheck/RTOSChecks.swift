@@ -209,6 +209,16 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     let waiting = try queue(3, expected: [102,103,104], send: 1)
     try check(waiting.sending.first?.name == "Producer" && waiting.events.last?.preview == 105,
               "满队列阻塞发送方，待发值尚未入队")
+    let workerReport = try capture(stacks: true)
+    if let rows = workerReport.stacks?.rows,
+       let producer = rows.first(where: { $0.task.name == "Producer" }), producer.capacity != 1024 {
+        let consumer = rows.first { $0.task.name == "Consumer" }
+        try checkCase("stacks.sizes", source: .mixed,
+                      producer.capacity == 192 * 4 && consumer?.capacity == 256 * 4 &&
+                      producer.freeWords > 0 && producer.freeWords < 192 &&
+                      producer.freeWords * 4 == producer.freeBytes,
+                      "静态 Producer 与 Consumer 分别登记 192、256 个 32 位栈元素")
+    }
     let replaced = try queue(4, expected: [103,104,105])
     try check(replaced.events.suffix(2).compactMap(\.preview) == [102,105],
               "释放一个槽位后接收最早消息并唤醒发送方")
@@ -545,7 +555,17 @@ func checkDiagnosis(install: RenodeInstallation, firmware: Firmware) throws {
     guard let h = fragmented.heap else { throw LabFailure("缺少堆块") }
     try check(h.freeCount == 2 && h.free < baseline.free && h.largest < h.free &&
               h.minimumFree < h.free && fragmented.cycles.count == 1, "死锁后按键仍能产生两个空闲块")
+    if let results = fragmented.experiment?.allocationProbes {
+        try checkCase("heap.allocation", source: .mixed,
+                      results == 7 && h.allocation(for: 7168) == .fragmented &&
+                      h.allocation(for: 8192) == .insufficient,
+                      "两次 pvPortMalloc 均失败，7168 B 受连续空间限制，8192 B 受总量限制")
+    }
     let recovered = try sample(4)
+    if let results = recovered.experiment?.allocationProbes {
+        try check(results == 0 && recovered.heap?.allocation(for: 7168) == .fits,
+                  "释放相邻块后清除本轮结果，合并后的连续块可容纳 7168 B")
+    }
     try check(recovered.heap?.free == baseline.free && recovered.heap?.freeCount == 1 &&
               recovered.heap?.minimumFree == h.minimumFree && recovered.csv().contains("indefinite"),
               "回收后空闲块合并，保留历史低水位与循环等待")

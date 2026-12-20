@@ -30,7 +30,7 @@ struct RTOSDiagnosisView: View {
                             .frame(maxWidth: .infinity,alignment: .leading).padding(10).studioGlass()
                     }
                     if let heap = report.heap {
-                        RTOSHeapStrip(heap: heap)
+                        RTOSHeapStrip(heap: heap, probes: report.experiment?.allocationProbes)
                     } else if let message = report.heapError {
                         Label(message,systemImage: "memorychip").font(.callout).foregroundStyle(.secondary)
                     }
@@ -128,6 +128,16 @@ struct RTOSDiagnosisView: View {
 
 struct RTOSHeapStrip: View {
     let heap: RTOSHeap
+    var probes: UInt32? = nil
+    @State private var request = "7168"
+
+    private func probe(_ bytes: Int, result: UInt32, mask: UInt32) -> some View {
+        HStack {
+            Text("\(bytes) B · pvPortMalloc " + (result & mask == 0 ? "成功后已释放" : "返回 NULL"))
+            Spacer()
+            Text("当前堆 · " + (heap.allocation(for: bytes)?.rawValue ?? "未知"))
+        }
+    }
     var body: some View {
         VStack(alignment: .leading,spacing: 8) {
             HStack {
@@ -152,6 +162,25 @@ struct RTOSHeapStrip: View {
                 Spacer()
                 Text("\(heap.freeCount) 个空闲块 · 最大连续块 \(heap.largest) B")
             }.foregroundStyle(.secondary).font(.caption)
+            HStack {
+                Text("试算申请")
+                TextField("字节", text: $request).textFieldStyle(.roundedBorder).frame(width: 78)
+                if let n = Int(request), let required = RTOSHeap.requiredBytes(for: n),
+                   let result = heap.allocation(for: n) {
+                    Text("B · 含块头与对齐需 \(required) B")
+                    Text(result.rawValue).foregroundStyle(result == .fits ? Color.green : Color.orange)
+                } else {
+                    Text("请输入有效的正整数").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("最大净载荷 \(heap.maximumPayload) B")
+            }
+            if let probes, probes & 4 != 0 {
+                Divider()
+                Text("K4 固件实测 · 最近一轮").bold()
+                probe(7168, result: probes, mask: 1)
+                probe(8192, result: probes, mask: 2)
+            }
         }.font(.callout.monospacedDigit()).padding(12).studioGlass()
     }
 }

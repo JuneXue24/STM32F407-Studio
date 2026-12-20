@@ -22,6 +22,7 @@ public struct RTOSDiagnosis: Sendable, Equatable, Codable {
         public let binaryTicks: UInt32
         public let mutexTicks: UInt32
         public internal(set) var cycleState: UInt32? = nil
+        public internal(set) var allocationProbes: UInt32? = nil
     }
     public let tick: UInt32?
     public let rows: [Edge]
@@ -121,6 +122,10 @@ extension RTOSDebugInfo {
         if let field = object("diagCycleState"), field.size == 4,
            let value = try read([field.address]).first, value <= 15 {
             result.cycleState = value
+        }
+        if let field = object("diagAllocProbes"), field.size == 4,
+           let value = try read([field.address]).first, value == 0 || (4...7).contains(value) {
+            result.allocationProbes = value
         }
         return result
     }

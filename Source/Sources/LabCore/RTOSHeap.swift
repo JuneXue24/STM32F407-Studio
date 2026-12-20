@@ -15,6 +15,27 @@ public struct RTOSHeap: Sendable, Equatable, Codable {
     public var largest: Int { blocks.filter(\.free).map(\.size).max() ?? 0 }
     public var freeCount: Int { blocks.filter(\.free).count }
 
+    public enum Allocation: String, Sendable {
+        case fits = "存在可用连续块"
+        case fragmented = "总量足够，连续块不足"
+        case insufficient = "空闲总量不足"
+    }
+
+    /// 适用于此处已验证的 32 位 heap_4 布局。空闲块统计含 8 B 块头。
+    public var maximumPayload: Int { max(0, largest - 8) }
+
+    public static func requiredBytes(for payload: Int) -> Int? {
+        // 最高位标记已分配，向上取整后不能侵入该位。
+        guard (1...0x7fff_fff0).contains(payload) else { return nil }
+        return (payload + 8 + 7) & ~7
+    }
+
+    public func allocation(for payload: Int) -> Allocation? {
+        guard let required = Self.requiredBytes(for: payload) else { return nil }
+        if required > free { return .insufficient }
+        return required > largest ? .fragmented : .fits
+    }
+
     static func decode(base: UInt32, data: Data, end: UInt32, first: UInt32,
                        available: UInt32, minimum: UInt32) throws -> Self {
         let invalid = LabFailure("堆块与内核计数不一致。请确认使用 heap_4，或推进 1 ms 避开分配与释放过程。")

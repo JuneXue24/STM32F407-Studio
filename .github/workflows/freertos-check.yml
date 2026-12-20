@@ -131,7 +131,12 @@ jobs:
           grep -F 'PASS [semaphores.wake|' "$RUNNER_TEMP/sem.log"
           grep -F 'PASS [locks.nested|' "$RUNNER_TEMP/sem.log"
           grep -F 'PASS [signals.all|' "$RUNNER_TEMP/sem.log"
-          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
+          tasks="$RUNNER_TEMP/task-events/freertos-demo.elf"
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$tasks" --freertos | tee "$RUNNER_TEMP/stacks.log"
+          grep -F 'PASS [stacks.sizes|' "$RUNNER_TEMP/stacks.log"
+          if ! cmp -s "$tasks" Source/Firmware/freertos-demo.elf; then
+            "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
+          fi
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/PlainRTOS/plain.axf --plain-rtos
           # 逐字节比对两个 ELF。编译器或源码不同时再跑一次内置版。
           if ! cmp -s "$RUNNER_TEMP/semaphore-events/sync-demo.elf" Source/Firmware/sync-demo.elf; then
@@ -141,11 +146,13 @@ jobs:
           if ! cmp -s "$rebuilt" Source/Firmware/diagnosis-demo.elf; then
             "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$rebuilt" --diagnosis | tee "$RUNNER_TEMP/recovery.log"
             grep -F 'PASS [locks.recovery|' "$RUNNER_TEMP/recovery.log"
+            grep -F 'PASS [heap.allocation|' "$RUNNER_TEMP/recovery.log"
           fi
           STUDIO_DIAG_EXPORT="$RUNNER_TEMP/FreeRTOS-Diagnosis.json" \
             "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis | tee "$RUNNER_TEMP/diagnosis.log"
           if cmp -s "$rebuilt" Source/Firmware/diagnosis-demo.elf; then
             grep -F 'PASS [locks.recovery|' "$RUNNER_TEMP/diagnosis.log"
+            grep -F 'PASS [heap.allocation|' "$RUNNER_TEMP/diagnosis.log"
           fi
           test -s "$RUNNER_TEMP/FreeRTOS-Diagnosis.json"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst

@@ -272,7 +272,7 @@ public extension LabSession {
                     result.queueError = error.localizedDescription
                 }
             }
-            if includeRuntime || includeTaskStates, let base = map.runtime, let table = result.table {
+            if includeRuntime || includeTaskStates || includeStacks, let base = map.runtime, let table = result.table {
                 do {
                     let addresses = (0..<RTOSRuntime.wordCount).map { base + UInt32($0 * 4) }
                     result.runtime = try RTOSRuntime.decode(readWords(addresses), directory: words,
@@ -288,7 +288,7 @@ public extension LabSession {
                     let metadata = try readWords((0..<RTOSStackLayout.wordCount).map { stackBase + UInt32($0 * 4) })
                     let layout = try RTOSStackLayout(metadata, directory: words)
                     let sp = try valuesFor("sysbus.cpu GetRegister 13", count: 1)[0]
-                    result.stacks = try layout.capture(table, cpuSP: sp, depth: try value(map.depth),
+                    result.stacks = try layout.capture(table, cpuSP: sp, depth: try value(map.depth), runtime: result.runtime,
                         readWord: readRAMWord, readData: pausedRAM)
                 } catch {
                     result.stackError = error.localizedDescription

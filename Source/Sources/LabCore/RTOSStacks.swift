@@ -12,6 +12,24 @@ public struct RTOSStack: Identifiable, Sendable {
     public var freeBytes: Int { freeWords * 4 }
     public var peak: Int { capacity - freeBytes }
     public var peakPercent: Double { Double(peak) * 100 / Double(capacity) }
+    public internal(set) var runtimeObserved = false
+    public enum Scan: String, Sendable {
+        case untouched = "全区仍为填充值"
+        case unconfirmed = "缺少任务执行证据"
+        case invalidSP = "栈指针异常"
+        case unwritten = "SP 已进入填充区"
+        case estimate = "按填充值估算"
+    }
+
+    // 新建任务的初始上下文也会改写栈顶，不能以此证明任务执行过。
+    public var scan: Scan {
+        if pointer != nil && pointerUsed == nil { return .invalidSP }
+        if freeBytes == capacity { return .untouched }
+        if let pointer, Int(pointer - start) < freeBytes { return .unwritten }
+        if !runtimeObserved && task.state != .running { return .unconfirmed }
+        return .estimate
+    }
+    public var estimatedPeak: Int? { scan == .estimate ? peak : nil }
     public var pointerLabel: String { task.state == .running ? "CPU SP" : "保存的 SP" }
     public var pointerUsed: Int? {
         guard let pointer, (start...initialTop).contains(pointer), pointer % 4 == 0 else { return nil }
@@ -34,15 +52,16 @@ public struct RTOSStackReport: Sendable {
     public let missing: Int
 
     public func csv(threshold: Int) -> String {
-        var lines = ["tick,tcb,name,state,low,last_byte,initial_top,allocated_bytes,sp_source,sp,sp_delta_bytes,free_words,free_bytes,peak_bytes,peak_percent,warning_threshold_percent,warning"]
+        var lines = ["tick,tcb,name,state,low,last_byte,initial_top,allocated_bytes,sp_source,sp,sp_delta_bytes,free_words,free_bytes,peak_bytes,peak_percent,warning_threshold_percent,warning,scan,allocated_words,execution_observed"]
         for row in rows {
             var fields = [tick.map { String($0) } ?? "", hex(row.id), RTOSSnapshot.quoted(row.task.name),
                           row.task.state.rawValue, hex(row.start), hex(row.lastByte), hex(row.initialTop)]
             fields += [String(row.capacity), row.pointerLabel, row.pointer.map(hex) ?? ""]
             fields.append(row.pointerUsed.map { String($0) } ?? "")
-            fields += [String(row.freeWords), String(row.freeBytes), String(row.peak)]
-            fields.append(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), row.peakPercent))
+            fields += [String(row.freeWords), String(row.freeBytes), row.estimatedPeak.map { String($0) } ?? ""]
+            fields.append(row.estimatedPeak == nil ? "" : String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), row.peakPercent))
             fields += [String(threshold), row.warning(threshold: threshold) ?? ""]
+            fields += [row.scan.rawValue, String(row.capacity / 4), row.runtimeObserved || row.task.state == .running ? "1" : "0"]
             lines.append(fields.joined(separator: ","))
         }
         return lines.joined(separator: "\r\n") + "\r\n"
@@ -94,6 +113,7 @@ struct RTOSStackLayout {
     }
 
     func capture(_ table: RTOSTaskTable, cpuSP: UInt32, depth: UInt32?,
+                 runtime: RTOSRuntime? = nil,
                  readWord: (UInt32) throws -> UInt32,
                  readData: (UInt32, Int) throws -> Data) throws -> RTOSStackReport {
         var rows: [RTOSStack] = []
@@ -110,8 +130,10 @@ struct RTOSStackLayout {
             guard data.count == region.capacity else { throw LabFailure("栈内存读取不完整。") }
             // Equivalent to prvTaskCheckFreeStackSpace for descending 32-bit stacks.
             let free = data.prefix(while: { $0 == fill }).count / 4
+            let ran = runtime?.counters.contains { $0.task.id == task.id && $0.value > 0 } ?? false
             rows.append(RTOSStack(task: task, start: region.start, initialTop: region.top,
-                                  capacity: region.capacity, freeWords: free, pointer: pointer))
+                                  capacity: region.capacity, freeWords: free, pointer: pointer,
+                                  runtimeObserved: ran))
         }
         return RTOSStackReport(rows: rows, tick: table.tick, depth: depth, missing: table.tasks.count - rows.count)
     }
@@ -122,7 +144,7 @@ extension RTOSStackReport {
         let rows = RTOSTaskTable.renderingFixture.tasks.enumerated().map { i, task in
             let low: UInt32 = 0x20002000 + UInt32(i * 1024)
             return RTOSStack(task: task, start: low, initialTop: low + 1016, capacity: 1024,
-                             freeWords: 60 + i * 40, pointer: low + 800)
+                             freeWords: 60 + i * 40, pointer: low + 800, runtimeObserved: true)
         }
         return RTOSStackReport(rows: rows, tick: 3, depth: 7, missing: 0)
     }

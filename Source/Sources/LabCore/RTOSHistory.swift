@@ -137,6 +137,10 @@ extension RTOSHistory {
               !tasks.isEmpty || r.heap != nil, r.warnings.count <= 64,
               r.cycles.count <= tasks.count, r.warnings.allSatisfy({ $0.utf8.count <= 8192 }),
               (r.heapError?.utf8.count ?? 0) <= 8192, (r.experiment?.mode ?? 0) <= 2 else { throw invalid }
+        if let experiment = r.experiment {
+            if let state = experiment.cycleState, state > 15 { throw invalid }
+            if let probes = experiment.allocationProbes, probes != 0 && !(4...7).contains(probes) { throw invalid }
+        }
         for row in r.rows {
             guard DebugWatch.valid(row.id), row.task.priority < 256,
                   [row.task.name,row.task.detail,row.reason,row.resource].allSatisfy({ $0.utf8.count <= 4096 }),

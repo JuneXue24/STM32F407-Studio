@@ -199,7 +199,26 @@ extension RTOSTests {
         XCTAssertEqual(row.pointerUsed, 24)
         XCTAssertNotNil(row.warning(threshold: 25))
         XCTAssertNil(row.warning(threshold: 20))
-        XCTAssertTrue(report.csv(threshold: 25).contains(",24,4,16,48,75.00,25,"))
+        XCTAssertEqual(row.scan, .unconfirmed)
+        XCTAssertNil(row.estimatedPeak)
+        XCTAssertTrue(report.csv(threshold: 25).contains(",24,4,16,,,25,"))
+        let live = try stackReport(filled: 19,running: true)
+        XCTAssertEqual(live.rows.first?.estimatedPeak, 48)
+        XCTAssertTrue(live.csv(threshold: 25).contains(",24,4,16,48,75.00,25,"))
+    }
+
+    func testStackConfidence() throws {
+        let untouched = try XCTUnwrap(stackReport(filled: 64,running: true).rows.first)
+        XCTAssertEqual(untouched.scan, .untouched)
+        XCTAssertNil(untouched.estimatedPeak)
+        let gap = try XCTUnwrap(stackReport(filled: 48,running: true).rows.first)
+        XCTAssertEqual(gap.scan, .unwritten)
+        XCTAssertNil(gap.estimatedPeak)
+        let invalid = try XCTUnwrap(stackReport(filled: 16,sp: 0x10000000).rows.first)
+        XCTAssertEqual(invalid.scan, .invalidSP)
+        var recorded = try XCTUnwrap(stackReport(filled: 16).rows.first)
+        recorded.runtimeObserved = true
+        XCTAssertEqual(recorded.estimatedPeak, 48)
     }
 
     func testStackAllFilledAndExhausted() throws {
@@ -630,6 +649,21 @@ extension RTOSTests {
         XCTAssertFalse(cycles.last?.timed == true)
         XCTAssertTrue(RTOSDiagnosis.findCycles(path + [edge(2,5)]).isEmpty)
         XCTAssertTrue(RTOSDiagnosis.findCycles([edge(1,2),edge(2,3)]).isEmpty)
+    }
+
+    func testHeapPayloadBudget() {
+        let heap = RTOSHeap(blocks: [.init(id: 0x20001000,size: 64,free: true),
+                                     .init(id: 0x20001040,size: 16,free: false),
+                                     .init(id: 0x20001050,size: 32,free: true)],
+                            capacity: 112,free: 96,minimumFree: 48)
+        XCTAssertEqual(heap.maximumPayload, 56)
+        XCTAssertEqual(heap.allocation(for: 56), .fits)
+        XCTAssertEqual(RTOSHeap.requiredBytes(for: 57), 72)
+        XCTAssertEqual(heap.allocation(for: 57), .fragmented)
+        XCTAssertEqual(heap.allocation(for: 88), .fragmented)
+        XCTAssertEqual(heap.allocation(for: 89), .insufficient)
+        for n in [0,-1,Int.max,0x7fff_fff1] { XCTAssertNil(heap.allocation(for: n)) }
+        XCTAssertEqual(RTOSHeap.requiredBytes(for: 0x7fff_fff0), 0x7fff_fff8)
     }
 
     func testHeapValidatesLinksSizesAndAccounting() throws {

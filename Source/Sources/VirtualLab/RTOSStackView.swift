@@ -53,22 +53,24 @@ struct RTOSStackView: View {
             }.frame(width: 108, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(String(format: "历史峰值 %.1f%%", row.peakPercent))
+                    Text(row.estimatedPeak == nil ? row.scan.rawValue : String(format: "峰值估算 %.1f%%", row.peakPercent))
                     Spacer()
-                    Text("\(row.peak) / \(row.capacity) B")
+                    Text(row.estimatedPeak.map { "\($0) / \(row.capacity) B" } ?? "分配 \(row.capacity) B")
                 }.font(.caption.monospacedDigit())
-                ProgressView(value: row.peakPercent, total: 100)
-                    .tint(row.warning(threshold: threshold) == nil ? Color.blue : .orange)
+                if row.estimatedPeak != nil {
+                    ProgressView(value: row.peakPercent, total: 100)
+                        .tint(row.warning(threshold: threshold) == nil ? Color.blue : .orange)
+                }
             }
             VStack(alignment: .trailing, spacing: 3) {
-                Text("最少剩余 \(row.freeBytes) B").monospacedDigit()
+                Text((row.estimatedPeak == nil ? "连续填充 " : "最少剩余 ") + "\(row.freeBytes) B").monospacedDigit()
                 Text("\(row.freeWords) 字").font(.caption).foregroundStyle(.secondary)
             }.frame(width: 143, alignment: .trailing)
             Group {
                 if let warning = row.warning(threshold: threshold) {
                     Text(warning).foregroundStyle(.orange)
                 } else {
-                    Text("余量高于阈值").foregroundStyle(.secondary)
+                    Text(row.estimatedPeak == nil ? "峰值未知" : "余量高于阈值").foregroundStyle(.secondary)
                 }
             }.font(.caption).frame(width: 111, alignment: .trailing)
         }.padding(.horizontal, 12).padding(.vertical, 7)
@@ -107,7 +109,7 @@ struct RTOSStackView: View {
             }.frame(height: 18)
             HStack(spacing: 14) {
                 Label("连续填充 \(row.freeBytes) B", systemImage: "square.fill").foregroundStyle(.teal)
-                Label("峰值估算 \(row.peak) B", systemImage: "square.fill").foregroundStyle(.blue)
+                Label(row.estimatedPeak.map { "峰值估算 \($0) B" } ?? row.scan.rawValue, systemImage: "square.fill").foregroundStyle(.blue)
                 Spacer()
                 if let sp = row.pointer, let delta = row.pointerUsed {
                     Text("\(row.pointerLabel) \(hex(sp)) · 下移 \(delta) B").monospacedDigit()
@@ -117,7 +119,7 @@ struct RTOSStackView: View {
                     Text("CPU SP 暂不能归属到此任务")
                 }
             }.font(.callout)
-            Text("高水位按栈底连续填充值估算。局部空间若未写入，可能低估峰值。非运行任务的 SP 来自保存的上下文。")
+            Text("每个栈元素为 4 B。仅在任务运行中或内核已记录运行时间时估算峰值。初始上下文也会写栈，未写入的局部变量可能使估算偏低。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(12).studioGlass()
     }

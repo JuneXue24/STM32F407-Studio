@@ -91,7 +91,8 @@ static StaticQueue_t sampleQueue;
 static uint32_t sampleData[3];
 static QueueHandle_t samples;
 static StaticTask_t workerTCB[2];
-static StackType_t workerStack[2][256];
+/* 两个静态任务使用不同的真实分配长度，验证 FST1 按元素记录栈大小。 */
+static StackType_t producerStack[192], consumerStack[256];
 static TaskHandle_t workers[2];
 static volatile uint8_t pending[2];
 volatile uint32_t studioQueueCount[2]; /* Independent kernel API checks. */
@@ -163,7 +164,8 @@ static void queueKeys(void)
     if (keys == 3) { queueExamples(); return; }
     for (unsigned i = 0; i < 2; ++i) {
         if (!workers[i]) workers[i] = xTaskCreateStatic(queueWorker, i ? "Consumer" : "Producer",
-            256, (void *)(uintptr_t)i, 2, workerStack[i], &workerTCB[i]);
+            i ? sizeof(consumerStack)/sizeof(StackType_t) : sizeof(producerStack)/sizeof(StackType_t),
+            (void *)(uintptr_t)i, 2, i ? consumerStack : producerStack, &workerTCB[i]);
         if (workers[i] && (pressed & (1U << i)) && !pending[i]) {
             pending[i] = 1;
             xTaskNotifyGive(workers[i]);
