@@ -1,0 +1,35 @@
+name: Portable headless regression
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    paths:
+      - 'Source/Scripts/**'
+      - 'Source/Firmware/**'
+      - 'Source/Examples/**'
+      - 'Source/Model/**'
+      - 'Source/Sources/LabCore/Resources/BoardViewer.html'
+      - 'Source/Tests/Headless/**'
+      - '.github/workflows/headless.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler and independent ELF inspector
+        run: sudo apt-get update && sudo apt-get install -y clang binutils
+      - name: Compile fixtures and verify ELF contracts
+        run: python3 -m unittest discover -s Source/Tests/Headless -p 'test_firmware.py' -v
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install model dependencies and Chinese fonts
+        run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-pil fonts-dejavu-core fonts-noto-cjk
+      - name: Generate default board and verify geometry and offline assets
+        run: /usr/bin/python3 -m unittest discover -s Source/Tests/Headless -p 'test_model.py' -v

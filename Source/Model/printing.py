@@ -2,6 +2,8 @@
 from functools import lru_cache
 from math import cos, sin, pi
 from pathlib import Path
+import os
+import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from mesh import W,H
 S=18
@@ -9,9 +11,28 @@ SILK='#e1ecf2'
 MUTED='#9cc2d2'
 FONTS=Path('/System/Library/Fonts/Supplemental')
 @lru_cache(None)
+def font_path(family):
+    names={'regular':'Arial.ttf','bold':'Arial Bold.ttf','narrow':'DIN Condensed Bold.ttf','cn':'Arial Unicode.ttf'}
+    linux={
+        'regular': '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        'bold': '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        'narrow': '/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf',
+        'cn': '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    }
+    key='STUDIO_FONT_'+family.upper()
+    # 默认 Mac 字体保持原样；Linux 使用有明确中文覆盖的字体，不退回缺字方框。
+    path=Path(os.environ.get(key) or (str(FONTS/names[family]) if sys.platform=='darwin' else linux[family]))
+    if not path.is_file():
+        raise FileNotFoundError(f"缺少 {family} 字体：{path}；请安装 fonts-dejavu-core、fonts-noto-cjk，或设置 {key}")
+    return path
+
+@lru_cache(None)
+def pixel_font(size, family):
+    return ImageFont.truetype(str(font_path(family)),size)
+
+@lru_cache(None)
 def font(mm, family):
-    f={'regular':'Arial.ttf','bold':'Arial Bold.ttf','narrow':'DIN Condensed Bold.ttf','cn':'Arial Unicode.ttf'}[family]
-    return ImageFont.truetype(str(FONTS/f),max(9,round(S*mm)))
+    return pixel_font(max(9,round(S*mm)),family)
 
 def contacts(image, back):
     # A small baked contact shadow anchors the components to their board surface.
@@ -120,7 +141,7 @@ def artwork(back):
 
 def chip_art():
     img=Image.new('RGB',(400,400),'#303b45'); dr=ImageDraw.Draw(img)
-    f=lambda size:ImageFont.truetype(str(FONTS/'Arial Bold.ttf'),size)
+    f=lambda size:pixel_font(size,'bold')
     for text,y,s,color in [('STM32',165,63,'#d9e6e8'),('F407VGT6',225,37,'#c2d4d9'),('ARM  CORTEX-M4',280,19,'#a8bdc5')]:
         dr.text((200,y),text,font=f(s),fill=color,anchor='mm')
     dr.ellipse((29,337,48,356),fill='#758994')

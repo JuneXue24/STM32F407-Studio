@@ -4,11 +4,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+from fixture_toolchain import clang_command
 
 destination = pathlib.Path(sys.argv[1])
 with tempfile.TemporaryDirectory() as work:
     obj = pathlib.Path(work) / "demo.o"
-    subprocess.run(["xcrun", "clang", "--target=arm-none-eabi", "-mcpu=cortex-m4", "-mthumb",
+    subprocess.run(clang_command() + ["--target=arm-none-eabi", "-mcpu=cortex-m4", "-mthumb",
                     "-gdwarf-4", "-ffreestanding", "-O1", "-c", "debug-demo.c", "-o", str(obj)],
                    cwd=pathlib.Path(__file__).resolve().parents[1] / "Firmware", check=True)
     raw = obj.read_bytes()
