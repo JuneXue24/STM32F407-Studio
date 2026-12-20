@@ -82,8 +82,12 @@ public struct DebugWatch: Hashable, Sendable {
 }
 
 extension LabSession {
-    public func editDebugWord(_ address: UInt32, expected: UInt32, value: UInt32) throws {
+    public func editDebugWord(_ address: UInt32, expected: UInt32, value: UInt32,
+                              expectedPauseSequence: UInt64? = nil) throws {
         guard !running, DebugWatch.valid(address) else { throw LabFailure("只允许暂停时修改对齐的 SRAM 或 CCM 字。") }
+        if let expectedPauseSequence, pauseSequence != expectedPauseSequence {
+            throw LabFailure("暂停序号已过期（当前 #\(pauseSequence)，期望 #\(expectedPauseSequence)），请刷新快照后重新确认。")
+        }
         guard try readWords([address])[0] == expected else { throw LabFailure("值已变化，请刷新后重新确认。") }
         try command("sysbus WriteDoubleWord \(hex(address)) \(hex(value))")
         guard try readWords([address])[0] == value else { throw LabFailure("写入后读回值不一致，请刷新。") }

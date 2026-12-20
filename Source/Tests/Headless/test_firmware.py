@@ -124,6 +124,26 @@ class FirmwareBuildTests(unittest.TestCase):
         for name in ("loop_counter", "accum_sum", "fact_result", "irq_count", "debug-step-demo.c", "0x8000200"):
             self.assertIn(name, result.stdout)
 
+    def test_debug_vars_demo_symbols_and_dwarf(self):
+        output = self.work / "debug-vars.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-vars-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        if sys.platform == "darwin" and not shutil.which("readelf"):
+            symbols = subprocess.check_output(["xcrun", "nm", str(output)], text=True)
+            info = subprocess.check_output(["xcrun", "dwarfdump", "--debug-info", str(output)], text=True)
+            for name in ("g_packet", "g_node_a", "g_node_b", "g_null_ptr", "g_addr_table", "g_local_result"):
+                self.assertIn(name, symbols)
+            for token in ("SensorPacket", "ListNode", "inspect_locals", "shadow_val", "DW_TAG_lexical_block"):
+                self.assertIn(token, info)
+            return
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=info", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for token in ("g_packet", "g_node_a", "g_node_b", "g_null_ptr", "SensorPacket", "ListNode", "shadow_val"):
+            self.assertIn(token, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,6 +48,8 @@ final class LabModel: ObservableObject {
                 debugSourceName = ""
                 debugSourceFileID = ""
                 debugLines = nil
+                debugTypes = nil
+                debugVariables = nil
                 debugSymbols = []
                 debugWatches = []
                 debugRemapper = firmware.map { SourceIndexCache.shared.remapper(for: $0.sha256) } ?? SourcePathRemapper()
@@ -91,12 +93,15 @@ final class LabModel: ObservableObject {
     @Published var dmaFocus = 0
     @Published var debugFocus = 0
     @Published var debugWatches: [DebugWatch] = []
+    @Published var debugVariables: DebugVariableEvaluationResult?
     var debugSymbols: [DebugWatch] = []
     var debugLines: SourceLines?
+    var debugTypes: DebugTypeIndex?
 
     private func clearCPU() {
         cpuSnapshot = nil
         previousCPU = nil
+        debugVariables = nil
         debugNotice = ""
     }
     @Published private(set) var snapshot: BoardSnapshot?

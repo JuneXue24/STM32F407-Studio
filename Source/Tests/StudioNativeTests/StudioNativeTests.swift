@@ -984,4 +984,119 @@ struct StudioNativeTests {
         #expect(callFrame.kind == .call && callFrame.exceptionNumber == 0)
         #expect(irqFrame.kind == .interrupt && irqFrame.exceptionNumber == 16)
     }
+
+    @Test("v0.27.2 变量、结构体和指针：DWARF 类型索引、有符号成员、同名局部变量、空指针、自引用链表、数组越界、已优化变量与预算守卫")
+    func debugVariablesStructsPointersAndLimits() throws {
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/debug-vars-demo.elf"))
+        #expect(fw.stackPointer == 0x2002_0000 && fw.vectorAddress == 0x0800_0000 && (fw.resetVector & 1) == 1)
+
+        let typeIndex = DebugTypeIndex(firmware: fw)
+        let lines = SourceLines(firmware: fw)
+        #expect(typeIndex.hasDWARFInfo)
+
+        // 1. 验证结构体与数组成员地址偏移计算
+        let pktBase = try #require(typeIndex.memberAddress(globalName: "g_packet", memberPath: []))
+        let nodeABase = try #require(typeIndex.memberAddress(globalName: "g_node_a", memberPath: []))
+        let nodeBBase = try #require(typeIndex.memberAddress(globalName: "g_node_b", memberPath: []))
+        let nullPtrBase = try #require(typeIndex.memberAddress(globalName: "g_null_ptr", memberPath: []))
+        #expect(typeIndex.memberAddress(globalName: "g_packet", memberPath: ["temp_c"]) == pktBase)
+        #expect(typeIndex.memberAddress(globalName: "g_packet", memberPath: ["flags"]) == pktBase &+ 2)
+        #expect(typeIndex.memberAddress(globalName: "g_packet", memberPath: ["delta"]) == pktBase &+ 4)
+        #expect(typeIndex.memberAddress(globalName: "g_packet", memberPath: ["samples[2]"]) == pktBase &+ 16)
+        #expect(typeIndex.memberAddress(globalName: "g_node_a", memberPath: ["next"]) == nodeABase &+ 4)
+
+        // 2. 构造与固件运行状态一致的模拟内存和栈帧
+        var ram = [UInt32: UInt8]()
+        func putU16(_ addr: UInt32, _ v: UInt16) {
+            ram[addr] = UInt8(v & 0xFF); ram[addr &+ 1] = UInt8((v >> 8) & 0xFF)
+        }
+        func putU32(_ addr: UInt32, _ v: UInt32) {
+            for i in 0..<4 { ram[addr &+ UInt32(i)] = UInt8((v >> (8 * i)) & 0xFF) }
+        }
+        putU16(pktBase, UInt16(bitPattern: -25))
+        putU16(pktBase &+ 2, 0xA501)
+        putU32(pktBase &+ 4, UInt32(bitPattern: -123456))
+        for i in 0..<4 { putU32(pktBase &+ 8 &+ UInt32(i * 4), UInt32((i + 1) * 10)) }
+        putU32(nodeABase, 101); putU32(nodeABase &+ 4, nodeBBase)
+        putU32(nodeBBase, 202); putU32(nodeBBase &+ 4, nodeABase)
+        putU32(nullPtrBase, 0)
+        let sp: UInt32 = 0x2001_FF00
+        putU32(sp &+ 0, 77)
+        putU32(sp &+ 4, UInt32(bitPattern: -15))
+        putU32(sp &+ 8, UInt32(bitPattern: -15))
+        putU32(sp &+ 12, UInt32(bitPattern: -10))
+
+        let reader: DebugVariableEvaluator.MemoryReader = { addr, count in
+            var data = Data(capacity: count)
+            for i in 0..<count { data.append(ram[addr &+ UInt32(i)] ?? 0) }
+            return data
+        }
+
+        let entryLoc = try #require(lines.lookup(fw.resetVector & ~1))
+        let innerPC = try #require(lines.breakpoints(fileID: entryLoc.fileID)[65]?.first)
+        let optDesc = DebugVariableDescriptor(
+            id: "local:inspect_locals:opt:v",
+            name: "opt_var",
+            typeID: -1,
+            typeName: "int32_t",
+            isGlobal: false,
+            location: .optimizedOut(reason: "已被编译器优化")
+        )
+        let eval = DebugVariableEvaluator.evaluateAll(
+            index: typeIndex, pc: innerPC, registers: ["SP": sp, "PC": innerPC],
+            pauseSequence: 9, extraVariables: [optDesc], readBytes: reader
+        )
+        #expect(eval.pauseSequence == 9 && !eval.budgetTruncated)
+
+        // 3. 有符号结构体字段与默认只读
+        let pkt = try #require(eval.globals.first { $0.name == "g_packet" })
+        #expect(pkt.isReadOnly)
+        let temp = try #require(pkt.children.first { $0.name == "temp_c" })
+        let delta = try #require(pkt.children.first { $0.name == "delta" })
+        if case .scalarSigned(-25, _, 16) = temp.state {} else { Issue.record("temp_c 应为 -25") }
+        if case .scalarSigned(-123456, _, 32) = delta.state {} else { Issue.record("delta 应为 -123456") }
+
+        // 4. 同名局部变量（内层 77、外层 -15 标为遮蔽）与已优化变量不可用
+        let shadows = eval.locals.filter { $0.name == "shadow_val" }
+        #expect(shadows.count == 2 && !shadows[0].isShadowed && shadows[1].isShadowed)
+        if case .scalarSigned(77, _, 32) = shadows[0].state {} else { Issue.record("内层 shadow_val 应为 77") }
+        if case .scalarSigned(-15, _, 32) = shadows[1].state {} else { Issue.record("外层 shadow_val 应为 -15") }
+        let optVar = try #require(eval.locals.first { $0.name == "opt_var" })
+        #expect(optVar.state.isUnavailable && optVar.state.editableUInt32 == nil && optVar.state.displayText.contains("不可用"))
+
+        // 5. 空指针与自引用链表循环截断
+        let nullPtr = try #require(eval.globals.first { $0.name == "g_null_ptr" })
+        if case .pointer(0, true, false, false) = nullPtr.state {
+            #expect(nullPtr.children.isEmpty)
+        } else {
+            Issue.record("g_null_ptr 应为 NULL")
+        }
+        let nodeA = try #require(eval.globals.first { $0.name == "g_node_a" })
+        let derefB = try #require(nodeA.children.first { $0.name == "next" }?.children.first)
+        let backPtr = try #require(derefB.children.first { $0.name == "next" })
+        if case .pointer(let backAddr, false, true, false) = backPtr.state {
+            #expect(backAddr == nodeABase && backPtr.children.isEmpty)
+        } else {
+            Issue.record("g_node_b.next 应检出循环引用并停止展开")
+        }
+
+        // 6. 数组越界返回不可用（绝不用零值填充）、字节预算上限与外设 MMIO 拒绝
+        let u32ID = try #require(typeIndex.types.first(where: {
+            if case .unsignedInt(32) = $0.value.kind { return true }
+            return false
+        })?.key)
+        let oob = DebugVariableEvaluator.evaluateArrayElement(
+            name: "g_packet.samples", baseAddress: pktBase &+ 8, elementTypeID: u32ID,
+            declaredCount: 4, index: 4, typeIndex: typeIndex, readBytes: reader
+        )
+        #expect(oob.state.isUnavailable && oob.state.editableUInt32 == nil && oob.state.displayText.contains("越界"))
+
+        let tight = DebugVariableEvaluator.evaluateAll(
+            index: typeIndex, pc: innerPC, registers: ["SP": sp, "PC": innerPC],
+            limits: DebugEvaluationLimits(maxTotalBytes: 24, maxDepth: 1), readBytes: reader
+        )
+        #expect(tight.bytesRead <= 24 && tight.budgetTruncated)
+        #expect(!DebugVariableEvaluator.isSafeByteRange(0x4001_1004, count: 4))
+        #expect(!DebugVariableEvaluator.isSafeByteRange(0xE000_ED04, count: 4))
+    }
 }

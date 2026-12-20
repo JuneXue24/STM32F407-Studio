@@ -1,0 +1,206 @@
+"""Build the v0.27.2 C variables/structs/pointers demo ELF with full DWARF 4 info and line tables."""
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+from fixture_toolchain import clang_command
+
+destination = pathlib.Path(sys.argv[1])
+with tempfile.TemporaryDirectory() as work:
+    obj = pathlib.Path(work) / "vars-demo.o"
+    subprocess.run(
+        clang_command() + [
+            "--target=arm-none-eabi", "-mcpu=cortex-m4", "-mthumb",
+            "-gdwarf-4", "-ffreestanding", "-fno-common", "-O0",
+            "-c", "debug-vars-demo.c", "-o", str(obj),
+        ],
+        cwd=pathlib.Path(__file__).resolve().parents[1] / "Firmware",
+        check=True,
+    )
+    raw = obj.read_bytes()
+
+off = struct.unpack_from("<I", raw, 32)[0]
+size, count, names = struct.unpack_from("<HHH", raw, 46)
+sections = [struct.unpack_from("<10I", raw, off + size * i) for i in range(count)]
+
+
+def sec_data(s):
+    return raw[s[4]:s[4] + s[5]]
+
+
+shstr = sec_data(sections[names])
+sec_names = [shstr[s[0]:].split(b"\0", 1)[0] for s in sections]
+by_name = {nm: (idx, sections[idx]) for idx, nm in enumerate(sec_names)}
+
+flash_base = 0x08000000
+code_base = flash_base + 512
+sram_base = 0x20000000
+
+text_idx, text_sec = by_name[b".text"]
+bss_idx, bss_sec = by_name[b".bss"]
+text = bytearray(sec_data(text_sec))
+assert text
+
+symtab_idx, symtab_sec = by_name[b".symtab"]
+strtab_sec = sections[symtab_sec[6]]
+sym_bytes = sec_data(symtab_sec)
+str_bytes = sec_data(strtab_sec)
+sym_entries = [struct.unpack_from("<IIIBBH", sym_bytes, i) for i in range(0, len(sym_bytes), 16)]
+
+
+def sym_name(entry):
+    return str_bytes[entry[0]:].split(b"\0", 1)[0]
+
+
+def sym_vaddr(entry):
+    shndx = entry[5]
+    if shndx == text_idx:
+        return code_base + entry[1]
+    if shndx == bss_idx:
+        return sram_base + entry[1]
+    return entry[1]
+
+
+func_offsets = {}
+bss_globals = []
+for entry in sym_entries:
+    nm = sym_name(entry)
+    if not nm:
+        continue
+    if entry[5] == text_idx:
+        func_offsets[nm] = entry[1] & ~1
+    elif entry[5] == bss_idx and (entry[3] >> 4) >= 1 and entry[2] > 0:
+        bss_globals.append((nm, sram_base + entry[1], entry[2], entry[3]))
+
+assert b"reset" in func_offsets, f"missing reset: {func_offsets}"
+
+
+def patch_movw_movt(buf, pos, target, is_movt):
+    hw1, hw2 = struct.unpack_from("<HH", buf, pos)
+    imm4 = hw1 & 0xF
+    i_bit = (hw1 >> 10) & 1
+    imm3 = (hw2 >> 12) & 0x7
+    imm8 = hw2 & 0xFF
+    addend = (imm4 << 12) | (i_bit << 11) | (imm3 << 8) | imm8
+    if addend >= 0x8000:
+        addend -= 0x10000
+    val = (target + addend) & 0xFFFFFFFF
+    imm16 = (val >> 16) if is_movt else (val & 0xFFFF)
+    new_hw1 = (hw1 & 0xFBF0) | (((imm16 >> 11) & 1) << 10) | ((imm16 >> 12) & 0xF)
+    new_hw2 = (hw2 & 0x8F00) | (((imm16 >> 8) & 0x7) << 12) | (imm16 & 0xFF)
+    struct.pack_into("<HH", buf, pos, new_hw1, new_hw2)
+
+
+if b".rel.text" in by_name:
+    _, rel_text = by_name[b".rel.text"]
+    for pos, info in struct.iter_unpack("<II", sec_data(rel_text)):
+        rtype = info & 255
+        sym = sym_entries[info >> 8]
+        if rtype == 10:  # R_ARM_THM_CALL
+            assert sym[5] == text_idx
+            delta = (sym[1] & ~1) - pos - 4
+            assert -4096 <= delta < 4096 and delta % 2 == 0
+            s_bit = 1 if delta < 0 else 0
+            imm10 = (delta >> 12) & 0x3FF
+            imm11 = (delta >> 1) & 0x7FF
+            i1 = (~((delta >> 23) & 1) ^ s_bit) & 1
+            i2 = (~((delta >> 22) & 1) ^ s_bit) & 1
+            hw1 = 0xF000 | (s_bit << 10) | imm10
+            hw2 = 0xD000 | (i1 << 13) | (i2 << 11) | imm11
+            struct.pack_into("<HH", text, pos, hw1, hw2)
+        elif rtype == 2:  # R_ARM_ABS32 (literal pool)
+            addend = struct.unpack_from("<I", text, pos)[0]
+            struct.pack_into("<I", text, pos, (sym_vaddr(sym) + addend) & 0xFFFFFFFF)
+        elif rtype == 47:  # R_ARM_THM_MOVW_ABS_NC
+            patch_movw_movt(text, pos, sym_vaddr(sym), False)
+        elif rtype == 48:  # R_ARM_THM_MOVT_ABS
+            patch_movw_movt(text, pos, sym_vaddr(sym), True)
+        else:
+            raise AssertionError(f"unsupported .text relocation type {rtype}")
+
+
+def relocate_debug_section(sec_key):
+    _, sec = by_name[sec_key]
+    buf = bytearray(sec_data(sec))
+    rel_key = b".rel" + sec_key
+    if rel_key in by_name:
+        _, rel_sec = by_name[rel_key]
+        for pos, info in struct.iter_unpack("<II", sec_data(rel_sec)):
+            rtype = info & 255
+            assert rtype == 2, f"unexpected debug reloc {rtype} in {rel_key}"
+            sym = sym_entries[info >> 8]
+            addend = struct.unpack_from("<I", buf, pos)[0]
+            if sym[5] == text_idx:
+                val = code_base + (sym[1] & ~1) + addend
+            elif sym[5] == bss_idx:
+                val = sram_base + sym[1] + addend
+            else:
+                # Section-relative offset within .debug_abbrev / .debug_str / .debug_line
+                val = sym[1] + addend
+            struct.pack_into("<I", buf, pos, val & 0xFFFFFFFF)
+    return bytes(buf)
+
+
+debug_line = relocate_debug_section(b".debug_line")
+debug_info = relocate_debug_section(b".debug_info")
+debug_abbrev = sec_data(by_name[b".debug_abbrev"][1])
+debug_str = sec_data(by_name[b".debug_str"][1])
+
+reset_vec = (code_base + func_offsets[b"reset"]) | 1
+vectors = [0] * 128
+vectors[0] = 0x20020000
+vectors[1] = reset_vec
+payload = struct.pack("<128I", *vectors) + bytes(text)
+
+# Build output .shstrtab, .strtab, .symtab
+shnames = b"\0.text\0.bss\0.debug_line\0.debug_info\0.debug_abbrev\0.debug_str\0.shstrtab\0.strtab\0.symtab\0"
+strings = bytearray(b"\0")
+symbols_out = bytearray(16)  # STN_UNDEF
+for nm, addr, sz, st_info in sorted(bss_globals, key=lambda x: x[1]):
+    name_idx = len(strings)
+    strings.extend(nm + b"\0")
+    symbols_out.extend(struct.pack("<IIIBBH", name_idx, addr, sz, st_info, 0, 2))  # shndx 2 = .bss
+
+start = 0x100
+line_off = start + len(payload)
+info_off = line_off + len(debug_line)
+abbrev_off = info_off + len(debug_info)
+dstr_off = abbrev_off + len(debug_abbrev)
+shstr_off = dstr_off + len(debug_str)
+strtab_off = shstr_off + len(shnames)
+symtab_off = (strtab_off + len(strings) + 3) & ~3
+shoff = symtab_off + len(symbols_out)
+
+# Sections: 0=null, 1=.text, 2=.bss, 3=.debug_line, 4=.debug_info, 5=.debug_abbrev, 6=.debug_str, 7=.shstrtab, 8=.strtab, 9=.symtab
+header = struct.pack(
+    "<16sHHIIIIIHHHHHH",
+    b"\x7fELF\x01\x01\x01", 2, 40, 1, reset_vec, 52, shoff,
+    0x05000000, 52, 32, 1, 40, 10, 7,
+)
+segment = struct.pack("<8I", 1, start, flash_base, flash_base, len(payload), len(payload), 5, 256)
+out = (
+    (header + segment).ljust(start, b"\0")
+    + payload
+    + debug_line
+    + debug_info
+    + debug_abbrev
+    + debug_str
+    + shnames
+    + bytes(strings)
+).ljust(symtab_off, b"\0") + bytes(symbols_out) + bytes(40)
+
+bss_size = bss_sec[5]
+for nm, kind, flags, addr, offset, length in [
+    (b".text", 1, 6, flash_base, start, len(payload)),
+    (b".bss", 8, 3, sram_base, 0, bss_size),
+    (b".debug_line", 1, 0, 0, line_off, len(debug_line)),
+    (b".debug_info", 1, 0, 0, info_off, len(debug_info)),
+    (b".debug_abbrev", 1, 0, 0, abbrev_off, len(debug_abbrev)),
+    (b".debug_str", 1, 0, 0, dstr_off, len(debug_str)),
+    (b".shstrtab", 3, 0, 0, shstr_off, len(shnames)),
+    (b".strtab", 3, 0, 0, strtab_off, len(strings)),
+]:
+    out += struct.pack("<10I", shnames.index(nm), kind, flags, addr, offset, length, 0, 0, 1, 0)
+out += struct.pack("<10I", shnames.index(b".symtab"), 2, 0, 0, symtab_off, len(symbols_out), 8, 1, 4, 16)
+destination.write_bytes(out)

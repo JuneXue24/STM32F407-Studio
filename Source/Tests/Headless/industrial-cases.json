@@ -779,6 +779,31 @@
       },
       "observation_points": "源码行解析为可执行地址集合、循环计数到 5 命中条件断点、条件不成立自动继续、进入/跨过/跳出函数、递归 factorial(3) 与 IRQ0 中断插入",
       "fault_checks": "外设 MMIO 或非法地址条件暂停并提示、达到执行预算后继续操作、取消令牌立即中止、清理临时断点不丢失已有用户断点"
+    },
+    {
+      "case": "vars-types",
+      "phase": "第九阶段 · 专业调试系统（变量、结构体和指针）",
+      "firmware": "debug-vars-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "varstypes.struct.member_addresses_and_signed",
+        "varstypes.locals.shadowed_same_name",
+        "varstypes.pointers.null_and_self_cycle",
+        "varstypes.guards.array_oob_and_optimized_out",
+        "varstypes.limits.byte_budget_and_depth",
+        "varstypes.edit.pause_sequence_and_stale_value"
+      ],
+      "required_sources": {
+        "varstypes.struct.member_addresses_and_signed": ["firmware"],
+        "varstypes.locals.shadowed_same_name": ["firmware"],
+        "varstypes.pointers.null_and_self_cycle": ["firmware"],
+        "varstypes.guards.array_oob_and_optimized_out": ["derived"],
+        "varstypes.limits.byte_budget_and_depth": ["derived"],
+        "varstypes.edit.pause_sequence_and_stale_value": ["firmware"]
+      },
+      "observation_points": "DWARF 2–4 类型索引、按 PC/栈帧求变量位置、对照固件自算 8 项成员地址与有符号值、同名局部变量作用域遮蔽与有限层指针展开",
+      "fault_checks": "空指针不解引用、自引用链表循环截断、数组越界与已优化变量显示不可用（禁止零值填充）、读取字节上限/递归深度约束及编辑校验暂停序号与旧值"
     }
   ]
 }

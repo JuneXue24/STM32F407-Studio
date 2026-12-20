@@ -343,3 +343,170 @@ func checkBreakpointsAndStepping(install: RenodeInstallation, firmware: Firmware
     try checkCase("stepbp.table.user_vs_temporary_cleanup", source: .derived, tableOK,
                   "用户断点与临时断点严格隔离，清理临时项保留用户断点且条件仅允许安全可读内存")
 }
+
+/// v0.27.2 变量、结构体和指针验收：对照固件计算的成员地址与已知内容，验证同名局部变量、空指针、自引用链表、数组越界、已优化变量、读取字节上限与暂停序号编辑校验。
+func checkVariablesStructsPointers(install: RenodeInstallation, firmware: Firmware) throws {
+    let lab = try LabSession(install: install, firmware: firmware)
+    let lines = SourceLines(firmware: firmware)
+    let typeIndex = DebugTypeIndex(firmware: firmware)
+    let entry = firmware.resetVector & ~1
+    guard let entryLoc = lines.lookup(entry) else {
+        throw LabFailure("FAIL debug-vars-demo.elf 缺少 DWARF 入口行号")
+    }
+    let fileID = entryLoc.fileID
+    let lineAddrs = lines.breakpoints(fileID: fileID)
+
+    // 停在内层词法块第 65 行 (sum = sum + shadow_val)，此时内外两层同名 shadow_val 与全部全局变量均已初始化
+    let innerLineAddrs = lineAddrs[65] ?? []
+    guard !innerLineAddrs.isEmpty else {
+        throw LabFailure("FAIL 未解析到 debug-vars-demo.c 第 65 行内层词法块地址")
+    }
+    let hitInner = try lab.debugRun(.breakpoint, lines: lines, targets: innerLineAddrs, limit: 512)
+    let innerSnap = try lab.debugSnapshot(base: 0x2000_0000, lines: lines)
+    let innerEval = try lab.evaluateDebugVariables(typeIndex: typeIndex, pc: innerSnap.pc, registers: innerSnap.registers)
+
+    // 1. 对照固件写入 g_addr_table[0..7] 的真实成员地址与 DWARF 类型索引计算的地址及有符号内容
+    guard let addrTableBase = typeIndex.memberAddress(globalName: "g_addr_table", memberPath: []) else {
+        throw LabFailure("FAIL DWARF 类型索引缺少 g_addr_table")
+    }
+    let fwAddrs = try (0..<8).map { try lab.readRAMWord(addrTableBase &+ UInt32($0 * 4)) }
+    let expectedPaths: [(String, [String])] = [
+        ("g_packet", []),
+        ("g_packet", ["temp_c"]),
+        ("g_packet", ["flags"]),
+        ("g_packet", ["delta"]),
+        ("g_packet", ["samples[2]"]),
+        ("g_node_a", []),
+        ("g_node_b", []),
+        ("g_node_a", ["next"])
+    ]
+    var addrsMatch = true
+    for (idx, item) in expectedPaths.enumerated() {
+        if typeIndex.memberAddress(globalName: item.0, memberPath: item.1) != fwAddrs[idx] {
+            addrsMatch = false
+        }
+    }
+    let packetVar = innerEval.globals.first { $0.name == "g_packet" }
+    let tempVar = packetVar?.children.first { $0.name == "temp_c" }
+    let flagsVar = packetVar?.children.first { $0.name == "flags" }
+    let deltaVar = packetVar?.children.first { $0.name == "delta" }
+    let samplesVar = packetVar?.children.first { $0.name == "samples" }
+    var packetValuesOK = false
+    if case .scalarSigned(-25, _, 16) = tempVar?.state,
+       case .scalarUnsigned(0xA501, 16) = flagsVar?.state,
+       case .scalarSigned(-123456, _, 32) = deltaVar?.state,
+       samplesVar?.children.count == 4,
+       case .scalarUnsigned(30, 32) = samplesVar?.children[2].state {
+        packetValuesOK = true
+    }
+    let structOK = hitInner.stop == .breakpoint
+        && addrsMatch
+        && packetValuesOK
+        && packetVar?.isReadOnly == true
+        && deltaVar?.address == fwAddrs[3]
+    try checkCase("varstypes.struct.member_addresses_and_signed", source: .firmware, structOK,
+                  "对照固件计算的 8 项成员地址与 SensorPacket 有符号/数组内容完全一致且默认只读")
+
+    // 2. 验证内层词法块同名局部变量 shadow_val (内层 77、外层 -15 标为 shadowed)
+    let shadowLocals = innerEval.locals.filter { $0.name == "shadow_val" }
+    var shadowOK = false
+    if shadowLocals.count == 2,
+       !shadowLocals[0].isShadowed,
+       shadowLocals[1].isShadowed,
+       case .scalarSigned(77, _, 32) = shadowLocals[0].state,
+       case .scalarSigned(-15, _, 32) = shadowLocals[1].state {
+        shadowOK = true
+    }
+    try checkCase("varstypes.locals.shadowed_same_name", source: .firmware, shadowOK,
+                  "按当前 PC 与栈帧区分同名局部变量 shadow_val（内层 77，外层 -15 标为遮蔽）")
+
+    // 3. 验证空指针 g_null_ptr 与自引用环形链表 g_node_a -> g_node_b -> g_node_a（停止递归不死循环）
+    let nullPtrVar = innerEval.globals.first { $0.name == "g_null_ptr" }
+    let nodeAVar = innerEval.globals.first { $0.name == "g_node_a" }
+    let nodeANext = nodeAVar?.children.first { $0.name == "next" }
+    let derefB = nodeANext?.children.first
+    let derefBId = derefB?.children.first { $0.name == "id" }
+    let derefBNext = derefB?.children.first { $0.name == "next" }
+    var ptrCycleOK = false
+    if case .pointer(0, true, false, false) = nullPtrVar?.state,
+       nullPtrVar?.children.isEmpty == true,
+       case .pointer(let bAddr, false, false, false) = nodeANext?.state,
+       bAddr == fwAddrs[6],
+       case .scalarSigned(202, _, 32) = derefBId?.state,
+       case .pointer(let backAddr, false, true, false) = derefBNext?.state,
+       backAddr == fwAddrs[5],
+       derefBNext?.children.isEmpty == true {
+        ptrCycleOK = true
+    }
+    try checkCase("varstypes.pointers.null_and_self_cycle", source: .firmware, ptrCycleOK,
+                  "空指针不解引用，自引用链表 g_node_a -> g_node_b -> g_node_a 检出循环并安全截断")
+
+    // 4. 验证数组越界与已优化变量均显示不可用，严禁以零值填充
+    let uint32TypeID = typeIndex.types.first(where: {
+        if case .unsignedInt(32) = $0.value.kind { return true }
+        return false
+    })?.key ?? -1
+    let oobElem = DebugVariableEvaluator.evaluateArrayElement(
+        name: "g_packet.samples",
+        baseAddress: fwAddrs[4] &- 8,
+        elementTypeID: uint32TypeID,
+        declaredCount: 4,
+        index: 4,
+        typeIndex: typeIndex
+    ) { addr, count in try lab.debugReadSafeBytes(addr, count: count) }
+    let optDesc = DebugVariableDescriptor(
+        id: "local:inspect_locals:opt:temp_opt",
+        name: "temp_opt",
+        typeID: uint32TypeID,
+        typeName: "int32_t",
+        isGlobal: false,
+        location: .optimizedOut(reason: "变量已被编译器优化，无可用寄存器或内存位置")
+    )
+    let withOpt = try lab.evaluateDebugVariables(
+        typeIndex: typeIndex, pc: innerSnap.pc, registers: innerSnap.registers,
+        extraVariables: [optDesc]
+    )
+    let optVar = withOpt.locals.first { $0.name == "temp_opt" }
+    let guardsOK = oobElem.state.isUnavailable && oobElem.state.editableUInt32 == nil
+        && oobElem.state.displayText.contains("不可用")
+        && optVar?.state.isUnavailable == true && optVar?.state.editableUInt32 == nil
+        && optVar?.state.displayText.contains("不可用") == true
+    try checkCase("varstypes.guards.array_oob_and_optimized_out", source: .derived, guardsOK,
+                  "数组越界与已优化变量均返回不可用状态，未用零值填充")
+
+    // 5. 验证读取字节上限与最大递归深度限制
+    let tightEval = try lab.evaluateDebugVariables(
+        typeIndex: typeIndex, pc: innerSnap.pc, registers: innerSnap.registers,
+        limits: DebugEvaluationLimits(maxTotalBytes: 24, maxDepth: 1, maxArrayElements: 4, maxPointerHops: 1)
+    )
+    let limitsOK = tightEval.bytesRead <= 24 && tightEval.budgetTruncated
+        && tightEval.globals.contains(where: { $0.state.isUnavailable || $0.children.contains(where: { $0.state.isUnavailable }) })
+    try checkCase("varstypes.limits.byte_budget_and_depth", source: .derived, limitsOK,
+                  "单次读取严格受字节预算 (24 B) 与递归深度 (1) 约束并标记截断")
+
+    // 6. 验证编辑变量时校验暂停序号与旧值（正确序号+旧值成功；过期序号或过期旧值均拒绝）
+    guard let deltaAddr = deltaVar?.address, let deltaRaw = deltaVar?.state.editableUInt32 else {
+        throw LabFailure("FAIL 缺少 g_packet.delta 可编辑字地址")
+    }
+    let currentSeq = innerSnap.pauseSequence
+    var staleSeqRejected = false
+    do {
+        try lab.editDebugWord(deltaAddr, expected: deltaRaw, value: 0x0000_0042, expectedPauseSequence: currentSeq + 99)
+    } catch {
+        staleSeqRejected = true
+    }
+    var staleValRejected = false
+    do {
+        try lab.editDebugWord(deltaAddr, expected: deltaRaw ^ 1, value: 0x0000_0042, expectedPauseSequence: currentSeq)
+    } catch {
+        staleValRejected = true
+    }
+    try lab.editDebugWord(deltaAddr, expected: deltaRaw, value: UInt32(bitPattern: -999), expectedPauseSequence: currentSeq)
+    let afterEditEval = try lab.evaluateDebugVariables(typeIndex: typeIndex, pc: innerSnap.pc, registers: innerSnap.registers)
+    let editedDelta = afterEditEval.globals.first { $0.name == "g_packet" }?.children.first { $0.name == "delta" }
+    var editVerified = false
+    if case .scalarSigned(-999, _, 32) = editedDelta?.state { editVerified = true }
+    let editOK = staleSeqRejected && staleValRejected && editVerified
+    try checkCase("varstypes.edit.pause_sequence_and_stale_value", source: .firmware, editOK,
+                  "编辑变量时严格校验暂停序号与旧值，过期写入被拒且合法写入成功读回 -999")
+}

@@ -9,9 +9,9 @@ extension LabModel {
             report(LabFailure("请输入能读取 64 字节的 Flash、SRAM 或 CCM 对齐地址。"))
             return
         }
-        let targets = debugBreakpoints, lines = debugLines, watches = debugWatches
+        let targets = debugBreakpoints, lines = debugLines, types = debugTypes, watches = debugWatches
         let conditions = debugConditions, array = debugArray
-        let image = lines == nil ? firmware : nil
+        let image = (lines == nil || types == nil) ? firmware : nil
         let remapper = debugRemapper
         let budget = max(1, min(LabSession.maxDebugStepBudget, debugBudget))
         let token = mode == nil ? nil : DebugCancellationToken()
@@ -27,10 +27,14 @@ extension LabModel {
                 debugCancellation = nil
             }
             do {
-                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?) in
+                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
                     let mapping = lines ?? image.map { SourceIndexCache.shared.index(for: $0) }
-                    if let edit { try session.editDebugWord(edit.address, expected: edit.old, value: edit.new) }
+                    let typeIdx = types ?? image.map { DebugTypeIndex(firmware: $0) }
+                    if let edit {
+                        try session.editDebugWord(edit.address, expected: edit.old, value: edit.new,
+                                                  expectedPauseSequence: edit.pauseSequence)
+                    }
                     let result = try mode.map {
                         try session.debugRun($0, lines: mapping, targets: targets, conditions: conditions,
                                              limit: budget, remapper: remapper, cancellation: token)
@@ -38,10 +42,18 @@ extension LabModel {
                     let cpu = try session.debugSnapshot(base: base, watches: watches, array: array,
                                                         lines: mapping, remapper: remapper,
                                                         previousLocation: priorLocation, previousPC: priorPC)
-                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols))
+                    let vars: DebugVariableEvaluationResult?
+                    if let typeIdx, typeIdx.hasDWARFInfo {
+                        vars = try? session.evaluateDebugVariables(typeIndex: typeIdx, pc: cpu.pc, registers: cpu.registers)
+                    } else {
+                        vars = nil
+                    }
+                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols), typeIdx, vars)
                 }
                 if mode != nil { state = .paused }
                 debugLines = value.2
+                debugTypes = value.5
+                debugVariables = value.6
                 if let symbols = value.4 { debugSymbols = symbols }
                 previousCPU = cpuSnapshot?.markedReadOnly()
                 cpuSnapshot = value.0

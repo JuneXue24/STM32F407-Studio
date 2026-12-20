@@ -1419,4 +1419,77 @@ func checkCore(fixture: URL) throws {
               && evalOK && !beforeCancel && afterCancel && !cancelTok.isCancelled
               && irqFrame.kind == .interrupt && irqFrame.exceptionNumber == 16,
               "断点、条件和单步：debug-step-demo 符号/行表、源码行断点集合、无副作用安全条件求值、用户/临时断点隔离与取消令牌")
+
+    // v0.27.2 变量、结构体和指针离线自检：debug-vars-demo.elf DWARF 类型索引、成员地址、有符号值、同名局部变量、空指针、自引用链表、数组越界、已优化变量与字节上限
+    let varsFW = try Firmware(url: fwDir.appendingPathComponent("debug-vars-demo.elf"))
+    let varsTypeIndex = DebugTypeIndex(firmware: varsFW)
+    let varsLines = srcCache.index(for: varsFW)
+    let varsEntry = varsFW.resetVector & ~1
+    let varsFileID = varsLines.lookup(varsEntry)?.fileID ?? ""
+    let innerPC = varsLines.breakpoints(fileID: varsFileID)[65]?.first ?? 0x0800_02C4
+
+    // 构造模拟 SRAM：与 debug-vars-demo.c 运行至内层词法块时的内存与栈帧一致
+    var mockRAM = [UInt32: UInt8]()
+    func writeU16(_ addr: UInt32, _ val: UInt16) {
+        mockRAM[addr] = UInt8(val & 0xFF)
+        mockRAM[addr &+ 1] = UInt8((val >> 8) & 0xFF)
+    }
+    func writeU32(_ addr: UInt32, _ val: UInt32) {
+        for i in 0..<4 { mockRAM[addr &+ UInt32(i)] = UInt8((val >> (8 * i)) & 0xFF) }
+    }
+    let pktBase = varsTypeIndex.memberAddress(globalName: "g_packet", memberPath: []) ?? 0
+    let nodeABase = varsTypeIndex.memberAddress(globalName: "g_node_a", memberPath: []) ?? 0
+    let nodeBBase = varsTypeIndex.memberAddress(globalName: "g_node_b", memberPath: []) ?? 0
+    let nullPtrBase = varsTypeIndex.memberAddress(globalName: "g_null_ptr", memberPath: []) ?? 0
+    writeU16(pktBase, UInt16(bitPattern: -25))
+    writeU16(pktBase &+ 2, 0xA501)
+    writeU32(pktBase &+ 4, UInt32(bitPattern: -123456))
+    for i in 0..<4 { writeU32(pktBase &+ 8 &+ UInt32(i * 4), UInt32((i + 1) * 10)) }
+    writeU32(nodeABase, 101); writeU32(nodeABase &+ 4, nodeBBase)
+    writeU32(nodeBBase, 202); writeU32(nodeBBase &+ 4, nodeABase)
+    writeU32(nullPtrBase, 0)
+    let mockSP: UInt32 = 0x2001_FF00
+    writeU32(mockSP &+ 0, 77)                          // inner shadow_val
+    writeU32(mockSP &+ 4, UInt32(bitPattern: -15))     // sum
+    writeU32(mockSP &+ 8, UInt32(bitPattern: -15))     // outer shadow_val
+    writeU32(mockSP &+ 12, UInt32(bitPattern: -10))    // seed
+    let mockReader: DebugVariableEvaluator.MemoryReader = { addr, count in
+        var d = Data(capacity: count)
+        for i in 0..<count { d.append(mockRAM[addr &+ UInt32(i)] ?? 0) }
+        return d
+    }
+    let varsEval = DebugVariableEvaluator.evaluateAll(
+        index: varsTypeIndex, pc: innerPC, registers: ["SP": mockSP, "PC": innerPC],
+        pauseSequence: 7, readBytes: mockReader
+    )
+    let vPkt = varsEval.globals.first { $0.name == "g_packet" }
+    let vNull = varsEval.globals.first { $0.name == "g_null_ptr" }
+    let vNodeA = varsEval.globals.first { $0.name == "g_node_a" }
+    let vShadows = varsEval.locals.filter { $0.name == "shadow_val" }
+    let u32ID = varsTypeIndex.types.first(where: { if case .unsignedInt(32) = $0.value.kind { return true }; return false })?.key ?? -1
+    let vOOB = DebugVariableEvaluator.evaluateArrayElement(
+        name: "g_packet.samples", baseAddress: pktBase &+ 8, elementTypeID: u32ID,
+        declaredCount: 4, index: 4, typeIndex: varsTypeIndex, readBytes: mockReader
+    )
+    let vTight = DebugVariableEvaluator.evaluateAll(
+        index: varsTypeIndex, pc: innerPC, registers: ["SP": mockSP, "PC": innerPC],
+        limits: DebugEvaluationLimits(maxTotalBytes: 20, maxDepth: 1), readBytes: mockReader
+    )
+    var varsEvalOK = false
+    if case .scalarSigned(-25, _, 16) = vPkt?.children.first(where: { $0.name == "temp_c" })?.state,
+       case .scalarSigned(-123456, _, 32) = vPkt?.children.first(where: { $0.name == "delta" })?.state,
+       case .pointer(0, true, false, false) = vNull?.state,
+       case .pointer(nodeABase, false, true, false) = vNodeA?.children.first(where: { $0.name == "next" })?.children.first?.children.first(where: { $0.name == "next" })?.state,
+       vShadows.count == 2, !vShadows[0].isShadowed, vShadows[1].isShadowed,
+       case .scalarSigned(77, _, 32) = vShadows[0].state,
+       case .scalarSigned(-15, _, 32) = vShadows[1].state {
+        varsEvalOK = true
+    }
+    try check(varsTypeIndex.hasDWARFInfo
+              && varsTypeIndex.memberAddress(globalName: "g_packet", memberPath: ["samples[2]"]) == pktBase &+ 16
+              && varsEvalOK
+              && vOOB.state.isUnavailable && vOOB.state.editableUInt32 == nil
+              && vTight.bytesRead <= 20 && vTight.budgetTruncated
+              && !DebugVariableEvaluator.isSafeByteRange(0x4001_1004, count: 4),
+              "变量、结构体和指针：DWARF 类型索引、有符号成员、同名局部变量遮蔽、空指针、自引用链表截断、越界不可用与字节预算守卫")
 }
