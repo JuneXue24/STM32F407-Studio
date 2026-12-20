@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.23.1 · Build 103](docs/releases/v0.23.1.md) · 开发中
+
+推进第八阶段「内核与总线」，完成 GPIO 复用、上下拉与开漏电气建模：在 `Wiring/PinRegistry.swift` 新增按板型（`STM32F407VET6` DS8626 Table 9 / `STM32F103C8T6` AFIO 约束）校验的完整 `PinAlternateFunctions` 复用表与 `AlternateFunctionValidation`；升级 `PinInspection.swift` 引入 `PinMode`、`PinOutputType`、`PinPull`、`PinDriveState`、`PinLineState`、`PinElectricalResolution` 与 `PinWireSnapshot`，严格区分引脚模式、ODR 输出锁存、外设驱动、内部/外部上下拉与实际线电平，单独标记开漏无上拉浮空态与推挽总线冲突；重构 `XYDWire.cs` 中的 `XYDPortB` 实现推挽/开漏、内部/外部上下拉（支持 `SetExternalPull`/`SetExternalDrive` 故障注入）、从机开漏拉低不回灌及 `PinWireSnapshot` 权威快照输出；升级 `PinCard.swift` 与 `PinBrowser.swift` 只读展示权威总线解析、完整板型复用与冲突告警（禁止界面覆写总线结果）；新增 `gpio-wire-demo.S/.elf` 探针固件、`stm32-lab-check --gpio-wire`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。
+
 ## [v0.23.0 · Build 102](docs/releases/v0.23.0.md) · 开发中
 
 推进第八阶段「内核与总线」，重构 STM32F407 RCC 时钟树与 PLL 仿真：新增独立 `ClockTree.swift` 统一解析 `RCC_CR` / `RCC_PLLCFGR` / `RCC_CFGR` 的振荡器起振/锁定状态、请求源（`SW`）与生效源（`SWS`）、AHB/APB1/APB2 分频、定时器倍频输入（`TIM2–7` / `TIM1,8–11`）、`PLL48CLK` 及 RM0090 参数边界校验，并提供定时器周期与 UART 字节间隔理论推算；新增 Renode 单主外设 `XYDRCC.cs`（`0x40023800`，挂载前自动移除内建 `stm32f4-offline.repl` 中的旧 `rcc` 块以保证单一所有权），以虚拟时间事件模拟 HSI/HSE/PLL 起振锁定与 `SW→SWS` 切换完成，支持运行时动态改频 `USART1/2` 与 `TIM1–TIM14` 并监测 `SR.UIF` 防止切频误触发更新事件，对底层不可动态改频的 `SysTick` 显式上报 `static_only` 限制，同时提供外部晶振失效注入（`SetHseAvailable(false)`）与 `Reset` 恢复默认 HSI 16 MHz；向后兼容旧版固件（`BoardOptions.dynamicClockTree` 默认 `false` 保持 84/42 MHz 引导时钟，开启或显式写 `RCC_CFGR` 后切换至真实时钟树）；升级观察面板 `clocks` 视图与 `TimerRegisters.summary` 接入实时时钟树；新增 HSI 16 MHz（`rcc-hsi-demo.S/.elf`）与 PLL 168 MHz + HSE 超时回退（`rcc-pll-demo.S/.elf`）双探针固件、`stm32-lab-check --rcc-clock`（5 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。

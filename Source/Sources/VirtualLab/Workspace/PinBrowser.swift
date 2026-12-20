@@ -7,13 +7,13 @@ struct PinBrowser: View {
     @StudioState private var query = ""
     @StudioState private var filter = "全部"
     private let pins = TraceSource.pins.compactMap { Pin($0.name) }
-    private let functions = ["PB10":"AF1 TIM2_CH3 / AF4 I²C2 SCL", "PB11":"AF4 I²C2 SDA", "PE11":"AF1 TIM1_CH2",
-                             "PB6":"AF4 I²C1 SCL", "PB7":"AF4 I²C1 SDA", "PA9":"AF7 USART1 TX", "PA10":"AF7 USART1 RX",
-                             "PD12":"AF2 TIM4_CH1", "PD13":"AF2 TIM4_CH2", "PD14":"AF2 TIM4_CH3", "PC7":"AF3 TIM8_CH2"]
     private func detail(_ pin: Pin, _ registry: PinRegistry) -> String {
         var names = registry.owners[pin, default: []].map { $0.owner + " · " + $0.signal }
         if let shared = PinRegistry.shared(pin) { names.append(shared) }
-        if let af = functions[pin.description] { names.append(af) }
+        let afOptions = PinAlternateFunctions.options(for: pin, profile: .xyd407)
+        if !afOptions.isEmpty {
+            names.append(afOptions.prefix(4).map(\.label).joined(separator: " / "))
+        }
         if let adc = LessonConfiguration.adc1Channel(for: pin) { names.append("ADC1_IN\(adc)") }
         return names.isEmpty ? "空闲" : names.joined(separator: " / ")
     }

@@ -16,7 +16,19 @@ extension LabModel {
                 try session?.inspectPin(pin)
             }
             guard let value, available, !busy else { return "仿真切换中" }
+            // 只读展示权威总线解析结果，禁止界面覆写线电平。
             lines.insert(value.summary, at: 0)
+            let res = value.resolution
+            if res.externalDrive != .highZ || res.externalPull != .none {
+                var busParts: [String] = ["MCU \(res.mcuDrive.label)"]
+                if res.externalDrive != .highZ { busParts.append("外设 \(res.externalDrive.label)") }
+                if res.externalPull != .none { busParts.append("外部\(res.externalPull.label)") }
+                busParts.append("线电平 \(res.lineState.label)")
+                lines.insert("总线 · " + busParts.joined(separator: " / "), at: 1)
+            }
+            for warning in value.warnings {
+                lines.insert("⚠︎ " + warning, at: 1)
+            }
             if let signal = value.signal, signal.period > 0 {
                 let source = signal.mode == "TIM" ? "定时器推算" : "GPIO 边沿"
                 lines.append(String(format: "PWM · %.5g Hz · %.1f%%\n高电平 %.5g µs · ",

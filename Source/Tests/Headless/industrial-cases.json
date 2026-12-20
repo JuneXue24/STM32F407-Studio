@@ -481,6 +481,31 @@
       },
       "observation_points": "HSI 16 MHz 与 PLL 168 MHz 双探针固件的时钟源/锁定状态、TIM2 周期计数、USART1 输出与静态受限端点回报",
       "fault_checks": "运行中切频不产生额外定时器更新事件、HSE 未就绪触发超时回退至 HSI、复位后恢复默认 HSI 16 MHz"
+    },
+    {
+      "case": "gpio-wire",
+      "phase": "第八阶段 · 内核与总线（GPIO 复用、上下拉与开漏）",
+      "firmware": "gpio-wire-demo.elf",
+      "driver_source": "firmware",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "gpio.led_and_keys.polarity_and_idr",
+        "gpio.i2c_od.both_released_high",
+        "gpio.i2c_od.single_end_low",
+        "gpio.i2c_od.pullup_removed_floating",
+        "gpio.af.invalid_assignment",
+        "gpio.pushpull.contention_conflict"
+      ],
+      "required_sources": {
+        "gpio.led_and_keys.polarity_and_idr": ["firmware"],
+        "gpio.i2c_od.both_released_high": ["firmware"],
+        "gpio.i2c_od.single_end_low": ["firmware"],
+        "gpio.i2c_od.pullup_removed_floating": ["firmware"],
+        "gpio.af.invalid_assignment": ["firmware"],
+        "gpio.pushpull.contention_conflict": ["firmware"]
+      },
+      "observation_points": "板载低有效 LED1 (PC4)、按键输入 (PA0/PE2) 与 PB6/PB7 软 I²C 的 ODR/IDR、线电平解析与复用校验",
+      "fault_checks": "两端同时释放、MCU/外设单端拉低、撤掉上拉浮空标记、非法复用 AF5 报错与推挽总线冲突检测"
     }
   ]
 }

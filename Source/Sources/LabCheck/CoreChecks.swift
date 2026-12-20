@@ -958,6 +958,27 @@ func checkCore(fixture: URL) throws {
               && (try? ClockTreeSnapshot.parse("BAD")) == nil,
               "XYDRCC 运行时快照与静态受限端点解析")
 
+    let afPB6I2C = PinAlternateFunctions.validate(pin: Pin("PB6")!, af: 4, profile: .xyd407)
+    let afPB6Bad = PinAlternateFunctions.validate(pin: Pin("PB6")!, af: 5, profile: .xyd407)
+    let afF103Bad = PinAlternateFunctions.validate(pin: Pin("PA9")!, af: 7, profile: .mini103)
+    try check(afPB6I2C.isValid && !afPB6Bad.isValid && afPB6Bad.warning != nil && !afF103Bad.isValid,
+              "按板型校验 GPIO 复用号（STM32F407VET6 AF4/非法 AF5 与 F103 AFIO 约束）")
+    let odReleased = PinElectricalResolution.resolve(mode: .output, outputType: .openDrain, internalPull: .none, outputHigh: true, externalDrive: .highZ, externalPull: .pullUp)
+    let odExtLow = PinElectricalResolution.resolve(mode: .output, outputType: .openDrain, internalPull: .none, outputHigh: true, externalDrive: .driveLow, externalPull: .pullUp)
+    let odFloating = PinElectricalResolution.resolve(mode: .output, outputType: .openDrain, internalPull: .none, outputHigh: true, externalDrive: .highZ, externalPull: .none)
+    let ppConflict = PinElectricalResolution.resolve(mode: .output, outputType: .pushPull, internalPull: .none, outputHigh: true, externalDrive: .driveLow, externalPull: .none)
+    try check(odReleased.lineState == .high && odReleased.effectiveHigh
+              && odExtLow.lineState == .low && !odExtLow.effectiveHigh && odExtLow.mcuDrive == .highZ
+              && odFloating.lineState == .floating && odFloating.isFloating && !odFloating.effectiveHigh
+              && ppConflict.lineState == .conflict && ppConflict.isPushPullConflict,
+              "GPIO 开漏双端释放、外设单端拉低、撤掉上拉浮空与推挽总线冲突电气解析")
+    let wireSnap = try PinWireSnapshot.parse("WIRE_7 1 1 0 1 0 0 0 -1 1 low 0")
+    let wireConflict = try PinWireSnapshot.parse("WIRE_7 1 0 0 1 0 0 1 -1 1 conflict 2")
+    try check(wireSnap.pinNumber == 7 && wireSnap.outputType == .openDrain && wireSnap.outputHigh && !wireSnap.inputHigh
+              && wireSnap.externalDrive == .driveLow && wireConflict.lineState == .conflict && wireConflict.conflictCount == 2
+              && (try? PinWireSnapshot.parse("BAD")) == nil,
+              "XYDPortB 引脚电气线电平与冲突计数快照解析")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")

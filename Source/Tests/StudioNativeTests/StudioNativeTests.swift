@@ -220,4 +220,54 @@ struct StudioNativeTests {
             #expect(fw.resetVector & 1 == 1)
         }
     }
+
+    /// v0.23.1 GPIO 复用按板型校验、开漏/上下拉/浮空/推挽冲突解析及探针 ELF 校验。
+    @Test func gpioAlternateFunctionsOpenDrainAndProbeFirmware() throws {
+        // 1. 按板型校验复用号
+        let pb6I2C = PinAlternateFunctions.validate(pin: Pin("PB6")!, af: 4, profile: .xyd407)
+        let pb6Invalid = PinAlternateFunctions.validate(pin: Pin("PB6")!, af: 5, profile: .xyd407)
+        let f103Invalid = PinAlternateFunctions.validate(pin: Pin("PA9")!, af: 7, profile: .mini103)
+        #expect(pb6I2C.isValid)
+        #expect(!pb6Invalid.isValid && pb6Invalid.warning != nil)
+        #expect(!f103Invalid.isValid && f103Invalid.warning != nil)
+
+        // 2. 开漏双端释放 + 上拉、单端拉低、撤掉上拉浮空、推挽冲突
+        let released = PinElectricalResolution.resolve(
+            mode: .output, outputType: .openDrain, internalPull: .none,
+            outputHigh: true, externalDrive: .highZ, externalPull: .pullUp
+        )
+        #expect(released.lineState == .high && released.effectiveHigh && !released.isFloating)
+
+        let extLow = PinElectricalResolution.resolve(
+            mode: .output, outputType: .openDrain, internalPull: .none,
+            outputHigh: true, externalDrive: .driveLow, externalPull: .pullUp
+        )
+        #expect(extLow.lineState == .low && !extLow.effectiveHigh && extLow.mcuDrive == .highZ)
+
+        let floating = PinElectricalResolution.resolve(
+            mode: .output, outputType: .openDrain, internalPull: .none,
+            outputHigh: true, externalDrive: .highZ, externalPull: .none
+        )
+        #expect(floating.lineState == .floating && floating.isFloating && !floating.effectiveHigh)
+
+        let conflict = PinElectricalResolution.resolve(
+            mode: .output, outputType: .pushPull, internalPull: .none,
+            outputHigh: true, externalDrive: .driveLow, externalPull: .pullUp
+        )
+        #expect(conflict.lineState == .conflict && conflict.isPushPullConflict)
+
+        // 3. I²C 复用误配推挽告警
+        let i2cPushPull = PinInspection(
+            mode: 2, outputType: .pushPull, pull: .none,
+            inputHigh: true, outputHigh: true, alternate: 4,
+            afValidation: pb6I2C
+        )
+        #expect(i2cPushPull.warnings.contains { $0.contains("开漏") })
+
+        // 4. gpio-wire-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/gpio-wire-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

@@ -35,43 +35,222 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
         public void Dispose(){card?.Dispose();}
     }
-    // Model the PB7 open-drain input buffer without feeding the EEPROM's SDA
-    // back into the master's output path (which would generate false STARTs).
+    // 精确建模 GPIOB（含 PB6/PB7 软 I²C）的推挽/开漏、内部/外部上下拉、外部驱动与推挽冲突解析，
+    // 同时避免把从机 SDA 拉低回灌到主机输出路径而误触发虚假 START。
     [AllowedTranslations(AllowedTranslation.WordToDoubleWord)]
     public sealed class XYDPortB : STM32_GPIOPort, IDoubleWordPeripheral
     {
         public XYDPortB(IMachine machine, uint modeResetValue = 0, uint outputSpeedResetValue = 0,
             uint pullUpPullDownResetValue = 0, uint numberOfAFs = 16, List<List<int>> invertedAFPins = null)
-            : base(machine, modeResetValue, outputSpeedResetValue, pullUpPullDownResetValue, numberOfAFs, invertedAFPins) {}
+            : base(machine, modeResetValue, outputSpeedResetValue, pullUpPullDownResetValue, numberOfAFs, invertedAFPins)
+        {
+            InitBoardPulls();
+        }
 
-        private const uint SdaMask = 1u << 7;
-        private bool slaveLow, openDrain;
+        private uint otyper;
+        private uint pupdr;
+        // 外部强驱动：-1 = 拉低，0 = 高阻释放，+1 = 强驱高
+        private readonly int[] extDrive = new int[16];
+        // 来自 OnGPIO（例如 softEEPROM.SDA）的开漏从机拉低标志
+        private readonly bool[] slaveLow = new bool[16];
+        // 板上/外部上下拉：-1 = 下拉，0 = 悬空无上下拉，+1 = 上拉（PB6/PB7 默认 4.7k 上拉）
+        private readonly int[] extPull = new int[16];
+        private readonly int[] conflictCounts = new int[16];
+        private readonly bool[] lastResolvedLevel = new bool[16];
+
+        private void InitBoardPulls()
+        {
+            for(int i = 0; i < 16; i++)
+            {
+                extDrive[i] = 0;
+                slaveLow[i] = false;
+                extPull[i] = (i == 6 || i == 7) ? 1 : 0;
+                conflictCounts[i] = 0;
+                lastResolvedLevel[i] = (i == 6 || i == 7);
+            }
+        }
 
         public override void Reset()
         {
             base.Reset();
-            slaveLow = openDrain = false;
+            otyper = 0;
+            pupdr = 0;
+            InitBoardPulls();
+        }
+
+        public void SetExternalPull(int pin, int pull)
+        {
+            if(pin < 0 || pin >= 16) return;
+            extPull[pin] = pull > 0 ? 1 : (pull < 0 ? -1 : 0);
+            EvaluatePin(pin, recordConflict: false, propagate: true);
+        }
+
+        public void SetExternalDrive(int pin, int drive)
+        {
+            if(pin < 0 || pin >= 16) return;
+            extDrive[pin] = drive > 0 ? 1 : (drive < 0 ? -1 : 0);
+            EvaluatePin(pin, recordConflict: true, propagate: true);
         }
 
         public override void OnGPIO(int number, bool value)
         {
-            if(number == 7) slaveLow = !value;
+            if(number >= 0 && number < 16)
+            {
+                // softEEPROM.SDA 为开漏从机输出：false 表示拉低，true 表示释放
+                slaveLow[number] = !value;
+                EvaluatePin(number, recordConflict: true, propagate: false);
+            }
             base.OnGPIO(number, value);
         }
 
         public new void WriteDoubleWord(long offset, uint value)
         {
             base.WriteDoubleWord(offset, value);
-            if(offset == 4) openDrain = (value & SdaMask) != 0;
+            if(offset == 0x04) otyper = value & 0xFFFFu;
+            else if(offset == 0x0C) pupdr = value;
+
+            if(offset == 0x00 || offset == 0x04 || offset == 0x0C || offset == 0x14 || offset == 0x18)
+            {
+                // 对 PB6/PB7 及存在外部驱动/冲突的引脚即时评估总线状态
+                for(int pin = 0; pin < 16; pin++)
+                {
+                    if(pin == 6 || pin == 7 || extDrive[pin] != 0 || slaveLow[pin])
+                    {
+                        EvaluatePin(pin, recordConflict: true, propagate: (offset == 0x04 || offset == 0x0C));
+                    }
+                }
+            }
         }
 
         public new uint ReadDoubleWord(long offset)
         {
             uint value = base.ReadDoubleWord(offset);
-            if(offset == 4) return (value & ~SdaMask) | (openDrain ? SdaMask : 0u);
-            if(offset == 0x10 && slaveLow && openDrain && ((base.ReadDoubleWord(0) >> 14) & 3) == 1)
-                return value & ~SdaMask;
+            if(offset == 0x04) return otyper;
+            if(offset == 0x0C) return pupdr;
+            if(offset == 0x10)
+            {
+                // 逐位按真实电气模型修正 IDR（开漏释放看上拉/从机，浮空读 0，推挽冲突读 0）
+                uint result = value;
+                for(int pin = 0; pin < 16; pin++)
+                {
+                    bool managed = (pin == 6 || pin == 7 || extDrive[pin] != 0 || slaveLow[pin]
+                        || ((otyper >> pin) & 1u) != 0);
+                    if(!managed) continue;
+                    var res = ComputeResolution(pin);
+                    uint mask = 1u << pin;
+                    if(res.effectiveHigh) result |= mask;
+                    else result &= ~mask;
+                }
+                return result;
+            }
             return value;
+        }
+
+        private struct Resolution
+        {
+            public int mode;
+            public int otype;
+            public int pupd;
+            public bool odrHigh;
+            public int mcuDrive;
+            public int combinedExtDrive;
+            public int extPullVal;
+            public string state;
+            public bool effectiveHigh;
+        }
+
+        private Resolution ComputeResolution(int pin)
+        {
+            uint moder = base.ReadDoubleWord(0x00);
+            uint odr = base.ReadDoubleWord(0x14);
+            int mode = (int)((moder >> (pin * 2)) & 3u);
+            int otype = (int)((otyper >> pin) & 1u);
+            int pupd = (int)((pupdr >> (pin * 2)) & 3u);
+            bool odrHigh = ((odr >> pin) & 1u) != 0;
+
+            int combinedExt = extDrive[pin];
+            if(slaveLow[pin])
+            {
+                combinedExt = -1;
+            }
+
+            if(mode == 3)
+            {
+                return new Resolution {
+                    mode = mode, otype = otype, pupd = pupd, odrHigh = odrHigh,
+                    mcuDrive = 0, combinedExtDrive = combinedExt, extPullVal = extPull[pin],
+                    state = "analog", effectiveHigh = false
+                };
+            }
+
+            int mcuDrv = 0;
+            if(mode == 1 || mode == 2)
+            {
+                if(otype == 1) mcuDrv = odrHigh ? 0 : -1;
+                else mcuDrv = odrHigh ? 1 : -1;
+            }
+
+            string state;
+            bool high;
+            if((mcuDrv == 1 && combinedExt == -1) || (mcuDrv == -1 && combinedExt == 1))
+            {
+                state = "conflict";
+                high = false;
+            }
+            else if(mcuDrv == -1 || combinedExt == -1)
+            {
+                state = "low";
+                high = false;
+            }
+            else if(mcuDrv == 1 || combinedExt == 1)
+            {
+                state = "high";
+                high = true;
+            }
+            else
+            {
+                bool hasUp = extPull[pin] > 0 || pupd == 1;
+                bool hasDown = extPull[pin] < 0 || pupd == 2;
+                if(hasUp && !hasDown) { state = "high"; high = true; }
+                else if(hasDown && !hasUp) { state = "low"; high = false; }
+                else { state = "floating"; high = false; }
+            }
+
+            return new Resolution {
+                mode = mode, otype = otype, pupd = pupd, odrHigh = odrHigh,
+                mcuDrive = mcuDrv, combinedExtDrive = combinedExt, extPullVal = extPull[pin],
+                state = state, effectiveHigh = high
+            };
+        }
+
+        private void EvaluatePin(int pin, bool recordConflict, bool propagate)
+        {
+            var res = ComputeResolution(pin);
+            if(recordConflict && res.state == "conflict")
+            {
+                conflictCounts[pin]++;
+            }
+            if(propagate && lastResolvedLevel[pin] != res.effectiveHigh)
+            {
+                lastResolvedLevel[pin] = res.effectiveHigh;
+                if(Connections.TryGetValue(pin, out var conn))
+                {
+                    conn.Set(res.effectiveHigh);
+                }
+            }
+            else
+            {
+                lastResolvedLevel[pin] = res.effectiveHigh;
+            }
+        }
+
+        public string PinWireSnapshot(int pin)
+        {
+            if(pin < 0 || pin >= 16) return "WIRE_ERR";
+            var res = ComputeResolution(pin);
+            uint afr = base.ReadDoubleWord(pin < 8 ? 0x20 : 0x24);
+            int af = (int)((afr >> ((pin % 8) * 4)) & 0xFu);
+            return $"WIRE_{pin} {res.mode} {res.otype} {res.pupd} {(res.odrHigh ? 1 : 0)} {(res.effectiveHigh ? 1 : 0)} {af} {res.mcuDrive} {res.combinedExtDrive} {res.extPullVal} {res.state} {conflictCounts[pin]}";
         }
     }
 
