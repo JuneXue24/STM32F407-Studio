@@ -25,6 +25,20 @@ struct MemoryWriteJournalTests {
         #expect(journal.events.last?.expectedRegionName == "bytes")
     }
 
+    @Test func missingOriginCannotBorrowNeighborBounds() throws {
+        let next = MemoryRegion(name: "neighbor", kind: .sramObject, source: .linkerSymbol,
+                                base: 0x20000002, byteLength: 8)
+        let section = MemoryRegion(name: ".bss", kind: .sramBss, source: .elfSection,
+                                   base: 0x20000000, byteLength: 64)
+        let partial = MemoryMap(profileName: map.profileName, flashRange: map.flashRange,
+                                sramRanges: map.sramRanges, regions: [section, next])
+        let journal = try MemoryWriteJournal("0\n1100,2,1,536870912,536870914,1", map: partial)
+        let event = try #require(journal.events.first)
+        let observation = MemoryGuardAnalyzer.evaluateWrite(event, in: partial)
+        #expect(event.dmaOrigin == 0x20000000)
+        #expect(!observation.canDetermineBounds && !observation.verdict.isViolation)
+    }
+
     @Test func emptyAndMalformedSnapshots() throws {
         let empty = try MemoryWriteJournal("0\n", map: map)
         #expect(empty.events.isEmpty && empty.dropped == 0)

@@ -51,7 +51,7 @@ struct MemoryGuardPanel: View {
     private func header(_ report: MemoryGuardReport) -> some View {
         HStack(spacing: 6) {
             Image(systemName: report.violations.isEmpty ? "shield.checkered" : "exclamationmark.shield.fill")
-                .foregroundStyle(report.violations.isEmpty ? (report.writeObservations.isEmpty ? Color.gray : Color.green) : Color.red)
+                .foregroundStyle(report.violations.isEmpty ? (report.writeObservations.isEmpty || !report.unknownHeapObservations.isEmpty ? Color.gray : Color.green) : Color.red)
             Text("内存越界与栈溢出")
                 .font(.headline)
             Spacer()
@@ -107,10 +107,10 @@ struct MemoryGuardPanel: View {
 
     private func unknownHeapSection(_ report: MemoryGuardReport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("未知堆对象边界（无法判断）")
+            Text("对象边界未知 · 共 \(report.unknownHeapObservations.count) 条，显示最近 4 条")
                 .font(.caption.bold())
                 .foregroundStyle(.orange)
-            ForEach(report.unknownHeapObservations) { obs in
+            ForEach(report.unknownHeapObservations.suffix(4)) { obs in
                 HStack(spacing: 6) {
                     badge("无法判断", color: .orange)
                     Text("\(hex(obs.event.address)) · \(obs.event.source.label)")

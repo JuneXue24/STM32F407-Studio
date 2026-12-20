@@ -658,6 +658,7 @@ public struct MemoryWriteEvent: Sendable, Codable, Equatable {
     public let expectedRegionName: String?
     /// 序号只在同一来源的会话内有效，可区分同一微秒的多次写入。
     public let sequence: Int?
+    public let dmaOrigin: UInt32?
     var sequenceSuffix: String { sequence.map { "#" + String($0) } ?? "" }
     var historyKey: String { "\(source.label):\(hex(address)):\(byteLength):\(expectedRegionName ?? "")" + sequenceSuffix }
 
@@ -668,9 +669,11 @@ public struct MemoryWriteEvent: Sendable, Codable, Equatable {
         virtualTimeUS: UInt64,
         pc: UInt32? = nil,
         expectedRegionName: String? = nil,
-        sequence: Int? = nil
+        sequence: Int? = nil,
+        dmaOrigin: UInt32? = nil
     ) {
         self.sequence = sequence
+        self.dmaOrigin = dmaOrigin
         self.address = address
         self.byteLength = max(1, byteLength)
         self.source = source
@@ -696,7 +699,7 @@ public enum MemoryBoundaryVerdict: String, Sendable, Codable, Equatable {
         case .crossBoundaryWrite: return "跨边界写越界"
         case .outOfBounds: return "越界写入"
         case .dmaOutOfBounds: return "DMA 越界写入"
-        case .unknownHeapBoundary: return "无法判断（未知堆对象边界）"
+        case .unknownHeapBoundary: return "无法判断（对象边界未知）"
         }
     }
 
@@ -934,7 +937,7 @@ public struct MemoryGuardReport: Sendable, Codable, Equatable {
     public internal(set) var droppedDMAWrites: Int?
     public internal(set) var droppedDebugWrites: Int?
     public var writeCoverage: String {
-        "近期写入 · DMA 已覆盖 \(droppedDMAWrites ?? 0) 条，调试器已覆盖 \(droppedDebugWrites ?? 0) 条。CPU 仅含固件主动报告的事件。"
+        "近期写入记录 · DMA 丢弃旧记录 \(droppedDMAWrites ?? 0) 条，调试器丢弃 \(droppedDebugWrites ?? 0) 条。CPU 仅含固件主动报告的事件。"
     }
     public let writeObservations: [MemoryWriteObservation]
     public let violations: [MemoryGuardViolation]
@@ -1002,7 +1005,7 @@ public struct MemoryGuardReport: Sendable, Codable, Equatable {
         }
 
         if !unknownHeapObservations.isEmpty {
-            lines.append("## 无法判断边界（未知堆对象）")
+            lines.append("## 无法判断边界（未知堆对象或缺少目标信息）")
             for obs in unknownHeapObservations {
                 lines.append("- `\(hex(obs.event.address))`（\(obs.event.byteLength) B，来源 \(obs.event.source.label)，时刻 \(obs.firstSeenVirtualTimeUS) µs）：\(obs.explanation)")
             }
@@ -1074,7 +1077,10 @@ public enum MemoryGuardAnalyzer {
 
         // 2. 确定目标参考区域（优先显式指定的预期区域，其次起始地址最精细区域）
         let targetRegion: MemoryRegion?
-        if let expected = event.expectedRegionName {
+        if event.dmaOrigin != nil && event.expectedRegionName == nil {
+            // 原目标不明确时，不能把中途经过的相邻对象或整段 .bss 当作缓冲区。
+            targetRegion = nil
+        } else if let expected = event.expectedRegionName {
             // 指定对象不存在时，不能用更大的 .bss 段代替它判为合法。
             targetRegion = memoryMap.region(named: expected)
         } else {
@@ -1095,6 +1101,12 @@ public enum MemoryGuardAnalyzer {
             )
         }
         if targetRegion == nil {
+            if let origin = event.dmaOrigin {
+                return MemoryWriteObservation(event: event, verdict: .unknownHeapBoundary,
+                    canDetermineBounds: false, matchedRegionName: nil, firstOverflowAddress: nil,
+                    overflowBytes: 0, firstSeenVirtualTimeUS: firstSeen,
+                    explanation: "DMA 起点 \(hex(origin)) 缺少唯一对象边界。仅确认写地址在物理 RAM 内。")
+            }
             // 若在物理 RAM 内但不在任何已索引段/符号/栈/用户区，同样视为未知动态对象区间
             let inHeap = memoryMap.heapRegions.first { $0.contains(address: event.address) }
             return MemoryWriteObservation(

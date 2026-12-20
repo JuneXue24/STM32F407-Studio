@@ -13,6 +13,9 @@ package struct MemoryWriteJournal {
         }
         dropped = lost
         var writes: [MemoryWriteEvent] = []
+        // 同一缓冲区的连续写入只查一次 ELF 对象集合。重名或同范围别名不猜测。
+        var resolved: [UInt32: String] = [:]
+        var unknown = Set<UInt32>()
         for (offset, row) in rows.dropFirst().enumerated() {
             let f = row.split(separator: ",", omittingEmptySubsequences: false)
             guard f.count == 6, let ns = UInt64(f[0]), let controller = Int(f[1]),
@@ -23,17 +26,22 @@ package struct MemoryWriteJournal {
                 throw LabFailure("DMA 内存写事件格式无效。")
             }
             // 每个字节都沿用本轮缓冲区起点，不能在越界后自动改认下一个全局对象。
-            let region = map.mostSpecificRegion(at: origin)
-            let expected: String?
-            if let region, [.sramObject, .userWatched, .reservedSentinel].contains(region.kind),
-               map.regions.filter({ $0.name == region.name }).count == 1 {
-                expected = region.name
-            } else {
-                expected = nil
+            if resolved[origin] == nil && !unknown.contains(origin) {
+                let objects = map.regions.filter { region in
+                    [.sramObject, .userWatched, .reservedSentinel].contains(region.kind)
+                        && region.contains(address: origin)
+                }
+                if let region = objects.min(by: { $0.byteLength < $1.byteLength }),
+                   objects.filter({ $0.byteLength == region.byteLength }).count == 1,
+                   map.regions.filter({ $0.name == region.name }).count == 1 {
+                    resolved[origin] = region.name
+                } else {
+                    unknown.insert(origin)
+                }
             }
             writes.append(MemoryWriteEvent(address: address, byteLength: width,
                 source: .dma(controller: controller, stream: stream), virtualTimeUS: ns / 1000,
-                expectedRegionName: expected, sequence: lost + offset))
+                expectedRegionName: resolved[origin], sequence: lost + offset, dmaOrigin: origin))
         }
         events = writes
     }

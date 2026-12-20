@@ -146,7 +146,13 @@ public extension LabSession {
         guard !running else { throw LabFailure("请暂停后诊断发送配置。") }
         let tx = try serialTransmit(uart)
         let timing = try serialTiming(uart)
-        let first = uart == 1
+        return try diagnosePausedTransmit(tx, timing: timing)
+    }
+
+    /// 供工作台复用同一个串行任务内刚刚读取的寄存器，避免每次刷新重复访问 Monitor。
+    package func diagnosePausedTransmit(_ tx: SerialTransmit, timing: SerialTiming) throws -> TransmitDiagnosis {
+        guard !running else { throw LabFailure("请暂停后诊断发送配置。") }
+        let first = tx.uart == 1
         let alt: UInt32 = first ? 0x40020400 : 0x40020c00
         let values = try readWords([0x40023830, first ? 0x40023844 : 0x40023840,
                                     0x40020000, first ? 0x40020024 : 0x40020020, alt, alt + 0x20])
@@ -155,6 +161,12 @@ public extension LabSession {
         }
         let route = TransmitRoute(ahb: values[0], apb: values[1], modeA: values[2],
                                   afA: values[3], modeAlt: values[4], afAlt: values[5])
-        return .evaluate(tx, route: route, divider: timing.divider, timeUS: time)
+        let finding = TransmitDiagnosis.evaluate(tx, route: route, divider: timing.divider, timeUS: time)
+        if timing.baud == nil && (finding.rule == "REQUEST" || finding.rule == "DR") {
+            return TransmitDiagnosis(status: .uncertain, rule: "BAUD", detail: "模型尚未给出有效波特率。",
+                evidence: String(format: "BRR=0x%04X", UInt32(timing.divider)),
+                action: "核对时钟树和过采样方式，再检查发送时间轴。", timeUS: time)
+        }
+        return finding
     }
 }
