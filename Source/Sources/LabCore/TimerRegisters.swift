@@ -1,8 +1,211 @@
 import Foundation
 
+public enum TimerCategory: String, Equatable, Sendable {
+    case basic = "基本定时器"
+    case general16 = "16位通用定时器"
+    case general32 = "32位通用定时器"
+    case advanced = "高级控制定时器"
+}
+
+public enum TimerBus: String, Equatable, Sendable {
+    case apb1 = "APB1"
+    case apb2 = "APB2"
+}
+
+/// STM32F407 逐实例定时器能力表项（依据 RM0090 Table 1 与各章节特性表）。
+public struct TimerInstanceCapability: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let baseAddress: UInt32
+    public let category: TimerCategory
+    public let bus: TimerBus
+    public let counterBits: Int
+    public let supportsDownCount: Bool
+    public let supportsCenterAligned: Bool
+    public let supportsRepetitionCounter: Bool
+    public let channelCount: Int
+    public let updateIRQ: Int
+
+    public var name: String { "TIM\(id)" }
+    public var maxCounterMask: UInt32 { counterBits == 32 ? 0xFFFF_FFFF : 0x0000_FFFF }
+    public var isBasic: Bool { category == .basic }
+    public var isAdvanced: Bool { category == .advanced }
+}
+
+/// 中心对齐单向边界与完整周期预测结果。
+public struct CenterAlignedBoundaryPrediction: Equatable, Sendable {
+    public let arr: UInt32
+    public let topBoundary: UInt32
+    public let bottomBoundary: UInt32
+    public let halfPeriodTicks: UInt64
+    public let fullCycleTicks: UInt64
+    public let halfPeriodUS: Double
+    public let updateEventPeriodUS: Double
+    public let fullCycleUS: Double
+}
+
+/// 定时器时基理论计算模型（依赖 v0.23.0 实际计数时钟 `fTIM`）。
+public enum TimerTimebaseModel {
+    /// 边沿计数模式（向上或向下）：`T_uev = (PSC + 1) * (ARR + 1) * (RCR + 1) / fTIM`（单位 µs）。
+    public static func edgeUpdatePeriodUS(
+        timerClockHz: UInt32,
+        psc: UInt32,
+        arr: UInt32,
+        rcr: UInt32 = 0,
+        counterBits: Int = 16
+    ) -> Double? {
+        let mask: UInt32 = counterBits == 32 ? 0xFFFF_FFFF : 0x0000_FFFF
+        let effectiveArr = arr & mask
+        guard timerClockHz > 0, effectiveArr > 0 else { return nil }
+        let pscFactor = Double((psc & 0xFFFF) + 1)
+        let arrFactor = Double(UInt64(effectiveArr) + 1)
+        let rcrFactor = Double((rcr & 0xFF) + 1)
+        return pscFactor * arrFactor * rcrFactor / Double(timerClockHz) * 1_000_000.0
+    }
+
+    /// 中心对齐模式（CMS = 1/2/3）：向上 `0 → ARR` 经 `ARR` 步，向下 `ARR → 0` 经 `ARR` 步。
+    /// 每次到达上边界 `ARR` 或下边界 `0` 时，重复计数器递减，每 `(RCR + 1)` 个半周期产生一次更新事件 UEV。
+    public static func centerAlignedPrediction(
+        timerClockHz: UInt32,
+        psc: UInt32,
+        arr: UInt32,
+        rcr: UInt32 = 0,
+        counterBits: Int = 16
+    ) -> CenterAlignedBoundaryPrediction? {
+        let mask: UInt32 = counterBits == 32 ? 0xFFFF_FFFF : 0x0000_FFFF
+        let effectiveArr = arr & mask
+        guard timerClockHz > 0, effectiveArr > 0 else { return nil }
+        let tickUS = Double((psc & 0xFFFF) + 1) / Double(timerClockHz) * 1_000_000.0
+        let halfTicks = UInt64(effectiveArr)
+        let fullTicks = halfTicks * 2
+        let halfUS = Double(halfTicks) * tickUS
+        let fullUS = Double(fullTicks) * tickUS
+        let uevUS = halfUS * Double((rcr & 0xFF) + 1)
+        return CenterAlignedBoundaryPrediction(
+            arr: effectiveArr,
+            topBoundary: effectiveArr,
+            bottomBoundary: 0,
+            halfPeriodTicks: halfTicks,
+            fullCycleTicks: fullTicks,
+            halfPeriodUS: halfUS,
+            updateEventPeriodUS: uevUS,
+            fullCycleUS: fullUS
+        )
+    }
+}
+
+/// 从 `XYDTimer.Snapshot()` 解析的运行时定时器时基快照。
+public struct TimerBaseSnapshot: Equatable, Sendable {
+    public let instance: Int
+    public let counterBits: Int
+    public let clockHz: UInt32
+    public let enabled: Bool
+    public let arpe: Bool
+    public let urs: Bool
+    public let udis: Bool
+    public let opm: Bool
+    public let cms: Int
+    public let dirDown: Bool
+    public let effectiveDirectionDown: Bool
+    public let cnt: UInt32
+    public let psc: UInt32
+    public let pscShadow: UInt32
+    public let arr: UInt32
+    public let arrShadow: UInt32
+    public let rcr: UInt32
+    public let rcrShadow: UInt32
+    public let sr: UInt32
+    public let dier: UInt32
+    public let updateEvents: Int
+    public let irqRaised: Int
+    public let centerTopHits: Int
+    public let centerBottomHits: Int
+    public let ugEvents: Int
+
+    public var uif: Bool { (sr & 1) != 0 }
+    public var uie: Bool { (dier & 1) != 0 }
+    public var isCenterAligned: Bool { cms != 0 }
+
+    /// 解析 `TIM_<inst> <bits> <clk> <en> <arpe> <urs> <udis> <opm> <cms> <dir> <effDir> <cntHex> <pscHex> <pscShHex> <arrHex> <arrShHex> <rcrHex> <rcrShHex> <srHex> <dierHex> <uev> <irq> <top> <bot> <ug>`
+    public static func parse(_ raw: String) throws -> TimerBaseSnapshot {
+        let cleaned = raw.hasPrefix("TIM_") ? String(raw.dropFirst(4)) : raw
+        let parts = cleaned.split(separator: " ", omittingEmptySubsequences: true)
+        guard parts.count == 25,
+              let inst = Int(parts[0]), (1...14).contains(inst),
+              let bits = Int(parts[1]), bits == 16 || bits == 32,
+              let clk = UInt32(parts[2]),
+              let en = Int(parts[3]), let arpe = Int(parts[4]), let urs = Int(parts[5]),
+              let udis = Int(parts[6]), let opm = Int(parts[7]),
+              let cms = Int(parts[8]), (0...3).contains(cms),
+              let dir = Int(parts[9]), let effDir = Int(parts[10]),
+              let cnt = UInt32(parts[11], radix: 16),
+              let psc = UInt32(parts[12], radix: 16),
+              let pscSh = UInt32(parts[13], radix: 16),
+              let arr = UInt32(parts[14], radix: 16),
+              let arrSh = UInt32(parts[15], radix: 16),
+              let rcr = UInt32(parts[16], radix: 16),
+              let rcrSh = UInt32(parts[17], radix: 16),
+              let sr = UInt32(parts[18], radix: 16),
+              let dier = UInt32(parts[19], radix: 16),
+              let uev = Int(parts[20]), let irq = Int(parts[21]),
+              let top = Int(parts[22]), let bot = Int(parts[23]), let ug = Int(parts[24]) else {
+            throw LabFailure("定时器时基快照格式无效")
+        }
+        return TimerBaseSnapshot(
+            instance: inst,
+            counterBits: bits,
+            clockHz: clk,
+            enabled: en != 0,
+            arpe: arpe != 0,
+            urs: urs != 0,
+            udis: udis != 0,
+            opm: opm != 0,
+            cms: cms,
+            dirDown: dir != 0,
+            effectiveDirectionDown: effDir != 0,
+            cnt: cnt,
+            psc: psc,
+            pscShadow: pscSh,
+            arr: arr,
+            arrShadow: arrSh,
+            rcr: rcr,
+            rcrShadow: rcrSh,
+            sr: sr,
+            dier: dier,
+            updateEvents: uev,
+            irqRaised: irq,
+            centerTopHits: top,
+            centerBottomHits: bot,
+            ugEvents: ug
+        )
+    }
+}
+
 public enum TimerRegisters {
     public static let bases: [UInt32] = [0x40010000, 0x40000000, 0x40000400, 0x40000800,
                                         0x40000C00, 0x40001000, 0x40001400, 0x40010400]
+
+    /// STM32F407VET6 全部 14 个定时器逐实例能力表（TIM1–TIM14）。
+    public static let capabilities: [TimerInstanceCapability] = [
+        TimerInstanceCapability(id: 1,  baseAddress: 0x4001_0000, category: .advanced,  bus: .apb2, counterBits: 16, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: true,  channelCount: 4, updateIRQ: 25),
+        TimerInstanceCapability(id: 2,  baseAddress: 0x4000_0000, category: .general32, bus: .apb1, counterBits: 32, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: false, channelCount: 4, updateIRQ: 28),
+        TimerInstanceCapability(id: 3,  baseAddress: 0x4000_0400, category: .general16, bus: .apb1, counterBits: 16, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: false, channelCount: 4, updateIRQ: 29),
+        TimerInstanceCapability(id: 4,  baseAddress: 0x4000_0800, category: .general16, bus: .apb1, counterBits: 16, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: false, channelCount: 4, updateIRQ: 30),
+        TimerInstanceCapability(id: 5,  baseAddress: 0x4000_0C00, category: .general32, bus: .apb1, counterBits: 32, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: false, channelCount: 4, updateIRQ: 50),
+        TimerInstanceCapability(id: 6,  baseAddress: 0x4000_1000, category: .basic,     bus: .apb1, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 0, updateIRQ: 54),
+        TimerInstanceCapability(id: 7,  baseAddress: 0x4000_1400, category: .basic,     bus: .apb1, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 0, updateIRQ: 55),
+        TimerInstanceCapability(id: 8,  baseAddress: 0x4001_0400, category: .advanced,  bus: .apb2, counterBits: 16, supportsDownCount: true,  supportsCenterAligned: true,  supportsRepetitionCounter: true,  channelCount: 4, updateIRQ: 44),
+        TimerInstanceCapability(id: 9,  baseAddress: 0x4001_4000, category: .general16, bus: .apb2, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 2, updateIRQ: 24),
+        TimerInstanceCapability(id: 10, baseAddress: 0x4001_4400, category: .general16, bus: .apb2, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 1, updateIRQ: 25),
+        TimerInstanceCapability(id: 11, baseAddress: 0x4001_4800, category: .general16, bus: .apb2, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 1, updateIRQ: 26),
+        TimerInstanceCapability(id: 12, baseAddress: 0x4000_1800, category: .general16, bus: .apb1, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 2, updateIRQ: 43),
+        TimerInstanceCapability(id: 13, baseAddress: 0x4000_1C00, category: .general16, bus: .apb1, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 1, updateIRQ: 44),
+        TimerInstanceCapability(id: 14, baseAddress: 0x4000_2000, category: .general16, bus: .apb1, counterBits: 16, supportsDownCount: false, supportsCenterAligned: false, supportsRepetitionCounter: false, channelCount: 1, updateIRQ: 45)
+    ]
+
+    public static func capability(forTimer n: Int) -> TimerInstanceCapability? {
+        capabilities.first { $0.id == n }
+    }
+
     // Do not include CCRx in bulk reads. Reading CCRx in capture mode may acknowledge CCxIF.
     static func make() -> [Register] {
         var rows: [Register] = []
@@ -37,9 +240,11 @@ public enum TimerRegisters {
         let descriptions: [(String, Int, UInt32)]
         if name.hasPrefix("TIM") && name.hasSuffix("_CR1") {
             descriptions = [("CKD 时钟分频",8,3), ("ARPE 预装载",7,1), ("CMS 对齐模式",5,3),
-                            ("DIR 向下计数",4,1), ("OPM 单脉冲",3,1), ("CEN 计数使能",0,1)]
+                            ("DIR 向下计数",4,1), ("OPM 单脉冲",3,1), ("URS 更新源",2,1),
+                            ("UDIS 禁止更新",1,1), ("CEN 计数使能",0,1)]
         } else if name.hasSuffix("_BDTR") { descriptions = [("MOE 主输出使能",15,1)] }
         else if name.hasSuffix("_DIER") { descriptions = [("UIE 更新中断",0,1), ("UDE 更新 DMA",8,1)] }
+        else if name.hasPrefix("TIM") && name.hasSuffix("_SR") { descriptions = [("UIF 更新标志",0,1)] }
         else if name == "ADC1_CR1" { descriptions = [("RES 分辨率编码",24,3), ("SCAN 扫描",8,1), ("EOCIE 转换完成中断",5,1)] }
         else if name == "ADC1_CR2" {
             descriptions = [("ADON 使能",0,1), ("CONT 连续转换",1,1), ("DMA 请求",8,1),
@@ -70,16 +275,37 @@ public enum TimerRegisters {
 
     public static func summary(_ name: String, values: [UInt32: UInt32], clockTree: ClockTree) -> String? {
         guard name.hasPrefix("TIM"), let n = Int(name.dropFirst(3).prefix(1)), (1...8).contains(n) else { return nil }
+        let cap = capability(forTimer: n)
         let base = bases[n-1]
         guard let cr = values[base], let psc = values[base+40], let arr = values[base+44], arr != 0,
               let inputHz = clockTree.timerClockHz(forTimer: n) else { return nil }
         if let smcr = values[base+8], smcr & 0x4007 != 0 { return "使用外部或从模式时钟，未推算周期。" }
-        let center = (cr & 0x60) != 0
-        let rcr = values[base+48] ?? 0
-        guard let updateUS = ClockTree.expectedTimerPeriodUS(timerClockHz: inputHz, psc: psc, arr: arr, centerAligned: center, rcr: rcr) else { return nil }
-        let hz = Double(inputHz) / Double(psc + 1)
-        let ticks = center ? 2.0 * Double(arr) : Double(arr) + 1.0
-        let text = String(format: "RCC 时钟树推算 · 计数 %.5g Hz · 更新间隔 %.5g µs", hz, updateUS)
+        let center = (cap?.supportsCenterAligned ?? true) && ((cr & 0x60) != 0)
+        let rcr = (cap?.supportsRepetitionCounter ?? false) ? (values[base+48] ?? 0) : 0
+        let bits = cap?.counterBits ?? 16
+        let updateUS: Double
+        if center {
+            guard let pred = TimerTimebaseModel.centerAlignedPrediction(timerClockHz: inputHz, psc: psc, arr: arr, rcr: rcr, counterBits: bits) else { return nil }
+            updateUS = pred.updateEventPeriodUS
+        } else {
+            guard let edge = TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: inputHz, psc: psc, arr: arr, rcr: rcr, counterBits: bits) else { return nil }
+            updateUS = edge
+        }
+        let hz = Double(inputHz) / Double((psc & 0xFFFF) + 1)
+        let ticks = center ? 2.0 * Double(arr & (cap?.maxCounterMask ?? 0xFFFF)) : Double(UInt64(arr & (cap?.maxCounterMask ?? 0xFFFF)) + 1)
+        let prefix = cap.map { "\($0.category.rawValue) · \($0.counterBits)位" } ?? "RCC 时钟树推算"
+        let text = String(format: "%@ · 计数 %.5g Hz · 更新间隔 %.5g µs", prefix, hz, updateUS)
         return n == 6 || n == 7 ? text : text + String(format: " · PWM 基频 %.5g Hz", hz / ticks)
+    }
+}
+
+extension LabSession {
+    public func timerSnapshot(_ instance: Int) throws -> TimerBaseSnapshot {
+        let raw = try tagged("sysbus.timer\(instance) Snapshot", "TIM_")
+        return try TimerBaseSnapshot.parse(raw)
+    }
+
+    public func resetTimer(_ instance: Int) throws {
+        try command("sysbus.timer\(instance) Reset")
     }
 }

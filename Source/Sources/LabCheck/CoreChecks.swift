@@ -10,6 +10,7 @@ func checkCore(fixture: URL) throws {
     try check(Board.asset("STM32F407_XYD_V32", "repl") != nil
               && Board.asset("XYDSyscfg", "cs") != nil
               && Board.asset("XYDRCC", "cs") != nil
+              && Board.asset("XYDTimer", "cs") != nil
               && Board.asset("XYDRS485", "cs") != nil
               && Board.asset("XYDCAN", "cs") != nil
               && Board.asset("XYDSensors", "cs") != nil
@@ -1033,6 +1034,25 @@ func checkCore(fixture: URL) throws {
               && !droppedRep.canInferCompleteNesting && droppedRep.nestedPairs.isEmpty
               && !IRQNestingAnalyzer.verifyPreemption(in: droppedTL, outerVector: 22, innerVector: 23),
               "IRQTimeline 四类事件解析、SRAM 环形表对照及丢事件拒绝推断完整嵌套守卫")
+
+    let capTim1 = TimerRegisters.capability(forTimer: 1)
+    let capTim5 = TimerRegisters.capability(forTimer: 5)
+    let capTim6 = TimerRegisters.capability(forTimer: 6)
+    let edgeTim6 = TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: 16_000_000, psc: 15, arr: 499, counterBits: 16) ?? 0
+    let edgeTim5 = TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: 16_000_000, psc: 0, arr: 0x0001_387F, counterBits: 32) ?? 0
+    let centerTim1 = TimerTimebaseModel.centerAlignedPrediction(timerClockHz: 16_000_000, psc: 15, arr: 200, rcr: 1, counterBits: 16)
+    let timSnap = try TimerBaseSnapshot.parse("TIM_1 16 16000000 1 1 0 0 0 3 0 1 00000064 0000000F 0000000F 000000C8 000000C8 00000001 00000001 00000001 00000001 25 25 25 25 1")
+    try check(TimerRegisters.capabilities.count == 14
+              && capTim1?.category == .advanced && capTim1?.supportsRepetitionCounter == true
+              && capTim5?.category == .general32 && capTim5?.counterBits == 32
+              && capTim6?.category == .basic && capTim6?.supportsDownCount == false
+              && abs(edgeTim6 - 500.0) < 0.01 && abs(edgeTim5 - 5000.0) < 0.01
+              && centerTim1?.topBoundary == 200 && centerTim1?.bottomBoundary == 0
+              && abs((centerTim1?.updateEventPeriodUS ?? 0) - 400.0) < 0.01
+              && timSnap.instance == 1 && timSnap.isCenterAligned && timSnap.uif && timSnap.uie
+              && timSnap.centerTopHits == 25 && timSnap.centerBottomHits == 25
+              && (try? TimerBaseSnapshot.parse("BAD")) == nil,
+              "TimerRegisters 14 实例能力表、边沿/中心对齐周期预测与 XYDTimer 快照解析")
 
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000

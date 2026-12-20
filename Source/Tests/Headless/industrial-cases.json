@@ -529,6 +529,31 @@
       },
       "observation_points": "PRIGROUP=5 分组下高优先级抢占嵌套、同抢占级不抢占、PRIMASK 屏蔽后解除处理挂起与 SRAM 环形表对照",
       "fault_checks": "丢事件 (dropped>0) 明确拒绝推断完整嵌套"
+    },
+    {
+      "case": "timer-timebase",
+      "phase": "第九阶段 · 定时器与 DMA（定时器时基）",
+      "firmware": "timer-timebase-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "timer.tim6.basic_edge_and_reload",
+        "timer.tim6.uie_gate_flag_vs_isr",
+        "timer.tim6.stop_and_reset",
+        "timer.tim5.general32_overflow",
+        "timer.tim1.advanced_center_and_rcr",
+        "timer.capabilities.per_instance_matrix"
+      ],
+      "required_sources": {
+        "timer.tim6.basic_edge_and_reload": ["firmware"],
+        "timer.tim6.uie_gate_flag_vs_isr": ["firmware"],
+        "timer.tim6.stop_and_reset": ["mixed"],
+        "timer.tim5.general32_overflow": ["firmware"],
+        "timer.tim1.advanced_center_and_rcr": ["firmware"],
+        "timer.capabilities.per_instance_matrix": ["derived"]
+      },
+      "observation_points": "TIM6 基本 16 位向上+ARPE 重装、TIM5 32 位大 ARR 溢出、TIM1 高级中心对齐 (CMS=3, RCR=1) 上下边界与 14 实例能力表",
+      "fault_checks": "关闭 UIE 后核对 UIF 置位而 ISR 不增长、停表冻结 CNT 与复位恢复默认态"
     }
   ]
 }

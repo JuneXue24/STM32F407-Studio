@@ -58,8 +58,11 @@ public struct RenodeInstallation: Sendable {
                 source.removeSubrange(block)
             }
         }
-        if let rccBlock = source.range(of: #"(?m)^rcc:[^\n]*\n(?:[ \t]+[^\n]*\n)*"#, options: .regularExpression) {
-            source.removeSubrange(rccBlock)
+        for replacedName in ["rcc", "timer1", "timer5", "timer6"] {
+            let pattern = #"(?m)^"# + replacedName + #":[^\n]*\n(?:[ \t]+[^\n]*\n)*"#
+            if let block = source.range(of: pattern, options: .regularExpression) {
+                source.removeSubrange(block)
+            }
         }
         // Replace the generic, 256 MiB FSMC placeholder with the real NE1/A16 panel.
         guard let fsmc = source.range(of: #"(?ms)^fsmcBank1:[^\n]*\n(?:[ \t]+[^\n]*\n)+"#, options: .regularExpression) else {
@@ -130,17 +133,25 @@ public struct RenodeInstallation: Sendable {
         }
         try lines.joined(separator: "\n").write(to: directory.appendingPathComponent("stm32f4-offline.repl"),
                                                   atomically: true, encoding: .utf8)
-        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDRCC", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs"), ("XYDTrace", "cs"), ("XYDRS485", "cs"), ("XYDCAN", "cs"), ("XYDSensors", "cs"), ("XYDMotor", "cs"), ("XYDExternalSRAM", "cs"), ("XYDUSBMSC", "cs"), ("XYDPowerCut", "cs"), ("XYDW5500", "cs"), ("XYDEthernet", "cs"), ("XYDVirtualSwitch", "cs"), ("XYDNetDebug", "cs"), ("XYDMQTT", "cs"), ("XYDModbusTCP", "cs"), ("XYDI2S", "cs"), ("XYDINMP441", "cs"), ("XYDWM8978", "cs"), ("XYDSpectrum", "cs")] {
+        for (name, ext) in [("STM32F407_XYD_V32", "repl"), ("XYDSyscfg", "cs"), ("XYDRCC", "cs"), ("XYDTimer", "cs"), ("XYDStorage", "cs"), ("XYDDisplay", "cs"), ("XYDUSB", "cs"), ("XYDWire", "cs"), ("XYDSdio", "cs"), ("XYDLesson", "cs"), ("XYDTrace", "cs"), ("XYDRS485", "cs"), ("XYDCAN", "cs"), ("XYDSensors", "cs"), ("XYDMotor", "cs"), ("XYDExternalSRAM", "cs"), ("XYDUSBMSC", "cs"), ("XYDPowerCut", "cs"), ("XYDW5500", "cs"), ("XYDEthernet", "cs"), ("XYDVirtualSwitch", "cs"), ("XYDNetDebug", "cs"), ("XYDMQTT", "cs"), ("XYDModbusTCP", "cs"), ("XYDI2S", "cs"), ("XYDINMP441", "cs"), ("XYDWM8978", "cs"), ("XYDSpectrum", "cs")] {
             guard let url = Board.asset(name, ext) else { throw LabFailure("应用缺少平台资源 \(name)。") }
             try FileManager.default.copyItem(at: url, to: directory.appendingPathComponent("\(name).\(ext)"))
         }
-        if dynamicClockTree {
+        if dynamicClockTree || lessonClock != nil {
             let boardRepl = directory.appendingPathComponent("STM32F407_XYD_V32.repl")
             var boardSource = try String(contentsOf: boardRepl, encoding: .utf8)
-            boardSource = boardSource
-                .replacingOccurrences(of: "    dynamicClock: false", with: "    dynamicClock: true")
-                .replacingOccurrences(of: "usart1:\n    frequency: 84000000", with: "usart1:\n    frequency: 16000000")
-                .replacingOccurrences(of: "usart2:\n    frequency: 42000000", with: "usart2:\n    frequency: 16000000")
+            if dynamicClockTree {
+                boardSource = boardSource
+                    .replacingOccurrences(of: "    dynamicClock: false", with: "    dynamicClock: true")
+                    .replacingOccurrences(of: "usart1:\n    frequency: 84000000", with: "usart1:\n    frequency: 16000000")
+                    .replacingOccurrences(of: "usart2:\n    frequency: 42000000", with: "usart2:\n    frequency: 16000000")
+                    .replacingOccurrences(of: "    initialFrequency: 168000000", with: "    initialFrequency: 16000000")
+                    .replacingOccurrences(of: "    initialFrequency: 84000000", with: "    initialFrequency: 16000000")
+            } else if let clock = lessonClock {
+                boardSource = boardSource
+                    .replacingOccurrences(of: "    initialFrequency: 168000000", with: "    initialFrequency: \(clock.highMHz * 1_000_000)")
+                    .replacingOccurrences(of: "    initialFrequency: 84000000", with: "    initialFrequency: \(clock.lowMHz * 1_000_000)")
+            }
             try boardSource.write(to: boardRepl, atomically: true, encoding: .utf8)
         }
     }

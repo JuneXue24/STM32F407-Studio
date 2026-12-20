@@ -339,4 +339,43 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    /// v0.24.0 定时器逐实例能力表、边沿/中心对齐周期预测、快照解析及探针 ELF 校验。
+    @Test func timerCapabilitiesTimebaseModelAndProbeFirmware() throws {
+        // 1. 14 实例能力表完整区分基本 / 通用 16 位 / 通用 32 位 / 高级定时器
+        #expect(TimerRegisters.capabilities.count == 14)
+        let tim1 = try #require(TimerRegisters.capability(forTimer: 1))
+        let tim5 = try #require(TimerRegisters.capability(forTimer: 5))
+        let tim6 = try #require(TimerRegisters.capability(forTimer: 6))
+        #expect(tim1.category == .advanced && tim1.bus == .apb2 && tim1.supportsRepetitionCounter && tim1.supportsCenterAligned)
+        #expect(tim5.category == .general32 && tim5.bus == .apb1 && tim5.counterBits == 32 && !tim5.supportsRepetitionCounter)
+        #expect(tim6.category == .basic && tim6.bus == .apb1 && tim6.counterBits == 16 && !tim6.supportsDownCount && !tim6.supportsCenterAligned)
+
+        // 2. 边沿模式公式 (PSC+1)*(ARR+1)/fTIM（含 32 位大 ARR）
+        let t6Init = try #require(TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: 16_000_000, psc: 15, arr: 499, counterBits: 16))
+        let t6Reload = try #require(TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: 16_000_000, psc: 15, arr: 999, counterBits: 16))
+        let t5Big = try #require(TimerTimebaseModel.edgeUpdatePeriodUS(timerClockHz: 16_000_000, psc: 0, arr: 0x0001_387F, counterBits: 32))
+        #expect(abs(t6Init - 500.0) < 0.01)
+        #expect(abs(t6Reload - 1000.0) < 0.01)
+        #expect(abs(t5Big - 5000.0) < 0.01)
+
+        // 3. 中心对齐上下边界与 RCR 预测
+        let center = try #require(TimerTimebaseModel.centerAlignedPrediction(timerClockHz: 16_000_000, psc: 15, arr: 200, rcr: 1, counterBits: 16))
+        #expect(center.topBoundary == 200 && center.bottomBoundary == 0)
+        #expect(center.halfPeriodTicks == 200 && center.fullCycleTicks == 400)
+        #expect(abs(center.halfPeriodUS - 200.0) < 0.01)
+        #expect(abs(center.updateEventPeriodUS - 400.0) < 0.01)
+        #expect(abs(center.fullCycleUS - 400.0) < 0.01)
+
+        // 4. TimerBaseSnapshot 解析与非法输入拒绝
+        let snap = try TimerBaseSnapshot.parse("TIM_6 16 16000000 0 1 0 0 0 0 0 0 00000000 0000000F 0000000F 000003E7 000003E7 00000000 00000000 00000001 00000000 5 4 0 0 1")
+        #expect(snap.instance == 6 && !snap.enabled && snap.arpe && snap.arrShadow == 999 && snap.uif && !snap.uie && snap.updateEvents == 5 && snap.irqRaised == 4)
+        #expect(throws: LabFailure.self) { _ = try TimerBaseSnapshot.parse("BAD") }
+
+        // 5. timer-timebase-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/timer-timebase-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.24.0 · Build 105](docs/releases/v0.24.0.md) · 开发中
+
+开启第九阶段「定时器与 DMA」，完成 STM32F407 定时器时基仿真：在 `TimerRegisters.swift` 建立覆盖全部 14 个实例（`TIM1–TIM14`）的逐实例能力表 `TimerInstanceCapability`（区分基本、16 位/32 位通用与高级定时器的总线、位宽、计数方向、中心对齐、重复计数器 `RCR`、通道数与更新中断号），新增边沿向上/向下计数公式 `(PSC+1) × (ARR+1) × (RCR+1) / fTIM` 与中心对齐上下边界/半周期预测模型 `TimerTimebaseModel`、`TimerBaseSnapshot` 解析器及 `LabSession.timerSnapshot(_:)` / `resetTimer(_:)`；新增事件驱动 Renode 定时器模型 `XYDTimer.cs`（`Lab.XYDTimer`，使用单次 `LimitTimer` 按下一次边界事件调度，避免逐 tick 轮询），支持 16/32 位位宽、`Frequency` 动态改频（自动接入 v0.23.0 `XYDRCC.cs` 且切频前同步 `CNT` 不产生误更新）、`PSC`/`ARR`/`RCR` 影子装载与 `ARPE`、`EGR.UG`（遵守 `URS`/`UDIS` 门控）、中心对齐（`CMS = 1..3`）上下边界命中计数、`OPM`、`SR.UIF` 写零清除与 `DIER.UIE` 中断门控；在 `STM32F407_XYD_V32.repl`、`Renode.swift` 与 `Session.swift` 接入 `timer1`（高级 16 位）、`timer5`（通用 32 位）与 `timer6`（基本 16 位）并自动替换官方平台旧块；新增 `timer-timebase-demo.S/.elf` 探针固件、`stm32-lab-check --timer-timebase`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。
+
 ## [v0.23.2 · Build 104](docs/releases/v0.23.2.md) · 开发中
 
 推进第八阶段「内核与总线」，完成 NVIC 优先级分组、嵌套观测与防误判校验：在 `Diagnostics.swift` 新增 `NVICPriorityGrouping`（按 STM32F407 高 4 位有效规则拆解 `SCB_AIRCR.PRIGROUP` 抢占/子优先级与抢占判据）、`NVICMaskState` 与 `NVICContextSnapshot`（读取 `SCB_AIRCR`/`SCB_ICSR` 与外部 IRQ 状态）；扩展 `IRQTimeline.swift` 记录 `REQ`、`PEND`、`ENTER`、`EXIT` 四类事件并保存 `PRIGROUP`、屏蔽状态与活动/挂起异常，新增固件 SRAM 带序号环形表解析器 `IRQFirmwareRingLog` 与 `IRQNestingAnalyzer` 对照分析器（在观察器 `dropped > 0` 或固件环形表覆盖/跳号时明确拒绝推断完整嵌套）；在 `XYDTrace.cs` 仅补充最小只读 `ISPR0–2`/`STIR` 写入观测钩子与扩展快照头，完全复用 Renode 原生 NVIC 调度；升级 `IRQTimelineView.swift` 与 `DiagnosticsPane.swift` 展示优先级分组、抢占/子级拆解、屏蔽与活动异常及丢事件告警；新增 `nvic-nesting-demo.S/.elf` 三场景探针固件（高优先级抢占嵌套、同抢占级不抢占、`PRIMASK` 屏蔽后解除处理挂起）、`stm32-lab-check --nvic-nesting`（5 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。

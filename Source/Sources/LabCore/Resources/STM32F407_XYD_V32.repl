@@ -14,6 +14,33 @@ rcc: Lab.XYDRCC @ sysbus 0x40023800
     hseFrequency: 25000000
     dynamicClock: false
 
+timer1: Lab.XYDTimer @ sysbus 0x40010000
+    instance: 1
+    initialFrequency: 168000000
+    widthBits: 16
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: true
+    IRQ -> nvic@25
+
+timer5: Lab.XYDTimer @ sysbus 0x40000C00
+    instance: 5
+    initialFrequency: 84000000
+    widthBits: 32
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: false
+    IRQ -> nvic@50
+
+timer6: Lab.XYDTimer @ sysbus 0x40001000
+    instance: 6
+    initialFrequency: 84000000
+    widthBits: 16
+    hasDirection: false
+    hasCenterAligned: false
+    hasRcr: false
+    IRQ -> nvic@54
+
 trace: Lab.XYDTrace @ sysbus
 
 adc1: Analog.STM32_ADC @ sysbus 0x40012000
