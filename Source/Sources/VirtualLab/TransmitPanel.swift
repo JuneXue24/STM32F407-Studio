@@ -6,6 +6,7 @@ struct TransmitPanel: View {
     let worker: SessionScheduler
     @StudioState private var showHistory = false
     let timing: SerialTiming?
+    var diagnosis: TransmitDiagnosis? = nil
 
     private var phase: String {
         switch state.phase {
@@ -41,17 +42,28 @@ struct TransmitPanel: View {
                                         state.flags >> 5 & 1, state.flags >> 3 & 1))
                         }.font(.callout.monospaced())
                         Divider()
-                        if state.unconfigured {
-                            Label("当前未配置发送 DMA。CPU 直接写 DR 的数据可在串口助手查看。",systemImage: "info.circle")
-                                .foregroundStyle(.secondary)
-                        } else if timing?.baud == nil {
-                            Label("尚未取得有效波特率，请检查 BRR。", systemImage: "exclamationmark.triangle")
-                        }
-                        ForEach(state.issues, id: \.self) { issue in
-                            Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        }
-                        if !state.unconfigured && state.issues.isEmpty && timing?.baud != nil {
-                            Label("基本配置符合发送模型", systemImage: "checkmark.circle").foregroundStyle(Studio.accent)
+                        if let diagnosis {
+                            Label(diagnosis.status.rawValue + " · " + diagnosis.rule,
+                                  systemImage: diagnosis.warning ? "exclamationmark.triangle" : "info.circle")
+                                .foregroundStyle(diagnosis.warning ? Color.orange : Color.primary)
+                            Text(diagnosis.detail)
+                            Text("暂停于 \(diagnosis.timeUS) µs · \(diagnosis.evidence)")
+                                .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(diagnosis.action).font(.callout)
+                        } else {
+                            Text("需暂停并取得完整快照后才能诊断时钟和引脚。").foregroundStyle(.secondary)
+                            if state.unconfigured {
+                                Label("当前未配置发送 DMA。CPU 直接写 DR 的数据可在串口助手查看。",systemImage: "info.circle")
+                                    .foregroundStyle(.secondary)
+                            } else if timing?.baud == nil {
+                                Label("尚未取得有效波特率，请检查 BRR。", systemImage: "exclamationmark.triangle")
+                            }
+                            ForEach(state.issues, id: \.self) { issue in
+                                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                            }
+                            if !state.unconfigured && state.issues.isEmpty && timing?.baud != nil {
+                                Label("基本配置符合发送模型", systemImage: "checkmark.circle").foregroundStyle(Studio.accent)
+                            }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.panelCard().frame(minWidth: 325, maxWidth: 390)

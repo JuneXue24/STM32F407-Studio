@@ -5,38 +5,48 @@ func checkTransmitGate(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)
     try lab.advance(milliseconds: 3)
     let blocked = try lab.serialTransmit(1)
+    let blockedDiagnosis = try lab.transmitDiagnosis(1)
     let fixed = try lab.serialTransmit(2)
+    let fixedDiagnosis = try lab.transmitDiagnosis(2)
     let initial = try lab.snapshot()
     try checkCase("txgate.dmat_off_blocks_usart1", source: .firmware,
-                  try lab.readRAMWord(0x20000000) == 1 && blocked.phase == .active &&
+                  try lab.readRAMWord(0x20000000) == 1 && blockedDiagnosis.rule == "CR3.DMAT" && blockedDiagnosis.status == .waiting &&
+                  blocked.phase == .active &&
                   blocked.enabled && !blocked.dmat && blocked.remaining == 4 && blocked.bytes.isEmpty &&
                   initial.uart[0].isEmpty && blocked.issues.contains { $0.contains("DMAT") },
                   "DMAT 关闭时保留 EN 和 NDTR，USART1 等待请求")
     try checkCase("txgate.usart2_fixed_src_independent", source: .firmware,
+                  fixedDiagnosis.rule == "TC" && fixedDiagnosis.status == .completed &&
                   fixed.phase == .done && fixed.initialControl & 1024 == 0 &&
                   fixed.bytes == Data("BBBB".utf8) && initial.uart[1] == fixed.bytes,
                   "USART2 固定源地址独立发送四次 B")
     try lab.pulse(Board.keys[0], milliseconds: 2)
     let done = try lab.serialTransmit(1)
+    let doneDiagnosis = try lab.transmitDiagnosis(1)
     let first = try lab.snapshot()
     try checkCase("txgate.k1_release_dmat_outputs_frame", source: .firmware,
-                  try lab.readRAMWord(0x20000000) == 2 && done.phase == .done && done.dmat &&
+                  try lab.readRAMWord(0x20000000) == 2 && doneDiagnosis.rule == "TC" && doneDiagnosis.status == .completed &&
+                  done.phase == .done && done.dmat &&
                   done.remaining == 0 && done.flags & 32 != 0 && !done.enabled &&
                   done.bytes == Data("DMAT".utf8) && first.uart[0] == done.bytes,
                   "第 1 次 K1 放行 DMA，输出 DMAT 并保留 TCIF")
     try lab.pulse(Board.keys[0], milliseconds: 2)
     let bad = try lab.serialTransmit(1)
+    let badDiagnosis = try lab.transmitDiagnosis(1)
     let second = try lab.snapshot()
     try checkCase("txgate.k1_wrong_channel_raises_teif", source: .firmware,
-                  try lab.readRAMWord(0x20000000) == 3 && bad.phase == .error && bad.channel == 3 &&
+                  try lab.readRAMWord(0x20000000) == 3 && badDiagnosis.rule == "SxCR.CHSEL" && badDiagnosis.status == .failed &&
+                  bad.phase == .error && bad.channel == 3 &&
                   bad.flags & 8 != 0 && bad.flags & 32 == 0 && bad.moved == 0 && bad.bytes.isEmpty &&
                   second.uart[0].isEmpty,
                   "第 2 次 K1 改为错误通道，模型报告 TEIF 且没有写入 DR")
     try lab.pulse(Board.keys[0], milliseconds: 2)
     let recovered = try lab.serialTransmit(1)
+    let recoveredDiagnosis = try lab.transmitDiagnosis(1)
     let third = try lab.snapshot()
     try checkCase("txgate.k1_recover_ch4_outputs_ok", source: .firmware,
-                  try lab.readRAMWord(0x20000000) == 4 && recovered.phase == .done &&
+                  try lab.readRAMWord(0x20000000) == 4 && recoveredDiagnosis.rule == "TC" && recoveredDiagnosis.status == .completed &&
+                  recovered.phase == .done &&
                   recovered.channel == 4 && recovered.flags & 8 == 0 && recovered.flags & 32 != 0 &&
                   recovered.bytes == Data("OK\r\n".utf8) && third.uart[0] == recovered.bytes,
                   "第 3 次 K1 纠正 CH4 并重新装载，错误清除且输出 OK")

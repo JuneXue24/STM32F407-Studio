@@ -71,8 +71,9 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" "$RUNNER_TEMP/tx-gate-demo.elf" --tx-gate
       - name: Compile the workspace target with SwiftPM package visibility
-        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/lab"

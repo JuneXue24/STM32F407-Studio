@@ -8,6 +8,7 @@ struct SerialDMAWindow: View {
     @StudioState private var page = Page.receive
     @StudioState private var gateDemo = false
     @StudioState private var transmission: SerialTransmit?
+    @StudioState private var diagnosis: TransmitDiagnosis?
     @StudioState private var flow: DMAFlow?
     @StudioState private var flowCorrelation: DMAFlowCorrelationSnapshot?
     @StudioState private var reading: SerialDMAState?
@@ -72,7 +73,8 @@ struct SerialDMAWindow: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                    TransmitPanel(state: transmission, worker: model.worker, timing: timing).id(model.dmaPort)
+                    TransmitPanel(state: transmission, worker: model.worker, timing: timing,
+                                  diagnosis: model.isRunning ? nil : diagnosis).id(model.dmaPort)
                 } else if page == .timeline, let flow {
                     DMAFlowPanel(flow: flow, correlation: flowCorrelation) {
                         model.boardAction({ session in
@@ -105,10 +107,11 @@ struct SerialDMAWindow: View {
             gateDemo = model.matchesExample(.transmit)
             page = gateDemo ? .transmit : model.isFlowDemo ? .timeline : .receive
         }
-        .onChange(of: model.available) { _, _ in reading = nil; transmission = nil; flow = nil; flowCorrelation = nil; timing = nil; failure = "" }
+        .onChange(of: model.available) { _, _ in reading = nil; transmission = nil; diagnosis = nil; flow = nil; flowCorrelation = nil; timing = nil; failure = "" }
         .task(id: "\(page.rawValue)-\(model.dmaPort)-\(model.state.rawValue)-\(manual)-\(follow)") {
             let port = model.dmaPort
             let requestedPage = page
+            let diagnose = page == .transmit && !model.isRunning
             guard model.available else { return }
             repeat {
                 if !model.busy {
@@ -119,10 +122,11 @@ struct SerialDMAWindow: View {
                             let tx = requestedPage == .transmit ? try session?.serialTransmit(port) : nil
                             let events = requestedPage == .timeline ? try session?.dmaFlow() : nil
                             let corr = requestedPage == .timeline ? (try? session?.dmaFlowCorrelation()) : nil
-                            return (rx, tx, events, corr, line)
+                            let finding = diagnose ? (try? session?.transmitDiagnosis(port)) : nil
+                            return (rx, tx, events, corr, line, finding)
                         }
                         guard !Task.isCancelled, model.available, model.dmaPort == port else { return }
-                        (reading, transmission, flow, flowCorrelation, timing) = next
+                        (reading, transmission, flow, flowCorrelation, timing, diagnosis) = next
                         timingPort = port
                         failure = ""
                     } catch {
@@ -131,6 +135,7 @@ struct SerialDMAWindow: View {
                         flowCorrelation = nil
                         reading = nil
                         transmission = nil
+                        diagnosis = nil
                         timing = nil
                         failure = error.localizedDescription
                     }
