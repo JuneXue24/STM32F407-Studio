@@ -929,6 +929,31 @@
       },
       "observation_points": "复用 DMAFlow 与 v0.25 统一事件，关联请求源、Stream、读写地址、NDTR 与中断；大块传输按区段聚合与展开采样片段、HT/TC 缓冲区定位、DMA 发送完成与外设线路发送完成/空闲分开显示",
       "fault_checks": "错误通道配置严禁显示虚构搬运/地址/缓冲区/采样片段、打开与关闭数据流视图前后传输结果不变"
+    },
+    {
+      "case": "hardfault",
+      "phase": "第九阶段 · 专业调试系统（HardFault 现场分析）",
+      "firmware": "debug-hardfault-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "hardfault.undef_instr.escalation_and_source_map",
+        "hardfault.access_fault.precise_vs_imprecise_address_guard",
+        "hardfault.corrupted_stack.stkerr_and_bad_sp_guard",
+        "hardfault.frame_layout.msp_psp_and_fpu_extended",
+        "hardfault.platform_unsupported.no_fabricated_address",
+        "hardfault.firmware_record.cross_check_and_export"
+      ],
+      "required_sources": {
+        "hardfault.undef_instr.escalation_and_source_map": ["firmware"],
+        "hardfault.access_fault.precise_vs_imprecise_address_guard": ["derived"],
+        "hardfault.corrupted_stack.stkerr_and_bad_sp_guard": ["derived"],
+        "hardfault.frame_layout.msp_psp_and_fpu_extended": ["derived"],
+        "hardfault.platform_unsupported.no_fabricated_address": ["derived"],
+        "hardfault.firmware_record.cross_check_and_export": ["firmware"]
+      },
+      "observation_points": "在异常入口保存故障状态 (CFSR/HFSR/SHCSR/ICSR)、有效地址标志 (BFARVALID/MMARVALID)、EXC_RETURN 与栈帧，判断 MSP/PSP 与基本/浮点扩展帧布局，映射 PC/LR 与源码并按证据列出可检查原因",
+      "fault_checks": "受控样例触发未定义指令、精确/非精确访问错误与损坏栈帧，核对固件故障处理函数 22 字记录，地址无效或平台未产生异常时严禁报告确定故障地址"
     }
   ]
 }

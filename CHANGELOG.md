@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.29.0 · Build 121](docs/releases/v0.29.0.md) · 开发中
+
+推进第九阶段「专业调试系统」，实现 HardFault 现场分析、故障地址有效守卫与固件处理函数记录交叉核对：新增 `HardFaultAnalysis.swift`（`HardFaultSCBRegisters`、`HardFaultEscalation`、`HardFaultFrameLayout`、`HardFaultAddressStatus`、`HardFaultFrameValidity`、`HardFaultStackedFrame`、`HardFaultSourceMapping`、`HardFaultEvidenceReason`、`HardFaultFirmwareRecord`、`HardFaultCrossCheck`、`HardFaultReport`、`HardFaultAnalyzer` 与只读 `LabSession.analyzeHardFault`），在异常入口采集 `CFSR`/`HFSR`/`DFSR`/`MMFAR`/`BFAR`/`SHCSR`/`ICSR` 与 `EXC_RETURN`，准确判定 `MSP`/`PSP` 活动栈与基本 8 字 / 扩展浮点 26 字帧布局并映射入栈 `PC`/`LR` 到函数与源码行；区分原始可配置故障与 `HFSR.FORCED` 升级异常并按置位证据列出可检查原因，在 `MMARVALID`/`BFARVALID` 无效、`IMPRECISERR` 不精确访问或平台未产生该异常时严禁报告确定故障地址，遇到 `STKERR`/越界/未对齐栈指针时立即拦截并标记损坏栈帧；支持读取并交叉核对固件故障处理函数留下的 22 字 `g_fault_record`（`magic = 0x48465243`）与 Markdown/JSON 报告导出；新增可控演示固件 `debug-hardfault-demo.c/.elf` 与 `build-debug-hardfault-demo.py`（覆盖未定义指令、保留地址访问错误与损坏 PSP 栈帧三场景）；新增 `HardFaultPanel.swift` 并接入 `LabModel.swift` 与 `FirmwareDebugPane.swift` 支持点击入栈 `PC`/`LR` 跳转源码与反汇编；新增 `stm32-lab-check --hardfault`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `test_firmware.py` / `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。
+
 ## [v0.28.3 · Build 120](docs/releases/v0.28.3.md) · 开发中
 
 推进第九阶段「专业调试系统」，实现统一事件关联的 DMA 数据流区段聚合、HT/TC 缓冲区定位与外设线路状态分离：升级 `DMAFlow.swift` 复用 `DMAFlow` 与 v0.25 统一事件（`DMAStreamRecord`、`BusDMAJournalSnapshot` 与 `ADCCircularSnapshot`），新增 `DMAFlowTransferKind`、`DMAFlowBufferMoment`、`DMABufferRegion`、`DMAFlowSampleSlice`、`DMAFlowSegment`、`DMAFlowCorrelationSnapshot`、`DMAFlowAggregator` 与严格只读的 `LabSession.dmaFlowCorrelation`，将请求源、Stream、实际读写地址、初值/当前 `NDTR` 与中断进出统一关联；对大块传输按区段折叠并保留展开采样片段与省略计数，支持按半传输（`HT`）与传输完成（`TC`）精确计算目标缓冲区区间；将 DMA 传输完成（`TC`）与外设线路发送完成（`LINE_TC`）/线路空闲（`IDLE`）分开记录，对错误通道配置强制零搬运且绝不生成虚构读写地址、缓冲区或采样片段；升级 `DMAFlowPanel.swift` 与 `SerialDMAWindow.swift` 提供「区段聚合 / 原始事件」切换、分离徽章、可点击 HT/TC 缓冲区定位横幅、可展开采样片段与双模式 CSV 导出；新增 `stm32-lab-check --dma-flow`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。

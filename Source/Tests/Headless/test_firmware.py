@@ -168,6 +168,29 @@ class FirmwareBuildTests(unittest.TestCase):
                       "pendsv_handler", "mixed_nosource_entry", "debug-stack-demo.c"):
             self.assertIn(token, result.stdout)
 
+    def test_debug_hardfault_demo_symbols_and_dwarf(self):
+        output = self.work / "debug-hardfault.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-hardfault-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        if sys.platform == "darwin" and not shutil.which("readelf"):
+            symbols = subprocess.check_output(["xcrun", "nm", str(output)], text=True)
+            lines = subprocess.check_output(["xcrun", "dwarfdump", "--debug-line", str(output)], text=True)
+            for name in ("hardfault_handler", "record_hardfault_c", "hardfault_park",
+                         "trigger_undef_instr", "trigger_access_fault", "trigger_corrupted_stack",
+                         "dispatch_fault_scenario", "g_fault_record", "g_fault_scenario"):
+                self.assertIn(name, symbols)
+            self.assertIn("debug-hardfault-demo.c", lines)
+            self.assertRegex(lines, r"0x0*8000200\b")
+            return
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for token in ("hardfault_handler", "trigger_undef_instr", "trigger_access_fault",
+                      "trigger_corrupted_stack", "g_fault_record", "debug-hardfault-demo.c"):
+            self.assertIn(token, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1612,4 +1612,93 @@ struct StudioNativeTests {
         let csv = rxCorr.exportCSV()
         #expect(csv.contains("dma_tc_reached,peripheral_line_complete,peripheral_line_idle") && csv.contains("invalid_channel"))
     }
+
+    @Test("v0.29.0 HardFault 现场分析：原始故障与升级区分、栈与浮点帧布局、地址有效守卫、损坏栈帧拦截、源码映射与固件记录交叉核对")
+    func hardFaultCrashAnalysisAndFirmwareCrossCheck() throws {
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/debug-hardfault-demo.elf"))
+        #expect(fw.stackPointer == 0x2002_0000 && fw.vectorAddress == 0x0800_0000 && (fw.resetVector & 1) == 1)
+
+        let fnIdx = DebugFunctionIndex(firmware: fw)
+        let lines = SourceLines(firmware: fw)
+        let fnUndef = try #require(fnIdx.functions.first { $0.name == "trigger_undef_instr" })
+        let fnAccess = try #require(fnIdx.functions.first { $0.name == "trigger_access_fault" })
+        let fnDisp = try #require(fnIdx.functions.first { $0.name == "dispatch_fault_scenario" })
+        let retLR = (fnDisp.startAddress &+ 8) | 1
+
+        // 1. 未定义指令升级 HardFault + 22 字固件记录交叉核对 + Markdown/JSON 导出
+        let undefFrame: [UInt32] = [0x11, 0x22, 0x33, 0x44, 0x55, retLR, fnUndef.startAddress &+ 2, 0x0100_0000]
+        let undefSCB = HardFaultSCBRegisters(icsr: 3, shcsr: 0, cfsr: 1 << 16, hfsr: 1 << 30, bfar: 0xDEAD_BEEF)
+        let fwRec = try HardFaultFirmwareRecord.parse(words: [
+            HardFaultFirmwareRecord.magicValue, 1, 0xFFFF_FFF9, 0x2001_FE00, 0x2001_FE00, 0,
+            undefSCB.cfsr, undefSCB.hfsr, 0, undefSCB.bfar, 0, 3, 1,
+            undefFrame[0], undefFrame[1], undefFrame[2], undefFrame[3],
+            undefFrame[4], undefFrame[5], undefFrame[6], undefFrame[7], 1
+        ])
+        let undefRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+            scb: undefSCB, functionIndex: fnIdx, lines: lines, firmwareRecord: fwRec, pauseSequence: 1
+        ) { _, _ in undefFrame }
+        #expect(undefRep.escalation.isEscalated)
+        #expect(undefRep.selectedStack == DebugStackKind.msp.rawValue && undefRep.frameLayout == .basic32)
+        #expect(undefRep.frameValidity.isValid && undefRep.confirmedFaultAddress == nil)
+        #expect(undefRep.faultPCMapping?.functionName == "trigger_undef_instr")
+        #expect(undefRep.faultPCMapping?.sourceFile?.hasSuffix("debug-hardfault-demo.c") == true)
+        #expect(undefRep.callerLRMapping?.functionName == "dispatch_fault_scenario")
+        #expect(undefRep.reasons.contains { $0.id == "ufsr.undefinstr" })
+        #expect(undefRep.reasons.contains { $0.id == "hfsr.forced" })
+        #expect(undefRep.crossCheck?.isConsistent == true)
+        let roundTrip = try JSONDecoder().decode(HardFaultReport.self, from: try undefRep.exportJSON())
+        #expect(roundTrip == undefRep && undefRep.exportMarkdown().contains("HardFault 现场分析报告"))
+
+        // 2. 精确 BusFault (BFARVALID=1) 报告确定地址；非精确 (IMPRECISERR=1) 严禁报告确定地址
+        let preciseRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+            scb: HardFaultSCBRegisters(icsr: 3, cfsr: (1 << 9) | (1 << 15), hfsr: 1 << 30, bfar: 0xE00F_FFFC),
+            functionIndex: fnIdx, lines: lines, pauseSequence: 2
+        ) { _, _ in [0, 0, 0, 0, 0, retLR, fnAccess.startAddress &+ 4, 0x0100_0000] }
+        #expect(preciseRep.confirmedFaultAddress == 0xE00F_FFFC && preciseRep.bfarStatus == .valid(0xE00F_FFFC))
+        #expect(preciseRep.mmfarStatus.confirmedAddress == nil && preciseRep.faultPCMapping?.functionName == "trigger_access_fault")
+
+        let impreciseRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+            scb: HardFaultSCBRegisters(icsr: 3, cfsr: 1 << 10, hfsr: 1 << 30, bfar: 0xE00F_FFFC),
+            functionIndex: fnIdx, lines: lines, pauseSequence: 3
+        ) { _, _ in undefFrame }
+        #expect(impreciseRep.confirmedFaultAddress == nil && impreciseRep.bfarStatus.confirmedAddress == nil)
+
+        // 3. 损坏栈帧（STKERR / 越界 PSP / 未对齐 SP）绝不伪造源码定位与故障地址
+        let stkerrRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": 0x0800_0200, "SP": 0x2001_FFC0, "MSP": 0x2001_FFC0, "PSP": 0x2002_0004, "LR": 0xFFFF_FFFD],
+            scb: HardFaultSCBRegisters(icsr: 3, cfsr: 1 << 12, hfsr: 1 << 30, bfar: 0x2002_0004),
+            functionIndex: fnIdx, lines: lines, pauseSequence: 4
+        ) { _, _ in [] }
+        #expect(!stkerrRep.frameValidity.isValid && stkerrRep.stackedFrame == nil && stkerrRep.faultPCMapping == nil && stkerrRep.confirmedFaultAddress == nil)
+        #expect(stkerrRep.selectedStack == DebugStackKind.psp.rawValue && stkerrRep.reasons.contains { $0.id == "stack.corrupted" })
+
+        // 4. PSP 浮点扩展栈帧 (EXC_RETURN=0xFFFFFFED, xPSR bit 9=+4B) 与未升级独立 UsageFault
+        let fpuRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": 0x0800_0200, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "PSP": 0x2000_0100, "LR": 0xFFFF_FFED],
+            scb: HardFaultSCBRegisters(icsr: 6, shcsr: 1 << 18, cfsr: 1 << 19, hfsr: 0),
+            functionIndex: fnIdx, lines: lines, pauseSequence: 5
+        ) { _, _ in [0, 0, 0, 0, 0, retLR, fnUndef.startAddress &+ 2, 0x0100_0200] }
+        #expect(fpuRep.selectedStack == DebugStackKind.psp.rawValue && fpuRep.frameLayout == .extendedFPU104)
+        #expect(fpuRep.stackedFrame?.hasAlignmentPadding == true && fpuRep.stackedFrame?.totalFrameBytes == 108)
+        #expect(!fpuRep.escalation.isEscalated)
+        if case .directConfigurableFault(.usageFault, _) = fpuRep.escalation {} else {
+            Issue.record("预期独立未升级 UsageFault")
+        }
+
+        // 5. 平台不产生异常 (CFSR=HFSR=0) 时严禁报告确定故障地址（即使 MMFAR/BFAR 残留非零）
+        let silentRep = HardFaultAnalyzer.analyze(
+            registers: ["PC": fnAccess.startAddress, "SP": 0x2001_FF80, "MSP": 0x2001_FF80, "LR": retLR],
+            scb: HardFaultSCBRegisters(icsr: 0, cfsr: 0, hfsr: 0, mmfar: 0xDEAD_BEEF, bfar: 0xCAFE_BABE),
+            functionIndex: fnIdx, lines: lines, pauseSequence: 6
+        ) { _, _ in undefFrame }
+        #expect(silentRep.confirmedFaultAddress == nil)
+        if case .unobservedOrPlatformUnsupported = silentRep.escalation,
+           case .unsupportedByPlatform = silentRep.bfarStatus,
+           case .unsupportedByPlatform = silentRep.mmfarStatus {} else {
+            Issue.record("平台未产生异常时必须标为 unsupportedByPlatform")
+        }
+    }
 }

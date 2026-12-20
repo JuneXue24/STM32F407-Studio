@@ -53,6 +53,7 @@ final class LabModel: ObservableObject {
                 debugVariables = nil
                 debugCallStack = nil
                 debugDisassembly = nil
+                debugHardFault = nil
                 selectedDisasmAddress = nil
                 selectedSourceLine = nil
                 debugSymbols = []
@@ -101,6 +102,7 @@ final class LabModel: ObservableObject {
     @Published var debugVariables: DebugVariableEvaluationResult?
     @Published var debugCallStack: DebugCallStack?
     @Published var debugDisassembly: DebugDisassemblyWindow?
+    @Published var debugHardFault: HardFaultReport?
     @Published var selectedDisasmAddress: UInt32?
     @Published var selectedSourceLine: Int?
     var debugSymbols: [DebugWatch] = []
@@ -114,6 +116,7 @@ final class LabModel: ObservableObject {
         debugVariables = nil
         debugCallStack = nil
         debugDisassembly = nil
+        debugHardFault = nil
         selectedDisasmAddress = nil
         selectedSourceLine = nil
         debugNotice = ""

@@ -1782,4 +1782,62 @@ func checkCore(fixture: URL) throws {
               && dfDone.rejectedStreamCount == 1
               && dfDone.exportCSV().contains("dma_tc_reached,peripheral_line_complete,peripheral_line_idle"),
               "DMA 数据流：UART TX 发送完成与外设线路分离、ADC 环形 RX 区段采样与 HT/TC 缓冲区定位、错误通道零搬运")
+
+    // v0.29.0 HardFault 现场分析离线自检：未定义指令升级映射、精确 vs 非精确访问错误地址守卫、损坏栈帧拦截、PSP 浮点扩展帧、平台未产生异常守卫与固件记录交叉核对
+    let hfFW = try Firmware(url: fwDir.appendingPathComponent("debug-hardfault-demo.elf"))
+    let hfFns = DebugFunctionIndex(firmware: hfFW)
+    let hfLines = srcCache.index(for: hfFW)
+    let hfFnUndef = hfFns.functions.first { $0.name == "trigger_undef_instr" }!
+    let hfFnAccess = hfFns.functions.first { $0.name == "trigger_access_fault" }!
+    let hfFnDisp = hfFns.functions.first { $0.name == "dispatch_fault_scenario" }!
+    let hfRetLR = (hfFnDisp.startAddress &+ 8) | 1
+    let hfUndefWords: [UInt32] = [0, 0, 0, 0, 0, hfRetLR, hfFnUndef.startAddress &+ 2, 0x0100_0000]
+    let hfUndefSCB = HardFaultSCBRegisters(icsr: 3, shcsr: 0, cfsr: 1 << 16, hfsr: 1 << 30, bfar: 0xDEAD_BEEF)
+    let hfFWRec = try HardFaultFirmwareRecord.parse(words: [
+        HardFaultFirmwareRecord.magicValue, 1, 0xFFFF_FFF9, 0x2001_FE00, 0x2001_FE00, 0,
+        hfUndefSCB.cfsr, hfUndefSCB.hfsr, 0, hfUndefSCB.bfar, 0, 3, 1,
+        hfUndefWords[0], hfUndefWords[1], hfUndefWords[2], hfUndefWords[3],
+        hfUndefWords[4], hfUndefWords[5], hfUndefWords[6], hfUndefWords[7], 1
+    ])
+    let hfUndefRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+        scb: hfUndefSCB, functionIndex: hfFns, lines: hfLines, firmwareRecord: hfFWRec, pauseSequence: 1
+    ) { _, _ in hfUndefWords }
+    let hfPreciseRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+        scb: HardFaultSCBRegisters(icsr: 3, cfsr: (1 << 9) | (1 << 15), hfsr: 1 << 30, bfar: 0xE00F_FFFC),
+        functionIndex: hfFns, lines: hfLines, pauseSequence: 2
+    ) { _, _ in [0, 0, 0, 0, 0, hfRetLR, hfFnAccess.startAddress &+ 4, 0x0100_0000] }
+    let hfImpreciseRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+        scb: HardFaultSCBRegisters(icsr: 3, cfsr: 1 << 10, hfsr: 1 << 30, bfar: 0xE00F_FFFC),
+        functionIndex: hfFns, lines: hfLines, pauseSequence: 3
+    ) { _, _ in hfUndefWords }
+    let hfCorruptRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FFC0, "MSP": 0x2001_FFC0, "PSP": 0x2002_0004, "LR": 0xFFFF_FFFD],
+        scb: HardFaultSCBRegisters(icsr: 3, cfsr: 1 << 12, hfsr: 1 << 30, bfar: 0x2002_0004),
+        functionIndex: hfFns, lines: hfLines, pauseSequence: 4
+    ) { _, _ in [] }
+    let hfFpuRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "PSP": 0x2000_0100, "LR": 0xFFFF_FFED],
+        scb: HardFaultSCBRegisters(icsr: 6, shcsr: 1 << 18, cfsr: 1 << 19, hfsr: 0),
+        functionIndex: hfFns, lines: hfLines, pauseSequence: 5
+    ) { _, _ in [0, 0, 0, 0, 0, hfRetLR, hfFnUndef.startAddress &+ 2, 0x0100_0200] }
+    let hfSilentRep = HardFaultAnalyzer.analyze(
+        registers: ["PC": hfFnAccess.startAddress, "SP": 0x2001_FF80, "MSP": 0x2001_FF80, "LR": hfRetLR],
+        scb: HardFaultSCBRegisters(icsr: 0, cfsr: 0, hfsr: 0, mmfar: 0xDEAD_BEEF, bfar: 0xCAFE_BABE),
+        functionIndex: hfFns, lines: hfLines, pauseSequence: 6
+    ) { _, _ in hfUndefWords }
+    try check(hfUndefRep.escalation.isEscalated
+              && hfUndefRep.faultPCMapping?.functionName == "trigger_undef_instr"
+              && hfUndefRep.callerLRMapping?.functionName == "dispatch_fault_scenario"
+              && hfUndefRep.confirmedFaultAddress == nil
+              && hfUndefRep.crossCheck?.isConsistent == true
+              && hfPreciseRep.confirmedFaultAddress == 0xE00F_FFFC
+              && hfImpreciseRep.confirmedFaultAddress == nil
+              && !hfCorruptRep.frameValidity.isValid && hfCorruptRep.faultPCMapping == nil && hfCorruptRep.confirmedFaultAddress == nil
+              && hfFpuRep.selectedStack == DebugStackKind.psp.rawValue && hfFpuRep.frameLayout == .extendedFPU104 && hfFpuRep.stackedFrame?.totalFrameBytes == 108 && !hfFpuRep.escalation.isEscalated
+              && hfSilentRep.confirmedFaultAddress == nil
+              && hfUndefRep.exportMarkdown().contains("HardFault 现场分析报告"),
+              "HardFault 现场分析：未定义指令升级、精确/非精确地址守卫、损坏栈帧拦截、PSP 浮点扩展帧、平台未产生异常守卫与固件记录交叉核对")
 }

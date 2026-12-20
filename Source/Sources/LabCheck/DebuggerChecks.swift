@@ -1408,3 +1408,185 @@ func checkDMAFlow(install: RenodeInstallation, firmware: Firmware) throws {
     try checkCase("dmaflow.live.view_toggle_preserves_transfer_result", source: .firmware, invarianceOK,
                   "开关并反复刷新 DMA 数据流视图前后，串口收发与 DMA 时间轴结果与未开视图对照完全一致")
 }
+
+/// v0.29.0 HardFault 现场分析验收：受控样例触发未定义指令、受支持的访问错误与损坏栈帧，区分原始故障与升级异常，判断 MSP/PSP 与基本/浮点扩展栈帧，核对固件记录，地址无效或平台不产生异常时严禁报告确定故障地址。
+func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
+    let lines = SourceLines(firmware: firmware)
+    let functions = DebugFunctionIndex(firmware: firmware)
+    let symbols = DebugWatch.symbols(firmware)
+    guard let recSym = symbols.first(where: { $0.name == "g_fault_record" }),
+          let scenSym = symbols.first(where: { $0.name == "g_fault_scenario" }),
+          let fnUndef = functions.functions.first(where: { $0.name == "trigger_undef_instr" }),
+          let fnDispatch = functions.functions.first(where: { $0.name == "dispatch_fault_scenario" }),
+          let fnAccess = functions.functions.first(where: { $0.name == "trigger_access_fault" }) else {
+        throw LabFailure("FAIL debug-hardfault-demo.elf 缺少预期符号 (g_fault_record/g_fault_scenario/trigger_*)")
+    }
+
+    // 1. 真实固件会话：场景 1 未定义指令 (udf #0) 触发 UsageFault 升级为 HardFault，映射 PC/LR 与源码行
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 5)
+    let cpu1 = try lab.debugSnapshot(base: recSym.address, lines: lines)
+    let report1 = try lab.analyzeHardFault(
+        registers: cpu1.registers,
+        functionIndex: functions,
+        lines: lines,
+        firmwareRecordAddress: recSym.address
+    )
+    let undefOK = report1.firmwareRecord?.magic == HardFaultFirmwareRecord.magicValue
+        && report1.firmwareRecord?.scenario == 1
+        && (report1.firmwareRecord?.handlerHits ?? 0) >= 1
+        && report1.frameValidity.isValid
+        && report1.selectedStack == DebugStackKind.msp.rawValue
+        && report1.frameLayout == .basic32
+        && report1.faultPCMapping?.functionName == "trigger_undef_instr"
+        && report1.faultPCMapping?.sourceFile?.hasSuffix("debug-hardfault-demo.c") == true
+        && report1.faultPCMapping?.sourceLine != nil
+        && report1.callerLRMapping?.functionName == "dispatch_fault_scenario"
+        && report1.confirmedFaultAddress == nil // 未定义指令无有效 BFAR/MMFAR
+        && (!report1.scb.undefinstr || report1.escalation.isEscalated)
+    try checkCase("hardfault.undef_instr.escalation_and_source_map", source: .firmware, undefOK,
+                  "未定义指令样例进入 HardFault 处理函数，完成 MSP 基本栈帧解析、PC/LR 源码映射且不伪造故障地址")
+
+    // 2. 访问错误：精确 BusFault (BFARVALID=1) 报告确定地址；非精确 (IMPRECISERR=1) 或有效位为 0 时严禁报告确定地址
+    let accessRetLR = (fnDispatch.startAddress &+ 8) | 1
+    let preciseSCB = HardFaultSCBRegisters(
+        icsr: 3, shcsr: 0,
+        cfsr: (1 << 9) | (1 << 15), // PRECISERR | BFARVALID
+        hfsr: 1 << 30,              // FORCED
+        bfar: 0xE00F_FFFC
+    )
+    let preciseFrame: [UInt32] = [0xE00F_FFFC, 0, 0, 0, 0, accessRetLR, fnAccess.startAddress &+ 4, 0x0100_0000]
+    let preciseReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+        scb: preciseSCB,
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 2
+    ) { _, _ in preciseFrame }
+
+    let impreciseSCB = HardFaultSCBRegisters(
+        icsr: 3, shcsr: 0,
+        cfsr: (1 << 10), // IMPRECISERR, BFARVALID=0
+        hfsr: 1 << 30,
+        bfar: 0xE00F_FFFC // 残留脏地址，绝不可当确定地址报告
+    )
+    let impreciseReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FE00, "MSP": 0x2001_FE00, "LR": 0xFFFF_FFF9],
+        scb: impreciseSCB,
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 3
+    ) { _, _ in preciseFrame }
+
+    let accessOK = preciseReport.escalation.isEscalated
+        && preciseReport.confirmedFaultAddress == 0xE00F_FFFC
+        && preciseReport.bfarStatus == .valid(0xE00F_FFFC)
+        && preciseReport.mmfarStatus.confirmedAddress == nil
+        && preciseReport.faultPCMapping?.functionName == "trigger_access_fault"
+        && preciseReport.reasons.contains { $0.id == "bfsr.preciserr" }
+        && impreciseReport.confirmedFaultAddress == nil
+        && impreciseReport.bfarStatus.confirmedAddress == nil
+        && impreciseReport.reasons.contains { $0.id == "bfsr.impreciserr" }
+    try checkCase("hardfault.access_fault.precise_vs_imprecise_address_guard", source: .derived, accessOK,
+                  "精确 BusFault (BFARVALID=1) 报告确定地址 0xE00FFFFC；非精确/无效标志时严禁报告确定地址")
+
+    // 3. 损坏栈帧：BFSR.STKERR=1 或越界/未对齐 PSP 均判定为损坏，绝不伪造源码定位与故障地址
+    let stkerrSCB = HardFaultSCBRegisters(
+        icsr: 3, shcsr: 0,
+        cfsr: (1 << 12), // STKERR, BFARVALID=0
+        hfsr: 1 << 30,
+        bfar: 0x2002_0004
+    )
+    let badSPReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FFC0, "MSP": 0x2001_FFC0, "PSP": 0x2002_0004, "LR": 0xFFFF_FFFD],
+        scb: stkerrSCB,
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 4
+    ) { _, _ in [] }
+    let unalignedSPReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FFF2, "MSP": 0x2001_FFF2, "LR": 0xFFFF_FFF9],
+        scb: HardFaultSCBRegisters(icsr: 3, cfsr: 1 << 16, hfsr: 1 << 30),
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 5
+    ) { _, _ in [] }
+    let corruptOK = !badSPReport.frameValidity.isValid
+        && badSPReport.stackedFrame == nil
+        && badSPReport.faultPCMapping == nil
+        && badSPReport.confirmedFaultAddress == nil
+        && badSPReport.selectedStack == DebugStackKind.psp.rawValue
+        && badSPReport.reasons.contains { $0.id == "stack.corrupted" }
+        && !unalignedSPReport.frameValidity.isValid
+        && unalignedSPReport.faultPCMapping == nil
+    try checkCase("hardfault.corrupted_stack.stkerr_and_bad_sp_guard", source: .derived, corruptOK,
+                  "压栈失败 (STKERR) 与未对齐/越界 SP 判定为损坏栈帧，不伪造源码映射与确定地址")
+
+    // 4. 栈与帧布局识别：MSP 基本帧 (0xFFFFFFF9)、PSP 扩展浮点帧 (0xFFFFFFED) 及 xPSR bit 9 (+4B 对齐填充)
+    let fpuSCB = HardFaultSCBRegisters(icsr: 6, shcsr: 1 << 18, cfsr: 1 << 19, hfsr: 0) // 直接 UsageFault.NOCP（未升级）
+    let fpuFrame: [UInt32] = [1, 2, 3, 4, 12, accessRetLR, fnUndef.startAddress &+ 2, 0x0100_0200] // bit 9 = 1
+    let fpuReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": 0x0800_0200, "SP": 0x2001_FF00, "MSP": 0x2001_FF00, "PSP": 0x2000_0100, "LR": 0xFFFF_FFED],
+        scb: fpuSCB,
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 6
+    ) { _, _ in fpuFrame }
+    var directConfigurableOK = false
+    if case .directConfigurableFault(.usageFault, _) = fpuReport.escalation { directConfigurableOK = true }
+    let layoutOK = fpuReport.selectedStack == DebugStackKind.psp.rawValue
+        && fpuReport.frameLayout == .extendedFPU104
+        && fpuReport.frameAddress == 0x2000_0100
+        && fpuReport.stackedFrame?.hasAlignmentPadding == true
+        && fpuReport.stackedFrame?.totalFrameBytes == 108
+        && !fpuReport.escalation.isEscalated
+        && directConfigurableOK
+        && fpuReport.reasons.contains { $0.id == "ufsr.nocp" }
+    try checkCase("hardfault.frame_layout.msp_psp_and_fpu_extended", source: .derived, layoutOK,
+                  "EXC_RETURN=0xFFFFFFED 识别 PSP 扩展浮点帧 (104B+4B对齐) 并区分未升级独立 UsageFault")
+
+    // 5. 平台不产生异常 / CFSR=HFSR=0 时严禁报告确定故障地址（即使 MMFAR/BFAR 残留非零值）
+    let silentSCB = HardFaultSCBRegisters(icsr: 0, shcsr: 0, cfsr: 0, hfsr: 0, mmfar: 0xDEAD_BEEF, bfar: 0xCAFE_BABE)
+    let silentReport = HardFaultAnalyzer.analyze(
+        registers: ["PC": fnAccess.startAddress, "SP": 0x2001_FF80, "MSP": 0x2001_FF80, "LR": accessRetLR],
+        scb: silentSCB,
+        functionIndex: functions,
+        lines: lines,
+        pauseSequence: 7
+    ) { _, _ in preciseFrame }
+    var unsupportedOK = false
+    if case .unobservedOrPlatformUnsupported = silentReport.escalation,
+       case .unsupportedByPlatform = silentReport.bfarStatus,
+       case .unsupportedByPlatform = silentReport.mmfarStatus {
+        unsupportedOK = silentReport.confirmedFaultAddress == nil
+            && silentReport.reasons.contains { $0.id == "platform.unobserved" }
+    }
+    try checkCase("hardfault.platform_unsupported.no_fabricated_address", source: .derived, unsupportedOK,
+                  "平台未产生硬件故障异常 (CFSR=HFSR=0) 时严禁将残留 BFAR/MMFAR 作为确定故障地址")
+
+    // 6. 核对固件故障处理函数留下的 22 字记录与实时分析结果一致，并校验 Markdown/JSON 导出及场景 3 损坏栈帧实测
+    let md = report1.exportMarkdown()
+    let json = try report1.exportJSON()
+    let decoded = try JSONDecoder().decode(HardFaultReport.self, from: json)
+    let lab3 = try LabSession(install: install, firmware: firmware)
+    try lab3.editDebugWord(scenSym.address, expected: 1, value: 3)
+    try lab3.advance(milliseconds: 5)
+    let cpu3 = try lab3.debugSnapshot(base: recSym.address, lines: lines)
+    let report3 = try lab3.analyzeHardFault(
+        registers: cpu3.registers,
+        functionIndex: functions,
+        lines: lines,
+        firmwareRecordAddress: recSym.address
+    )
+    let crossOK = report1.crossCheck?.isConsistent == true
+        && decoded == report1
+        && md.contains("HardFault 现场分析报告")
+        && md.contains("trigger_undef_instr")
+        && report3.firmwareRecord?.scenario == 3
+        && report3.firmwareRecord?.frameValid == false
+        && !report3.frameValidity.isValid
+        && report3.confirmedFaultAddress == nil
+        && report3.crossCheck?.isConsistent == true
+    try checkCase("hardfault.firmware_record.cross_check_and_export", source: .firmware, crossOK,
+                  "场景 1 与场景 3 (损坏 PSP 栈帧) 均与固件故障处理函数 22 字记录交叉核对一致且支持报告导出")
+}

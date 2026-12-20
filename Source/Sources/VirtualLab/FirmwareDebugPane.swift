@@ -27,7 +27,8 @@ extension LabModel {
                 debugCancellation = nil
             }
             do {
-                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?, DebugFunctionIndex?, DebugCallStack?, DebugDisassemblyWindow?) in
+                let existingSymbols = debugSymbols
+                let value = try await worker.run { session -> (DebugSnapshot, DebugResult?, SourceLines?, BoardSnapshot, [DebugWatch]?, DebugTypeIndex?, DebugVariableEvaluationResult?, DebugFunctionIndex?, DebugCallStack?, DebugDisassemblyWindow?, HardFaultReport?) in
                     guard let session else { throw LabFailure("请先载入固件。") }
                     let mapping = lines ?? image.map { SourceIndexCache.shared.index(for: $0) }
                     let typeIdx = types ?? image.map { DebugTypeIndex(firmware: $0) }
@@ -58,7 +59,17 @@ extension LabModel {
                         callStack = nil
                         disasm = nil
                     }
-                    return (cpu, result, mapping, try session.snapshot(), image.map(DebugWatch.symbols), typeIdx, vars, fnIdx, callStack, disasm)
+                    let loadedSymbols = image.map(DebugWatch.symbols)
+                    let activeSymbols = loadedSymbols ?? existingSymbols
+                    let faultRecAddr = activeSymbols.first(where: { $0.name == "g_fault_record" })?.address
+                    let hardFault = try? session.analyzeHardFault(
+                        registers: cpu.registers,
+                        functionIndex: fnIdx,
+                        lines: mapping,
+                        remapper: remapper,
+                        firmwareRecordAddress: faultRecAddr
+                    )
+                    return (cpu, result, mapping, try session.snapshot(), loadedSymbols, typeIdx, vars, fnIdx, callStack, disasm, hardFault)
                 }
                 if mode != nil { state = .paused }
                 debugLines = value.2
@@ -67,6 +78,7 @@ extension LabModel {
                 debugFunctions = value.7
                 debugCallStack = value.8
                 debugDisassembly = value.9
+                debugHardFault = value.10
                 selectedDisasmAddress = value.0.pc
                 selectedSourceLine = value.0.sourceResolution?.location?.line ?? value.2?.lookup(value.0.pc)?.line
                 if let symbols = value.4 { debugSymbols = symbols }
@@ -184,6 +196,7 @@ struct FirmwareDebugPane: View {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 12) {
                                         boardStatus
+                                        HardFaultPanel(model: model)
                                         BreakpointList(model: model)
                                         DebugWatchPane(model: model, snap: snap, expanded: true)
                                         DebugArrayPane(model: model, snap: snap)
@@ -196,6 +209,7 @@ struct FirmwareDebugPane: View {
                         } else {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
+                                    HardFaultPanel(model: model)
                                     core(snap)
                                     sourceView(snap)
                                     BreakpointList(model: model)
