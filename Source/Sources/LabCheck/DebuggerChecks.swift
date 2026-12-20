@@ -1590,3 +1590,138 @@ func checkHardFault(install: RenodeInstallation, firmware: Firmware) throws {
     try checkCase("hardfault.firmware_record.cross_check_and_export", source: .firmware, crossOK,
                   "场景 1 与场景 3 (损坏 PSP 栈帧) 均与固件故障处理函数 22 字记录交叉核对一致且支持报告导出")
 }
+
+/// v0.29.1 内存越界与栈溢出工业级验收（配合 debug-memguard-demo.elf）
+func checkMemoryGuard(install: RenodeInstallation, firmware: Firmware) throws {
+    let symbols = DebugWatch.symbols(firmware)
+    guard let scenSym = symbols.first(where: { $0.name == "g_memguard_scenario" }),
+          let recSym = symbols.first(where: { $0.name == "g_memguard_record" }) else {
+        throw LabFailure("FAIL debug-memguard-demo.elf 缺少 g_memguard_scenario / g_memguard_record 符号")
+    }
+
+    // 1. 场景 1：最后一个合法字节写入不误报 + ELF/链接符号/任务栈/用户区间内存地图生成
+    let lab1 = try LabSession(install: install, firmware: firmware)
+    try lab1.advance(milliseconds: 5)
+    let userSpec = UserMemoryRegionSpec(name: "user_dma_rx", base: 0x2000_0400, byteLength: 32, writable: true, isReservedSentinelZone: false)
+    let rep1 = try lab1.analyzeMemoryGuard(
+        firmware: firmware,
+        observationMode: .reservedSentinel,
+        userRegions: [userSpec],
+        firmwareRecordAddress: recSym.address,
+        virtualTimeUS: 1_000
+    )
+    let mapOK = rep1.memoryMap.region(named: "g_guarded_buf") != nil
+        && rep1.memoryMap.region(named: "g_task_stack") != nil
+        && rep1.memoryMap.region(named: "user_dma_rx") != nil
+        && rep1.memoryMap.regions.contains(where: { $0.source == .elfSection })
+        && rep1.memoryMap.regions.contains(where: { $0.kind == .mainStack })
+        && rep1.firmwareRecord?.scenario == 1
+        && rep1.writeObservations.contains(where: { $0.verdict == .legalLastByte && !$0.verdict.isViolation })
+        && rep1.violations.isEmpty
+    try checkCase("memguard.map_and_last_legal_byte", source: .firmware, mapOK,
+                  "由 ELF 段、链接符号、任务栈与用户区间生成内存地图，写入 g_guarded_buf 最后一个合法字节不误报")
+
+    // 2. 场景 2：CPU 跨边界写触发告警并破坏预留尾哨兵，报告写入位置、来源与首次可见时刻
+    let lab2 = try LabSession(install: install, firmware: firmware)
+    try lab2.editDebugWord(scenSym.address, expected: 1, value: 2)
+    try lab2.advance(milliseconds: 5)
+    let rep2 = try lab2.analyzeMemoryGuard(
+        firmware: firmware,
+        observationMode: .reservedSentinel,
+        userRegions: [userSpec],
+        firmwareRecordAddress: recSym.address,
+        virtualTimeUS: 2_500
+    )
+    let crossOK = rep2.firmwareRecord?.scenario == 2
+        && rep2.writeObservations.contains(where: {
+            $0.verdict == .crossBoundaryWrite
+                && $0.event.source == .cpu
+                && $0.firstSeenVirtualTimeUS == 2_500
+        })
+        && rep2.sentinelReports.contains(where: { $0.zone.name == "g_sentinel_tail" && $0.status.isCorrupted })
+        && rep2.violations.contains(where: { $0.kind == .crossBoundaryWrite && $0.source == .cpu && $0.firstSeenVirtualTimeUS == 2_500 })
+    try checkCase("memguard.cpu_cross_boundary_write", source: .firmware, crossOK,
+                  "CPU 跨边界写检出越界并命中预留尾哨兵，准确报告写入位置、触发来源与首次可见时刻")
+
+    // 3. DMA 越界写与调试器写入来源区分
+    let dmaEvt = MemoryWriteEvent(
+        address: 0x2000_041C,
+        byteLength: 8,
+        source: .dma(controller: 2, stream: 0),
+        virtualTimeUS: 3_200,
+        expectedRegionName: "user_dma_rx"
+    )
+    let dbgEvt = MemoryWriteEvent(
+        address: 0x2000_0400,
+        byteLength: 4,
+        source: .debugger,
+        virtualTimeUS: 3_300,
+        expectedRegionName: "user_dma_rx"
+    )
+    let dmaObs = MemoryGuardAnalyzer.evaluateWrite(dmaEvt, in: rep1.memoryMap)
+    let dbgObs = MemoryGuardAnalyzer.evaluateWrite(dbgEvt, in: rep1.memoryMap)
+    let dmaOK = dmaObs.verdict == .dmaOutOfBounds
+        && dmaObs.firstOverflowAddress == 0x2000_0420
+        && dmaObs.overflowBytes == 4
+        && dmaObs.event.source == .dma(controller: 2, stream: 0)
+        && dmaObs.firstSeenVirtualTimeUS == 3_200
+        && dbgObs.verdict == .withinBounds
+        && dbgObs.event.source == .debugger
+    try checkCase("memguard.dma_out_of_bounds_write", source: .derived, dmaOK,
+                  "DMA2 Stream0 越界写被识别为 dmaOutOfBounds（首越界地址 0x20000420，4 B），并与调试器合法写入区分")
+
+    // 4. 场景 3：任务栈接近上限（剩余 <= 20%）与栈底预留哨兵溢出判定
+    let lab3 = try LabSession(install: install, firmware: firmware)
+    try lab3.editDebugWord(scenSym.address, expected: 1, value: 3)
+    try lab3.advance(milliseconds: 5)
+    let rep3 = try lab3.analyzeMemoryGuard(
+        firmware: firmware,
+        observationMode: .reservedSentinel,
+        userRegions: [userSpec],
+        firmwareRecordAddress: recSym.address,
+        virtualTimeUS: 4_800
+    )
+    let taskStackRep = rep3.stackReports.first(where: { $0.name == "g_task_stack" })
+    let stackOK = rep3.firmwareRecord?.scenario == 3
+        && taskStackRep?.state == .nearLimit
+        && rep3.violations.contains(where: { $0.kind == .stackNearLimit && $0.firstSeenVirtualTimeUS == 4_800 })
+    try checkCase("memguard.task_stack_near_limit_and_overflow", source: .firmware, stackOK,
+                  "任务栈水位接近上限时准确触发 stackNearLimit 告警并记录首次可见时刻")
+
+    // 5. 未知堆对象边界必须显示「无法判断」
+    let heapBase = rep1.firmwareRecord?.heapPoolBase ?? 0x2000_0140
+    let heapObs = MemoryGuardAnalyzer.evaluateWrite(
+        MemoryWriteEvent(address: heapBase &+ 24, byteLength: 8, source: .cpu, virtualTimeUS: 5_100),
+        in: rep1.memoryMap
+    )
+    let heapOK = heapObs.verdict == .unknownHeapBoundary
+        && !heapObs.canDetermineBounds
+        && !heapObs.verdict.isViolation
+        && heapObs.explanation.contains("无法判断")
+    try checkCase("memguard.unknown_heap_boundary_indeterminate", source: .derived, heapOK,
+                  "未知堆对象写入明确显示无法判断（unknownHeapBoundary），不编造越界结论")
+
+    // 6. 观察模式不修改用户内存，哨兵仅用于明确预留的测试区
+    let nonReservedZone = MemorySentinelZone(
+        name: "g_guarded_buf",
+        base: rep1.firmwareRecord?.guardedBufBase ?? 0x2000_0030,
+        wordCount: 4,
+        expectedPattern: 0xA5A5_5A5A,
+        isReservedSentinelZone: false
+    )
+    let guardRep = MemoryGuardAnalyzer.analyze(
+        memoryMap: rep1.memoryMap,
+        observationMode: .observeOnly,
+        virtualTimeUS: 6_000,
+        sentinelZones: [nonReservedZone],
+        readWord: { _ in 0x1122_3344 }
+    )
+    let md = rep2.markdownReport()
+    let guardOK = !guardRep.mutatesUserMemory
+        && guardRep.observationMode == .observeOnly
+        && guardRep.sentinelReports.first?.status.isRejected == true
+        && md.contains("内存越界与栈溢出诊断报告")
+        && md.contains("2500 µs")
+    try checkCase("memguard.observe_readonly_and_reserved_sentinel_guard", source: .derived, guardOK,
+                  "观察模式严格只读不修改用户内存，非预留区拒绝部署哨兵且报告含写入位置、来源与首次可见时刻")
+}

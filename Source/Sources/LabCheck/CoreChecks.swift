@@ -1840,4 +1840,59 @@ func checkCore(fixture: URL) throws {
               && hfSilentRep.confirmedFaultAddress == nil
               && hfUndefRep.exportMarkdown().contains("HardFault 现场分析报告"),
               "HardFault 现场分析：未定义指令升级、精确/非精确地址守卫、损坏栈帧拦截、PSP 浮点扩展帧、平台未产生异常守卫与固件记录交叉核对")
+
+    // 29. v0.29.1 内存越界与栈溢出（离线构建地图、最后一个合法字节、跨边界写、DMA 越界、任务栈接近上限与未知堆边界）
+    let mgFw = try Firmware(url: fwDir.appendingPathComponent("debug-memguard-demo.elf"))
+    let mgUser = UserMemoryRegionSpec(name: "user_dma_rx", base: 0x2000_0400, byteLength: 32, writable: true, isReservedSentinelZone: false)
+    let mgTask = TaskStackDescriptor(
+        name: "worker_task",
+        base: 0x2000_0040,
+        initialTop: 0x2000_0140,
+        capacityBytes: 256,
+        currentSP: 0x2000_0060,
+        scannedFreeBytes: 32,
+        warningRemainingPercent: 20,
+        guardSentinelBase: 0x2000_0020,
+        guardSentinelWords: 4
+    )
+    let mgMap = MemoryMapBuilder.build(firmware: mgFw, taskStacks: [mgTask], userRegions: [mgUser])
+    let mgLastLegal = MemoryGuardAnalyzer.evaluateWrite(
+        MemoryWriteEvent(address: 0x2000_003F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
+        in: mgMap
+    )
+    let mgCross = MemoryGuardAnalyzer.evaluateWrite(
+        MemoryWriteEvent(address: 0x2000_003E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
+        in: mgMap
+    )
+    let mgDMA = MemoryGuardAnalyzer.evaluateWrite(
+        MemoryWriteEvent(address: 0x2000_041C, byteLength: 8, source: .dma(controller: 2, stream: 0), virtualTimeUS: 400, expectedRegionName: "user_dma_rx"),
+        in: mgMap
+    )
+    let mgHeap = MemoryGuardAnalyzer.evaluateWrite(
+        MemoryWriteEvent(address: 0x2000_0150, byteLength: 8, source: .cpu, virtualTimeUS: 500),
+        in: mgMap
+    )
+    let mgReport = MemoryGuardAnalyzer.analyze(
+        memoryMap: mgMap,
+        observationMode: .observeOnly,
+        virtualTimeUS: 600,
+        writeEvents: [mgLastLegal.event, mgCross.event, mgDMA.event, mgHeap.event],
+        sentinelZones: [
+            MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
+            MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+        ],
+        taskStacks: [mgTask],
+        readWord: { addr in addr == 0x2000_0020 ? 0xCAFE_BABE : 0xCAFE_BABE }
+    )
+    try check(mgMap.region(named: "g_guarded_buf") != nil
+              && mgMap.region(named: "user_dma_rx") != nil
+              && mgLastLegal.verdict == .legalLastByte && !mgLastLegal.verdict.isViolation
+              && mgCross.verdict == .crossBoundaryWrite && mgCross.firstOverflowAddress == 0x2000_0040 && mgCross.overflowBytes == 2
+              && mgDMA.verdict == .dmaOutOfBounds && mgDMA.firstOverflowAddress == 0x2000_0420 && mgDMA.overflowBytes == 4
+              && mgHeap.verdict == .unknownHeapBoundary && !mgHeap.canDetermineBounds
+              && !mgReport.mutatesUserMemory
+              && mgReport.sentinelReports.first?.status.isRejected == true
+              && mgReport.stackReports.first?.state == .nearLimit
+              && mgReport.markdownReport().contains("内存越界与栈溢出诊断报告"),
+              "内存越界与栈溢出：内存地图、最后一个合法字节、CPU 跨边界写、DMA 越界、任务栈接近上限、未知堆对象边界无法判断及只读观察守卫")
 }

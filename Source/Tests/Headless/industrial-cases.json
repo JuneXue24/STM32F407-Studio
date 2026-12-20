@@ -954,6 +954,31 @@
       },
       "observation_points": "在异常入口保存故障状态 (CFSR/HFSR/SHCSR/ICSR)、有效地址标志 (BFARVALID/MMARVALID)、EXC_RETURN 与栈帧，判断 MSP/PSP 与基本/浮点扩展帧布局，映射 PC/LR 与源码并按证据列出可检查原因",
       "fault_checks": "受控样例触发未定义指令、精确/非精确访问错误与损坏栈帧，核对固件故障处理函数 22 字记录，地址无效或平台未产生异常时严禁报告确定故障地址"
+    },
+    {
+      "case": "mem-guard",
+      "phase": "第九阶段 · 专业调试系统（内存越界与栈溢出）",
+      "firmware": "debug-memguard-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "memguard.map_and_last_legal_byte",
+        "memguard.cpu_cross_boundary_write",
+        "memguard.dma_out_of_bounds_write",
+        "memguard.task_stack_near_limit_and_overflow",
+        "memguard.unknown_heap_boundary_indeterminate",
+        "memguard.observe_readonly_and_reserved_sentinel_guard"
+      ],
+      "required_sources": {
+        "memguard.map_and_last_legal_byte": ["firmware"],
+        "memguard.cpu_cross_boundary_write": ["firmware"],
+        "memguard.dma_out_of_bounds_write": ["derived"],
+        "memguard.task_stack_near_limit_and_overflow": ["firmware"],
+        "memguard.unknown_heap_boundary_indeterminate": ["derived"],
+        "memguard.observe_readonly_and_reserved_sentinel_guard": ["derived"]
+      },
+      "observation_points": "由 ELF 段、链接符号、任务栈与用户设定区间生成内存地图，区分 CPU/DMA/调试器写入，报告写入位置、触发来源与首次可见时刻，并对任务栈水位与预留哨兵持续监测",
+      "fault_checks": "验证最后一个合法字节不误报、CPU 跨边界写、DMA 越界、任务栈接近上限与溢出、未知堆对象边界显示无法判断，并守卫观察模式不修改用户内存且哨兵仅用于明确预留的测试区"
     }
   ]
 }

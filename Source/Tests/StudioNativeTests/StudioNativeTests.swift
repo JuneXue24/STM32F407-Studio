@@ -1701,4 +1701,120 @@ struct StudioNativeTests {
             Issue.record("平台未产生异常时必须标为 unsupportedByPlatform")
         }
     }
+
+    @Test("v0.29.1 内存越界与栈溢出：内存地图、最后一个合法字节、跨边界写、DMA 越界、任务栈接近上限与未知堆对象边界守卫")
+    func memoryGuardBoundsAndStackOverflow() throws {
+        let elfURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Firmware/debug-memguard-demo.elf")
+        let fw = try Firmware(url: elfURL)
+
+        let userRx = UserMemoryRegionSpec(
+            name: "user_dma_rx",
+            base: 0x2000_0400,
+            byteLength: 32,
+            writable: true,
+            isReservedSentinelZone: false
+        )
+        let taskStack = TaskStackDescriptor(
+            name: "sensor_task",
+            base: 0x2000_0040,
+            initialTop: 0x2000_0140,
+            capacityBytes: 256,
+            currentSP: 0x2000_0060,
+            scannedFreeBytes: 32,
+            warningRemainingPercent: 20,
+            guardSentinelBase: 0x2000_0020,
+            guardSentinelWords: 4
+        )
+        let map = MemoryMapBuilder.build(firmware: fw, taskStacks: [taskStack], userRegions: [userRx])
+        #expect(map.region(named: "g_guarded_buf")?.byteLength == 16)
+        #expect(map.region(named: "user_dma_rx")?.byteLength == 32)
+        #expect(map.regions.contains(where: { $0.source == .elfSection }))
+        #expect(map.regions.contains(where: { $0.kind == .mainStack }))
+        #expect(map.regions.contains(where: { $0.kind == .taskStack && $0.name == "sensor_task" }))
+
+        // 1. 最后一个合法字节写入不误报
+        let lastLegal = MemoryGuardAnalyzer.evaluateWrite(
+            MemoryWriteEvent(address: 0x2000_003F, byteLength: 1, source: .cpu, virtualTimeUS: 100, expectedRegionName: "g_guarded_buf"),
+            in: map
+        )
+        #expect(lastLegal.verdict == .legalLastByte)
+        #expect(!lastLegal.verdict.isViolation)
+        #expect(lastLegal.canDetermineBounds)
+
+        // 2. CPU 跨边界写：报告越界首地址、来源与首次可见时刻
+        let cross = MemoryGuardAnalyzer.evaluateWrite(
+            MemoryWriteEvent(address: 0x2000_003E, byteLength: 4, source: .cpu, virtualTimeUS: 250, expectedRegionName: "g_guarded_buf"),
+            in: map
+        )
+        #expect(cross.verdict == .crossBoundaryWrite)
+        #expect(cross.firstOverflowAddress == 0x2000_0040)
+        #expect(cross.overflowBytes == 2)
+        #expect(cross.event.source == .cpu)
+        #expect(cross.firstSeenVirtualTimeUS == 250)
+
+        // 3. DMA 越界写与调试器写入来源区分
+        let dmaOOB = MemoryGuardAnalyzer.evaluateWrite(
+            MemoryWriteEvent(address: 0x2000_041C, byteLength: 8, source: .dma(controller: 2, stream: 0), virtualTimeUS: 400, expectedRegionName: "user_dma_rx"),
+            in: map
+        )
+        let dbgWrite = MemoryGuardAnalyzer.evaluateWrite(
+            MemoryWriteEvent(address: 0x2000_0400, byteLength: 4, source: .debugger, virtualTimeUS: 410, expectedRegionName: "user_dma_rx"),
+            in: map
+        )
+        #expect(dmaOOB.verdict == .dmaOutOfBounds)
+        #expect(dmaOOB.firstOverflowAddress == 0x2000_0420)
+        #expect(dmaOOB.overflowBytes == 4)
+        #expect(dmaOOB.event.source == .dma(controller: 2, stream: 0))
+        #expect(dbgWrite.verdict == .withinBounds)
+        #expect(dbgWrite.event.source == .debugger)
+
+        // 4. 未知堆对象边界必须显示「无法判断」
+        let heapObs = MemoryGuardAnalyzer.evaluateWrite(
+            MemoryWriteEvent(address: 0x2000_0160, byteLength: 8, source: .cpu, virtualTimeUS: 500),
+            in: map
+        )
+        #expect(heapObs.verdict == .unknownHeapBoundary)
+        #expect(!heapObs.canDetermineBounds)
+        #expect(!heapObs.verdict.isViolation)
+        #expect(heapObs.explanation.contains("无法判断"))
+
+        // 5. 观察模式不修改用户内存、非预留区拒绝部署哨兵、任务栈接近上限与溢出检测
+        let report = MemoryGuardAnalyzer.analyze(
+            memoryMap: map,
+            observationMode: .observeOnly,
+            virtualTimeUS: 600,
+            writeEvents: [lastLegal.event, cross.event, dmaOOB.event, dbgWrite.event, heapObs.event],
+            sentinelZones: [
+                MemorySentinelZone(name: "g_guarded_buf", base: 0x2000_0030, wordCount: 4, expectedPattern: 0xA5A5_5A5A, isReservedSentinelZone: false),
+                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+            ],
+            taskStacks: [taskStack],
+            readWord: { _ in 0xCAFE_BABE }
+        )
+        #expect(!report.mutatesUserMemory)
+        #expect(report.sentinelReports.first?.status.isRejected == true)
+        #expect(report.stackReports.first?.state == .nearLimit)
+        #expect(report.violations.contains(where: { $0.kind == .crossBoundaryWrite && $0.firstSeenVirtualTimeUS == 250 }))
+        #expect(report.violations.contains(where: { $0.kind == .dmaOutOfBounds && $0.firstSeenVirtualTimeUS == 400 }))
+        #expect(report.violations.contains(where: { $0.kind == .stackNearLimit }))
+        #expect(report.markdownReport().contains("内存越界与栈溢出诊断报告"))
+
+        // 6. 栈底预留哨兵被破坏时升级为栈溢出
+        let overflowRep = MemoryGuardAnalyzer.analyze(
+            memoryMap: map,
+            observationMode: .reservedSentinel,
+            virtualTimeUS: 900,
+            sentinelZones: [
+                MemorySentinelZone(name: "g_task_stack_guard", base: 0x2000_0020, wordCount: 4, expectedPattern: 0xCAFE_BABE, isReservedSentinelZone: true)
+            ],
+            taskStacks: [taskStack],
+            readWord: { addr in addr == 0x2000_0020 ? 0xBAD0_0001 : 0xCAFE_BABE }
+        )
+        #expect(overflowRep.stackReports.first?.state == .overflowed)
+        #expect(overflowRep.violations.contains(where: { $0.kind == .stackOverflow && $0.firstSeenVirtualTimeUS == 900 }))
+    }
 }

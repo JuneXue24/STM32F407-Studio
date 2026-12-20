@@ -191,6 +191,33 @@ class FirmwareBuildTests(unittest.TestCase):
                       "trigger_corrupted_stack", "g_fault_record", "debug-hardfault-demo.c"):
             self.assertIn(token, result.stdout)
 
+    def test_debug_memguard_demo_symbols_and_dwarf(self):
+        output = self.work / "debug-memguard.elf"
+        result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-memguard-demo.py"), str(output)],
+                                cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_elf(output)
+        expected_symbols = (
+            "init_memguard_zones", "run_last_legal_byte_write",
+            "run_cross_boundary_write", "run_task_stack_near_limit",
+            "g_sentinel_head", "g_sentinel_tail", "g_task_stack_guard",
+            "g_guarded_buf", "g_task_stack", "g_heap_pool",
+            "g_memguard_record", "g_memguard_scenario",
+        )
+        if sys.platform == "darwin" and not shutil.which("readelf"):
+            symbols = subprocess.check_output(["xcrun", "nm", str(output)], text=True)
+            lines = subprocess.check_output(["xcrun", "dwarfdump", "--debug-line", str(output)], text=True)
+            for name in expected_symbols:
+                self.assertIn(name, symbols)
+            self.assertIn("debug-memguard-demo.c", lines)
+            self.assertRegex(lines, r"0x0*8000200\b")
+            return
+        result = subprocess.run(["readelf", "--symbols", "--debug-dump=decodedline", str(output)],
+                                capture_output=True, text=True, check=True)
+        self.assertNotIn("Warning", result.stderr)
+        for token in (*expected_symbols, "debug-memguard-demo.c"):
+            self.assertIn(token, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

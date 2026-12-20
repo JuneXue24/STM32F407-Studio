@@ -4,6 +4,13 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.29.1 · Build 122](docs/releases/v0.29.1.md) · 开发中
+
+新增「内存越界与栈溢出」调试诊断模块：由 ELF 段、链接符号、任务栈和用户设定区间生成内存地图，对已知边界启用只读写观察与预留测试区哨兵，区分 CPU、DMA 与调试器写入并报告写入位置、触发来源与首次可见时刻，同时对未知堆对象边界明确标记「无法判断」。
+  - 核心引擎（`Source/Sources/LabCore/MemoryGuard.swift`）：新增 `MemoryMapRegion`、`MemoryGuardEngine`、`MemoryGuardReport`、`MemoryWriteSource`（CPU / DMA / Debugger）、`MemoryBoundaryVerdict` 与 `MemoryGuardFirmwareRecord`；严格守卫观察模式只读（不篡改用户内存）及哨兵仅用于明确预留测试区，覆盖最后一个合法字节、跨边界写、DMA 越界、任务栈接近上限/溢出及未知堆对象边界。
+  - 固件样例与 UI（`Source/Firmware/debug-memguard-demo.elf`、`Source/Sources/VirtualLab/MemoryGuardPanel.swift`）：新增受控内存守卫固件与调试器「内存守卫」独立面板，展示内存地图、任务栈水位、哨兵/越界告警（含写入位置、触发来源与首次可见时刻）、场景触发与 Markdown 报告导出。
+  - 验证与回归：`stm32-lab-check --mem-guard` 与 `--self-test` 离线自检、`StudioNativeTests` 单元测试、`industrial-cases.json` 工业用例登记及 `test_firmware.py` 符号回归。
+
 ## [v0.29.0 · Build 121](docs/releases/v0.29.0.md) · 开发中
 
 推进第九阶段「专业调试系统」，实现 HardFault 现场分析、故障地址有效守卫与固件处理函数记录交叉核对：新增 `HardFaultAnalysis.swift`（`HardFaultSCBRegisters`、`HardFaultEscalation`、`HardFaultFrameLayout`、`HardFaultAddressStatus`、`HardFaultFrameValidity`、`HardFaultStackedFrame`、`HardFaultSourceMapping`、`HardFaultEvidenceReason`、`HardFaultFirmwareRecord`、`HardFaultCrossCheck`、`HardFaultReport`、`HardFaultAnalyzer` 与只读 `LabSession.analyzeHardFault`），在异常入口采集 `CFSR`/`HFSR`/`DFSR`/`MMFAR`/`BFAR`/`SHCSR`/`ICSR` 与 `EXC_RETURN`，准确判定 `MSP`/`PSP` 活动栈与基本 8 字 / 扩展浮点 26 字帧布局并映射入栈 `PC`/`LR` 到函数与源码行；区分原始可配置故障与 `HFSR.FORCED` 升级异常并按置位证据列出可检查原因，在 `MMARVALID`/`BFARVALID` 无效、`IMPRECISERR` 不精确访问或平台未产生该异常时严禁报告确定故障地址，遇到 `STKERR`/越界/未对齐栈指针时立即拦截并标记损坏栈帧；支持读取并交叉核对固件故障处理函数留下的 22 字 `g_fault_record`（`magic = 0x48465243`）与 Markdown/JSON 报告导出；新增可控演示固件 `debug-hardfault-demo.c/.elf` 与 `build-debug-hardfault-demo.py`（覆盖未定义指令、保留地址访问错误与损坏 PSP 栈帧三场景）；新增 `HardFaultPanel.swift` 并接入 `LabModel.swift` 与 `FirmwareDebugPane.swift` 支持点击入栈 `PC`/`LR` 跳转源码与反汇编；新增 `stm32-lab-check --hardfault`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `test_firmware.py` / `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。
