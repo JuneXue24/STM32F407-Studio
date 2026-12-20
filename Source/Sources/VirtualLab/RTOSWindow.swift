@@ -379,7 +379,10 @@ private struct RTOSOverview: View {
         case .diagnosis: return diagnosisPanel == .live ? "暂停快照" : "历史记录"
         case .sync: return "暂停快照 · 同步对象"
         case .queues: return "消息按接收顺序排列"
-        case .runtime: return "已结算区间 · 按运行时间降序"
+        case .runtime:
+            if cpuSource == 2 && sample.wakeStudy != nil { return "中断唤醒 · 两轮对照" }
+            if cpuSource == 1 && sample.cpuWindow != nil { return "按虚拟时间排列的事件区间" }
+            return "已结算区间 · 按运行时间降序"
         case .timeline: return "切入记录 · 最新在上"
         }
     }

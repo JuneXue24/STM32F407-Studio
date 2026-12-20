@@ -4,9 +4,15 @@
 
 # STM32F407 Studio
 
-**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.31.3 · Build 138](docs/releases/v0.31.3.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.31.3 · Build 139](docs/releases/v0.31.3.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
-开发分支的 FreeRTOS 窗口提供内置实验。载入「抢占实验」推进 25 ms 后，进入时间轴查看任务事件，或进入队列页点击「扩展队列实验」。载入「同步实验」可查看信号量耗尽、超时、ISR 唤醒和任务获取记录。
+开发分支的 FreeRTOS 窗口内置三套教学固件。载入后先推进 25 ms，再暂停查看状态。
+
+| 实验 | 操作 | 可观察的结果 |
+| --- | --- | --- |
+| [抢占与中断](docs/releases/v0.31.3.md) | K1 递归、K2 切换负载、K3 和 K4 联合实验 | 栈水位、任务与中断时间占比、FromISR 唤醒到任务恢复的时间戳 |
+| [同步与通知](docs/releases/v0.30.5.md) | K1 争锁，依次按 K3、K4 | 优先级继承、信号量计数、事件组返回值与退出清位、索引通知 |
+| [诊断与恢复](docs/releases/v0.31.0.md) | K3 建立或解除等待环，K4 交错分配与回收 | 等待链、历史快照、[heap_4 分配失败原因](docs/releases/v0.31.1.md) |
 
 在「实验工程」中可运行 F103 最小系统、双 MCU 串口联调、六类工业故障与 IndustrialEdge-F407-Pro 机架。综合实验使用 Studio 示例固件。下方下载链接仍指向已发布的 v0.11.0。
 
