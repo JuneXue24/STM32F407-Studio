@@ -1471,4 +1471,63 @@ struct StudioNativeTests {
         #expect(f407Cr1.field(named: "OVER8")?.rawValue == 1 && f103Cr1.field(named: "OVER8") == nil)
         #expect(f103Crl.reference?.contains("RM0008") == true && f103Crl.field(named: "MODE0")?.rawValue == 3)
     }
+
+    @Test("v0.28.2 变化高亮与历史：快照漏变标注 vs 总线追踪双事件、重复刷新幂等、复位新段无跨轮差分、按位筛选与 CSV/JSON 导出")
+    func registerHistoryHighlightingBusTraceResetSegmentsAndExport() throws {
+        let f407 = RegisterCatalogIndex.f407
+        let odr: UInt32 = 0x4002_0814 // GPIOC_ODR
+
+        // 1. 同一位在两次刷新中间置位再清零：快照模式标明可能漏变，总线追踪模式保留两条事件
+        var snapHist = RegisterHistory(sessionID: "test-snap")
+        snapHist.record([odr: 0x0000_00F0], virtualTimeUS: 1_000)
+        snapHist.record([odr: 0x0000_00F0], virtualTimeUS: 2_000) // 期间 bit 8 置位再清零，快照看不到
+        snapHist.record([odr: 0x0000_00E0], virtualTimeUS: 3_000) // bit 4 清零可见
+        let snapList = snapHist.filteredChanges(for: odr)
+        #expect(snapHist.hasSnapshotCaveat(for: odr))
+        #expect(snapList.count == 1)
+        #expect(snapList[0].source == .snapshotDiff && snapList[0].mayMissTransient)
+        #expect(snapList[0].mask == 0x0000_0010 && snapHist.lastChangedMask[odr] == 0x0000_0010)
+
+        var busHist = RegisterHistory(sessionID: "test-bus")
+        busHist.record([odr: 0x0000_00F0], virtualTimeUS: 1_000)
+        busHist.recordBusWrites([
+            RegisterBusWriteEvent(address: odr, before: 0x0000_00F0, after: 0x0000_01F0, virtualTimeUS: 1_200, note: "bit8 置位"),
+            RegisterBusWriteEvent(address: odr, before: 0x0000_01F0, after: 0x0000_00F0, virtualTimeUS: 1_600, note: "bit8 清零")
+        ])
+        // 后续重复刷新不增加变化条目
+        busHist.record([odr: 0x0000_00F0], virtualTimeUS: 2_000)
+        busHist.record([odr: 0x0000_00F0], virtualTimeUS: 2_500)
+        let busList = busHist.filteredChanges(for: odr)
+        #expect(busList.count == 2)
+        #expect(busList.allSatisfy { $0.source == .busTrace && !$0.mayMissTransient })
+        #expect(busList[0].clearedBits == [8] && busList[1].setBits == [8])
+        #expect(!busHist.changed.contains(odr) && busHist.lastChangedMask[odr] == nil)
+
+        // 2. 复位时开启新段，复位后首次采样仅建基线，不与上一轮做无意义差分
+        busHist.beginResetSegment(virtualTimeUS: 3_000, reason: "芯片复位")
+        busHist.record([odr: 0x0000_0000], virtualTimeUS: 3_010)
+        #expect(busHist.currentSegmentIndex == 1 && busHist.segments.count == 2)
+        #expect(busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(segmentIndex: 1)).isEmpty)
+        #expect(busHist.filteredChanges(for: odr).count == 2)
+        busHist.record([odr: 0x0000_0040], virtualTimeUS: 3_500) // 段 1 真实变化 bit 6
+        let seg1 = busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(segmentIndex: 1))
+        #expect(seg1.count == 1 && seg1[0].before == 0x0000_0000 && seg1[0].after == 0x0000_0040 && seg1[0].changedBits == [6])
+
+        // 3. 按位筛选与按来源筛选
+        #expect(busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(bitIndex: 8)).count == 2)
+        #expect(busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(bitIndex: 6)).count == 1)
+        #expect(busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(source: .busTrace)).count == 2)
+        #expect(busHist.filteredChanges(for: odr, filter: RegisterHistoryFilter(source: .snapshotDiff)).count == 1)
+
+        // 4. CSV 与 JSON 导出往返校验
+        let csv = busHist.exportCSV(catalog: f407, filter: RegisterHistoryFilter(address: odr))
+        #expect(csv.split(separator: "\n").count == 4) // 1 header + 3 entries
+        #expect(csv.contains("GPIOC_ODR") && csv.contains("bus_trace,false") && csv.contains("snapshot_diff,true"))
+        let jsonData = try busHist.exportJSON(catalog: f407, filter: RegisterHistoryFilter(address: odr))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try decoder.decode(RegisterHistoryExportPayload.self, from: jsonData)
+        #expect(payload.sessionID == "test-bus" && payload.currentSegmentIndex == 1 && payload.entries.count == 3)
+        #expect(payload.snapshotModeCaveat.contains("可能漏变"))
+    }
 }

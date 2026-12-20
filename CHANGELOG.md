@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.28.2 · Build 119](docs/releases/v0.28.2.md) · 开发中
+
+推进第九阶段「专业调试系统」，实现寄存器变化高亮、总线追踪区分、复位分段与历史导出：升级 `RegisterHistory.swift` 新增 `RegisterChangeSource`（严格区分 `.snapshotDiff` 快照差分与 `.busTrace` 总线实际写入，快照模式显式标明 `mayMissTransient == true` 可能漏变，总线追踪模式完整保留两次刷新间同一位置位再清零的两条事件）、`RegisterHistorySegment`、`RegisterBusWriteEvent`、`RegisterHistoryFilter` 与 `RegisterHistoryExportPayload`，按会话 ID、分段号、地址与虚拟时间（`µs`）记录前值、后值与变化掩码；保证重复刷新不增加变化条目并清空当次变化高亮，芯片复位时通过 `beginResetSegment` 开启新段清空基线且不与上一轮做无意义差分；支持按位（`0..31`）/掩码/来源/复位分段组合筛选并导出 CSV 与 JSON；升级 `LabModel.swift`（复位重载保留分段隔离并新增 CSV/JSON 导出）与 `RegisterPane.swift`（32 位位条逐位变化高亮、当前分段与来源徽章、历史弹窗快照漏变提示条、按位/来源/分段筛选器及一键导出 CSV/JSON）；新增 `stm32-lab-check --register-history`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。
+
 ## [v0.28.1 · Build 118](docs/releases/v0.28.1.md) · 开发中
 
 推进第九阶段「专业调试系统」，实现寄存器中文位域说明词典与实时时钟树联动：新增 `RegisterBitfields.swift`（`BitfieldAccessRule`、`BitfieldChipScope`、`BitfieldEnumValue`、`BitfieldVerificationStatus`、`BitfieldDescriptor`、`BitfieldDecodedState`、`DecodedBitfield`、`RegisterClockLinkage`、`RegisterBitfieldReport` 与 `RegisterBitfieldCatalog`），按 RM0090（STM32F407）与 RM0008（STM32F103）分别维护每个位域的名称、位段、枚举值、复位值、访问规则（`rw`/`r`/`w`/`rc_w0`/`rc_w1`/`rc_r`/`rs`，含只写与写一清零防误清说明）、芯片适用范围及手册依据，覆盖 `RCC`、`GPIO`、`EXTI_PR`、`USART`、`TIM`、`ADC1`/`ADC_COMMON`、`DMA1/2` 与 `CAN1_MSR`；精准支持跨字节/跨半字节位段提取与零值/最大合法值/保留编码边界核验，并将 USART 波特率（`BRR`+`OVER8`）、TIM 分频与更新周期（`PSC`/`ARR`/`CR1`）、ADC 常规序列与 `ADCCLK`（`SQR1..3`/`ADCPRE`）以及 DMA 请求映射（RM0090 Table 42/43 与 RM0008 Table 78）与当前时钟树实时联动；全程保留原始十六进制值，对未确认寄存器及未覆盖非零位段严格标为「未核实」仅展示原始值、绝不猜测含义；升级 `LabModel.swift`（新增 `currentClockTree`）与 `RegisterPane.swift` 接入中文位域详情、时钟树联动摘要及访问规则/保留编码/未核实告警展示；新增 `stm32-lab-check --register-bitfields`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `CoreChecks.swift` / `StudioNativeTests.swift` 离线测试。

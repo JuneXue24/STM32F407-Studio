@@ -1688,4 +1688,48 @@ func checkCore(fixture: URL) throws {
               && bfUnv.unverifiedRegions.first?.isUnverified == true
               && bfF103Cr1.field(named: "OVER8") == nil,
               "中文位域说明：零值/最大合法值/保留编码、跨位提取、只写与写一清零、时钟树联动与未核实原始值守卫")
+
+    // v0.28.2 变化高亮与历史离线自检：同一位置位再清零（快照标明可能漏变 vs 总线追踪保留两条）、重复刷新幂等、复位开启新段不跨段差分、按位筛选与导出
+    let odrAddr: UInt32 = 0x4002_0814 // GPIOC_ODR
+    var snapHist = RegisterHistory(sessionID: "self-snap")
+    snapHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 1000)
+    // 同一位 (bit 8) 在两次快照之间置位再清零后，下一次快照值仍为 0xF0
+    snapHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 2000)
+    // 再有一次可见变化 (bit 5 翻转)
+    snapHist.record([odrAddr: 0x0000_00D0], virtualTimeUS: 3000)
+    let snapEntries = snapHist.filteredChanges(for: odrAddr)
+
+    var busHist = RegisterHistory(sessionID: "self-bus")
+    busHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 1000)
+    busHist.recordBusWrites([
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_00F0, after: 0x0000_01F0, virtualTimeUS: 1200, note: "bit8 置位"),
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_01F0, after: 0x0000_00F0, virtualTimeUS: 1600, note: "bit8 清零")
+    ])
+    // 后续重复刷新不增加变化条目
+    busHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 2000)
+    busHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 2500)
+    let busEntriesBeforeReset = busHist.filteredChanges(for: odrAddr)
+    // 复位开启新段，首次采样建立新基线，不与上一轮做无意义差分
+    busHist.beginResetSegment(virtualTimeUS: 3000, reason: "硬件复位")
+    busHist.record([odrAddr: 0x0000_0000], virtualTimeUS: 3010)
+    let busEntriesAfterResetBase = busHist.filteredChanges(for: odrAddr)
+    let bit8Only = busHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(bitIndex: 8))
+    let csvExport = busHist.exportCSV(catalog: f407Cat)
+    let jsonExport = try busHist.exportJSON(catalog: f407Cat)
+    let jsonDecoder = JSONDecoder()
+    jsonDecoder.dateDecodingStrategy = .iso8601
+    let decodedExport = try jsonDecoder.decode(RegisterHistoryExportPayload.self, from: jsonExport)
+    try check(snapEntries.count == 1
+              && snapEntries[0].source == .snapshotDiff && snapEntries[0].mayMissTransient
+              && snapHist.hasSnapshotCaveat(for: odrAddr)
+              && snapHist.lastChangedMask[odrAddr] == 0x20
+              && busEntriesBeforeReset.count == 2
+              && busEntriesBeforeReset.allSatisfy { $0.source == .busTrace && !$0.mayMissTransient && $0.mask == 0x0100 }
+              && busHist.currentSegmentIndex == 1
+              && busEntriesAfterResetBase.count == 2
+              && busHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(segmentIndex: 1)).isEmpty
+              && bit8Only.count == 2
+              && csvExport.contains("GPIOC_ODR") && csvExport.contains("bus_trace")
+              && decodedExport.sessionID == "self-bus" && decodedExport.entries.count == 2,
+              "变化高亮与历史：快照漏变标注与总线追踪保留双事件、重复刷新幂等、复位新段无跨轮差分、按位筛选与 CSV/JSON 导出")
 }

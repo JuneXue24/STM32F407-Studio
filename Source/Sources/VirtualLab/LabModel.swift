@@ -332,7 +332,7 @@ final class LabModel: ObservableObject {
         }
         busy = true
         state = .loading
-        clearSnapshots()
+        clearSnapshots(preserveRegisterHistory: fresh)
         errorText = nil
         let boardOptions = options
         // Embedding an experiment renames the ELF and users can edit the notes.
@@ -498,6 +498,28 @@ final class LabModel: ObservableObject {
     func inspect(_ group: [Register]) {
         guard available, !busy else { return }
         perform(onSuccess: nil, capture: group) { _ in nil }
+    }
+
+    func exportRegisterHistory(csv: Bool, address: UInt32?, filter: RegisterHistoryFilter) {
+        let catalog = RegisterCatalogIndex.catalog(for: registerChip)
+        let regName = address.flatMap { catalog.register(at: $0)?.name } ?? "registers"
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(regName)-history.\(csv ? "csv" : "json")"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        var effective = filter
+        if let address { effective.address = address }
+        do {
+            if csv {
+                let text = history.exportCSV(catalog: catalog, filter: effective)
+                try Data(text.utf8).write(to: url, options: .atomic)
+            } else {
+                let data = try history.exportJSON(catalog: catalog, filter: effective)
+                try data.write(to: url, options: .atomic)
+            }
+            record("已导出寄存器变化历史：\(url.lastPathComponent)")
+        } catch {
+            report(error)
+        }
     }
 
     func inspectDescriptors(_ descriptors: [RegisterDescriptor], windowID: String = "register-pane") {
@@ -676,14 +698,18 @@ final class LabModel: ObservableObject {
         syncSound()
     }
 
-    func clearSnapshots() {
+    func clearSnapshots(preserveRegisterHistory: Bool = false) {
         watchingTasks = false
         taskWatchError = nil
         rtosSessionID = UUID()
         instruments.clear()
         snapshot = nil
         clearCPU()
-        history = RegisterHistory()
+        if preserveRegisterHistory {
+            history.beginResetSegment(reason: "芯片复位")
+        } else {
+            history = RegisterHistory()
+        }
         lessonReadings=[:];rangeOverrides=[:];analogLevels=[:];waves=[:]
         frameRevision = -1; panelImage = nil; runtime = ModuleRuntimeState()
         diagnostic = ""

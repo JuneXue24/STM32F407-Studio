@@ -879,6 +879,31 @@
       },
       "observation_points": "位域名称/位段/枚举值/复位值/访问规则/芯片范围/手册依据、USART 波特率/TIM 分频/ADC 序列/DMA 请求映射与当前时钟树联动、全程保留原始十六进制值",
       "fault_checks": "零值/最大合法值/保留编码边界、跨字节位段提取、只写与写一清零说明、未确认字段仅展示原始值与未核实标记严禁猜测"
+    },
+    {
+      "case": "register-history",
+      "phase": "第九阶段 · 专业调试系统（变化高亮与历史）",
+      "firmware": "board-fixture.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "reghist.transient.snapshot_caveat_vs_bus_trace",
+        "reghist.refresh.idempotent_no_duplicate_entries",
+        "reghist.reset.new_segment_no_cross_diff",
+        "reghist.filter.by_bit_source_and_segment",
+        "reghist.export.csv_and_json_roundtrip",
+        "reghist.live.session_refresh_and_reset_segment"
+      ],
+      "required_sources": {
+        "reghist.transient.snapshot_caveat_vs_bus_trace": ["derived"],
+        "reghist.refresh.idempotent_no_duplicate_entries": ["derived"],
+        "reghist.reset.new_segment_no_cross_diff": ["derived"],
+        "reghist.filter.by_bit_source_and_segment": ["derived"],
+        "reghist.export.csv_and_json_roundtrip": ["derived"],
+        "reghist.live.session_refresh_and_reset_segment": ["firmware"]
+      },
+      "observation_points": "按会话/分段/地址/虚拟时间记录前值、后值与变化掩码、位级变化高亮、按位/来源/分段筛选与 CSV/JSON 导出",
+      "fault_checks": "同一位在两次刷新间隔置位再清零时快照模式标明可能漏变而总线追踪保留两条事件、重复刷新不增加变化条目、复位开启新段不与上一轮做无意义差分"
     }
   ]
 }

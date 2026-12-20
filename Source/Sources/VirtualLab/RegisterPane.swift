@@ -122,7 +122,7 @@ struct RegisterPane: View {
                             .help(descriptor.isHazardousRead ? "危险读寄存器禁止主动轮询，仅显示历史镜像" : "按工作区刷新周期读取当前寄存器")
                         Button("历史") { showingHistory = true }
                             .popover(isPresented: $showingHistory) {
-                                RegisterChanges(name: descriptor.name, entries: model.history.changes[selected] ?? [])
+                                RegisterChanges(descriptor: descriptor, model: model)
                             }
                     }.controlSize(.small)
                     if descriptor.isHazardousRead {
@@ -140,6 +140,8 @@ struct RegisterPane: View {
                             allValues: model.registers,
                             clockTree: model.currentClockTree
                         )
+                        let changedMask = model.history.lastChangedMask[selected] ?? 0
+                        let sourceMode = model.history.lastObservedSource[selected] ?? .snapshotDiff
                         HStack(spacing: 8) {
                             Text("原始值 \(report.rawHex)")
                                 .font(.caption.weight(.semibold).monospaced())
@@ -147,6 +149,12 @@ struct RegisterPane: View {
                                 Text(String(format: "复位值 0x%0*X", descriptor.width.rawValue / 4, reset & descriptor.width.mask))
                                     .font(.caption2.monospaced()).foregroundStyle(.secondary)
                             }
+                            Text("段 #\(model.history.currentSegmentIndex) · \(sourceMode.label)")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(sourceMode.mayMissTransient ? Color.orange : Studio.accent)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background((sourceMode.mayMissTransient ? Color.orange : Studio.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
+                                .help(sourceMode.caveatNote)
                             Spacer()
                             if let ref = report.reference {
                                 Text(ref)
@@ -162,14 +170,21 @@ struct RegisterPane: View {
                         HStack(spacing: 1) {
                             ForEach(0..<32, id: \.self) { i in
                                 let bit = 31 - i
+                                let bitChanged = (changedMask & (UInt32(1) << bit)) != 0
                                 Text(String((value >> bit) & 1)).frame(maxWidth: .infinity)
-                                    .background((value >> bit) & 1 == 1 ? Studio.accent.opacity(0.24) : Color.clear)
+                                    .foregroundStyle(bitChanged ? Color.orange : Color.primary)
+                                    .fontWeight(bitChanged ? .bold : .regular)
+                                    .background(
+                                        bitChanged
+                                            ? Color.orange.opacity(0.24)
+                                            : ((value >> bit) & 1 == 1 ? Studio.accent.opacity(0.24) : Color.clear)
+                                    )
                                     .overlay {
                                         if model.registerChip == .xyd407, pin?.field(at: selected)?.contains(bit) == true {
                                             Rectangle().strokeBorder(Studio.accent, lineWidth: 1)
                                         }
                                     }
-                                    .help("位 \(bit)")
+                                    .help(bitChanged ? "位 \(bit)（本次变化）" : "位 \(bit)")
                             }
                         }.font(.caption.monospaced())
                         if let linkage = report.linkage {
@@ -266,36 +281,103 @@ struct RegisterPane: View {
 }
 
 private struct RegisterChanges: View {
-    let name: String
-    let entries: [RegisterChange]
+    let descriptor: RegisterDescriptor
+    @ObservedObject var model: LabModel
+    @StudioState private var bitFilter = -1
+    @StudioState private var sourceFilter = "all"
+    @StudioState private var segmentFilter = -1
+
+    private var activeFilter: RegisterHistoryFilter {
+        RegisterHistoryFilter(
+            address: descriptor.address,
+            bitIndex: bitFilter >= 0 ? bitFilter : nil,
+            source: RegisterChangeSource(rawValue: sourceFilter),
+            segmentIndex: segmentFilter >= 0 ? segmentFilter : nil
+        )
+    }
+
+    private var entries: [RegisterChange] {
+        model.history.filteredChanges(for: descriptor.address, filter: activeFilter)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(name) · 变化历史").font(.headline)
-            Text("最近 32 次变化 · 本机采样时间 · 采样间的短脉冲可能遗漏")
-                .font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(descriptor.name) · 变化历史").font(.headline)
+                Spacer()
+                Button("导出 CSV") {
+                    model.exportRegisterHistory(csv: true, address: descriptor.address, filter: activeFilter)
+                }
+                Button("导出 JSON") {
+                    model.exportRegisterHistory(csv: false, address: descriptor.address, filter: activeFilter)
+                }
+            }.controlSize(.small)
+            Text("会话 \(model.history.sessionID.prefix(8)) · 当前复位段 #\(model.history.currentSegmentIndex) · 最多保留 \(model.history.maxEntriesPerAddress) 条")
+                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+            if model.history.hasSnapshotCaveat(for: descriptor.address, filter: activeFilter) {
+                Text(RegisterChangeSource.snapshotDiff.caveatNote)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            }
+            HStack(spacing: 6) {
+                Picker("按位筛选", selection: $bitFilter) {
+                    Text("全部位").tag(-1)
+                    ForEach(0..<32, id: \.self) { b in
+                        Text("位 \(b)").tag(b)
+                    }
+                }.frame(width: 98)
+                Picker("来源", selection: $sourceFilter) {
+                    Text("全部来源").tag("all")
+                    Text("快照差分").tag(RegisterChangeSource.snapshotDiff.rawValue)
+                    Text("总线追踪").tag(RegisterChangeSource.busTrace.rawValue)
+                }.frame(width: 112)
+                Picker("分段", selection: $segmentFilter) {
+                    Text("全部分段").tag(-1)
+                    ForEach(model.history.segments) { seg in
+                        Text("段 #\(seg.segmentIndex)").tag(seg.segmentIndex)
+                    }
+                }.frame(width: 96)
+            }.controlSize(.small)
             if entries.isEmpty {
-                Text("尚未观察到变化。开启跟踪或手动刷新后再比较。")
+                Text("当前筛选条件下无变化记录。重复刷新不会增加条目，复位后将开启新段。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(entries.indices, id: \.self) { i in
-                            let entry = entries[i]
-                            HStack {
-                                Text(entry.time, style: .time)
-                                Spacer()
-                                Text(hex(entry.before) + " → " + hex(entry.after))
+                        ForEach(entries) { entry in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("#\(entry.sequence) · 段 \(entry.segmentIndex) · \(entry.virtualTimeUS) µs")
+                                        .foregroundStyle(.secondary)
+                                    Text(entry.source.label + (entry.mayMissTransient ? "（可能漏变）" : ""))
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(entry.mayMissTransient ? Color.orange : Studio.accent)
+                                        .padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background((entry.mayMissTransient ? Color.orange : Studio.accent).opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
+                                    Spacer()
+                                    Text(entry.time, style: .time)
+                                        .foregroundStyle(.secondary)
+                                }
+                                HStack {
+                                    Text(hex(entry.before) + " → " + hex(entry.after))
+                                        .fontWeight(.medium)
+                                    Spacer()
+                                    Text("掩码 \(hex(entry.mask))")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text("变化位 " + entry.changedBitsText)
+                                    .foregroundStyle(Studio.accent)
                             }
-                            Text("变化位 " + changedBits(entry.mask)).foregroundStyle(Studio.accent)
                             Divider()
                         }
                     }.font(.caption.monospaced()).textSelection(.enabled)
-                }.frame(height: 230)
+                }.frame(height: 250)
             }
-        }.padding().frame(width: 388)
-    }
-
-    private func changedBits(_ mask: UInt32) -> String {
-        (0..<32).filter { mask & (UInt32(1) << $0) != 0 }.map { String($0) }.joined(separator: ", ")
+        }.padding().frame(width: 470)
     }
 }
 

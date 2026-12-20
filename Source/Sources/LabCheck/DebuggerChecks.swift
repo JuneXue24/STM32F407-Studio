@@ -1059,3 +1059,166 @@ func checkRegisterBitfields(install: RenodeInstallation, firmware: Firmware) thr
     try checkCase("regbit.chip_scope.f407_vs_f103_independent", source: .derived, scopeOK,
                   "F407 (RM0090) 与 F103 (RM0008) 位域芯片适用范围与手册依据严格独立")
 }
+
+/// v0.28.2 变化高亮与历史验收：同一位在两次刷新中间置位再清零时快照模式标明可能漏变而总线追踪模式保留两条事件、重复刷新不增加条目、复位开启新段不与上一轮做无意义差分、按位筛选与导出。
+func checkRegisterHistory(install: RenodeInstallation, firmware: Firmware) throws {
+    let f407 = RegisterCatalogIndex.f407
+    let odrAddr: UInt32 = 0x4002_0814 // GPIOC_ODR
+    let moderAddr: UInt32 = 0x4002_0800 // GPIOC_MODER
+
+    // 1. 同一位在两次刷新中间置位再清零：快照模式标明可能漏变，总线追踪模式保留两条事件
+    var snapshotHistory = RegisterHistory(sessionID: "case-transient-snap")
+    snapshotHistory.record([odrAddr: 0x0000_00F0], virtualTimeUS: 1_000)
+    // 模拟两次刷新间隔内 bit 8 置位 (0x1F0) 后又清零 (0x0F0)，刷新仅观测到前后均为 0x0F0
+    snapshotHistory.record([odrAddr: 0x0000_00F0], virtualTimeUS: 2_000)
+    // 再发生一次可见变化 (bit 4 清零) 以核对快照差分条目的漏变标记
+    snapshotHistory.record([odrAddr: 0x0000_00E0], virtualTimeUS: 3_000)
+    let snapChanges = snapshotHistory.filteredChanges(for: odrAddr)
+
+    var busHistory = RegisterHistory(sessionID: "case-transient-bus")
+    busHistory.record([odrAddr: 0x0000_00F0], virtualTimeUS: 1_000)
+    busHistory.recordBusWrites([
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_00F0, after: 0x0000_01F0, virtualTimeUS: 1_250, note: "bit8 置位"),
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_01F0, after: 0x0000_00F0, virtualTimeUS: 1_750, note: "bit8 清零")
+    ])
+    // 紧接着做一次快照刷新，应看到与总线追踪末值一致而不重复记账
+    busHistory.record([odrAddr: 0x0000_00F0], virtualTimeUS: 2_000)
+    let busChanges = busHistory.filteredChanges(for: odrAddr)
+    let transientOK = snapshotHistory.hasSnapshotCaveat(for: odrAddr)
+        && snapChanges.count == 1
+        && snapChanges[0].source == .snapshotDiff
+        && snapChanges[0].mayMissTransient
+        && snapChanges[0].mask == 0x0000_0010
+        && RegisterChangeSource.snapshotDiff.caveatNote.contains("可能漏变")
+        && busChanges.count == 2
+        && busChanges.allSatisfy { $0.source == .busTrace && !$0.mayMissTransient }
+        && busChanges[0].before == 0x0000_01F0 && busChanges[0].after == 0x0000_00F0 && busChanges[0].clearedBits == [8]
+        && busChanges[1].before == 0x0000_00F0 && busChanges[1].after == 0x0000_01F0 && busChanges[1].setBits == [8]
+    try checkCase("reghist.transient.snapshot_caveat_vs_bus_trace", source: .derived, transientOK,
+                  "同一位置位再清零：快照模式标明可能漏变，总线追踪模式完整保留置位与清零两条事件")
+
+    // 2. 重复刷新不增加变化条目，并清除本次变化高亮掩码
+    var idempotentHist = RegisterHistory(sessionID: "case-idempotent")
+    idempotentHist.record([odrAddr: 0x0000_00F0, moderAddr: 0x0000_5500], virtualTimeUS: 100)
+    idempotentHist.record([odrAddr: 0x0000_00E0, moderAddr: 0x0000_5500], virtualTimeUS: 200)
+    let countAfterChange = idempotentHist.filteredChanges(for: odrAddr).count
+    let maskAfterChange = idempotentHist.lastChangedMask[odrAddr]
+    for step in 1...5 {
+        idempotentHist.record([odrAddr: 0x0000_00E0, moderAddr: 0x0000_5500], virtualTimeUS: UInt64(200 + step * 50))
+    }
+    let idempotentOK = countAfterChange == 1
+        && maskAfterChange == 0x0000_0010
+        && idempotentHist.filteredChanges(for: odrAddr).count == 1
+        && idempotentHist.filteredChanges(for: moderAddr).isEmpty
+        && !idempotentHist.changed.contains(odrAddr)
+        && idempotentHist.lastChangedMask[odrAddr] == nil
+    try checkCase("reghist.refresh.idempotent_no_duplicate_entries", source: .derived, idempotentOK,
+                  "重复刷新 5 次不增加变化条目并清除上一轮变化高亮掩码")
+
+    // 3. 复位时开启新段，复位后首次采样不与上一轮做无意义差分，并保留历史分段
+    var resetHist = RegisterHistory(sessionID: "case-reset-seg")
+    resetHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 1_000)
+    resetHist.record([odrAddr: 0x0000_00C0], virtualTimeUS: 2_000) // 段 0 变化 1 条
+    resetHist.beginResetSegment(virtualTimeUS: 2_500, reason: "芯片复位")
+    resetHist.record([odrAddr: 0x0000_0000], virtualTimeUS: 2_510) // 段 1 复位基线（绝不与 0xC0 做差分）
+    let countAfterResetBaseline = resetHist.filteredChanges(for: odrAddr).count
+    resetHist.record([odrAddr: 0x0000_00F0], virtualTimeUS: 3_000) // 段 1 首次真实变化
+    let seg0 = resetHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(segmentIndex: 0))
+    let seg1 = resetHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(segmentIndex: 1))
+    let resetOK = resetHist.currentSegmentIndex == 1
+        && resetHist.segments.count == 2
+        && countAfterResetBaseline == 1
+        && seg0.count == 1 && seg0[0].before == 0x0000_00F0 && seg0[0].after == 0x0000_00C0
+        && seg1.count == 1 && seg1[0].before == 0x0000_0000 && seg1[0].after == 0x0000_00F0
+    try checkCase("reghist.reset.new_segment_no_cross_diff", source: .derived, resetOK,
+                  "复位开启新段 #1，复位后首次基线采样不与上一轮做无意义差分且保留段 #0 历史")
+
+    // 4. 按位索引、位掩码、观测来源与分段组合筛选
+    var filterHist = RegisterHistory(sessionID: "case-filter")
+    filterHist.record([odrAddr: 0x0000_0000], virtualTimeUS: 100)
+    filterHist.record([odrAddr: 0x0000_0010], virtualTimeUS: 200) // bit 4 (snapshotDiff, seg 0)
+    filterHist.recordBusWrites([
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_0010, after: 0x0000_0030, virtualTimeUS: 300), // bit 5 (busTrace, seg 0)
+        RegisterBusWriteEvent(address: odrAddr, before: 0x0000_0030, after: 0x0000_0020, virtualTimeUS: 400)  // bit 4 (busTrace, seg 0)
+    ])
+    filterHist.beginResetSegment(virtualTimeUS: 500, reason: "复位")
+    filterHist.record([odrAddr: 0x0000_0000], virtualTimeUS: 510)
+    filterHist.record([odrAddr: 0x0000_0080], virtualTimeUS: 600) // bit 7 (snapshotDiff, seg 1)
+    let bit4All = filterHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(bitIndex: 4))
+    let bit4Bus = filterHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(bitIndex: 4, source: .busTrace))
+    let mask57 = filterHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(bitMask: (1 << 5) | (1 << 7)))
+    let seg1Only = filterHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(segmentIndex: 1))
+    let filterOK = bit4All.count == 2
+        && bit4Bus.count == 1 && bit4Bus[0].virtualTimeUS == 400
+        && mask57.count == 2
+        && seg1Only.count == 1 && seg1Only[0].changedBits == [7]
+    try checkCase("reghist.filter.by_bit_source_and_segment", source: .derived, filterOK,
+                  "按位索引、位掩码、观测来源与复位分段筛选全部精确匹配")
+
+    // 5. CSV 与 JSON 导出往返校验
+    let csv = filterHist.exportCSV(catalog: f407, filter: RegisterHistoryFilter(address: odrAddr))
+    let jsonData = try filterHist.exportJSON(catalog: f407, filter: RegisterHistoryFilter(address: odrAddr))
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let payload = try decoder.decode(RegisterHistoryExportPayload.self, from: jsonData)
+    let csvLines = csv.split(separator: "\n")
+    let exportOK = csvLines.count == 5 // 1 header + 4 rows
+        && csv.contains("GPIOC_ODR")
+        && csv.contains("snapshot_diff,true")
+        && csv.contains("bus_trace,false")
+        && payload.sessionID == "case-filter"
+        && payload.currentSegmentIndex == 1
+        && payload.segments.count == 2
+        && payload.entries.count == 4
+        && payload.entries.first?.registerName == "GPIOC_ODR"
+        && payload.snapshotModeCaveat.contains("可能漏变")
+    try checkCase("reghist.export.csv_and_json_roundtrip", source: .derived, exportOK,
+                  "CSV 与 JSON 导出完整保留会话、分段、虚拟时间、前/后值、变化掩码与漏变标记")
+
+    // 6. 真实固件会话：按键翻转 PC4 触发 GPIOC_ODR 变化、重复刷新幂等、重建会话复位开启新段不跨段差分
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 15)
+    var liveHist = RegisterHistory(sessionID: "live-session")
+    let baseBatch = try lab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "hist", addresses: [odrAddr, moderAddr])],
+        chip: .xyd407
+    )
+    liveHist.record(baseBatch.freshValues, virtualTimeUS: 15_000)
+    // 重复刷新 2 次，确认不增加变化条目
+    for i in 1...2 {
+        let rep = try lab.readRegisterBatch(
+            requests: [RegisterRefreshRequest(windowID: "hist", addresses: [odrAddr, moderAddr])],
+            chip: .xyd407
+        )
+        liveHist.record(rep.freshValues, virtualTimeUS: UInt64(15_000 + i * 100))
+    }
+    let beforePulseCount = liveHist.filteredChanges(for: odrAddr).count
+    // 按下 K1 翻转 LED1 (PC4 -> GPIOC_ODR bit 4)
+    try lab.pulse(Board.keys[0])
+    let afterPulseBatch = try lab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "hist", addresses: [odrAddr, moderAddr])],
+        chip: .xyd407
+    )
+    liveHist.record(afterPulseBatch.freshValues, virtualTimeUS: 35_000)
+    let afterPulseChanges = liveHist.filteredChanges(for: odrAddr)
+
+    // 重建会话模拟复位：开启新段后首次读取不与上一轮做无意义差分
+    let resetLab = try LabSession(install: install, firmware: firmware)
+    try resetLab.advance(milliseconds: 15)
+    liveHist.beginResetSegment(virtualTimeUS: 0, reason: "固件会话复位")
+    let resetBatch = try resetLab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "hist", addresses: [odrAddr, moderAddr])],
+        chip: .xyd407
+    )
+    liveHist.record(resetBatch.freshValues, virtualTimeUS: 15_000)
+    let liveOK = beforePulseCount == 0
+        && afterPulseChanges.count == 1
+        && afterPulseChanges[0].touchesBit(4)
+        && afterPulseChanges[0].source == .snapshotDiff
+        && afterPulseChanges[0].mayMissTransient
+        && liveHist.currentSegmentIndex == 1
+        && liveHist.filteredChanges(for: odrAddr, filter: RegisterHistoryFilter(segmentIndex: 1)).isEmpty
+        && liveHist.filteredChanges(for: odrAddr).count == 1
+    try checkCase("reghist.live.session_refresh_and_reset_segment", source: .firmware, liveOK,
+                  "真实固件会话核对重复刷新幂等、K1 翻转 PC4 (bit 4) 变化高亮及复位新段零跨轮差分")
+}
