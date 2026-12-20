@@ -2,7 +2,7 @@ name: Build FreeRTOS synchronization lab
 on:
   workflow_dispatch:
   push:
-    branches: ['feature/v0.11.0-freertos']
+    branches: [develop]
     paths: ['Source/Firmware/SyncRTOS/**', '.github/workflows/sync-rtos.yml']
 permissions:
   contents: read

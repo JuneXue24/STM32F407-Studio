@@ -1,6 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 app="$1"
+test -x "$app/Contents/MacOS/STM32VirtualLab" || { echo "未找到可执行工作台" >&2; exit 1; }
+# 无桌面时 NSApplication 注册会中止进程。明确报告阻塞，不能计为通过。
+swift - <<'SWIFT'
+import Foundation
+import CoreGraphics
+guard CGSessionCopyCurrentDictionary() != nil, CGMainDisplayID() != kCGNullDirectDisplay else {
+    FileHandle.standardError.write(Data("UI_CHECK_BLOCKED 缺少桌面会话或主显示器，窗口测试未执行。\n".utf8))
+    exit(77)
+}
+SWIFT
 log="$(mktemp)"
 trap 'rm -f "$log" "$log.sample"' EXIT
 for appearance in 浅色 深色; do

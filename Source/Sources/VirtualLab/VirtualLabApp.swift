@@ -9,13 +9,16 @@ struct VirtualLabApp: App {
     @StateObject private var model = LabModel()
 
     @AppStorage("appearance") private var appearance = "跟随系统"
-    private var scheme: ColorScheme? { appearance == "深色" ? .dark : appearance == "浅色" ? .light : nil }
+    private var scheme: ColorScheme? {
+        // 测试外观仅对本次启动生效，避免覆盖用户的设置。
+        let theme = ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] ?? appearance
+        return theme == "深色" ? .dark : theme == "浅色" ? .light : nil
+    }
 
     init() {
         if let theme = ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] {
             setvbuf(stdout, nil, _IOLBF, 0)
             print("UI_CHECK_INIT " + theme)
-            UserDefaults.standard.set(theme, forKey: "appearance")
         }
     }
 
@@ -30,7 +33,7 @@ struct VirtualLabApp: App {
                         await model.stopForQuit()
                         return true
                     }
-                    model.restoreOnce()
+                    if ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] == nil { model.restoreOnce() }
                 }
                 .onOpenURL { model.openDocument($0) }
         }

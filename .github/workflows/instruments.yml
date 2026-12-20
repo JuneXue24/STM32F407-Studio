@@ -1,7 +1,7 @@
 name: Verify and package STM32F407 Studio
 on:
   push:
-    branches: [main, 'feature/v0.20-multiboard', 'fix/industrial-integration', 'feature/v0.12.2-usb-rs485', 'feature/v0.11.0-freertos', 'feature/v0.10.5-dma', 'feature/v0.10.4-idle', 'feature/v0.10.3-debug', 'feature/v0.10.2-instruments', 'feature/v0.10.1-storage', 'feature/v0.9.0-workbench', 'feature/v0.8.0-liquid-glass', 'release/v0.11.0']
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -44,7 +44,7 @@ jobs:
         run: |
           app="$RUNNER_TEMP/studio/STM32F407 Studio.app/Contents"
           test -s "$app/Resources/FreeRTOS-Diagnosis.json"
-          if [[ "$GITHUB_REF_NAME" == release/v0.11.0 || "$GITHUB_REF_NAME" == v0.11.0 ]]; then
+          if [[ "$GITHUB_REF_NAME" == v0.11.0 ]]; then
             test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 61
           fi
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$(cat Source/VERSION)"
@@ -52,8 +52,6 @@ jobs:
           for binary in "$app/MacOS/STM32VirtualLab" "$app/Helpers/stm32-lab-check"; do
             xcrun vtool -show-build "$binary" | grep -E 'minos +27[.]0([.]0)?$'
           done
-      - name: Check native workspace, WebKit and windows in both appearances
-        run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Run Swift unit tests
         working-directory: Source
         run: swift test -c release
@@ -101,6 +99,8 @@ jobs:
           if [[ -d "$RUNNER_TEMP/renode/Renode.app" ]]; then
             hdiutil detach "$RUNNER_TEMP/renode"
           fi
+      - name: Check native workspace, WebKit and windows in both appearances
+        run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Assemble and verify distribution
         shell: bash
         run: |
@@ -148,7 +148,7 @@ jobs:
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/v0.11.0'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: mac
     runs-on: ubuntu-latest
     permissions:
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cat Source/VERSION)
-          test "$GITHUB_REF_NAME" = "v$version" || test "$GITHUB_REF_NAME" = "release/v$version"
+          test "$GITHUB_REF_NAME" = "v$version"
           name="STM32F407-Studio-$version-Mac"
           sha256sum --check "$name.sha256"
           notes="docs/releases/v$version.md"
@@ -173,16 +173,11 @@ jobs:
             test "$GITHUB_REF_TYPE" = tag || test "$(cut -f1 tag.txt)" = "$GITHUB_SHA"
           fi
           if ! gh release view "v$version" >/dev/null 2>&1; then
-            latest=()
-            if [[ "$GITHUB_REF_NAME" == release/v0.11.0 ]]; then latest=(--latest); fi
-            gh release create "v$version" "${latest[@]}" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
+            gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
               --notes-file "$notes" "$name.zip" "$name.sha256"
           fi
           gh release view "v$version" --json url,assets,tagName,isDraft,isPrerelease
           test "$(git ls-remote --tags origin "refs/tags/v$version" | cut -f1)" = "$GITHUB_SHA"
-          if [[ "$GITHUB_REF_NAME" == release/v0.11.0 ]]; then
-            gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' | grep -Fx "v$version"
-          fi
           gh release download "v$version" --dir "$RUNNER_TEMP/published" --pattern "$name.zip" --pattern "$name.sha256"
           cmp "$name.sha256" "$RUNNER_TEMP/published/$name.sha256"
           cd "$RUNNER_TEMP/published"

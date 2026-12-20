@@ -2,8 +2,8 @@ name: Check FreeRTOS trace and firmware
 on:
   workflow_dispatch:
   push:
-    branches: ['feature/v0.11.0-freertos']
-    paths: ['Source/**', '.github/workflows/freertos-check.yml']
+    branches: [develop]
+    paths: ['Source/**', 'Modules/**', '.github/workflows/freertos-check.yml']
 permissions:
   contents: read
 jobs:
@@ -20,7 +20,7 @@ jobs:
           # Only exercise LabCore and LabCheck. Never sign, package or publish an app here.
           root="$RUNNER_TEMP/lab"
           mkdir -p "$root"
-          cp -R Source/Sources Source/Tests Source/Firmware "$root/"
+          cp -R Source/Sources Source/Tests Source/Examples Source/Firmware "$root/"
           cp -R Modules "$RUNNER_TEMP/"
           cd "$root"
           cat > Package.swift <<'SWIFT'
@@ -30,13 +30,14 @@ jobs:
           let package = Package(name: "LabSmoke", platforms: [.macOS("26.0")], targets: [
               .target(name: "LabCore", resources: [.process("Resources")]),
               .testTarget(name: "LabCoreTests", dependencies: ["LabCore"]),
+              .testTarget(name: "StudioNativeTests", dependencies: ["LabCore"]),
               .executableTarget(name: "LabCheck", dependencies: ["LabCore"])
           ])
           if ProcessInfo.processInfo.environment["CHECK_WORKSPACE"] == "1" {
               package.targets.append(.executableTarget(name: "VirtualLab", dependencies: ["LabCore"]))
           }
           SWIFT
-          swift test --filter 'RTOSTests|IdleCaptureTests'
+          swift test
       - name: Run the bundled ELF with Renode 1.17.1
         run: |
           set -euo pipefail
@@ -52,7 +53,9 @@ jobs:
           STUDIO_DIAG_EXPORT="$RUNNER_TEMP/FreeRTOS-Diagnosis.json" \
             "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/diagnosis-demo.elf --diagnosis
           test -s "$RUNNER_TEMP/FreeRTOS-Diagnosis.json"
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$mount/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
       - name: Compile the workspace target with SwiftPM package visibility
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/lab"

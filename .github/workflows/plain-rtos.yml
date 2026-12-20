@@ -2,7 +2,7 @@ name: Build uninstrumented Cortex-M fixture
 on:
   workflow_dispatch:
   push:
-    branches: ['feature/v0.11.0-freertos']
+    branches: [develop]
     paths: ['Source/Firmware/PlainRTOS/**', '.github/workflows/plain-rtos.yml']
 permissions:
   contents: read

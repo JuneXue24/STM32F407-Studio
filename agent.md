@@ -2,6 +2,10 @@
 
 面向使用者的版本变化见 [更新日志](CHANGELOG.md)。以下记录保留各阶段当时的开发与验证环境。
 
+## v0.22.1 Build 100 · 2026-12-20
+
+今后从 develop 开发，main 保留正式版。旧开发、迁移、夜间和发布分支已备份并废止。夜间的构建和模型校验已合入，构建器继续支持 Cortex-M3 与 Cortex-M4。更新传感器时必须保留读 SRAM 的 --sensor-burst 固件回归。命令和已知限制见[验收说明](docs/releases/v0.22.1.md)。
+
 ## v0.20.0–v0.22.0 Build 95–99 · 2026-12-19
 
 多板入口为 BoardNetworkPane，工程的节点配置见 BoardNetwork。BoardTrial 在同一个 Renode 进程内创建多台机器。IndustrialPane 使用同一 LabWorker，在没有主会话时创建临时 IndustrialTrial。两个入口均不得自动执行打开的工程。IndustrialEdge 采样与转发复用 MotorTelemetry，补传使用历史快照。R2 仅作实验设计参考。见[操作、测试记录与限制](docs/releases/v0.22.0.md)。
