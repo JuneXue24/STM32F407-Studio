@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(
         clang_command() + [
             "--target=arm-none-eabi", "-mcpu=cortex-m4", "-mthumb",
-            "-gdwarf-4", "-ffreestanding", "-fno-common", "-O0",
+            "-gdwarf-4", "-fdebug-compilation-dir=.", "-ffreestanding", "-fno-common", "-O0",
             "-c", "debug-hardfault-demo.c", "-o", str(obj),
         ],
         cwd=pathlib.Path(__file__).resolve().parents[1] / "Firmware",

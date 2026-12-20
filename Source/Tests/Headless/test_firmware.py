@@ -168,6 +168,18 @@ class FirmwareBuildTests(unittest.TestCase):
                       "pendsv_handler", "mixed_nosource_entry", "debug-stack-demo.c"):
             self.assertIn(token, result.stdout)
 
+    def test_diagnostic_dwarf_has_no_local_build_directory(self):
+        for kind in ("hardfault", "memguard"):
+            demo = "debug-" + kind + "-demo"
+            generated = self.work / (demo + ".elf")
+            subprocess.run([sys.executable, str(SCRIPTS / ("build-" + demo + ".py")), str(generated)],
+                           cwd=self.work, check=True)
+            for path in [generated, SCRIPTS.parent / "Firmware" / (demo + ".elf")]:
+                with self.subTest(image=path.name):
+                    raw = path.read_bytes()
+                    self.assertFalse(any(token in raw for token in
+                                         (b"/Users/", b"/home/", str(SCRIPTS.parent).encode())))
+
     def test_debug_hardfault_demo_symbols_and_dwarf(self):
         output = self.work / "debug-hardfault.elf"
         result = subprocess.run([sys.executable, str(SCRIPTS / "build-debug-hardfault-demo.py"), str(output)],

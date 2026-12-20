@@ -974,6 +974,14 @@ public struct MemoryGuardReport: Sendable, Codable, Equatable {
         }
         lines.append("")
 
+        if writeObservations.isEmpty {
+            lines.append("本次暂停没有写事件记录，仅凭内存快照无法排除越界。")
+        } else {
+            lines.append("## 写入观察")
+            for obs in writeObservations {
+                lines.append("- \(obs.event.source.label) · \(hex(obs.event.address)) · \(obs.event.byteLength) B · \(obs.verdict.label) · 首次可见 \(obs.firstSeenVirtualTimeUS) µs")
+            }
+        }
         if !violations.isEmpty {
             lines.append("## 越界与栈异常清单")
             for v in violations {
@@ -1308,7 +1316,7 @@ public enum MemoryGuardAnalyzer {
                     remainingBytes: rem, remainingPercent: remPct,
                     warningRemainingPercent: stack.warningRemainingPercent,
                     state: .nearLimit, firstSeenVirtualTimeUS: firstSeen,
-                    detail: String(format: "任务栈接近上限：剩余 %d / %d B（%.1f%% <= 阈值 %d%%）。", rem, stack.capacityBytes, remPct ?? 0, stack.warningRemainingPercent)
+                    detail: String(format: "任务栈接近上限：剩余 %d / %d B（%.1f%% <= 阈值 %d%%）。", rem, stack.capacityBytes, remPct, stack.warningRemainingPercent)
                 )
             }
         }

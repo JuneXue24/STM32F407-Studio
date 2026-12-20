@@ -13,6 +13,15 @@ struct MemoryGuardPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 header(report)
                 modeBar(report)
+                if report.writeObservations.isEmpty {
+                    Text("本次暂停没有写事件记录，仅凭内存快照无法排除越界。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(report.writeObservations) { obs in
+                        Text("\(obs.event.source.label) · \(hex(obs.event.address)) · \(obs.event.byteLength) B · \(obs.verdict.label)")
+                            .font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
                 if !report.violations.isEmpty {
                     violationsSection(report)
                 }
@@ -39,7 +48,7 @@ struct MemoryGuardPanel: View {
     private func header(_ report: MemoryGuardReport) -> some View {
         HStack(spacing: 6) {
             Image(systemName: report.violations.isEmpty ? "shield.checkered" : "exclamationmark.shield.fill")
-                .foregroundStyle(report.violations.isEmpty ? .green : .red)
+                .foregroundStyle(report.violations.isEmpty ? (report.writeObservations.isEmpty ? Color.gray : Color.green) : Color.red)
             Text("内存越界与栈溢出")
                 .font(.headline)
             Spacer()
@@ -61,7 +70,7 @@ struct MemoryGuardPanel: View {
             badge(report.observationMode.label, color: .blue)
             badge(report.mutatesUserMemory ? "已写入" : "不修改用户内存", color: report.mutatesUserMemory ? .orange : .green)
             if let first = report.firstViolationTimeUS {
-                badge("首次异常 \(first) µs", color: .red)
+                badge("首次可见 \(first) µs", color: .red)
             }
             Spacer(minLength: 0)
         }
