@@ -665,3 +665,188 @@ func checkCallStackAndDisassembly(install: RenodeInstallation, firmware: Firmwar
                   decoyRejected && specLimitOK,
                   "缺元数据时严格限制推测深度并单独标注候选帧，拒绝把数据区与向量表当调用链")
 }
+
+/// v0.28.0 寄存器浏览验收：F407/F103 独立分层索引、多窗口去重批量读、危险项仅历史镜像、未映射禁总线访问，及开启多窗口反复刷新前后 UART 收包、ADC 完成标志与 FIFO 深度一致。
+func checkRegisterBrowser(install: RenodeInstallation, firmware: Firmware) throws {
+    let f407 = RegisterCatalogIndex.f407
+    let f103 = RegisterCatalogIndex.f103
+
+    // 1. F407 与 F103 使用完全独立描述，且覆盖现有 Register.all
+    let legacyCovered = Register.all.allSatisfy { f407.register(at: $0.address)?.name == $0.name }
+    let independentOK = legacyCovered
+        && f407.chip == .xyd407 && f103.chip == .mini103
+        && f407.register(named: "GPIOA_MODER")?.address == 0x4002_0000
+        && f103.register(named: "GPIOA_CRL")?.address == 0x4001_0800
+        && f103.register(named: "GPIOA_MODER") == nil
+        && f407.register(named: "AFIO_MAPR") == nil
+        && f103.register(named: "AFIO_MAPR")?.address == 0x4001_0004
+        && f407.register(named: "RCC_CR")?.address == 0x4002_3800
+        && f103.register(named: "RCC_CR")?.address == 0x4002_1000
+        && f407.register(named: "USART1_DR")?.address == 0x4001_1004
+        && f103.register(named: "USART1_DR")?.address == 0x4001_3804
+        && f407.register(named: "ADC1_DR")?.address == 0x4001_204C
+        && f103.register(named: "ADC1_DR")?.address == 0x4001_244C
+        && f407.register(named: "USART1_DR")?.isHazardousRead == true
+        && f407.register(named: "ADC1_DR")?.isHazardousRead == true
+        && f407.register(named: "SDIO_FIFO")?.isHazardousRead == true
+        && f407.register(named: "SysTick_CTRL")?.isHazardousRead == true
+        && f407.register(named: "GPIOC_BSRR")?.access == .writeOnly
+    try checkCase("regbrowse.hierarchy.f407_and_f103_independent", source: .derived, independentOK,
+                  "F407 与 F103 独立按芯片/外设/寄存器分层描述并标注宽度、访问属性与读副作用")
+
+    // 2. 多窗口重复地址去重（只采一次）、危险项仅走历史镜像、未映射区域零总线访问
+    let unmapped1: UInt32 = 0x4002_F000
+    let unmapped2: UInt32 = 0x5006_0000
+    let f103OnlyGPIOA: UInt32 = 0x4001_0800
+    let multiReqs = [
+        RegisterRefreshRequest(windowID: "win-1", addresses: [
+            0x4002_0800, 0x4002_0814, 0x4001_1004, 0x4001_204C, unmapped1
+        ]),
+        RegisterRefreshRequest(windowID: "win-2", addresses: [
+            0x4002_0800, 0x4001_1008, 0x4001_1004, 0x4001_2C80, unmapped2, f103OnlyGPIOA
+        ]),
+        RegisterRefreshRequest(windowID: "win-3", addresses: [
+            0x4002_0814, 0x4001_1008, 0xE000_E010, 0x4002_0818, unmapped1
+        ])
+    ]
+    var recordedBusAddrs: [UInt32] = []
+    let mirrorSeed: [UInt32: UInt32] = [
+        0x4001_1004: 0x0041,
+        0x4001_204C: 0x0A55,
+        0x4001_2C80: 0x1234_5678
+    ]
+    let mockRes = try RegisterRefreshCoordinator.execute(
+        requests: multiReqs, catalog: f407, mirror: mirrorSeed
+    ) { addrs in
+        recordedBusAddrs.append(contentsOf: addrs)
+        return addrs.map { $0 & 0xFFFF }
+    }
+    let dedupOK = mockRes.plan.windowCount == 3
+        && mockRes.plan.safeReadAddresses == [0x4002_0800, 0x4002_0814, 0x4001_1008]
+        && recordedBusAddrs == [0x4002_0800, 0x4002_0814, 0x4001_1008]
+        && mockRes.busReadCount == 3
+        && mockRes.plan.deduplicatedCount == 5
+        && Set(mockRes.plan.hazardousMirrorAddresses) == Set([0x4001_1004, 0x4001_204C, 0x4001_2C80, 0xE000_E010, 0x4002_0818])
+        && Set(mockRes.plan.unmappedSkippedAddresses) == Set([unmapped1, unmapped2, f103OnlyGPIOA])
+        && mockRes.mirrorValues[0x4001_1004] == 0x0041
+        && mockRes.mirrorValues[0x4001_204C] == 0x0A55
+        && mockRes.mirrorValues[0x4001_2C80] == 0x1234_5678
+        && !recordedBusAddrs.contains(0x4001_1004)
+        && !recordedBusAddrs.contains(0x4001_204C)
+        && !recordedBusAddrs.contains(0x4001_2C80)
+        && !recordedBusAddrs.contains(unmapped1)
+        && !recordedBusAddrs.contains(f103OnlyGPIOA)
+    try checkCase("regbrowse.multiwindow.dedup_and_unmapped_guard", source: .derived, dedupOK,
+                  "三窗口重复地址只采一次 (3 次总线读/去重 5 次)，危险项走镜像且未映射区零访问")
+
+    // 3. 真实固件会话：开启多窗口反复刷新前后，比较 UART 收包完全一致
+    let lab = try LabSession(install: install, firmware: firmware)
+    try lab.advance(milliseconds: 15)
+    _ = try lab.snapshot() // 排空启动字节
+    let probeBytes = Data([0x41, 0x42, 0x43, 0x44])
+    try lab.send(probeBytes, uart: 1)
+    try lab.advance(milliseconds: 20)
+    let beforeUART = try lab.snapshot().uart[0]
+
+    let uartGroup = f407.peripheral(named: "USART1")?.registers ?? []
+    let uart2Group = f407.peripheral(named: "USART2")?.registers ?? []
+    let multiWindowUART = [
+        RegisterRefreshRequest(windowID: "win-uart-a", registers: uartGroup),
+        RegisterRefreshRequest(windowID: "win-uart-b", registers: uartGroup + uart2Group),
+        RegisterRefreshRequest(windowID: "win-uart-c", addresses: [0x4001_1000, 0x4001_1004, 0x4001_1008, unmapped1])
+    ]
+    try lab.send(probeBytes, uart: 1)
+    var uartBatchSafe = true
+    for _ in 0..<5 {
+        let res = try lab.readRegisterBatch(requests: multiWindowUART, chip: .xyd407, mirror: mirrorSeed)
+        if res.plan.safeReadAddresses.contains(0x4001_1004) || res.plan.safeReadAddresses.contains(0x4001_1000) || res.plan.safeReadAddresses.contains(unmapped1) {
+            uartBatchSafe = false
+        }
+    }
+    try lab.advance(milliseconds: 20)
+    let afterUART = try lab.snapshot().uart[0]
+    try checkCase("regbrowse.uart.rx_packet_preserved", source: .firmware,
+                  beforeUART == probeBytes && afterUART == probeBytes && uartBatchSafe,
+                  "开启多窗口反复刷新 5 轮前后，USART1 收包均为 ABCD 且零丢失")
+
+    // 4. 开启多窗口反复刷新前后，比较 ADC1_SR 完成标志与配置寄存器完全一致且禁读 ADC1_DR
+    let adcRegs = f407.peripheral(named: "ADC1")?.registers ?? []
+    let adcBefore = try lab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "adc-base", addresses: [0x4001_2000, 0x4001_2004, 0x4001_2008])],
+        chip: .xyd407
+    )
+    let multiWindowADC = [
+        RegisterRefreshRequest(windowID: "win-adc-1", registers: adcRegs),
+        RegisterRefreshRequest(windowID: "win-adc-2", registers: adcRegs)
+    ]
+    var adcLast = adcBefore
+    var adcDrSkipped = true
+    for _ in 0..<5 {
+        adcLast = try lab.readRegisterBatch(requests: multiWindowADC, chip: .xyd407, mirror: mirrorSeed)
+        if adcLast.plan.safeReadAddresses.contains(0x4001_204C) || !adcLast.plan.hazardousMirrorAddresses.contains(0x4001_204C) {
+            adcDrSkipped = false
+        }
+    }
+    let adcFlagOK = adcDrSkipped
+        && adcLast.freshValues[0x4001_2000] == adcBefore.freshValues[0x4001_2000]
+        && adcLast.freshValues[0x4001_2004] == adcBefore.freshValues[0x4001_2004]
+        && adcLast.freshValues[0x4001_2008] == adcBefore.freshValues[0x4001_2008]
+        && adcLast.mirrorValues[0x4001_204C] == 0x0A55
+    try checkCase("regbrowse.adc.eoc_flag_preserved", source: .firmware, adcFlagOK,
+                  "多窗口反复刷新前后 ADC1_SR (EOC) 与控制寄存器未受扰动，ADC1_DR 仅走历史镜像")
+
+    // 5. 开启多窗口反复刷新前后，比较 SDIO FIFO 深度与状态完全一致且禁读 SDIO_FIFO
+    let sdioRegs = f407.peripheral(named: "SDIO")?.registers ?? []
+    let fifoBefore = try lab.readRegisterBatch(
+        requests: [RegisterRefreshRequest(windowID: "fifo-base", addresses: [0x4001_2C30, 0x4001_2C34])],
+        chip: .xyd407
+    )
+    let multiWindowFIFO = [
+        RegisterRefreshRequest(windowID: "win-sdio-1", registers: sdioRegs),
+        RegisterRefreshRequest(windowID: "win-sdio-2", addresses: [0x4001_2C30, 0x4001_2C34, 0x4001_2C80, unmapped2])
+    ]
+    var fifoLast = fifoBefore
+    var fifoGuarded = true
+    for _ in 0..<5 {
+        fifoLast = try lab.readRegisterBatch(requests: multiWindowFIFO, chip: .xyd407, mirror: mirrorSeed)
+        if fifoLast.plan.safeReadAddresses.contains(0x4001_2C80) || !fifoLast.plan.hazardousMirrorAddresses.contains(0x4001_2C80) || !fifoLast.plan.unmappedSkippedAddresses.contains(unmapped2) {
+            fifoGuarded = false
+        }
+    }
+    let fifoOK = fifoGuarded
+        && fifoLast.freshValues[0x4001_2C30] == fifoBefore.freshValues[0x4001_2C30]
+        && fifoLast.freshValues[0x4001_2C34] == fifoBefore.freshValues[0x4001_2C34]
+        && fifoLast.mirrorValues[0x4001_2C80] == 0x1234_5678
+    try checkCase("regbrowse.fifo.depth_preserved", source: .mixed, fifoOK,
+                  "多窗口反复刷新前后 SDIO_DCOUNT/STA FIFO 深度一致，SDIO_FIFO 禁止总线读取")
+
+    // 6. F103 独立目录拒绝 F407 专有地址发起总线访问，并对 F103 危险项走镜像
+    var f103BusAddrs: [UInt32] = []
+    let f103Reqs = [
+        RegisterRefreshRequest(windowID: "f103-w1", addresses: [
+            0x4001_0800, // F103 GPIOA_CRL (安全)
+            0x4001_3804, // F103 USART1_DR (危险)
+            0x4001_244C, // F103 ADC1_DR (危险)
+            0x4002_0000, // F407 GPIOA_MODER (F103 上是 DMA1_ISR，验证不混淆)
+            0x4002_3830, // F407 RCC_AHB1ENR (F103 未映射)
+            0x4001_3C00  // F407 EXTI_IMR (F103 未映射)
+        ]),
+        RegisterRefreshRequest(windowID: "f103-w2", addresses: [0x4001_0800, 0x4001_0004])
+    ]
+    let f103Res = try RegisterRefreshCoordinator.execute(
+        requests: f103Reqs, catalog: f103, mirror: [0x4001_3804: 0x005A, 0x4001_244C: 0x07FF]
+    ) { addrs in
+        f103BusAddrs.append(contentsOf: addrs)
+        return addrs.map { $0 & 0xFFFF }
+    }
+    let f103OK = f103.register(at: 0x4002_0000)?.name == "DMA1_ISR"
+        && f407.register(at: 0x4002_0000)?.name == "GPIOA_MODER"
+        && Set(f103Res.plan.unmappedSkippedAddresses) == Set([0x4002_3830, 0x4001_3C00])
+        && Set(f103Res.plan.hazardousMirrorAddresses) == Set([0x4001_3804, 0x4001_244C])
+        && f103Res.plan.deduplicatedCount == 1
+        && f103BusAddrs == [0x4001_0800, 0x4002_0000, 0x4001_0004]
+        && f103Res.mirrorValues[0x4001_3804] == 0x005A
+        && f103Res.mirrorValues[0x4001_244C] == 0x07FF
+    try checkCase("regbrowse.f103.unmapped_and_mirror_isolation", source: .derived, f103OK,
+                  "F103 独立目录隔离 F407 专有未映射地址（0x40023830/0x40013C00）并对 F103 危险项仅显镜像")
+}

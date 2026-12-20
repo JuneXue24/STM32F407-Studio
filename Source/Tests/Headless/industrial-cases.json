@@ -829,6 +829,31 @@
       },
       "observation_points": "三级函数调用 (reset→level1_top→level2_mid→level3_leaf)、递归 (recurse_sum 深度≥3)、普通中断 MSP 异常栈帧、PendSV/PSP 任务切换现场及已验证指令边界反汇编与双向源码定位",
       "fault_checks": "损坏栈指针（零/未对齐/MMIO 越界）立即停止展开、缺元数据时限制推测深度并单独标注候选帧、拒绝把数据区与向量表当调用链、混合 16/32 位无源码区域可正常单步"
+    },
+    {
+      "case": "register-browser",
+      "phase": "第九阶段 · 专业调试系统（寄存器浏览）",
+      "firmware": "board-fixture.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "regbrowse.hierarchy.f407_and_f103_independent",
+        "regbrowse.multiwindow.dedup_and_unmapped_guard",
+        "regbrowse.uart.rx_packet_preserved",
+        "regbrowse.adc.eoc_flag_preserved",
+        "regbrowse.fifo.depth_preserved",
+        "regbrowse.f103.unmapped_and_mirror_isolation"
+      ],
+      "required_sources": {
+        "regbrowse.hierarchy.f407_and_f103_independent": ["derived"],
+        "regbrowse.multiwindow.dedup_and_unmapped_guard": ["derived"],
+        "regbrowse.uart.rx_packet_preserved": ["firmware"],
+        "regbrowse.adc.eoc_flag_preserved": ["firmware"],
+        "regbrowse.fifo.depth_preserved": ["mixed"],
+        "regbrowse.f103.unmapped_and_mirror_isolation": ["derived"]
+      },
+      "observation_points": "按芯片/外设/寄存器分层索引（F407 与 F103 独立描述）、宽度/访问属性/读副作用标注、开启多窗口反复刷新前后的 UART 收包、ADC 完成标志与 SDIO FIFO 深度对比",
+      "fault_checks": "重复地址跨窗口去重只采一次、危险项（USART_DR/ADC_DR/SDIO_FIFO/SysTick_CTRL/BSRR）仅显历史镜像不发起总线读、未映射区域零总线访问"
     }
   ]
 }

@@ -319,10 +319,10 @@ public final class LabSession {
 
     public func read(_ registers: [Register]) throws -> [UInt32: UInt32] {
         guard !registers.isEmpty else { return [:] }
-        // 同一寄存器可能来自不同观察分组。只读一次，避免重复键触发运行时异常。
-        var seen = Set<UInt32>()
-        let addresses = registers.map(\.address).filter { seen.insert($0).inserted }
-        return Dictionary(uniqueKeysWithValues: zip(addresses, try readWords(addresses)))
+        // 统一走分层目录去重批量读：重复地址只采一次，危险项与未映射地址不发起总线访问。
+        let request = RegisterRefreshRequest(windowID: "session-read", addresses: registers.map(\.address))
+        let result = try readRegisterBatch(requests: [request], chip: .xyd407)
+        return result.freshValues
     }
 
     public func symbol(_ name: String) throws -> UInt32 {

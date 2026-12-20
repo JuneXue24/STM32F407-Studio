@@ -1265,4 +1265,91 @@ struct StudioNativeTests {
         #expect(disL1.rows(forFileID: firstLoc.fileID, line: firstLoc.line).contains { $0.instruction.address == firstSrcRow.instruction.address })
         #expect(disL1.sourceLocation(forAddress: firstSrcRow.instruction.address) == firstLoc)
     }
+
+    @Test("v0.28.0 寄存器浏览：F407/F103 独立分层索引、多窗口去重只采一次、危险项仅历史镜像与未映射零总线访问")
+    func registerCatalogHierarchyDedupAndSideEffectGuards() throws {
+        let f407 = RegisterCatalogIndex.f407
+        let f103 = RegisterCatalogIndex.f103
+
+        // 1. 现有 Register.all 全部被 F407 目录继承，且 F407 与 F103 使用独立描述
+        for legacy in Register.all {
+            let desc = try #require(f407.register(at: legacy.address))
+            #expect(desc.name == legacy.name && !desc.isHazardousRead)
+        }
+        #expect(f407.chip == .xyd407 && f103.chip == .mini103)
+        #expect(f407.register(named: "GPIOA_MODER")?.address == 0x4002_0000)
+        #expect(f103.register(named: "GPIOA_CRL")?.address == 0x4001_0800)
+        #expect(f103.register(named: "GPIOA_MODER") == nil)
+        #expect(f407.register(named: "AFIO_MAPR") == nil)
+        #expect(f103.register(named: "AFIO_MAPR")?.address == 0x4001_0004)
+        #expect(f407.register(named: "RCC_CR")?.address == 0x4002_3800)
+        #expect(f103.register(named: "RCC_CR")?.address == 0x4002_1000)
+        #expect(f407.register(named: "USART1_DR")?.address == 0x4001_1004)
+        #expect(f103.register(named: "USART1_DR")?.address == 0x4001_3804)
+        #expect(f407.register(named: "ADC1_DR")?.address == 0x4001_204C)
+        #expect(f103.register(named: "ADC1_DR")?.address == 0x4001_244C)
+        // 同地址 0x40020000 在 F407 是 GPIOA_MODER，在 F103 是 DMA1_ISR
+        #expect(f407.register(at: 0x4002_0000)?.name == "GPIOA_MODER")
+        #expect(f103.register(at: 0x4002_0000)?.name == "DMA1_ISR")
+
+        // 2. 危险读与只写属性标注准确
+        #expect(f407.register(named: "USART1_DR")?.isHazardousRead == true)
+        #expect(f407.register(named: "USART1_SR")?.isHazardousRead == true)
+        #expect(f407.register(named: "ADC1_DR")?.isHazardousRead == true)
+        #expect(f407.register(named: "SDIO_FIFO")?.isHazardousRead == true)
+        #expect(f407.register(named: "SysTick_CTRL")?.isHazardousRead == true)
+        #expect(f407.register(named: "GPIOC_BSRR")?.access == .writeOnly)
+        #expect(f407.register(named: "GPIOC_BSRR")?.isHazardousRead == true)
+
+        // 3. 多窗口去重批量刷新：重复地址只采一次，危险项只走历史镜像，未映射区域不发起总线访问
+        let unmappedA: UInt32 = 0x4002_F000
+        let unmappedB: UInt32 = 0x5006_0000
+        var busReads: [UInt32] = []
+        let mirror: [UInt32: UInt32] = [
+            0x4001_1004: 0x0041,
+            0x4001_204C: 0x0A55,
+            0x4001_2C80: 0x1122_3344
+        ]
+        let requests = [
+            RegisterRefreshRequest(windowID: "win-1", addresses: [0x4002_0800, 0x4002_0814, 0x4001_1004, unmappedA]),
+            RegisterRefreshRequest(windowID: "win-2", addresses: [0x4002_0800, 0x4001_1008, 0x4001_204C, 0x4001_2C80, unmappedB]),
+            RegisterRefreshRequest(windowID: "win-3", addresses: [0x4002_0814, 0x4001_1008, 0x4001_1004, unmappedA])
+        ]
+        let result = try RegisterRefreshCoordinator.execute(
+            requests: requests, catalog: f407, mirror: mirror
+        ) { addrs in
+            busReads.append(contentsOf: addrs)
+            return addrs.map { $0 & 0xFFFF }
+        }
+        #expect(result.plan.windowCount == 3)
+        #expect(busReads == [0x4002_0800, 0x4002_0814, 0x4001_1008])
+        #expect(result.busReadCount == 3)
+        #expect(result.plan.deduplicatedCount == 5)
+        #expect(Set(result.plan.hazardousMirrorAddresses) == Set([0x4001_1004, 0x4001_204C, 0x4001_2C80]))
+        #expect(Set(result.plan.unmappedSkippedAddresses) == Set([unmappedA, unmappedB]))
+        #expect(result.mirrorValues[0x4001_1004] == 0x0041)
+        #expect(result.mirrorValues[0x4001_204C] == 0x0A55)
+        #expect(result.mirrorValues[0x4001_2C80] == 0x1122_3344)
+        #expect(!busReads.contains(0x4001_1004) && !busReads.contains(0x4001_204C) && !busReads.contains(0x4001_2C80))
+        #expect(!busReads.contains(unmappedA) && !busReads.contains(unmappedB))
+
+        // 4. F103 目录下 F407 专有未映射地址不发起总线访问
+        var f103BusReads: [UInt32] = []
+        let f103Result = try RegisterRefreshCoordinator.execute(
+            requests: [
+                RegisterRefreshRequest(windowID: "f103-1", addresses: [0x4001_0800, 0x4001_3804, 0x4002_3830, 0x4001_3C00]),
+                RegisterRefreshRequest(windowID: "f103-2", addresses: [0x4001_0800])
+            ],
+            catalog: f103,
+            mirror: [0x4001_3804: 0x005A]
+        ) { addrs in
+            f103BusReads.append(contentsOf: addrs)
+            return addrs.map { $0 & 0xFFFF }
+        }
+        #expect(f103BusReads == [0x4001_0800])
+        #expect(f103Result.plan.deduplicatedCount == 1)
+        #expect(f103Result.plan.hazardousMirrorAddresses == [0x4001_3804])
+        #expect(Set(f103Result.plan.unmappedSkippedAddresses) == Set([0x4002_3830, 0x4001_3C00]))
+        #expect(f103Result.mirrorValues[0x4001_3804] == 0x005A)
+    }
 }

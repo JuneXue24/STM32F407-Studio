@@ -120,9 +120,12 @@ final class LabModel: ObservableObject {
     }
     @Published private(set) var snapshot: BoardSnapshot?
     @Published private(set) var history = RegisterHistory()
+    @Published var registerChip: BoardProfile = .xyd407
+    @Published private(set) var lastRegisterRefresh: RegisterRefreshPlan?
     var registers: [UInt32: UInt32] { history.values }
     var changedRegisters: Set<UInt32> { history.changed }
     var watchedRegister: Register?
+    var watchedRegistersByWindow: [String: [UInt32]] = [:]
     @Published var registerPin: Pin?
     @Published var registerFocus = 0
     func locateRegister(_ pin: Pin) {
@@ -485,6 +488,35 @@ final class LabModel: ObservableObject {
         perform(onSuccess: nil, capture: group) { _ in nil }
     }
 
+    func inspectDescriptors(_ descriptors: [RegisterDescriptor], windowID: String = "register-pane") {
+        guard available, !busy, !descriptors.isEmpty else { return }
+        let chip = registerChip
+        let mirror = history.values
+        var requests = [RegisterRefreshRequest(windowID: windowID, registers: descriptors)]
+        for (wid, addrs) in watchedRegistersByWindow where !addrs.isEmpty {
+            requests.append(RegisterRefreshRequest(windowID: wid, addresses: addrs))
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await worker.run { session -> (BoardSnapshot, RegisterRefreshResult) in
+                    guard let session else { throw LabFailure("当前没有有效的 Renode 会话。") }
+                    let batch = try session.readRegisterBatch(requests: requests, chip: chip, mirror: mirror)
+                    return (try session.snapshot(), batch)
+                }
+                accept(result.0)
+                lastRegisterRefresh = result.1.plan
+                if !result.1.freshValues.isEmpty { history.record(result.1.freshValues) }
+                errorText = nil
+            } catch {
+                state = .failed
+                syncSound()
+                report(error)
+            }
+        }
+    }
+
     func scanRTOS(_ rule: RTOSScanRule, threshold: Int) {
         guard !isRunning else { return }
         perform { session in
@@ -564,18 +596,28 @@ final class LabModel: ObservableObject {
         polling = true
         count += 1
         let watched = watchedRegister
+        let extraWindows = watchedRegistersByWindow
+        let chip = registerChip
+        let mirror = history.values
         let refreshClocks = count % 8 == 1 && (workspace.inspector || page == .debug)
         let refreshLessons = page == .modules || page == .instruments || instruments.visible > 0
         Task {
             defer { polling = false }
             do {
-                let result = try await worker.run(priority: .normal) { session -> (BoardSnapshot, [UInt32: UInt32], String,[UUID:LessonReading])? in
+                let result = try await worker.run(priority: .normal) { session -> (BoardSnapshot, RegisterRefreshResult?, String,[UUID:LessonReading])? in
                     guard let session else { return nil }
-                    var registers = refreshClocks ? Register.all.filter { [0x40023804, 0x40023808].contains($0.address) } : []
-                    if let watched, !registers.contains(where: { $0.address == watched.address }) {
-                        registers.append(watched)
+                    var requests: [RegisterRefreshRequest] = []
+                    if refreshClocks {
+                        requests.append(RegisterRefreshRequest(windowID: "clock-poll", addresses: [0x40023804, 0x40023808]))
                     }
-                    return (try session.snapshot(), try session.read(registers), session.log, refreshLessons ? try session.lessonReadings() : [:])
+                    if let watched {
+                        requests.append(RegisterRefreshRequest(windowID: "watched-register", addresses: [watched.address]))
+                    }
+                    for (wid, addrs) in extraWindows where !addrs.isEmpty {
+                        requests.append(RegisterRefreshRequest(windowID: wid, addresses: addrs))
+                    }
+                    let batch = requests.isEmpty ? nil : try session.readRegisterBatch(requests: requests, chip: chip, mirror: mirror)
+                    return (try session.snapshot(), batch, session.log, refreshLessons ? try session.lessonReadings() : [:])
                 }
                 guard let result, available, !busy else {
                     // UART drains shouldn't occur while loading or stopping.
@@ -584,7 +626,10 @@ final class LabModel: ObservableObject {
                 }
                 accept(result.0)
                 if !result.3.isEmpty {lessonReadings=result.3}
-                if !result.1.isEmpty { history.record(result.1) }
+                if let batch = result.1 {
+                    lastRegisterRefresh = batch.plan
+                    if !batch.freshValues.isEmpty { history.record(batch.freshValues) }
+                }
                 if result.2 != diagnostic {
                     let new = result.2.hasPrefix(diagnostic) ? result.2.dropFirst(diagnostic.count) : Substring(result.2)
                     for line in new.split(whereSeparator: \.isNewline).suffix(12) { record(String(line)) }

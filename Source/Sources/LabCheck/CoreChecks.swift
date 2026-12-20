@@ -1607,4 +1607,37 @@ func checkCore(fixture: URL) throws {
               && disNoSrc.rows.contains(where: { $0.width == 4 })
               && bidirOK,
               "调用栈与反汇编：三级调用、PendSV/PSP 异常栈帧、损坏 SP 停止、推测深度上限、防数据区误判与混合宽度双向定位")
+
+    // v0.28.0 寄存器浏览离线自检：F407/F103 独立分层目录、宽度/访问/读副作用、多窗口去重只采一次、危险项镜像与未映射零访问
+    let f407Cat = RegisterCatalogIndex.f407
+    let f103Cat = RegisterCatalogIndex.f103
+    let allLegacyCovered = Register.all.allSatisfy { f407Cat.register(at: $0.address)?.name == $0.name }
+    var regBusCalls: [UInt32] = []
+    let regBatch = try RegisterRefreshCoordinator.execute(
+        requests: [
+            RegisterRefreshRequest(windowID: "w1", addresses: [0x4002_0800, 0x4001_1004, 0x4001_204C, 0x4002_F000]),
+            RegisterRefreshRequest(windowID: "w2", addresses: [0x4002_0800, 0x4002_0814, 0x4001_2C80, 0x4002_F000])
+        ],
+        catalog: f407Cat,
+        mirror: [0x4001_1004: 0x0055, 0x4001_204C: 0x0FFF, 0x4001_2C80: 0xCAFE_BABE]
+    ) { addrs in
+        regBusCalls.append(contentsOf: addrs)
+        return addrs.map { $0 & 0xFFFF }
+    }
+    try check(allLegacyCovered
+              && f407Cat.register(named: "GPIOA_MODER")?.address == 0x4002_0000
+              && f103Cat.register(named: "GPIOA_CRL")?.address == 0x4001_0800
+              && f103Cat.register(named: "GPIOA_MODER") == nil
+              && f407Cat.register(named: "AFIO_MAPR") == nil
+              && f103Cat.register(named: "AFIO_MAPR")?.address == 0x4001_0004
+              && f407Cat.register(at: 0x4002_0000)?.name == "GPIOA_MODER"
+              && f103Cat.register(at: 0x4002_0000)?.name == "DMA1_ISR"
+              && regBusCalls == [0x4002_0800, 0x4002_0814]
+              && regBatch.busReadCount == 2 && regBatch.plan.deduplicatedCount == 2
+              && Set(regBatch.plan.hazardousMirrorAddresses) == Set([0x4001_1004, 0x4001_204C, 0x4001_2C80])
+              && regBatch.plan.unmappedSkippedAddresses == [0x4002_F000]
+              && regBatch.mirrorValues[0x4001_1004] == 0x0055
+              && regBatch.mirrorValues[0x4001_204C] == 0x0FFF
+              && regBatch.mirrorValues[0x4001_2C80] == 0xCAFE_BABE,
+              "寄存器浏览：F407/F103 独立分层索引、多窗口去重只采一次、危险项仅历史镜像与未映射零总线访问")
 }

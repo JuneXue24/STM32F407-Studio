@@ -15,62 +15,121 @@ struct RegisterPane: View {
     @StudioState private var showingHistory = false
     @StudioState private var pin: Pin?
     @StudioState private var binary = false
-    private var stars: Set<String> { Set(favorites.split(separator: ",").map(String.init)) }
-    private let groups = ["收藏", "TIM1","TIM2","TIM3","TIM4","TIM5","TIM6","TIM7","TIM8","GPIOA", "GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOH", "RCC", "SYSCFG", "EXTI", "USART1", "USART2", "SysTick", "SPI1", "SPI2", "I2C1", "I2C2", "ADC1", "ADC_COMMON", "SDIO", "RTC", "USBFS"]
-    private var rows: [Register] {
-        if fields.search.isEmpty && fields.group == "收藏" { return Register.all.filter { stars.contains($0.name) } }
-        if fields.search.isEmpty { return Register.all.filter { $0.name.hasPrefix(fields.group + "_") } }
-        return Register.all.filter { $0.name.localizedCaseInsensitiveContains(fields.search) || hex($0.address).localizedCaseInsensitiveContains(fields.search) }
+
+    private var catalog: ChipRegisterCatalog {
+        RegisterCatalogIndex.catalog(for: model.registerChip)
     }
 
-    private func format(_ value: UInt32) -> String {
-        guard binary else { return hex(value) }
-        let bits = String(value, radix: 2)
-        return String(repeating: "0", count: 32 - bits.count) + bits
+    private var stars: Set<String> { Set(favorites.split(separator: ",").map(String.init)) }
+
+    private var groups: [String] {
+        ["收藏"] + catalog.peripherals.map(\.name)
     }
+
+    private var rows: [RegisterDescriptor] {
+        if fields.search.isEmpty && fields.group == "收藏" {
+            return catalog.allRegisters.filter { stars.contains($0.name) }
+        }
+        return catalog.search(fields.search, peripheral: fields.search.isEmpty ? fields.group : nil)
+    }
+
+    private func format(_ value: UInt32, width: RegisterWidth = .bits32) -> String {
+        let masked = value & width.mask
+        guard binary else {
+            let digits = width.rawValue / 4
+            return String(format: "0x%0*X", digits, masked)
+        }
+        let bits = String(masked, radix: 2)
+        return String(repeating: "0", count: max(0, width.rawValue - bits.count)) + bits
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
+                Picker("芯片", selection: $model.registerChip) {
+                    Text("F407").tag(BoardProfile.xyd407)
+                    Text("F103").tag(BoardProfile.mini103)
+                }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 96)
+                .help("独立切换 STM32F407VET6 / STM32F103C8T6 寄存器描述")
                 Picker("外设", selection: $fields.group) { ForEach(groups, id: \.self) { Text($0) } }
                     .labelsHidden().frame(width: 100)
-                TextField("搜索名称或地址", text: $fields.search)
+                TextField("搜索名称、外设或地址", text: $fields.search)
                 Toggle("BIN", isOn: $binary).toggleStyle(.button)
-                Button { model.inspect(rows) } label: { Image(systemName: "arrow.clockwise") }
-                    .disabled(!model.available || model.busy || rows.isEmpty)
-                    .help("读取当前所列寄存器")
+                Button { model.inspectDescriptors(rows) } label: { Image(systemName: "arrow.clockwise") }
+                    .disabled(!model.available || model.busy || rows.isEmpty || model.registerChip != .xyd407)
+                    .help("先去重再批量读取当前所列安全寄存器（危险项仅显示历史镜像）")
             }
-            List(rows, selection: $fields.selected) { register in
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(register.name).font(.caption.weight(.medium).monospaced())
-                        Text(hex(register.address)).font(.caption2.monospaced()).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(catalog.referenceManual)
+                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                if let plan = model.lastRegisterRefresh {
+                    Text("总线读 \(plan.safeReadAddresses.count) · 去重 \(plan.deduplicatedCount) · 镜像 \(plan.hazardousMirrorAddresses.count) · 跳过未映射 \(plan.unmappedSkippedAddresses.count)")
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            List(rows, selection: $fields.selected) { descriptor in
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(descriptor.name).font(.caption.weight(.medium).monospaced())
+                            Text(descriptor.access.rawValue)
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
+                            Text(descriptor.width.label)
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                            if descriptor.isHazardousRead {
+                                Text(descriptor.readSideEffect.badgeTitle)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.orange)
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 3))
+                            }
+                        }
+                        Text(hex(descriptor.address)).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(model.registers[register.address].map(format) ?? "—").font(.caption.monospaced())
-                        .foregroundStyle(model.changedRegisters.contains(register.address) ? Color.orange : Color.primary)
+                    if descriptor.isHazardousRead {
+                        Text(model.registers[descriptor.address].map { format($0, width: descriptor.width) + " (镜像)" } ?? "历史镜像")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(model.registers[descriptor.address].map { format($0, width: descriptor.width) } ?? "—")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(model.changedRegisters.contains(descriptor.address) ? Color.orange : Color.primary)
+                    }
                     Button {
                         var names = stars
-                        if !names.insert(register.name).inserted { names.remove(register.name) }
+                        if !names.insert(descriptor.name).inserted { names.remove(descriptor.name) }
                         favorites = names.sorted().joined(separator: ",")
-                    } label: { Image(systemName: stars.contains(register.name) ? "star.fill" : "star") }
+                    } label: { Image(systemName: stars.contains(descriptor.name) ? "star.fill" : "star") }
                         .buttonStyle(.borderless).help("切换收藏")
                 }
-                .tag(register.address)
+                .tag(descriptor.address)
             }
             .listStyle(.plain)
-            if let selected = fields.selected, let register = Register.all.first(where: { $0.address == selected }) {
+            if let selected = fields.selected, let descriptor = catalog.register(at: selected) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(register.description).font(.caption)
+                        Text("\(descriptor.description) · \(descriptor.access.chineseLabel) · \(descriptor.width.label)")
+                            .font(.caption)
                         Spacer()
                         Toggle("跟踪", isOn: $tracking).toggleStyle(.button)
-                            .help("按工作区刷新周期读取当前寄存器")
+                            .disabled(descriptor.isHazardousRead || model.registerChip != .xyd407)
+                            .help(descriptor.isHazardousRead ? "危险读寄存器禁止主动轮询，仅显示历史镜像" : "按工作区刷新周期读取当前寄存器")
                         Button("历史") { showingHistory = true }
                             .popover(isPresented: $showingHistory) {
-                                RegisterChanges(name: register.name, entries: model.history.changes[selected] ?? [])
+                                RegisterChanges(name: descriptor.name, entries: model.history.changes[selected] ?? [])
                             }
                     }.controlSize(.small)
-                    if let pin, let range = pin.field(at: selected) {
+                    if descriptor.isHazardousRead {
+                        Text(descriptor.readSideEffect.summary)
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
+                    if model.registerChip == .xyd407, let pin, let range = pin.field(at: selected) {
                         Text(fieldLabel(pin, range, model.registers[selected]))
                             .font(.caption.monospaced()).foregroundStyle(Studio.accent)
                     }
@@ -81,29 +140,43 @@ struct RegisterPane: View {
                                 Text(String((value >> bit) & 1)).frame(maxWidth: .infinity)
                                     .background((value >> bit) & 1 == 1 ? Studio.accent.opacity(0.24) : Color.clear)
                                     .overlay {
-                                        if pin?.field(at: selected)?.contains(bit) == true {
+                                        if model.registerChip == .xyd407, pin?.field(at: selected)?.contains(bit) == true {
                                             Rectangle().strokeBorder(Studio.accent, lineWidth: 1)
                                         }
                                     }
                                     .help("位 \(bit)")
                             }
                         }.font(.caption.monospaced())
-                        Text(TimerRegisters.fields(register, value: value).joined(separator: "  ·  ")).font(.caption)
-                        if let text = TimerRegisters.summary(register.name, values: model.registers, clock: model.lessonClock) {
+                        let legacy = descriptor.legacyRegister
+                        let decoded = TimerRegisters.fields(legacy, value: value)
+                        if !decoded.isEmpty {
+                            Text(decoded.joined(separator: "  ·  ")).font(.caption)
+                        }
+                        if model.registerChip == .xyd407,
+                           let text = TimerRegisters.summary(legacy.name, values: model.registers, clock: model.lessonClock) {
                             Text(text).font(.caption.monospacedDigit())
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("只读。为避免改变固件状态，USART_SR、USART_DR 和 SysTick_CTRL 不在读取列表。")
+            Text("按芯片/外设/寄存器分层索引：刷新前先去重再批量读，含读副作用的寄存器仅显示历史镜像，未映射区域不发起总线访问。")
                 .font(.caption2).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
+        .onChange(of: model.registerChip) { _, _ in
+            if !groups.contains(fields.group) {
+                fields.group = catalog.peripherals.first?.name ?? "收藏"
+            }
+            fields.selected = nil
+            tracking = false
+            updateWatch()
+        }
         .onChange(of: model.registerFocus, initial: true) { _, _ in
             guard let target = model.registerPin else { return }
             model.registerPin = nil
+            model.registerChip = .xyd407
             fields.search = ""
             fields.group = "GPIO" + target.port
             pin = target
@@ -121,7 +194,14 @@ struct RegisterPane: View {
     }
 
     private func updateWatch() {
-        model.watchedRegister = tracking ? rows.first { $0.address == fields.selected } : nil
+        guard tracking, model.registerChip == .xyd407,
+              let selected = fields.selected,
+              let descriptor = rows.first(where: { $0.address == selected }),
+              !descriptor.isHazardousRead else {
+            model.watchedRegister = nil
+            return
+        }
+        model.watchedRegister = descriptor.legacyRegister
     }
 
     private func fieldLabel(_ pin: Pin, _ range: Range<Int>, _ word: UInt32?) -> String {
