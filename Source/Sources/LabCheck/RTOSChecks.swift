@@ -167,6 +167,19 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
 
     try check(next.runtime == nil, "普通快照不扫描运行时间计数器")
     let normal = try experiment(4)
+    let cpu = try capture(runtime: true)
+    if let problem = cpu.cpuWindowError { throw LabFailure(problem) }
+    if let window = cpu.cpuWindow {
+        let subtotal = window.total(.task) + window.total(.idle) +
+                       window.total(.interrupt) + window.total(.unknown)
+        let repeated = try capture(runtime: true)
+        try checkCase("cpu.window", source: .mixed,
+                      window.duration > 0 && subtotal == window.duration &&
+                      window.total(.task) > 0 && window.total(.idle) > 0 &&
+                      window.total(.interrupt) > 0 && window.overwritten > 0 &&
+                      repeated.cpuWindow?.csv() == window.csv(),
+                      "任务、空闲、中断及未归属时间之和等于观察窗口，暂停读取不计入时间")
+    }
     try lab.pulse(Board.keys[1], milliseconds: 8)
     let light = try experiment(1)
     try check(normal.logger > light.logger + 0.08 && normal.busy > light.busy + 0.08,

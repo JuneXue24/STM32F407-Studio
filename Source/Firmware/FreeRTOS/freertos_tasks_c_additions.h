@@ -161,8 +161,41 @@ static uint32_t studioTaskGeneration(const void *task)
     return 0;
 }
 
+#if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
+/* CPU1 记录虚拟时钟边界。每条带写入冲突累计值，跨缺口不分配时间。 */
+volatile uint32_t studioCPUEvents[4 + 64 * 8];
+void studioCPUEvent(unsigned op, unsigned exception, uint64_t stamp)
+{
+    static uint32_t nesting;
+    if (__atomic_exchange_n(&studioCPUEvents[1], 1u, __ATOMIC_ACQUIRE)) {
+        __atomic_fetch_add(&studioCPUEvents[3], 1u, __ATOMIC_RELAXED);
+        return;
+    }
+    uint32_t n = studioCPUEvents[2];
+    if (n != UINT32_MAX) {
+        if (op == 2) nesting++;
+        if (op == 3 && nesting) nesting--;
+        volatile uint32_t *out = &studioCPUEvents[4 + (n % 64) * 8];
+        out[0] = (uint32_t)stamp;
+        out[1] = (uint32_t)(stamp >> 32);
+        out[2] = (uintptr_t)pxCurrentTCB;
+        out[3] = studioTaskGeneration(pxCurrentTCB);
+        out[4] = op;
+        out[5] = exception;
+        out[6] = nesting;
+        out[7] = studioCPUEvents[3];
+        studioCPUEvents[0] = 0x31555043u;
+        studioCPUEvents[2] = n + 1;
+    }
+    __atomic_store_n(&studioCPUEvents[1], 0u, __ATOMIC_RELEASE);
+}
+#endif
+
 void studioTaskEvent(unsigned op, const void *target, unsigned line)
 {
+#if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
+    if (op == 2) studioCPUEvent(1, 0, portGET_RUN_TIME_COUNTER_VALUE());
+#endif
     /* 不屏蔽中断。嵌套记录遇到写入中标志时记一次缺口，不覆盖半条记录。 */
     if (__atomic_exchange_n(&studioTaskEvents[1], 1u, __ATOMIC_ACQUIRE)) {
         __atomic_fetch_add(&studioTaskEvents[3], 1u, __ATOMIC_RELAXED);

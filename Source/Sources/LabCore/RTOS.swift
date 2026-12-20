@@ -12,7 +12,7 @@ public enum RTOSCaptureError: LocalizedError {
 struct RTOSSymbols {
     static let recordWords = 6
     static let capacity = 32
-    static let sizes = ["studioSignals": RTOSSignalTrace.wordCount * 4, "studioLockStudy": RTOSLockStudy.wordCount * 4,
+    static let sizes = ["studioCPUEvents": RTOSCPUWindow.wordCount * 4, "studioSignals": RTOSSignalTrace.wordCount * 4, "studioLockStudy": RTOSLockStudy.wordCount * 4,
                         "studioSemaphores": RTOSSemaphoreTrace.wordCount * 4, "studioTaskEvents": RTOSSchedule.wordCount * 4, "xIdleTaskHandle": 4, "xIdleTaskHandles": 4, "pxCurrentTCB": 4, "xTickCount": 4, "uxCurrentNumberOfTasks": 4,
                         "xSchedulerRunning": 4, "studioTasks": RTOSDirectory.wordCount * 4,
                         "studioRTOS": (4 + capacity * recordWords) * 4,
@@ -32,6 +32,7 @@ struct RTOSSymbols {
     let directory: UInt32?
     let stacks: UInt32?
     let depth: UInt32?
+    let cpuEvents: UInt32?
     let runtime: UInt32?
     let work: UInt32?
     let queues: UInt32?
@@ -59,6 +60,7 @@ struct RTOSSymbols {
         directory = try unique("studioTasks")
         stacks = try? unique("studioStacks")
         depth = try? unique("studioBeaconDepth")
+        cpuEvents = try? unique("studioCPUEvents")
         runtime = try? unique("studioRuntime")
         work = try? unique("studioLoggerWork")
         queues = try? unique("studioQueues")
@@ -90,6 +92,8 @@ public struct RTOSSnapshot: Sendable {
     public fileprivate(set) var stacks: RTOSStackReport?
     public fileprivate(set) var stackError: String?
     public fileprivate(set) var runtime: RTOSRuntime?
+    public fileprivate(set) var cpuWindow: RTOSCPUWindow?
+    public fileprivate(set) var cpuWindowError: String?
     public fileprivate(set) var runtimeError: String?
     public fileprivate(set) var queues: RTOSQueueReport?
     public fileprivate(set) var queueError: String?
@@ -281,6 +285,14 @@ public extension LabSession {
                     throw error
                 } catch {
                     result.runtimeError = error.localizedDescription
+                }
+            }
+            if includeRuntime, let base = map.cpuEvents, let runtime = result.runtime {
+                do {
+                    let bytes = try pausedRAM(base, count: RTOSCPUWindow.wordCount * 4)
+                    result.cpuWindow = try RTOSCPUWindow(RTOSQueueLayout.unpack(bytes), runtime: runtime)
+                } catch {
+                    result.cpuWindowError = error.localizedDescription
                 }
             }
             if includeStacks, let stackBase = map.stacks, let table = result.table {

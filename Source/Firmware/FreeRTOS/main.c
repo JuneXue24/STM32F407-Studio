@@ -5,13 +5,14 @@
 extern uint32_t _sbss, _ebss, _data, _sdata, _edata;
 extern void vPortSVCHandler(void), xPortPendSVHandler(void), xPortSysTickHandler(void);
 void Reset_Handler(void);
+static void studioSysTick(void);
 static void fault(void) { for (;;) {} }
 __attribute__((section(".vectors"), used))
 const uintptr_t vectors[16] = {
     0x20020000, (uintptr_t)Reset_Handler, (uintptr_t)fault, (uintptr_t)fault,
     (uintptr_t)fault, (uintptr_t)fault, (uintptr_t)fault, 0, 0, 0, 0,
     (uintptr_t)vPortSVCHandler, (uintptr_t)fault, 0,
-    (uintptr_t)xPortPendSVHandler, (uintptr_t)xPortSysTickHandler
+    (uintptr_t)xPortPendSVHandler, (uintptr_t)studioSysTick
 };
 #define REG(addr) (*(volatile uint32_t *)(addr))
 static StaticTask_t tasks[3];
@@ -58,6 +59,19 @@ uint64_t studioDemoClock(void)
     } while (before != after || base != tickCycles);
     /* VAL == 0 occurs at the reload boundary. */
     return base + (after ? PERIOD : 0) + (value ? PERIOD - 1u - value : 0);
+}
+
+/* 异常入口已清 PENDSTSET，tickCycles 要到本次 Tick 钩子才加一个周期。
+ * 片段边界取自目标时钟，暂停期间没有宿主时间参与。 */
+static void studioSysTick(void)
+{
+#if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
+    studioCPUEvent(2, 15, studioDemoClock() + PERIOD);
+#endif
+    xPortSysTickHandler();
+#if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
+    studioCPUEvent(3, 15, studioDemoClock());
+#endif
 }
 
 /* Write every byte, and use it after returning to keep each frame alive.

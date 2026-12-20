@@ -10,6 +10,9 @@
 extern "C" {
 #endif
 void studioTaskEvent(unsigned op, const void *target, unsigned line);
+#if defined(STUDIO_CPU_EVENTS) && STUDIO_CPU_EVENTS
+void studioCPUEvent(unsigned op, unsigned exception, uint64_t stamp);
+#endif
 #ifdef __cplusplus
 }
 #endif

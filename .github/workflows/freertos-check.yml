@@ -134,6 +134,7 @@ jobs:
           tasks="$RUNNER_TEMP/task-events/freertos-demo.elf"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$tasks" --freertos | tee "$RUNNER_TEMP/stacks.log"
           grep -F 'PASS [stacks.sizes|' "$RUNNER_TEMP/stacks.log"
+          grep -F 'PASS [cpu.window|' "$RUNNER_TEMP/stacks.log"
           if ! cmp -s "$tasks" Source/Firmware/freertos-demo.elf; then
             "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/freertos-demo.elf --freertos
           fi

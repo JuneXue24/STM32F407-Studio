@@ -30,6 +30,7 @@
 uint64_t studioDemoClock(void);
 #endif
 #define STUDIO_TASK_EVENTS 1
+#define STUDIO_CPU_EVENTS 1
 #include "StudioTrace.h"
 
 /* Optional live task directory, independent of the FRT1 switch recorder. */
