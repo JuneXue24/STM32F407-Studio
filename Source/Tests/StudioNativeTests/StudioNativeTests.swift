@@ -578,4 +578,41 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    @Test("UART/SPI/I2C 联动 DMA：同序号关联日志、通道校验、撤销防重复中断与探针固件")
+    func peripheralBusDMACoordination() throws {
+        // 1. 解析 DMA2（USART1 TX/LINE_TC + SPI1 全双工 + 中途撤销）与 DMA1（I2C1 REG_PTR/TAIL_NACK + I2C2）
+        let j2 = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,5,IDLE_FRAME,7,57,49,idle_frame;2,USART1,7,TX_TC,6,0,33,dma_tx_done;3,USART1,7,LINE_TC,6,0,33,uart_line_tc;4,SPI1,0,SPI_RX_TC,12,0,168,cs_low;5,USART1,7,ABORT,8,24,-1,mid_transfer_disable")
+        let j1 = try BusDMAJournalSnapshot.parse("BUSDMA_1|1,I2C1,6,REG_PTR,1,4,4,reg_ptr;2,I2C1,6,I2C_TX_TC,5,0,180,tx_done;3,I2C1,0,TAIL_NACK,8,1,-1,last_nack;4,I2C1,0,I2C_RX_TC,8,0,184,last_nack;5,I2C2,2,I2C_RX_TC,2,0,128,last_nack")
+        #expect(BusDMACorrelator.verifyMonotonicSequences(j2.entries))
+        #expect(BusDMACorrelator.verifyMonotonicSequences(j1.entries))
+        #expect(BusDMACorrelator.verifyBufferAndLastByte(j2.entries, bus: .usart1, phase: "IDLE_FRAME", expectedLength: 7, expectedLastByte: 0x31))
+        #expect(BusDMACorrelator.verifyBufferAndLastByte(j2.entries, bus: .usart1, phase: "LINE_TC", expectedLength: 6, expectedLastByte: 0x21))
+        #expect(BusDMACorrelator.verifyBufferAndLastByte(j2.entries, bus: .spi1, phase: "SPI_RX_TC", expectedLength: 12, expectedLastByte: 0xA8))
+        #expect(BusDMACorrelator.verifyBufferAndLastByte(j1.entries, bus: .i2c1, phase: "I2C_RX_TC", expectedLength: 8, expectedLastByte: 0xB8))
+        #expect(BusDMACorrelator.verifyExactCompletions(j2.entries, bus: .usart1, stream: 7, tcPhase: "TX_TC", expectedCount: 1))
+        #expect(BusDMACorrelator.verifyMidTransferRevoke(j2.entries, bus: .usart1, stream: 7, tcPhase: "TX_TC"))
+        #expect(throws: LabFailure.self) { _ = try BusDMAJournalSnapshot.parse("BAD") }
+
+        // 2. 撤销后若出现虚假 TC 中断必须被检出
+        let dupTC = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,ABORT,8,24,-1,mid_transfer_disable;2,USART1,7,TX_TC,32,0,0,dma_tx_done")
+        #expect(!BusDMACorrelator.verifyMidTransferRevoke(dupTC.entries, bus: .usart1, stream: 7, tcPhase: "TX_TC"))
+
+        // 3. SPI1 / I2C1 / I2C2 通道映射与错误映射校验
+        #expect(DMATransferValidator.requestSourceLabel(controller: 2, stream: 3, channel: 3, direction: .m2p, par: 0x4001_300C) == "SPI1_TX")
+        #expect(DMATransferValidator.requestSourceLabel(controller: 2, stream: 3, channel: 0, direction: .m2p, par: 0x4001_300C) == "SPI1_TX(CH0!)")
+        #expect(DMATransferValidator.requestSourceLabel(controller: 1, stream: 6, channel: 1, direction: .m2p, par: 0x4000_5410) == "I2C1_TX")
+        #expect(DMATransferValidator.requestSourceLabel(controller: 1, stream: 2, channel: 7, direction: .p2m, par: 0x4000_5810) == "I2C2_RX")
+        #expect(DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0600_0441, ndtr: 8, par: 0x4001_300C, m0ar: 0x2000_0240) == .none)
+        #expect(DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0000_0441, ndtr: 8, par: 0x4001_300C, m0ar: 0x2000_0240) == .invalidChannel)
+        #expect(DMATransferValidator.validate(controller: 1, stream: 6, cr: 0x0200_0441, ndtr: 5, par: 0x4000_5410, m0ar: 0x2000_02C0) == .none)
+        #expect(DMATransferValidator.validate(controller: 1, stream: 6, cr: 0x0800_0441, ndtr: 5, par: 0x4000_5410, m0ar: 0x2000_02C0) == .invalidChannel)
+        #expect(DMATransferValidator.validate(controller: 1, stream: 2, cr: 0x0E00_0401, ndtr: 2, par: 0x4000_5810, m0ar: 0x2000_02E0) == .none)
+
+        // 4. bus-dma-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/bus-dma-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

@@ -654,6 +654,31 @@
       },
       "observation_points": "ADC1 12 位两通道 (PC0/IN10, PC1/IN11) 16 半字循环缓冲、半区整组对齐、第 8/16 次传输边界、双路不同斜率与第二轮覆盖",
       "fault_checks": "慢消费覆盖/溢出报告、关闭 ADC1_CR2.DMA 后 SRAM 静止以及刷新面板禁止读取 ADC1_DR"
+    },
+    {
+      "case": "bus-dma",
+      "phase": "第九阶段 · 定时器与 DMA（UART、SPI、I²C 联动 DMA）",
+      "firmware": "bus-dma-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 6,
+      "expected_ids": [
+        "busdma.uart.varlen_idle_isolation_and_line_tc",
+        "busdma.spi1.w25q64_page_boundary_full_duplex",
+        "busdma.i2c1.at24c02_page_busy_and_rep_start_last",
+        "busdma.i2c2.tmp102_half_read_and_reread",
+        "busdma.error_mapping.invalid_channel_teif",
+        "busdma.revoke.mid_transfer_no_duplicate_tc"
+      ],
+      "required_sources": {
+        "busdma.uart.varlen_idle_isolation_and_line_tc": ["firmware"],
+        "busdma.spi1.w25q64_page_boundary_full_duplex": ["firmware"],
+        "busdma.i2c1.at24c02_page_busy_and_rep_start_last": ["firmware"],
+        "busdma.i2c2.tmp102_half_read_and_reread": ["firmware"],
+        "busdma.error_mapping.invalid_channel_teif": ["firmware"],
+        "busdma.revoke.mid_transfer_no_duplicate_tc": ["mixed"]
+      },
+      "observation_points": "USART1/2 不定长 IDLE 分帧与双串口隔离、独立 TX/LINE_TC、SPI1 全双工 W25Q64 256B 页边界、I²C1 AT24C02 8B 分页与重复 START/LAST、I²C2 TMP102 半读再读及同序号关联日志",
+      "fault_checks": "SPI1/I2C1 错误通道映射触发 TEIF、传输中途撤销保留剩余计数且禁止重复完成中断"
     }
   ]
 }

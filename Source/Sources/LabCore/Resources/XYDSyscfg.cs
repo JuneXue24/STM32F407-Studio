@@ -462,20 +462,46 @@ namespace Antmicro.Renode.Peripherals.Lab
         private const uint DBM = 1u<<18, CT = 1u<<19;
         private const uint Route = (7u<<25) | (3u<<16); // CHSEL, PL
         private const uint Extra = Route | DBM | CT | 0x10c;
+        private const uint SPI1_BASE = 0x40013000u, SPI1_DR = 0x4001300cu;
+        private const uint I2C1_BASE = 0x40005400u, I2C1_DR = 0x40005410u;
+        private const uint I2C2_BASE = 0x40005800u, I2C2_DR = 0x40005810u;
+        private const uint GPIOB_ODR = 0x40020414u;
         private readonly uint[] other = new uint[8], flags = new uint[8], managed = new uint[8];
         private readonly bool[] native = new bool[8];
+        private readonly bool[] tcFiredForArm = new bool[8];
         private readonly LimitTimer[] timers = new LimitTimer[8];
         private readonly long[] htCount = new long[8], tcCount = new long[8], teCount = new long[8];
         private readonly long[] switchCount = new long[8], abortCount = new long[8];
         private readonly string[] pathMode = new[] { "idle","idle","idle","idle","idle","idle","idle","idle" };
         private readonly string[] lastError = new[] { "none","none","none","none","none","none","none","none" };
+        private readonly string[] streamBus = new[] { "MEM2MEM","MEM2MEM","MEM2MEM","MEM2MEM","MEM2MEM","MEM2MEM","MEM2MEM","MEM2MEM" };
         private readonly int controller, tx;
         private uint dmat;
+        private long busSeq;
+        private readonly Queue<string> busJournal = new Queue<string>();
         private Action<int, uint> flagClearObserver;
         public IReadOnlyDictionary<int, IGPIO> Connections { get; }
         private static int Shift(int id) => (id%4)*6 + ((id%4)>=2 ? 4 : 0);
 
         public void RegisterFlagClearObserver(Action<int, uint> observer) => flagClearObserver = observer;
+
+        private void RecordBusDMA(string busName, int stream, string phase, uint dmaCount, uint rem, int lastByte, string note)
+        {
+            lock(busJournal)
+            {
+                busSeq++;
+                if(busJournal.Count == 128) busJournal.Dequeue();
+                busJournal.Enqueue(FormattableString.Invariant($"{busSeq},{busName},{stream},{phase},{dmaCount},{rem},{lastByte},{note}"));
+            }
+        }
+
+        public string BusDMAJournal()
+        {
+            lock(busJournal)
+            {
+                return FormattableString.Invariant($"BUSDMA_{controller}|{(busJournal.Count==0 ? "-" : string.Join(";", busJournal))}");
+            }
+        }
 
         public void NotifyNativeFlag(int id, uint flag)
         {
@@ -490,6 +516,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             uint cr = Control(id);
             Connections[id].Set(native[id] || (flags[id] & ((cr & 28) << 1)) != 0);
         }
+
+        private bool IsSpi1(uint par) => controller == 2 && par == SPI1_DR;
+        private bool IsI2c(uint par) => controller == 1 && (par == I2C1_DR || par == I2C2_DR);
+        private string UartBusName() => controller == 2 ? "USART1" : "USART2";
 
         private uint BeforeWrite(uint value, long offset)
         {
@@ -515,18 +545,23 @@ namespace Antmicro.Renode.Peripherals.Lab
             bool illegalDir = (value & 0xc0u) == 0xc0u;
             bool copy = (value & 0xc0u) == 0x80u;
             bool send = (value & 0xc0u) == 0x40u && par == dr;
-            bool rx = (value & 0xc0u) == 0u && Array.IndexOf(streams, s) >= 0;
+            bool rx = (value & 0xc0u) == 0u && par == dr && Array.IndexOf(streams, s) >= 0;
+            bool isSpi = IsSpi1(par) && ((value & 0xc0u) == 0x40u || (value & 0xc0u) == 0x00u);
+            bool isI2c = IsI2c(par) && ((value & 0xc0u) == 0x40u || (value & 0xc0u) == 0x00u);
             bool isAdc = controller == 2 && (s == 0 || s == 4) && par == 0x4001204cu;
             bool isSdio = controller == 2 && (s == 3 || s == 6) && par == 0x40012c80u;
             if(timers[s]!=null) timers[s].Enabled=false;
             if(wasActive && (value & 1u)==0)
             {
+                uint rem = dma.ReadDoubleWord(b+4) & 0xffffu;
                 abortCount[s]++;
                 lastError[s]="mid_transfer_disable";
-                Log(s, (managed[s] & 0xc0u)==0x40u ? "TX" : "COPY", "ABORT",
-                    dma.ReadDoubleWord(b+4), par, dma.ReadDoubleWord(b+12));
+                tcFiredForArm[s]=true;
+                string abortMode = pathMode[s]=="managed_spi" ? "SPI" : (pathMode[s]=="managed_i2c" ? "I2C" : ((managed[s] & 0xc0u)==0x40u ? "TX" : "COPY"));
+                Log(s, abortMode, "ABORT", rem, par, dma.ReadDoubleWord(b+12));
+                RecordBusDMA(streamBus[s], s, "ABORT", capacity[s] >= rem ? capacity[s] - rem : 0u, rem, -1, "mid_transfer_disable");
             }
-            if(s==tx) lock(txPreview)
+            if(s==tx && par==dr) lock(txPreview)
             {
                 if(txState=="active") { txState="stopped"; txEnd=trace.MediaTime(); }
             }
@@ -542,7 +577,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 UpdateIRQ(s);
                 return value & ~(Extra | 1u);
             }
-            if(!send && !copy && !rx)
+            if(!send && !copy && !rx && !isSpi && !isI2c)
             {
                 if(isSdio && (value & 1u)!=0)
                 {
@@ -568,6 +603,16 @@ namespace Antmicro.Renode.Peripherals.Lab
                     pathMode[s]="observe_native";
                     lastError[s]="none";
                 }
+                else if(par == dr && (value & 1u)!=0)
+                {
+                    // Wrong stream for USART1/USART2 RX or TX
+                    streamBus[s] = UartBusName();
+                    lastError[s]="invalid_channel";
+                    teCount[s]++;
+                    RecordBusDMA(streamBus[s], s, "ERROR", 0, dma.ReadDoubleWord(b+4) & 0xffffu, -1, "invalid_channel");
+                    Flag(s, 8);
+                    return value & ~(Route | 1u);
+                }
                 else if((value & 1u)!=0)
                 {
                     pathMode[s]="observe_native";
@@ -577,13 +622,31 @@ namespace Antmicro.Renode.Peripherals.Lab
             tags[s]=value & Extra;
             if(rx) {
                 if((value & DBM)!=0) tags[s]|=256;
-                if((value & 1u)!=0) { pathMode[s]="observe_native"; lastError[s]="none"; }
+                streamBus[s] = UartBusName();
+                if((value & 1u)!=0) {
+                    if(((value >> 25) & 7u) != 4u)
+                    {
+                        lastError[s]="invalid_channel";
+                        teCount[s]++;
+                        RecordBusDMA(streamBus[s], s, "ERROR", 0, dma.ReadDoubleWord(b+4) & 0xffffu, -1, "invalid_channel");
+                        Flag(s, 8);
+                        return value & ~(Extra | 1u);
+                    }
+                    pathMode[s]="observe_native";
+                    lastError[s]="none";
+                    tcFiredForArm[s]=false;
+                }
                 return value & ~Extra;
             }
             // The native controller would perform the entire copy in the EN write.
             // Keep its EN clear for timed transfers and expose the model's EN to firmware.
             managed[s]=value;
-            if((value & 1u)!=0) StartTimed(s,send);
+            if((value & 1u)!=0)
+            {
+                if(isSpi) StartSPI(s);
+                else if(isI2c) StartI2C(s, par);
+                else StartTimed(s,send);
+            }
             UpdateIRQ(s);
             return value & ~(Extra | 1u);
         }
@@ -619,14 +682,266 @@ namespace Antmicro.Renode.Peripherals.Lab
             lastError[id]=reason;
             teCount[id]++;
             managed[id] &= ~1u;
+            tcFiredForArm[id]=true;
             if(timers[id]!=null) timers[id].Enabled=false;
             if(id==tx && mode=="TX") lock(txPreview)
             {
                 txState="error";
                 txEnd=trace.MediaTime();
             }
-            Log(id,mode,"ERROR",dma.ReadDoubleWord(Base(id)+4),source,target);
+            uint rem = dma.ReadDoubleWord(Base(id)+4) & 0xffffu;
+            Log(id,mode,"ERROR",rem,source,target);
+            RecordBusDMA(streamBus[id], id, "ERROR", 0, rem, -1, reason);
             Flag(id,8);
+        }
+
+        private void EnsureTimer(int id, ulong limit, Action handler)
+        {
+            if(timers[id]!=null) timers[id].Enabled=false;
+            var timer = new LimitTimer(machine.ClockSource,1000000,this,"stream"+id+"_"+busSeq,
+                workMode: WorkMode.Periodic,eventEnabled: true);
+            timer.Enabled=false;
+            timer.Limit=limit;
+            timer.LimitReached += handler;
+            timers[id]=timer;
+            timer.ResetValue();
+        }
+
+        private void StartSPI(int id)
+        {
+            long b = Base(id);
+            uint cr = managed[id], count = dma.ReadDoubleWord(b+4) & 0xffffu, par = dma.ReadDoubleWord(b+8), m0 = dma.ReadDoubleWord(b+12);
+            bool isTx = (cr & 0xc0u) == 0x40u;
+            int psizeCode = (int)((cr >> 11) & 3u), msizeCode = (int)((cr >> 13) & 3u);
+            uint ch = (cr >> 25) & 7u;
+            capacity[id] = count;
+            pathMode[id] = "managed_spi";
+            streamBus[id] = "SPI1";
+            tcFiredForArm[id] = false;
+            string err = "none";
+            if(count == 0) err = "zero_ndtr";
+            else if(ch != 3u || (isTx && id != 3 && id != 5) || (!isTx && id != 0 && id != 2)) err = "invalid_channel";
+            else if(psizeCode != 0 || msizeCode != 0) err = "width_mismatch";
+            else if(isTx ? !ValidRead(m0, (cr & 1024u) != 0 ? count : 1u) : !Valid(m0, (cr & 1024u) != 0 ? count : 1u)) err = "out_of_bounds";
+            if(err != "none") { FailWith(id, "SPI", err, isTx ? m0 : par, isTx ? par : m0); return; }
+            lastError[id] = "none";
+            bool csLow = (machine.SystemBus.ReadDoubleWord(GPIOB_ODR) & 0x4000u) == 0u;
+            Log(id, "SPI", "ARM", count, isTx ? m0 : par, isTx ? par : m0);
+            RecordBusDMA("SPI1", id, isTx ? "SPI_TX_ARM" : "SPI_RX_ARM", count, count, -1, csLow ? "cs_low" : "cs_high");
+            if(isTx)
+            {
+                EnsureTimer(id, 2UL, () => TickSPI(id));
+                timers[id].Enabled = true;
+            }
+        }
+
+        private void TickSPI(int txId)
+        {
+            uint txCr = managed[txId];
+            if((txCr & 1u) == 0) return;
+            var bus = machine.SystemBus;
+            uint cr2 = bus.ReadDoubleWord(SPI1_BASE + 4u);
+            if((cr2 & 2u) == 0) return; // SPI1_CR2.TXDMAEN
+            long b = Base(txId);
+            uint left = dma.ReadDoubleWord(b+4) & 0xffffu;
+            if(left == 0 || left > capacity[txId])
+            { FailWith(txId, "SPI", "zero_ndtr", dma.ReadDoubleWord(b+12), SPI1_DR); return; }
+            uint m0 = dma.ReadDoubleWord(b+12);
+            uint step = capacity[txId] - left;
+            uint src = (txCr & 1024u) != 0 ? m0 + step : m0;
+            if(!ValidRead(src, 1u)) { FailWith(txId, "SPI", "out_of_bounds", src, SPI1_DR); return; }
+            bool csLow = (bus.ReadDoubleWord(GPIOB_ODR) & 0x4000u) == 0u;
+            byte txByte = bus.ReadByte(src);
+            bus.WriteDoubleWord(SPI1_DR, txByte);
+            byte rxByte = (byte)(bus.ReadDoubleWord(SPI1_DR) & 0xffu);
+
+            // Lock-step full-duplex SPI1 RX DMA stream (Stream 0 or Stream 2, CH3, RXDMAEN=bit0).
+            if((cr2 & 1u) != 0)
+            {
+                int rxId = -1;
+                if((managed[0] & 1u) != 0 && pathMode[0] == "managed_spi" && (managed[0] & 0xc0u) == 0u) rxId = 0;
+                else if((managed[2] & 1u) != 0 && pathMode[2] == "managed_spi" && (managed[2] & 0xc0u) == 0u) rxId = 2;
+                if(rxId >= 0)
+                {
+                    long rb = Base(rxId);
+                    uint rxCr = managed[rxId];
+                    uint rxLeft = dma.ReadDoubleWord(rb+4) & 0xffffu;
+                    if(rxLeft > 0 && rxLeft <= capacity[rxId])
+                    {
+                        uint rm0 = dma.ReadDoubleWord(rb+12);
+                        uint rstep = capacity[rxId] - rxLeft;
+                        uint rdst = (rxCr & 1024u) != 0 ? rm0 + rstep : rm0;
+                        if(Valid(rdst, 1u))
+                        {
+                            bus.WriteByte(rdst, rxByte);
+                            moved[rxId]++;
+                            rxLeft--;
+                            dma.WriteDoubleWord(rb+4, rxLeft);
+                            if(rxLeft == 0 && !tcFiredForArm[rxId])
+                            {
+                                tcFiredForArm[rxId] = true;
+                                tcCount[rxId]++;
+                                managed[rxId] &= ~1u;
+                                Log(rxId, "SPI", "TC", 0, SPI1_DR, rdst);
+                                RecordBusDMA("SPI1", rxId, "SPI_RX_TC", capacity[rxId], 0, rxByte, csLow ? "cs_low" : "cs_high");
+                                Flag(rxId, 32);
+                            }
+                            else if(capacity[rxId] >= 2 && rxLeft == capacity[rxId] / 2)
+                            {
+                                htCount[rxId]++;
+                                Log(rxId, "SPI", "HT", rxLeft, SPI1_DR, rdst);
+                                Flag(rxId, 16);
+                            }
+                        }
+                    }
+                }
+            }
+
+            moved[txId]++;
+            left--;
+            dma.WriteDoubleWord(b+4, left);
+            if(left == 0)
+            {
+                timers[txId].Enabled = false;
+                managed[txId] &= ~1u;
+                if(!tcFiredForArm[txId])
+                {
+                    tcFiredForArm[txId] = true;
+                    tcCount[txId]++;
+                    Log(txId, "SPI", "TC", 0, src, SPI1_DR);
+                    RecordBusDMA("SPI1", txId, "SPI_TX_TC", capacity[txId], 0, txByte, csLow ? "cs_low" : "cs_high");
+                    Flag(txId, 32);
+                }
+            }
+            else if(capacity[txId] >= 2 && left == capacity[txId] / 2)
+            {
+                htCount[txId]++;
+                Log(txId, "SPI", "HT", left, src, SPI1_DR);
+                Flag(txId, 16);
+            }
+        }
+
+        private void StartI2C(int id, uint par)
+        {
+            long b = Base(id);
+            uint cr = managed[id], count = dma.ReadDoubleWord(b+4) & 0xffffu, m0 = dma.ReadDoubleWord(b+12);
+            bool isTx = (cr & 0xc0u) == 0x40u;
+            bool isI2c1 = par == I2C1_DR;
+            string busName = isI2c1 ? "I2C1" : "I2C2";
+            uint expectedCh = isI2c1 ? 1u : 7u;
+            bool streamOk = isI2c1
+                ? (isTx ? (id == 6 || id == 7) : (id == 0 || id == 5))
+                : (isTx ? (id == 7) : (id == 2 || id == 3));
+            int psizeCode = (int)((cr >> 11) & 3u), msizeCode = (int)((cr >> 13) & 3u);
+            uint ch = (cr >> 25) & 7u;
+            capacity[id] = count;
+            pathMode[id] = "managed_i2c";
+            streamBus[id] = busName;
+            tcFiredForArm[id] = false;
+            string err = "none";
+            if(count == 0) err = "zero_ndtr";
+            else if(ch != expectedCh || !streamOk) err = "invalid_channel";
+            else if(psizeCode != 0 || msizeCode != 0) err = "width_mismatch";
+            else if(isTx ? !ValidRead(m0, (cr & 1024u) != 0 ? count : 1u) : !Valid(m0, (cr & 1024u) != 0 ? count : 1u)) err = "out_of_bounds";
+            if(err != "none") { FailWith(id, "I2C", err, isTx ? m0 : par, isTx ? par : m0); return; }
+            lastError[id] = "none";
+            uint i2cBase = isI2c1 ? I2C1_BASE : I2C2_BASE;
+            Log(id, "I2C", "ARM", count, isTx ? m0 : par, isTx ? par : m0);
+            RecordBusDMA(busName, id, isTx ? "I2C_TX_ARM" : "I2C_RX_ARM", count, count, -1, isTx ? "tx_arm" : "rx_arm");
+            EnsureTimer(id, 2UL, () => TickI2C(id, i2cBase, busName));
+            timers[id].Enabled = true;
+        }
+
+        private void TickI2C(int id, uint i2cBase, string busName)
+        {
+            uint cr = managed[id];
+            if((cr & 1u) == 0) return;
+            var bus = machine.SystemBus;
+            uint i2cCr2 = bus.ReadDoubleWord(i2cBase + 4u);
+            if((i2cCr2 & 0x800u) == 0) return; // I2C_CR2.DMAEN (bit 11)
+            bool lastBit = (i2cCr2 & 0x1000u) != 0; // I2C_CR2.LAST (bit 12)
+            uint sr1 = bus.ReadDoubleWord(i2cBase + 0x14u);
+            long b = Base(id);
+            uint left = dma.ReadDoubleWord(b+4) & 0xffffu;
+            uint m0 = dma.ReadDoubleWord(b+12);
+            bool isTx = (cr & 0xc0u) == 0x40u;
+            if((sr1 & 0x400u) != 0) // AF (NACK)
+            {
+                FailWith(id, "I2C", "i2c_nack", isTx ? m0 : i2cBase + 0x10u, isTx ? i2cBase + 0x10u : m0);
+                return;
+            }
+            if(left == 0 || left > capacity[id])
+            { FailWith(id, "I2C", "zero_ndtr", m0, i2cBase + 0x10u); return; }
+            uint step = capacity[id] - left;
+            uint memAddr = (cr & 1024u) != 0 ? m0 + step : m0;
+            if(isTx)
+            {
+                if((sr1 & 0x84u) == 0) return; // TXE (bit7) or BTF (bit2)
+                if(!ValidRead(memAddr, 1u)) { FailWith(id, "I2C", "out_of_bounds", memAddr, i2cBase + 0x10u); return; }
+                byte val = bus.ReadByte(memAddr);
+                bus.WriteDoubleWord(i2cBase + 0x10u, val);
+                moved[id]++;
+                left--;
+                dma.WriteDoubleWord(b+4, left);
+                if(step == 0)
+                {
+                    RecordBusDMA(busName, id, "REG_PTR", 1, left, val, "reg_ptr");
+                }
+                if(left == 0)
+                {
+                    timers[id].Enabled = false;
+                    managed[id] &= ~1u;
+                    if(!tcFiredForArm[id])
+                    {
+                        tcFiredForArm[id] = true;
+                        tcCount[id]++;
+                        Log(id, "I2C", "TC", 0, memAddr, i2cBase + 0x10u);
+                        RecordBusDMA(busName, id, "I2C_TX_TC", capacity[id], 0, val, "tx_done");
+                        Flag(id, 32);
+                    }
+                }
+                else if(capacity[id] >= 2 && left == capacity[id] / 2)
+                {
+                    htCount[id]++;
+                    Log(id, "I2C", "HT", left, memAddr, i2cBase + 0x10u);
+                    Flag(id, 16);
+                }
+            }
+            else
+            {
+                if((sr1 & 0x40u) == 0) return; // RXNE (bit6)
+                if(!Valid(memAddr, 1u)) { FailWith(id, "I2C", "out_of_bounds", i2cBase + 0x10u, memAddr); return; }
+                if(left == 1 && lastBit)
+                {
+                    uint i2cCr1 = bus.ReadDoubleWord(i2cBase);
+                    bus.WriteDoubleWord(i2cBase, i2cCr1 & ~0x400u); // Clear ACK for tail NACK
+                    RecordBusDMA(busName, id, "TAIL_NACK", capacity[id], 1, -1, "last_nack");
+                }
+                byte val = (byte)(bus.ReadDoubleWord(i2cBase + 0x10u) & 0xffu);
+                bus.WriteByte(memAddr, val);
+                moved[id]++;
+                left--;
+                dma.WriteDoubleWord(b+4, left);
+                if(left == 0)
+                {
+                    timers[id].Enabled = false;
+                    managed[id] &= ~1u;
+                    if(!tcFiredForArm[id])
+                    {
+                        tcFiredForArm[id] = true;
+                        tcCount[id]++;
+                        Log(id, "I2C", "TC", 0, i2cBase + 0x10u, memAddr);
+                        RecordBusDMA(busName, id, "I2C_RX_TC", capacity[id], 0, val, lastBit ? "last_nack" : "rx_done");
+                        Flag(id, 32);
+                    }
+                }
+                else if(capacity[id] >= 2 && left == capacity[id] / 2)
+                {
+                    htCount[id]++;
+                    Log(id, "I2C", "HT", left, i2cBase + 0x10u, memAddr);
+                    Flag(id, 16);
+                }
+            }
         }
 
         private void StartTimed(int id, bool send)
@@ -641,6 +956,8 @@ namespace Antmicro.Renode.Peripherals.Lab
             string mode=send ? "TX" : "COPY";
             capacity[id]=count;
             pathMode[id]=send ? "managed_tx" : "managed_copy";
+            streamBus[id]=send ? UartBusName() : "MEM2MEM";
+            tcFiredForArm[id]=false;
             if(send && id==tx)
             {
                 lock(txPreview)
@@ -668,24 +985,15 @@ namespace Antmicro.Renode.Peripherals.Lab
             else if(send && (id!=tx || ((cr>>25)&7)!=4)) err="invalid_channel";
             else if(send && ((cr & (DBM|256))!=0 || width!=1 || (cr & 512)!=0)) err="width_mismatch";
             else if(m0%width!=0 || (!send && par%width!=0) || (!send && dbm && m1%width!=0)) err="misaligned";
-            else if(!Valid(m0,(cr&1024)!=0 ? width*count : width)) err="out_of_bounds";
+            else if(send ? !ValidRead(m0,(cr&1024)!=0 ? width*count : width) : !Valid(m0,(cr&1024)!=0 ? width*count : width)) err="out_of_bounds";
             else if(!send && !ValidRead(par,(cr&512)!=0 ? width*count : width)) err="out_of_bounds";
             else if(!send && dbm && !Valid(m1,(cr&1024)!=0 ? width*count : width)) err="out_of_bounds";
             if(err!="none") { FailWith(id,mode,err,src,dst); return; }
             lastError[id]="none";
-            if(timers[id]==null)
-            {
-                var timer = new LimitTimer(machine.ClockSource,1000000,this,"stream"+id,
-                    workMode: WorkMode.Periodic,eventEnabled: true);
-                timer.Enabled=false;
-                timer.LimitReached += () => Tick(id);
-                timers[id]=timer;
-            }
-            var clock=timers[id];
-            clock.Limit=send ? CharacterTime() : 2UL;
-            clock.ResetValue();
+            EnsureTimer(id, send ? CharacterTime() : 2UL, () => Tick(id));
             Log(id,mode,"ARM",count,src,dst);
-            clock.Enabled=true;
+            if(send) RecordBusDMA(UartBusName(), id, "TX_ARM", count, count, -1, "tx_req");
+            timers[id].Enabled=true;
         }
 
         private ulong CharacterTime()
@@ -720,17 +1028,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             string mode=send ? "TX" : "COPY";
             if(left==0 || left>capacity[id])
             { FailWith(id,mode,"zero_ndtr",source,target); return; }
-            if((send && !Valid(source,width)) || (!send && (!ValidRead(source,width) || !Valid(target,width))))
+            if((send && !ValidRead(source,width)) || (!send && (!ValidRead(source,width) || !Valid(target,width))))
             { FailWith(id,mode,"out_of_bounds",source,target); return; }
             if(left==capacity[id]) Log(id,mode,"REQUEST",left,source,target);
             var bus=machine.SystemBus;
+            byte sentByte = 0;
             if(send)
             {
-                byte value=bus.ReadByte(source);
-                uart.WriteDoubleWord(4,value);
+                sentByte=bus.ReadByte(source);
+                uart.WriteDoubleWord(4,sentByte);
                 lock(txPreview)
                 {
-                    if(txPreview.Count<256) txPreview.Add(value);
+                    if(txPreview.Count<256) txPreview.Add(sentByte);
                     if(txMoved==0) txFirst=trace.MediaTime();
                     txMoved++;
                     if(left==1) { txState="done"; txEnd=trace.MediaTime(); }
@@ -743,9 +1052,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             dma.WriteDoubleWord(b+4,--left);
             if(left==0)
             {
-                tcCount[id]++;
-                Log(id,mode,"TC",0,source,target);
-                Flag(id,32);
+                if(!tcFiredForArm[id])
+                {
+                    if(!circ) tcFiredForArm[id]=true;
+                    tcCount[id]++;
+                    Log(id,mode,"TC",0,source,target);
+                    if(send)
+                    {
+                        RecordBusDMA(UartBusName(), id, "TX_TC", capacity[id], 0, sentByte, "dma_tx_done");
+                        RecordBusDMA(UartBusName(), id, "LINE_TC", capacity[id], 0, sentByte, "uart_line_tc");
+                    }
+                    Flag(id,32);
+                }
                 if(circ)
                 {
                     dma.WriteDoubleWord(b+4,capacity[id]);
@@ -832,6 +1150,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                 bool linked = end>=0 && burstStream==id && firstEvent>=0;
                 string layout = linked && contiguous && rejected==rejectedAtIdle
                     ? FormattableString.Invariant($"{origin0},{origin1},{span},{initial}") : "-";
+                int lastRx = preview.Count > 0 ? preview[preview.Count - 1] : -1;
+                if(pending > 0)
+                {
+                    RecordBusDMA(UartBusName(), id, "IDLE_FRAME", (uint)pending, left, lastRx, "idle_frame");
+                }
                 frames.Enqueue((++sequence)+" "+stamp+" "+id+" "+left
                     +" "+pending+" "+((uart.ReadDoubleWord(12)>>4)&1)+" "+
                     (preview.Count==0 ? "-" : Convert.ToHexString(preview.ToArray()))+" "+(pending>0 ? lastByteTime : -1)
@@ -875,12 +1198,17 @@ namespace Antmicro.Renode.Peripherals.Lab
                     teCount[id]++;
                     lastError[id]=((cr>>25)&7)!=4 ? "invalid_channel" : "out_of_bounds";
                     Log(id,"RX","ERROR",left,dr,target);
+                    RecordBusDMA(UartBusName(), id, "ERROR", 0, left, -1, lastError[id]);
                     return;
                 }
                 // Renode retains its internal offset if firmware stops mid-transfer
                 // and reprograms NDTR. Point the next copy at the new buffer cursor.
                 uint index = count-left;
-                if(index==0) Log(id,"RX","REQUEST",left,dr,target);
+                if(index==0)
+                {
+                    Log(id,"RX","REQUEST",left,dr,target);
+                    RecordBusDMA(UartBusName(), id, "RX_REQ", count, left, -1, "rx_req");
+                }
                 uint corrected = target + index - nativeOffset[id];
                 if(corrected!=mem) dma.WriteDoubleWord(b+12,corrected);
                 try { dma.OnGPIO(id,true); }
@@ -899,7 +1227,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 moved[id]++;
                 lastByteTime = trace.MediaTime();
                 pending++;
-                if(preview.Count<256) preview.Add(machine.SystemBus.ReadByte(target+index));
+                byte rxByte = machine.SystemBus.ReadByte(target+index);
+                if(preview.Count<256) preview.Add(rxByte);
                 if(left>1 && left-1==count/2)
                 {
                     htCount[id]++;
@@ -907,8 +1236,13 @@ namespace Antmicro.Renode.Peripherals.Lab
                     Flag(id,16);
                 }
                 if(left!=1) return;
-                tcCount[id]++;
-                Log(id,"RX","TC",0,dr,target+index);
+                if(!tcFiredForArm[id])
+                {
+                    if((cr & 256)==0) tcFiredForArm[id]=true;
+                    tcCount[id]++;
+                    Log(id,"RX","TC",0,dr,target+index);
+                    RecordBusDMA(UartBusName(), id, "RX_TC", count, 0, rxByte, "rx_done");
+                }
                 if(dbm)
                 {
                     tags[id]^=CT;
@@ -938,10 +1272,25 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(dir == 1u && id == 7) return ch == 4u ? "USART1_TX" : "USART1_TX(CH"+ch+"!)";
                 if(dir == 0u && (id == 2 || id == 5)) return ch == 4u ? "USART1_RX" : "USART1_RX(CH"+ch+"!)";
             }
+            if(controller == 2 && par == SPI1_DR)
+            {
+                if(dir == 1u && (id == 3 || id == 5)) return ch == 3u ? "SPI1_TX" : "SPI1_TX(CH"+ch+"!)";
+                if(dir == 0u && (id == 0 || id == 2)) return ch == 3u ? "SPI1_RX" : "SPI1_RX(CH"+ch+"!)";
+            }
             if(controller == 1 && par == 0x40004404u)
             {
                 if(dir == 1u && id == 6) return ch == 4u ? "USART2_TX" : "USART2_TX(CH"+ch+"!)";
                 if(dir == 0u && id == 5) return ch == 4u ? "USART2_RX" : "USART2_RX(CH"+ch+"!)";
+            }
+            if(controller == 1 && par == I2C1_DR)
+            {
+                if(dir == 1u && (id == 6 || id == 7)) return ch == 1u ? "I2C1_TX" : "I2C1_TX(CH"+ch+"!)";
+                if(dir == 0u && (id == 0 || id == 5)) return ch == 1u ? "I2C1_RX" : "I2C1_RX(CH"+ch+"!)";
+            }
+            if(controller == 1 && par == I2C2_DR)
+            {
+                if(dir == 1u && id == 7) return ch == 7u ? "I2C2_TX" : "I2C2_TX(CH"+ch+"!)";
+                if(dir == 0u && (id == 2 || id == 3)) return ch == 7u ? "I2C2_RX" : "I2C2_RX(CH"+ch+"!)";
             }
             return "CH"+ch;
         }
@@ -1050,6 +1399,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 dmat=0;
+                lock(busJournal)
+                {
+                    busSeq=0;
+                    busJournal.Clear();
+                }
                 lock(txPreview)
                 {
                     txState="none";
@@ -1062,6 +1416,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 {
                     if(timers[id]!=null) timers[id].Enabled=false;
                     native[id]=false;
+                    tcFiredForArm[id]=false;
                     Connections[id].Unset();
                     other[id]=flags[id]=managed[id]=0;
                     tags[id]=capacity[id]=nativeOffset[id]=0;
@@ -1069,6 +1424,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     htCount[id]=tcCount[id]=teCount[id]=switchCount[id]=abortCount[id]=0;
                     pathMode[id]="idle";
                     lastError[id]="none";
+                    streamBus[id]="MEM2MEM";
                 }
                 pending=rejected=rejectedAtIdle=sequence=0;
                 firstEvent = -1;

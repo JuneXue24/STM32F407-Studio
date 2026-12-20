@@ -38,6 +38,8 @@ public enum DMAPathOwnership: String, Equatable, Sendable {
     case observeNative = "observe_native"
     case managedCopy = "managed_copy"
     case managedTX = "managed_tx"
+    case managedSPI = "managed_spi"
+    case managedI2C = "managed_i2c"
     case directSDIO = "direct_sdio"
 }
 
@@ -52,6 +54,7 @@ public enum DMAStreamError: String, Equatable, Sendable {
     case widthMismatch = "width_mismatch"
     case illegalDirection = "illegal_direction"
     case midTransferDisable = "mid_transfer_disable"
+    case i2cNack = "i2c_nack"
 }
 
 /// 单个 DMA Stream 的完整配置、运行状态、计数与路径归属快照。
@@ -200,9 +203,21 @@ public enum DMATransferValidator {
             if direction == .m2p && stream == 7 { return channel == 4 ? "USART1_TX" : "USART1_TX(CH\(channel)!)" }
             if direction == .p2m && (stream == 2 || stream == 5) { return channel == 4 ? "USART1_RX" : "USART1_RX(CH\(channel)!)" }
         }
+        if controller == 2 && par == 0x4001_300C {
+            if direction == .m2p && (stream == 3 || stream == 5) { return channel == 3 ? "SPI1_TX" : "SPI1_TX(CH\(channel)!)" }
+            if direction == .p2m && (stream == 0 || stream == 2) { return channel == 3 ? "SPI1_RX" : "SPI1_RX(CH\(channel)!)" }
+        }
         if controller == 1 && par == 0x4000_4404 {
             if direction == .m2p && stream == 6 { return channel == 4 ? "USART2_TX" : "USART2_TX(CH\(channel)!)" }
             if direction == .p2m && stream == 5 { return channel == 4 ? "USART2_RX" : "USART2_RX(CH\(channel)!)" }
+        }
+        if controller == 1 && par == 0x4000_5410 {
+            if direction == .m2p && (stream == 6 || stream == 7) { return channel == 1 ? "I2C1_TX" : "I2C1_TX(CH\(channel)!)" }
+            if direction == .p2m && (stream == 0 || stream == 5) { return channel == 1 ? "I2C1_RX" : "I2C1_RX(CH\(channel)!)" }
+        }
+        if controller == 1 && par == 0x4000_5810 {
+            if direction == .m2p && stream == 7 { return channel == 7 ? "I2C2_TX" : "I2C2_TX(CH\(channel)!)" }
+            if direction == .p2m && (stream == 2 || stream == 3) { return channel == 7 ? "I2C2_RX" : "I2C2_RX(CH\(channel)!)" }
         }
         return "CH\(channel)"
     }
@@ -235,7 +250,8 @@ public enum DMATransferValidator {
 
         let mSpan = minc ? count * mBytes : mBytes
         if m0ar % UInt32(mBytes) != 0 { return .misaligned }
-        if !isValidSRAM(m0ar, length: mSpan) { return .outOfBounds }
+        let m0Valid = (dir == .m2p) ? isValidReadMemory(m0ar, length: mSpan) : isValidSRAM(m0ar, length: mSpan)
+        if !m0Valid { return .outOfBounds }
         if dbm {
             if m1ar % UInt32(mBytes) != 0 { return .misaligned }
             if !isValidSRAM(m1ar, length: mSpan) { return .outOfBounds }
@@ -258,9 +274,18 @@ public enum DMATransferValidator {
         } else if controller == 2 && par == 0x4001_1004 {
             if dir == .m2p && !(stream == 7 && chsel == 4) { return .invalidChannel }
             if dir == .p2m && !((stream == 2 || stream == 5) && chsel == 4) { return .invalidChannel }
+        } else if controller == 2 && par == 0x4001_300C {
+            if dir == .m2p && !((stream == 3 || stream == 5) && chsel == 3) { return .invalidChannel }
+            if dir == .p2m && !((stream == 0 || stream == 2) && chsel == 3) { return .invalidChannel }
         } else if controller == 1 && par == 0x4000_4404 {
             if dir == .m2p && !(stream == 6 && chsel == 4) { return .invalidChannel }
             if dir == .p2m && !(stream == 5 && chsel == 4) { return .invalidChannel }
+        } else if controller == 1 && par == 0x4000_5410 {
+            if dir == .m2p && !((stream == 6 || stream == 7) && chsel == 1) { return .invalidChannel }
+            if dir == .p2m && !((stream == 0 || stream == 5) && chsel == 1) { return .invalidChannel }
+        } else if controller == 1 && par == 0x4000_5810 {
+            if dir == .m2p && !(stream == 7 && chsel == 7) { return .invalidChannel }
+            if dir == .p2m && !((stream == 2 || stream == 3) && chsel == 7) { return .invalidChannel }
         }
 
         return .none

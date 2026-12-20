@@ -1133,6 +1133,24 @@ func checkCore(fixture: URL) throws {
               && (try? ADCCircularSnapshot.parse("BAD")) == nil,
               "ADC1 12 位两通道 16 半字循环采集快照解析、通道斜率、二轮覆盖与面板禁读 DR 守卫")
 
+    let busJ2 = try BusDMAJournalSnapshot.parse("BUSDMA_2|1,USART1,7,TX_TC,6,0,33,dma_tx_done;2,USART1,7,LINE_TC,6,0,33,uart_line_tc;3,SPI1,0,SPI_RX_TC,12,0,168,cs_low;4,USART1,7,ABORT,8,24,-1,mid_transfer_disable")
+    let busJ1 = try BusDMAJournalSnapshot.parse("BUSDMA_1|1,I2C1,6,REG_PTR,1,4,4,reg_ptr;2,I2C1,0,TAIL_NACK,8,1,-1,last_nack;3,I2C1,0,I2C_RX_TC,8,0,184,last_nack")
+    try check(busJ2.controller == 2 && busJ1.controller == 1
+              && BusDMACorrelator.verifyMonotonicSequences(busJ2.entries)
+              && BusDMACorrelator.verifyMonotonicSequences(busJ1.entries)
+              && BusDMACorrelator.verifyBufferAndLastByte(busJ2.entries, bus: .usart1, phase: "LINE_TC", expectedLength: 6, expectedLastByte: 0x21)
+              && BusDMACorrelator.verifyBufferAndLastByte(busJ2.entries, bus: .spi1, phase: "SPI_RX_TC", expectedLength: 12, expectedLastByte: 0xA8)
+              && BusDMACorrelator.verifyBufferAndLastByte(busJ1.entries, bus: .i2c1, phase: "I2C_RX_TC", expectedLength: 8, expectedLastByte: 0xB8)
+              && BusDMACorrelator.verifyExactCompletions(busJ2.entries, bus: .usart1, stream: 7, tcPhase: "TX_TC", expectedCount: 1)
+              && BusDMACorrelator.verifyMidTransferRevoke(busJ2.entries, bus: .usart1, stream: 7, tcPhase: "TX_TC")
+              && DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0600_0441, ndtr: 8, par: 0x4001_300C, m0ar: 0x2000_0240) == .none
+              && DMATransferValidator.validate(controller: 2, stream: 3, cr: 0x0000_0441, ndtr: 8, par: 0x4001_300C, m0ar: 0x2000_0240) == .invalidChannel
+              && DMATransferValidator.validate(controller: 1, stream: 6, cr: 0x0200_0441, ndtr: 5, par: 0x4000_5410, m0ar: 0x2000_02C0) == .none
+              && DMATransferValidator.validate(controller: 1, stream: 6, cr: 0x0800_0441, ndtr: 5, par: 0x4000_5410, m0ar: 0x2000_02C0) == .invalidChannel
+              && DMATransferValidator.validate(controller: 1, stream: 2, cr: 0x0E00_0401, ndtr: 2, par: 0x4000_5810, m0ar: 0x2000_02E0) == .none
+              && (try? BusDMAJournalSnapshot.parse("BAD")) == nil,
+              "UART/SPI/I2C 联动 DMA 同序号关联日志、缓存长度/末字节、撤销防重入与通道校验")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")
