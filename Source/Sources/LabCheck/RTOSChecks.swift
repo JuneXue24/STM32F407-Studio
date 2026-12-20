@@ -478,14 +478,15 @@ func checkSyncRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     }, "同步实验同一 Tick 内的地址切换逐条保留")
     try check(competing.inherited && competing.holder?.priority == 4 &&
               competing.waits.first?.task.name == "High", "K1 争锁，Low 从 1 继承到 4")
-    let partial = try object(sample(3),"inputs")
+    let partialReport = try sample(3)
+    let partial = try object(partialReport,"inputs")
     let w = partial.waits.first
     try check(partial.value == 4 && w?.task.name == "Events" && w?.mask == 0x44 &&
               w?.all == true && w?.clear == true, "K3 单独置位，Events 仍等待全部位并请求清位")
     let complete = try sample(4)
     if let initialLog = initial.signalTrace {
         let oldCount = initialLog.events.filter { $0.action == .allResult }.count
-        let partialCount = partial.signalTrace?.events.filter { $0.action == .allResult }.count
+        let partialCount = partialReport.signalTrace?.events.filter { $0.action == .allResult }.count
         let last = complete.signalTrace?.events.last { $0.action == .allResult }
         try checkCase("signals.all", source: .firmware,
                       partialCount == oldCount && last?.operand == 0x44 && last?.value == 0x44 &&
