@@ -506,6 +506,29 @@
       },
       "observation_points": "板载低有效 LED1 (PC4)、按键输入 (PA0/PE2) 与 PB6/PB7 软 I²C 的 ODR/IDR、线电平解析与复用校验",
       "fault_checks": "两端同时释放、MCU/外设单端拉低、撤掉上拉浮空标记、非法复用 AF5 报错与推挽总线冲突检测"
+    },
+    {
+      "case": "nvic-nesting",
+      "phase": "第八阶段 · 内核与总线（NVIC 优先级与嵌套）",
+      "firmware": "nvic-nesting-demo.elf",
+      "driver_source": "mixed",
+      "expected_pass_count": 5,
+      "expected_ids": [
+        "nvic.nesting.preemption_order",
+        "nvic.nesting.same_group_no_preempt",
+        "nvic.nesting.mask_pending_unmask",
+        "nvic.nesting.sram_timeline_crosscheck",
+        "nvic.nesting.dropped_refuses_inference"
+      ],
+      "required_sources": {
+        "nvic.nesting.preemption_order": ["firmware"],
+        "nvic.nesting.same_group_no_preempt": ["firmware"],
+        "nvic.nesting.mask_pending_unmask": ["firmware"],
+        "nvic.nesting.sram_timeline_crosscheck": ["mixed"],
+        "nvic.nesting.dropped_refuses_inference": ["derived"]
+      },
+      "observation_points": "PRIGROUP=5 分组下高优先级抢占嵌套、同抢占级不抢占、PRIMASK 屏蔽后解除处理挂起与 SRAM 环形表对照",
+      "fault_checks": "丢事件 (dropped>0) 明确拒绝推断完整嵌套"
     }
   ]
 }

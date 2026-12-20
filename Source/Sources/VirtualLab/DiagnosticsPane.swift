@@ -7,7 +7,7 @@ struct DiagnosticsPane: View {
     @StudioState private var selection: DMAStream?
     @StudioState private var completed: UInt32?
     @StudioState private var adc: ADCSnapshot?
-    @StudioState private var irq: [IRQState]?
+    @StudioState private var nvic: NVICContextSnapshot?
     @StudioState private var history = [[UInt32]]()
     @StudioState private var error: String?
     @StudioState private var frozen = false
@@ -45,8 +45,8 @@ struct DiagnosticsPane: View {
                     }
                 } else if let error {
                     Text(error).foregroundStyle(.orange)
-                } else if interrupts, let irq {
-                    interruptRows(irq)
+                } else if interrupts, let nvic {
+                    interruptRows(nvic)
                 } else if !interrupts, let adc {
                     adcRows(adc)
                 } else {
@@ -55,7 +55,7 @@ struct DiagnosticsPane: View {
             }.padding(14)
         }
         .task(id: "\(model.available)-\(selection?.name ?? "auto")-\(interrupts)") {
-            completed = nil; adc = nil; irq = nil; history = []; error = nil; updated = nil; frozen = false
+            completed = nil; adc = nil; nvic = nil; history = []; error = nil; updated = nil; frozen = false
             guard model.available else { return }
             let selected = selection
             let countIRQ = ["dma-demo", "dma4-demo"].contains { name in
@@ -67,10 +67,10 @@ struct DiagnosticsPane: View {
                 if !frozen && !model.busy {
                     do {
                         let readIRQ = interrupts
-                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, [IRQState]?, UInt32?) in
+                        let result = try await model.worker.run(priority: .low) { session -> (ADCSnapshot?, NVICContextSnapshot?, UInt32?) in
                             guard let session else { return (nil, nil, nil) }
                             let count = countIRQ ? try session.readRAMWord(0x20000008) : nil
-                            if readIRQ { return (nil, try session.irqDiagnostics(), count) }
+                            if readIRQ { return (nil, try session.nvicContext(), count) }
                             return (try session.adcDiagnostics(stream: selected), nil, count)
                         }
                         guard !Task.isCancelled, model.available else { return }
@@ -82,7 +82,7 @@ struct DiagnosticsPane: View {
                                     history = Array(([next.samples] + history).prefix(6))
                                 }
                             }
-                            completed = result.2; adc = result.0; irq = result.1; updated = Date(); error = nil
+                            completed = result.2; adc = result.0; nvic = result.1; updated = Date(); error = nil
                         }
                     } catch {
                         if !Task.isCancelled { self.error = error.localizedDescription }
@@ -93,15 +93,21 @@ struct DiagnosticsPane: View {
         }
     }
 
-    @ViewBuilder private func interruptRows(_ rows: [IRQState]) -> some View {
+    @ViewBuilder private func interruptRows(_ context: NVICContextSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(context.grouping.label).font(.caption.monospacedDigit()).fontWeight(.medium)
+            Text("当前活动：\(IRQEvent.vectorName(context.activeVector)) · 最高挂起：\(IRQEvent.vectorName(context.pendingVector))")
+                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+        }.panelCard()
         Text("显示已启用、挂起或正在执行的外部 IRQ。约每 0.5 秒读取一次，短中断可能在两次读取之间完成。")
             .font(.caption).foregroundStyle(.secondary)
-        if rows.isEmpty { Text("本次快照没有已启用或活动的外部中断。") }
-        ForEach(rows) { row in
+        if context.irqs.isEmpty { Text("本次快照没有已启用或活动的外部中断。") }
+        ForEach(context.irqs) { row in
+            let pair = row.priorityPair(using: context.grouping)
             HStack {
                 VStack(alignment: .leading) {
                     Text(row.name).font(.headline)
-                    Text("IRQ \(row.id) · 优先级字节 " + String(format: "0x%02X", row.priority))
+                    Text("IRQ \(row.id) · 抢占 \(pair.preempt) / 子级 \(pair.sub) · " + String(format: "0x%02X", row.priority))
                         .font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 Spacer()

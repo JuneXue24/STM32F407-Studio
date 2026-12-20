@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.23.2 · Build 104](docs/releases/v0.23.2.md) · 开发中
+
+推进第八阶段「内核与总线」，完成 NVIC 优先级分组、嵌套观测与防误判校验：在 `Diagnostics.swift` 新增 `NVICPriorityGrouping`（按 STM32F407 高 4 位有效规则拆解 `SCB_AIRCR.PRIGROUP` 抢占/子优先级与抢占判据）、`NVICMaskState` 与 `NVICContextSnapshot`（读取 `SCB_AIRCR`/`SCB_ICSR` 与外部 IRQ 状态）；扩展 `IRQTimeline.swift` 记录 `REQ`、`PEND`、`ENTER`、`EXIT` 四类事件并保存 `PRIGROUP`、屏蔽状态与活动/挂起异常，新增固件 SRAM 带序号环形表解析器 `IRQFirmwareRingLog` 与 `IRQNestingAnalyzer` 对照分析器（在观察器 `dropped > 0` 或固件环形表覆盖/跳号时明确拒绝推断完整嵌套）；在 `XYDTrace.cs` 仅补充最小只读 `ISPR0–2`/`STIR` 写入观测钩子与扩展快照头，完全复用 Renode 原生 NVIC 调度；升级 `IRQTimelineView.swift` 与 `DiagnosticsPane.swift` 展示优先级分组、抢占/子级拆解、屏蔽与活动异常及丢事件告警；新增 `nvic-nesting-demo.S/.elf` 三场景探针固件（高优先级抢占嵌套、同抢占级不抢占、`PRIMASK` 屏蔽后解除处理挂起）、`stm32-lab-check --nvic-nesting`（5 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。
+
 ## [v0.23.1 · Build 103](docs/releases/v0.23.1.md) · 开发中
 
 推进第八阶段「内核与总线」，完成 GPIO 复用、上下拉与开漏电气建模：在 `Wiring/PinRegistry.swift` 新增按板型（`STM32F407VET6` DS8626 Table 9 / `STM32F103C8T6` AFIO 约束）校验的完整 `PinAlternateFunctions` 复用表与 `AlternateFunctionValidation`；升级 `PinInspection.swift` 引入 `PinMode`、`PinOutputType`、`PinPull`、`PinDriveState`、`PinLineState`、`PinElectricalResolution` 与 `PinWireSnapshot`，严格区分引脚模式、ODR 输出锁存、外设驱动、内部/外部上下拉与实际线电平，单独标记开漏无上拉浮空态与推挽总线冲突；重构 `XYDWire.cs` 中的 `XYDPortB` 实现推挽/开漏、内部/外部上下拉（支持 `SetExternalPull`/`SetExternalDrive` 故障注入）、从机开漏拉低不回灌及 `PinWireSnapshot` 权威快照输出；升级 `PinCard.swift` 与 `PinBrowser.swift` 只读展示权威总线解析、完整板型复用与冲突告警（禁止界面覆写总线结果）；新增 `gpio-wire-demo.S/.elf` 探针固件、`stm32-lab-check --gpio-wire`（6 项结构化用例 ID）、`industrial-cases.json` 登记及 `StudioNativeTests` 单元测试。

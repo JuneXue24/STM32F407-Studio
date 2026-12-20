@@ -979,6 +979,61 @@ func checkCore(fixture: URL) throws {
               && (try? PinWireSnapshot.parse("BAD")) == nil,
               "XYDPortB 引脚电气线电平与冲突计数快照解析")
 
+    let grp2 = NVICPriorityGrouping(prigroup: 5)
+    let pLow = grp2.split(priorityByte: 0x80)
+    let pHigh = grp2.split(priorityByte: 0x40)
+    let pSameA = grp2.split(priorityByte: 0x90)
+    let pSameB = grp2.split(priorityByte: 0x80)
+    try check(grp2.groupNumber == 2 && grp2.preemptBits == 2 && grp2.subPriorityBits == 2
+              && pLow == (2, 0) && pHigh == (1, 0) && pSameA == (2, 1) && pSameB == (2, 0)
+              && grp2.canPreempt(incoming: 0x40, active: 0x80)
+              && !grp2.canPreempt(incoming: 0x80, active: 0x90)
+              && !NVICPriorityGrouping(prigroup: 7).canPreempt(incoming: 0x00, active: 0xF0),
+              "NVIC PRIGROUP 分组拆分与同抢占级不抢占判据")
+    let irqRaw = """
+    1,0,5,0,0,0,0,0
+    1000,22,0,-1,REQ
+    1000,22,0,-1,PEND
+    1100,22,1,-1,ENTER
+    1200,23,1,-1,REQ
+    1200,23,1,-1,PEND
+    1300,23,2,-1,ENTER
+    1500,23,2,200,EXIT
+    1700,22,1,600,EXIT
+    2000,24,0,-1,REQ
+    2000,24,0,-1,PEND
+    2100,24,1,-1,ENTER
+    2200,25,1,-1,REQ
+    2200,25,1,-1,PEND
+    2400,24,1,300,EXIT
+    2500,25,1,-1,ENTER
+    2700,25,1,200,EXIT
+    3000,26,0,-1,REQ
+    3000,26,0,-1,PEND
+    3500,26,1,-1,ENTER
+    3700,26,1,200,EXIT
+    """
+    let nvicTL = try IRQTimeline(irqRaw)
+    let fwWords: [UInt32] = [
+        IRQFirmwareRingLog.magic, 64, 11, 0x0001_0507,
+        1, 0x80001216, 2, 0x40001217, 3, 0x40001417, 4, 0x80001416,
+        5, 0x90002218, 6, 0x90002418, 7, 0x80002219, 8, 0x80002419,
+        9, 0x4001381A, 10, 0x4000321A, 11, 0x4000341A
+    ]
+    let fwLog = try IRQFirmwareRingLog.parse(words: fwWords)
+    let cross = IRQNestingAnalyzer.crossCheck(firmwareLog: fwLog, timeline: nvicTL)
+    let droppedTL = try IRQTimeline(irqRaw.replacingOccurrences(of: "1,0,5,0,0,0,0,0", with: "1,2,5,0,0,0,0,0"))
+    let droppedRep = IRQNestingAnalyzer.analyze(timeline: droppedTL)
+    try check(nvicTL.priorityGrouping?.prigroup == 5 && !nvicTL.hasDroppedEvents
+              && IRQNestingAnalyzer.verifyPreemption(in: nvicTL, outerVector: 22, innerVector: 23)
+              && IRQNestingAnalyzer.verifySameGroupNonPreemption(in: nvicTL, firstVector: 24, secondVector: 25)
+              && IRQNestingAnalyzer.verifyMaskedPendingThenHandled(in: nvicTL, vector: 26)
+              && cross.canInferCompleteNesting && cross.matchedExecutionEvents == 10
+              && droppedRep.evidenceStatus == .incompleteDueToDrops(dropped: 2)
+              && !droppedRep.canInferCompleteNesting && droppedRep.nestedPairs.isEmpty
+              && !IRQNestingAnalyzer.verifyPreemption(in: droppedTL, outerVector: 22, innerVector: 23),
+              "IRQTimeline 四类事件解析、SRAM 环形表对照及丢事件拒绝推断完整嵌套守卫")
+
     let image = try Firmware(url: fixture)
     try check(image.vectorAddress == 0x08000000 && image.stackPointer == 0x20020000
               && image.entry == image.resetVector && image.loadBytes > 400, "解析可复现的 Cortex-M4 ELF 和启动向量")

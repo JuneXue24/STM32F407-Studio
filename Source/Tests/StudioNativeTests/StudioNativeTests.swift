@@ -270,4 +270,73 @@ struct StudioNativeTests {
         #expect(fw.vectorAddress == 0x08000000)
         #expect(fw.resetVector & 1 == 1)
     }
+
+    /// v0.23.2 NVIC 优先级分组、嵌套/同级不抢占/屏蔽解除、SRAM 环形表对照及丢事件防误判测试。
+    @Test func nvicPriorityGroupingNestingAndDropGuard() throws {
+        // 1. 优先级分组拆解与抢占判据（Group 2: PRIGROUP=5）
+        let g2 = NVICPriorityGrouping(prigroup: 5)
+        #expect(g2.groupNumber == 2 && g2.preemptBits == 2 && g2.subPriorityBits == 2)
+        #expect(g2.split(priorityByte: 0x40) == (1, 0))
+        #expect(g2.split(priorityByte: 0x80) == (2, 0))
+        #expect(g2.split(priorityByte: 0x90) == (2, 1))
+        #expect(g2.canPreempt(incoming: 0x40, active: 0x80))
+        #expect(!g2.canPreempt(incoming: 0x80, active: 0x90)) // 同抢占级，子级更高也不抢占
+
+        // 2. 兼容旧 2 字段头 + 4 字段事件格式
+        let legacy = try IRQTimeline("1,0\n100,22,1,-1\n200,23,2,-1\n300,23,2,100\n400,22,1,300")
+        #expect(legacy.recording && !legacy.hasDroppedEvents && legacy.events.count == 4)
+        #expect(IRQNestingAnalyzer.verifyPreemption(in: legacy, outerVector: 22, innerVector: 23))
+
+        // 3. 新 8 字段头 + 5 字段事件格式 + SRAM 环形表对照
+        let raw = """
+        1,0,5,0,0,0,0,0
+        100,22,0,-1,REQ
+        100,22,0,-1,PEND
+        110,22,1,-1,ENTER
+        120,23,1,-1,REQ
+        120,23,1,-1,PEND
+        130,23,2,-1,ENTER
+        150,23,2,20,EXIT
+        170,22,1,60,EXIT
+        200,24,0,-1,REQ
+        200,24,0,-1,PEND
+        210,24,1,-1,ENTER
+        220,25,1,-1,REQ
+        220,25,1,-1,PEND
+        240,24,1,30,EXIT
+        250,25,1,-1,ENTER
+        270,25,1,20,EXIT
+        300,26,0,-1,REQ
+        300,26,0,-1,PEND
+        350,26,1,-1,ENTER
+        370,26,1,20,EXIT
+        """
+        let timeline = try IRQTimeline(raw)
+        let fwWords: [UInt32] = [
+            IRQFirmwareRingLog.magic, 64, 11, 0x0001_0507,
+            1, 0x80001216, 2, 0x40001217, 3, 0x40001417, 4, 0x80001416,
+            5, 0x90002218, 6, 0x90002418, 7, 0x80002219, 8, 0x80002419,
+            9, 0x4001381A, 10, 0x4000321A, 11, 0x4000341A
+        ]
+        let fwLog = try IRQFirmwareRingLog.parse(words: fwWords)
+        let cross = IRQNestingAnalyzer.crossCheck(firmwareLog: fwLog, timeline: timeline)
+        #expect(cross.canInferCompleteNesting && cross.matchedExecutionEvents == 10)
+        #expect(IRQNestingAnalyzer.verifyPreemption(in: timeline, outerVector: 22, innerVector: 23))
+        #expect(IRQNestingAnalyzer.verifySameGroupNonPreemption(in: timeline, firstVector: 24, secondVector: 25))
+        #expect(IRQNestingAnalyzer.verifyMaskedPendingThenHandled(in: timeline, vector: 26))
+
+        // 4. 丢事件防误判（dropped > 0 或固件序号跳号时绝不推断完整嵌套）
+        let dropped = try IRQTimeline(raw.replacingOccurrences(of: "1,0,5,0,0,0,0,0", with: "1,4,5,0,0,0,0,0"))
+        let droppedRep = IRQNestingAnalyzer.analyze(timeline: dropped)
+        #expect(droppedRep.evidenceStatus == .incompleteDueToDrops(dropped: 4))
+        #expect(!droppedRep.canInferCompleteNesting && droppedRep.nestedPairs.isEmpty)
+        #expect(!IRQNestingAnalyzer.verifyPreemption(in: dropped, outerVector: 22, innerVector: 23))
+        #expect(!IRQNestingAnalyzer.crossCheck(firmwareLog: fwLog, timeline: dropped).canInferCompleteNesting)
+
+        // 5. nvic-nesting-demo.elf 启动向量校验
+        let fw = try Firmware(url: source.appendingPathComponent("Firmware/nvic-nesting-demo.elf"))
+        #expect(fw.stackPointer == 0x20020000)
+        #expect(fw.vectorAddress == 0x08000000)
+        #expect(fw.resetVector & 1 == 1)
+    }
 }

@@ -103,7 +103,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             new System.Collections.Generic.Queue<string>();
         private readonly object irqGate = new object();
         private volatile bool recording;
+        private bool requestHooksInstalled;
         private long dropped;
+
+        private static readonly uint[] IsprAddresses = new uint[] { 0xE000E200u, 0xE000E204u, 0xE000E208u };
+        private const uint StirAddress = 0xE000EF00u;
 
         // Called only with the machine paused. Keep the single return callback
         // for the CPU lifetime, removing only this recorder's address hooks.
@@ -118,6 +122,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 irqCpu.AddHookAtInterruptEnd(LeaveIRQ);
             }
             irqCpu.RemoveHooks(EnterIRQ);
+            RemoveIRQRequestHooks();
             frames.Clear();
             if(!enable) return;
             var table = machine.SystemBus.ReadDoubleWord(0xE000ED08, irqCpu);
@@ -130,7 +135,63 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if((pointer & 1) != 0 && SafeAddress(handlers[i], 2) && installed.Add(handlers[i]))
                     irqCpu.AddHook(handlers[i], EnterIRQ);
             }
+            InstallIRQRequestHooks();
             lock(irqGate) { events.Clear(); dropped = 0; recording = true; }
+        }
+
+        private void InstallIRQRequestHooks()
+        {
+            if(requestHooksInstalled) return;
+            foreach(var addr in IsprAddresses)
+            {
+                machine.SystemBus.AddWatchpointHook(addr,
+                    Antmicro.Renode.Peripherals.Bus.SysbusAccessWidth.DoubleWord,
+                    Antmicro.Renode.Peripherals.Bus.Access.Write, OnIRQRequestWrite);
+            }
+            machine.SystemBus.AddWatchpointHook(StirAddress,
+                Antmicro.Renode.Peripherals.Bus.SysbusAccessWidth.DoubleWord,
+                Antmicro.Renode.Peripherals.Bus.Access.Write, OnIRQRequestWrite);
+            requestHooksInstalled = true;
+        }
+
+        private void RemoveIRQRequestHooks()
+        {
+            if(!requestHooksInstalled) return;
+            foreach(var addr in IsprAddresses)
+            {
+                machine.SystemBus.RemoveWatchpointHook(addr, OnIRQRequestWrite);
+            }
+            machine.SystemBus.RemoveWatchpointHook(StirAddress, OnIRQRequestWrite);
+            requestHooksInstalled = false;
+        }
+
+        private void OnIRQRequestWrite(ICpuSupportingGdb source, ulong address,
+            Antmicro.Renode.Peripherals.Bus.SysbusAccessWidth width, ulong value)
+        {
+            if(!recording) return;
+            var time = Now(true);
+            uint word = (uint)value;
+            if(address == StirAddress)
+            {
+                int irq = (int)(word & 0x1FFu);
+                if(irq >= 0 && irq <= 81)
+                {
+                    PushIRQEvent(time, 16 + irq, frames.Count, -1, "REQ");
+                    PushIRQEvent(time, 16 + irq, frames.Count, -1, "PEND");
+                }
+                return;
+            }
+            int bank = (int)((address - 0xE000E200u) / 4u);
+            if(bank < 0 || bank > 2 || word == 0) return;
+            for(int bit = 0; bit < 32; bit++)
+            {
+                if((word & (1u << bit)) == 0) continue;
+                int irq = bank * 32 + bit;
+                if(irq > 81) break;
+                int vector = 16 + irq;
+                PushIRQEvent(time, vector, frames.Count, -1, "REQ");
+                PushIRQEvent(time, vector, frames.Count, -1, "PEND");
+            }
         }
 
         private static bool SafeAddress(uint address, uint size)
@@ -167,10 +228,32 @@ namespace Antmicro.Renode.Peripherals.Lab
             int stream = irq>=11 && irq<=17 ? irq-11 : irq==47 ? 7 :
                 irq>=56 && irq<=60 ? irq-56 : irq>=68 && irq<=70 ? irq-63 : -1;
             if(stream>=0) AddFlow(time,irq<56 ? 1 : 2,stream,"IRQ",elapsed<0 ? "ENTER" : "EXIT",0,0,0,0);
+            PushIRQEvent(time, vector, frames.Count, elapsed, elapsed < 0 ? "ENTER" : "EXIT");
+        }
+
+        private void PushIRQEvent(long time, int vector, int depth, long elapsed, string kind)
+        {
             lock(irqGate)
             {
                 if(events.Count == 256) { events.Dequeue(); dropped++; }
-                events.Enqueue(FormattableString.Invariant($"{time},{vector},{frames.Count},{elapsed}"));
+                events.Enqueue(FormattableString.Invariant($"{time},{vector},{depth},{elapsed},{kind}"));
+            }
+        }
+
+        private int ReadCoreMaskRegister(string propertyName)
+        {
+            if(irqCpu == null) return -1;
+            try
+            {
+                var prop = irqCpu.GetType().GetProperty(propertyName);
+                if(prop == null) return -1;
+                var val = prop.GetValue(irqCpu);
+                if(val == null) return -1;
+                return Convert.ToInt32(val, CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                return -1;
             }
         }
 
@@ -216,11 +299,27 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public string IRQSnapshot()
         {
+            int prigroup = 0;
+            int activeVector = 0;
+            int pendingVector = 0;
+            try
+            {
+                uint aircr = irqCpu != null ? machine.SystemBus.ReadDoubleWord(0xE000ED0C, irqCpu) : machine.SystemBus.ReadDoubleWord(0xE000ED0C);
+                uint icsr = irqCpu != null ? machine.SystemBus.ReadDoubleWord(0xE000ED04, irqCpu) : machine.SystemBus.ReadDoubleWord(0xE000ED04);
+                prigroup = (int)((aircr >> 8) & 7u);
+                activeVector = (int)(icsr & 0x1FFu);
+                pendingVector = (int)((icsr >> 12) & 0x1FFu);
+            }
+            catch { }
+            int primask = ReadCoreMaskRegister("PRIMASK");
+            int basepri = ReadCoreMaskRegister("BASEPRI");
+            int faultmask = ReadCoreMaskRegister("FAULTMASK");
             string[] rows;
             lock(irqGate)
             {
                 rows = new string[events.Count + 1];
-                rows[0] = (recording ? "1," : "0,") + dropped.ToString(CultureInfo.InvariantCulture);
+                rows[0] = FormattableString.Invariant(
+                    $"{(recording ? 1 : 0)},{dropped},{prigroup},{primask},{basepri},{faultmask},{activeVector},{pendingVector}");
                 events.CopyTo(rows, 1);
             }
             File.WriteAllLines(Path.ChangeExtension(outputPath, "irq"), rows);
@@ -291,6 +390,10 @@ namespace Antmicro.Renode.Peripherals.Lab
         public void Reset()
         {
             StopTaskWatch();
+            RemoveIRQRequestHooks();
+            recording = false;
+            frames.Clear();
+            lock(irqGate) { events.Clear(); dropped = 0; }
             taskChanges.Clear();
             taskStart = taskEnd = taskLost = taskIgnored = taskSame = 0;
             lock(flow) { flow.Clear(); flowLost=0; }

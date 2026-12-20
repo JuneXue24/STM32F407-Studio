@@ -53,6 +53,102 @@ public struct ADCSnapshot: Sendable {
     }
 }
 
+/// Cortex-M4 SCB_AIRCR.PRIGROUP (bits [10:8]) 优先级分组，STM32F407 仅实现高 4 位优先级。
+public struct NVICPriorityGrouping: Equatable, Sendable {
+    public let prigroup: Int
+
+    public init(prigroup: Int) {
+        self.prigroup = max(0, min(7, prigroup))
+    }
+
+    public init(aircr: UInt32) {
+        self.init(prigroup: Int((aircr >> 8) & 0x7))
+    }
+
+    /// 抢占优先级位数（0–4）
+    public var preemptBits: Int {
+        switch prigroup {
+        case 0...3: return 4
+        case 4: return 3
+        case 5: return 2
+        case 6: return 1
+        default: return 0
+        }
+    }
+
+    /// 子优先级位数（0–4）
+    public var subPriorityBits: Int { 4 - preemptBits }
+
+    /// STM32 标准库对应的 NVIC_PriorityGroup_0..4 编号
+    public var groupNumber: Int { preemptBits }
+
+    public var label: String {
+        "Group \(groupNumber) (PRIGROUP=\(prigroup) · \(preemptBits)位抢占/\(subPriorityBits)位子级)"
+    }
+
+    /// 将 8 位优先级寄存器字节按高 4 位有效规则拆分为 (抢占优先级, 子优先级)
+    public func split(priorityByte: UInt32) -> (preempt: Int, sub: Int) {
+        let top4 = Int((priorityByte >> 4) & 0xF)
+        let subShift = subPriorityBits
+        let preempt = subShift >= 4 ? 0 : (top4 >> subShift)
+        let subMask = (1 << subShift) - 1
+        let sub = top4 & subMask
+        return (preempt, sub)
+    }
+
+    /// 严格按 Cortex-M4 规则：仅当新到达中断的抢占优先级数值更小时才允许抢占；同抢占级绝不抢占。
+    public func canPreempt(incoming: UInt32, active: UInt32) -> Bool {
+        split(priorityByte: incoming).preempt < split(priorityByte: active).preempt
+    }
+}
+
+/// Cortex-M4 中断屏蔽寄存器快照（未暴露时为 nil，避免编造默认值）。
+public struct NVICMaskState: Equatable, Sendable {
+    public let primask: Bool?
+    public let basepri: UInt8?
+    public let faultmask: Bool?
+
+    public init(primask: Bool? = nil, basepri: UInt8? = nil, faultmask: Bool? = nil) {
+        self.primask = primask
+        self.basepri = basepri
+        self.faultmask = faultmask
+    }
+
+    public var summary: String {
+        var parts: [String] = []
+        if let primask { parts.append("PRIMASK=\(primask ? 1 : 0)") }
+        if let basepri { parts.append(String(format: "BASEPRI=0x%02X", basepri)) }
+        if let faultmask { parts.append("FAULTMASK=\(faultmask ? 1 : 0)") }
+        return parts.isEmpty ? "屏蔽寄存器未暴露" : parts.joined(separator: " · ")
+    }
+}
+
+/// NVIC 与 SCB 运行时上下文快照（分组、当前活动/挂起异常、屏蔽状态与外部 IRQ 列表）。
+public struct NVICContextSnapshot: Sendable {
+    public let aircr: UInt32
+    public let icsr: UInt32
+    public let grouping: NVICPriorityGrouping
+    public let activeVector: Int
+    public let pendingVector: Int
+    public let masks: NVICMaskState
+    public let irqs: [IRQState]
+
+    public init(
+        aircr: UInt32,
+        icsr: UInt32,
+        masks: NVICMaskState = NVICMaskState(),
+        irqs: [IRQState]
+    ) {
+        self.aircr = aircr
+        self.icsr = icsr
+        self.grouping = NVICPriorityGrouping(aircr: aircr)
+        self.activeVector = Int(icsr & 0x1FF)
+        self.pendingVector = Int((icsr >> 12) & 0x1FF)
+        self.masks = masks
+        self.irqs = irqs
+    }
+}
+
 public struct IRQState: Identifiable, Sendable {
     public let id: Int
     public let enabled, pending, active: Bool
@@ -74,6 +170,10 @@ public struct IRQState: Identifiable, Sendable {
         case 68...70: return "DMA2 Stream\(id-63)"
         default: return "IRQ \(id)"
         }
+    }
+
+    public func priorityPair(using grouping: NVICPriorityGrouping) -> (preempt: Int, sub: Int) {
+        grouping.split(priorityByte: priority)
     }
 }
 
@@ -125,6 +225,12 @@ extension LabSession {
             let priority = ((byOffset[i/4] ?? 0) >> ((i%4)*8)) & 255
             return IRQState(id: i, enabled: bit(0), pending: bit(3), active: bit(6), priority: priority)
         }
+    }
+
+    public func nvicContext() throws -> NVICContextSnapshot {
+        let scb = try readWords([0xE000ED04, 0xE000ED0C])
+        let irqs = try irqDiagnostics()
+        return NVICContextSnapshot(aircr: scb[1], icsr: scb[0], irqs: irqs)
     }
 
     public func generatePulseTrain(pin: Pin, idleHigh: Bool, widthMS: Int, gapMS: Int, count: Int) throws {
