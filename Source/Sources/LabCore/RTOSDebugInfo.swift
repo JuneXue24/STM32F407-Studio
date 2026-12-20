@@ -26,6 +26,17 @@ struct RTOSDebugInfo {
         guard let found = symbols[name], found.count == 1 else { return nil }
         return found.first
     }
+    // 句柄变量本身通常在 .bss。只有控制块实际地址和长度匹配才能判为静态存储。
+    func storageEvidence(at address: UInt32, layout: String) -> RTOSObjectStorage {
+        guard let record = try? record(layout), record.size > 0 else { return .unknown }
+        let size = record.size
+        let matches = symbols.filter { entry in
+            entry.key != "ucHeap" && entry.value.count == 1 &&
+                entry.value.contains(Object(address: address, size: size))
+        }
+        return .classify(address, size: size, heap: object("ucHeap"), staticMatches: matches.count)
+    }
+
     func record(_ name: String) throws -> Record {
         guard let r = records[name], !conflicts.contains(name) else {
             throw LabFailure("无法确定 \(name) 布局。请在 Keil 勾选 Options for Target → Output → Debug Information，完整重编并载入 AXF。")

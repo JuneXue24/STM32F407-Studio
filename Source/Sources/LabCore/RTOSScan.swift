@@ -45,7 +45,7 @@ extension LabSession {
     public func scanRTOS(_ rule: RTOSScanRule, threshold: Int = 1024) throws -> RTOSScanResult {
         guard !running else { throw LabFailure("请暂停仿真后再检查等待条件。") }
         var skipped = 0
-        var locks: Set<UInt32>?
+        var locks: [UInt32: String]?
         var elapsed = 0
         func stop(_ status: String, _ tick: UInt32?, matched: Bool = false) -> RTOSScanResult {
             let result = RTOSScanResult(rule: rule,threshold: threshold,elapsedMS: elapsed,
@@ -70,10 +70,14 @@ extension LabSession {
             guard sample.current != nil, let report = sample.diagnosis else {
                 return stop("等待调度器启动",sample.tick)
             }
-            let visible = Set((sample.syncReport?.objects ?? []).filter { $0.kind.contains("互斥锁") }.map(\.id))
+            // 同一地址被重新用作另一把锁时，不能把旧锁消失当成争用已解除。
+            let mutexes = (sample.syncReport?.objects ?? []).filter { $0.kind.contains("互斥锁") }
+            let signatures = Dictionary(mutexes.map { ($0.id, $0.kind + "/" + $0.name) },
+                                        uniquingKeysWith: { first, _ in first })
+            let visible = Set(signatures.keys)
             if !rule.requiresHeap {
-                if let locks, locks != visible { return stop("可见锁集合改变，已中止检查",sample.tick) }
-                locks = visible
+                if let locks, locks != signatures { return stop("可见锁集合改变，已中止检查",sample.tick) }
+                locks = signatures
             }
             guard let hit = rule.matches(report,threshold: threshold,locks: visible) else {
                 return stop(rule.requiresHeap ? "无法验证堆数据或阈值" : "缺少完整的互斥锁快照",sample.tick)

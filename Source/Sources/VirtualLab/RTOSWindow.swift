@@ -6,6 +6,7 @@ struct RTOSWindow: View {
     @ObservedObject var model: LabModel
     @StudioState private var inspection: RTOSInspection?
     @StudioState private var showInspection = false
+    @StudioState private var showObjects = false
     @StudioState private var sample: RTOSSnapshot?
     @StudioState private var sampleTimeline = false
     @StudioState private var probeWindow = RTOSProbeWindow.standard
@@ -116,6 +117,9 @@ struct RTOSWindow: View {
                 if !Task.isCancelled { inspection = report }
             }
         }
+        .sheet(isPresented: $showObjects) {
+            RTOSObjectSheet(model: model)
+        }
         .sheet(isPresented: $showInspection) {
             VStack(alignment: .leading,spacing: 12) {
                 if let inspection { RTOSInspectionView(report: inspection) }
@@ -188,6 +192,10 @@ struct RTOSWindow: View {
                 Button("载入固件") { model.load() }.disabled(model.firmware == nil)
                     .buttonStyle(.borderedProminent)
             } else {
+                Button { showObjects = true } label: {
+                    Image(systemName: "list.bullet.rectangle")
+                }.help("查看本次暂停的内核对象、分配方式与创建代次")
+                    .accessibilityLabel("内核对象").disabled(model.isRunning)
                 Button { showInspection = true } label: {
                     Image(systemName: "doc.text.magnifyingglass")
                 }.help("检查固件符号与调试类型").accessibilityLabel("固件检查").disabled(inspection == nil)

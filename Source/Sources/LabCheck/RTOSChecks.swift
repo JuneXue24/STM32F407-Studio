@@ -227,6 +227,12 @@ func checkRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try check(recoveredQueue.events.count == 16 && recoveredQueue.events.first?.id == 2 &&
               recoveredQueue.events.last?.id == 17, "收发恢复并保留最新 16 条队列事件")
     let final = try capture(queues: true)
+    let catalog = try lab.rtosObjects()
+    let queueKeys = catalog.entries.filter { $0.kind == "消息队列" }.compactMap(\.lifetime)
+    try check(!queueKeys.isEmpty && queueKeys.count == final.queues?.queues.count &&
+              queueKeys.allSatisfy { key in
+                  final.queues?.queues.contains { $0.address == key.address && $0.id == key.generation } == true
+              }, "教学队列对象身份包含地址和已登记创建代次")
     try check(final.taskCount == 6 && final.queues?.overwritten == 1 &&
               final.queues?.csv().contains("message,0,2,6A 00 00 00") == true,
               "队列工作任务已登记，独立 CSV 包含消息和物理槽位")
@@ -253,6 +259,11 @@ func checkPlainRTOS(install: RenodeInstallation, firmware: Firmware) throws {
     try check(sample.pointers.count == 3 && sample.pointers.allSatisfy { $0.saved != nil } &&
               sample.stacks == nil, "仅报告可验证的栈指针")
     guard let q = sample.queues?.queues.first else { throw LabFailure(sample.queueError ?? "无队列") }
+    let catalog = try lab.rtosObjects()
+    let plainQueue = catalog.entries.first { $0.kind == "消息队列" && $0.address == q.address }
+    try check(plainQueue != nil && plainQueue?.lifetime == nil && catalog.tick == sample.tick &&
+              catalog.entries.filter { $0.kind == "任务" }.count == table.tasks.count,
+              "普通固件保留队列与任务布局证据，临时编号不冒充创建代次")
     try check(q.name == "xQueue1" && q.capacity == 5 && q.messages.first?.value == 407 &&
               q.events.isEmpty, "直接解析全局队列句柄和内容")
     let before = try lab.readRAMWord(lab.symbol("xTickCount"))
