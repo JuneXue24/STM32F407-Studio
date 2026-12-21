@@ -121,6 +121,16 @@ final class I2STests: XCTestCase {
         )
         XCTAssertTrue(report.passed)
         XCTAssertGreaterThan(report.channelSeparationRatio, 100.0)
+
+        // 等幅双音允许仪器、固件的峰值排序相反，但缺失或错误的次峰仍应失败。
+        func checkPeaks(_ peaks: String) throws -> Bool {
+            let spectrum = try SpectrumAnalyzerSnapshot.parse("SPEC_FFT-Spectrum-0,audio_i2s,3,1,256,hann,16000,1,2,30000,-60,120,420,15000,-500,-120,-400,10000,30000|\(bars)|\(bars)|\(peaks)|1,FFT,f=3000.0Hz")
+            return I2SDMAFFTAudit.evaluate(telemetry: tel, diagnostics: diag, wm8978: wmSnap,
+                spectrum: spectrum, expectedPrimaryHz: 1000, expectedSecondaryHz: 3000, requireLeftDominant: true).passed
+        }
+        XCTAssertTrue(try checkPeaks("30000:-60;10000:-60"))
+        XCTAssertFalse(try checkPeaks("30000:-60;15000:-60"))
+        XCTAssertFalse(try checkPeaks("30000:-60"))
     }
 
     func testStoppedGuardDetectsAutonomousUpdates() throws {

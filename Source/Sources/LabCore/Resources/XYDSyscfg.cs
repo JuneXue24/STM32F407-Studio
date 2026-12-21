@@ -576,6 +576,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             // while the destination is unknown, for DMA_Cmd's read/modify/write.
             // Replace, never accumulate, so CH0 and low priority clear old bits.
             tags[s]=value & Route;
+            // SPI3_RX 在 DMA1 Stream0 上使用双缓冲。保留原生模型未回读的 DBM/CT。
+            if(controller == 1 && s == 0 && par == 0x40003c0cu)
+                tags[s] |= value & (DBM | CT);
             if(illegalDir)
             {
                 managed[s]=value;
@@ -596,6 +599,10 @@ namespace Antmicro.Renode.Peripherals.Lab
                     }
                     pathMode[s]="direct_sdio";
                     lastError[s]="none";
+                    // SDIO 在 CMD17/18/24/25 到达后才搬运。原生 DMA 若在 EN 时抢先
+                    // 写 FIFO，会消耗 NDTR，甚至把下一扇区数据写进上一条命令的地址。
+                    tags[s] |= 1u;
+                    return value & ~(Route | 1u);
                 }
                 else if(isAdc && (value & 1u)!=0)
                 {

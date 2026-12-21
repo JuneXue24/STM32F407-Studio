@@ -14,7 +14,7 @@ final class SDIOFatFsTests: XCTestCase {
     func testSDIOSnapshotParsesLegacy18AndExtended20Fields() throws {
         let legacy = try SDIOSnapshot.parse("1 33554432 0 4 4 17 24 8 6 8 6 4096 3072 161 0000009B 00000500 00000000 0")
         XCTAssertTrue(legacy.inserted)
-        XCTAssertEqual(legacy.busWidth, 4)
+        XCTAssertEqual(legacy.busWidth, .fourBit)
         XCTAssertFalse(legacy.readOnly)
         XCTAssertFalse(legacy.timeoutInjected)
 

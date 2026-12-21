@@ -93,6 +93,7 @@ public final class LabSession {
             try install.prepare(directory: directory, boot: options.boot, lessonClock: options.lessons.contains { !$0.kind.isAnalog } ? options.lessonClock : nil,
                                 canControllers: Set(options.canTransceivers.map { $0.config.controller }),
                                 replaceEthernet: !options.ethernetPHYs.isEmpty,
+                                replaceSPI3: options.i2sControllers.contains { $0.config.bus == .i2s3 },
                                 dynamicClockTree: options.dynamicClockTree)
             try options.prepare(in: directory)
             try firmware.data.write(to: directory.appendingPathComponent("firmware.axf"), options: .atomic)
@@ -126,10 +127,11 @@ public final class LabSession {
             if !options.powerCutControllers.isEmpty { extras.append("XYDPowerCut") }
             if !options.w5500Modules.isEmpty { extras.append("XYDW5500") }
             if !options.ethernetPHYs.isEmpty || !options.virtualSwitches.isEmpty { extras.append("XYDEthernet") }
-            if !options.virtualSwitches.isEmpty { extras.append("XYDVirtualSwitch") }
             if !options.networkAssistants.isEmpty { extras.append("XYDNetDebug") }
-            if !options.mqttLabs.isEmpty { extras.append("XYDMQTT") }
-            if !options.modbusTCPServers.isEmpty { extras.append("XYDModbusTCP") }
+            // 交换机的端口声明引用这两个服务类型，即使未配置服务也必须先载入其定义。
+            if !options.mqttLabs.isEmpty || !options.virtualSwitches.isEmpty { extras.append("XYDMQTT") }
+            if !options.modbusTCPServers.isEmpty || !options.virtualSwitches.isEmpty { extras.append("XYDModbusTCP") }
+            if !options.virtualSwitches.isEmpty { extras.append("XYDVirtualSwitch") }
             if !options.i2sControllers.isEmpty || !options.inmp441Mics.isEmpty || !options.wm8978Codecs.isEmpty || !options.spectrumAnalyzers.isEmpty { extras.append("XYDI2S") }
             if !options.inmp441Mics.isEmpty { extras.append("XYDINMP441") }
             if !options.wm8978Codecs.isEmpty { extras.append("XYDWM8978") }

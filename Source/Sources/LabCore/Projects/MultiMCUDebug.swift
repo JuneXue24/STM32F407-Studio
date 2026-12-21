@@ -975,21 +975,45 @@ public final class MultiMCUDebugSession {
         let directive = registry.coordinator.beginSingleNodeStep(boardID: boardID, policy: policy)
 
         var peerPCsBefore: [UUID: UInt32] = [:]
-        for peer in registry.contexts where peer.id != boardID {
-            _ = try send("mach set \"\(peer.machineName)\"")
-            peerPCsBefore[peer.id] = try readHexWord("sysbus.cpu PC")
+        var haltedPeers: [String] = []
+        let beforePC: UInt32
+        do {
+            // Renode 的 Step 会启动整个仿真实例。只临时挂起原本可运行的对端，
+            // 直到全局重新暂停。否则冷启动时对端可能先跑到 WFI。
+            for peer in registry.contexts where peer.id != boardID {
+                _ = try send("mach set \"\(peer.machineName)\"")
+                peerPCsBefore[peer.id] = try readHexWord("sysbus.cpu PC")
+                let state = try send("sysbus.cpu IsHalted").split(whereSeparator: \.isWhitespace)
+                guard state.contains("True") || state.contains("False") else {
+                    throw LabFailure("无法读取对端 CPU 暂停状态。")
+                }
+                if state.contains("False") {
+                    _ = try send("sysbus.cpu IsHalted true")
+                    haltedPeers.append(peer.machineName)
+                }
+            }
+            _ = try send("mach set \"\(targetCtx.machineName)\"")
+            beforePC = try readHexWord("sysbus.cpu PC")
+            _ = try send("sysbus.cpu Step \(instructions)")
+            _ = try send("pause")
+            _ = try send("sysbus.cpu ExecutionMode Continuous")
+            for name in haltedPeers {
+                _ = try send("mach set \"\(name)\"")
+                _ = try send("sysbus.cpu IsHalted false")
+            }
+            _ = try send("mach set \"\(targetCtx.machineName)\"")
+        } catch {
+            // 未知的 CPU 暂停状态不能被继续使用。
+            registry.coordinator.pauseGlobally()
+            stop()
+            throw error
         }
-
-        _ = try send("mach set \"\(targetCtx.machineName)\"")
-        let beforePC = try readHexWord("sysbus.cpu PC")
-        _ = try send("sysbus.cpu Step \(instructions)")
+        if !directive.peersFrozen {
+            _ = try send("emulation RunFor \"\(syncConfig.quantumText)\"")
+        }
+        // 推进结束后再取寄存器，保证目标和对端快照对应同一同步点。
         let afterPC = try readHexWord("sysbus.cpu PC")
         let afterSP = try readHexWord("sysbus.cpu SP")
-
-        if !directive.peersFrozen {
-            // 同步量子策略：协同推进 1 ms
-            _ = try send("emulation RunFor \"0.001\"")
-        }
 
         var peerPCsAfter: [UUID: UInt32] = [:]
         for peer in registry.contexts where peer.id != boardID {
@@ -1001,7 +1025,7 @@ public final class MultiMCUDebugSession {
         registry.coordinator.finishSingleNodeStep(
             boardID: boardID,
             instructionCount: instructions,
-            estimatedDeltaNS: directive.peersFrozen ? 0 : 1_000_000
+            estimatedDeltaNS: directive.peersFrozen ? 0 : syncConfig.globalQuantumNS
         )
         registry.updateRegisters(boardID: boardID, pc: afterPC, sp: afterSP, ledLit: targetCtx.peripherals.ledLit)
         registry.coordinator.recordObservation(
@@ -1033,6 +1057,8 @@ public final class MultiMCUDebugSession {
     public func resetNode(_ boardID: UUID) throws -> MultiMCUDebugNodeContext {
         let ctx = try selectMachine(for: boardID)
         let sramBase = ctx.profile.sram.lowerBound
+        // 仅重装向量无法唤醒停在 WFI 的 CPU。只复位当前选中的机器，保留其他板卡状态。
+        _ = try send("machine Reset")
         // 清零目标节点 SRAM 标记区（0x2000_0000..+16）并重新装载 ELF 恢复复位状态
         for offset in stride(from: UInt32(0), to: 16, by: 4) {
             _ = try send("sysbus WriteDoubleWord \(hex(sramBase &+ offset)) 0x00000000")

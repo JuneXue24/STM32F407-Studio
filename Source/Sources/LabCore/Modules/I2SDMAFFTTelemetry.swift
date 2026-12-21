@@ -251,25 +251,34 @@ public enum I2SDMAFFTAudit {
         let toleranceHz = max(binHz * 1.5, 100.0)
         let fwHz = Double(telemetry.dominantFreqHz)
         let specHz = spectrum.dominantFreqHz
-        let freqDelta = abs(fwHz - specHz)
-
-        if abs(fwHz - expectedPrimaryHz) > toleranceHz {
-            issues.append("固件 FFT 主频 \(Int(fwHz)) Hz 偏离声源基准 \(Int(expectedPrimaryHz)) Hz（容差 ±\(Int(toleranceHz)) Hz）")
-        }
-        if abs(specHz - expectedPrimaryHz) > toleranceHz {
-            issues.append("频谱仪主频 \(Int(specHz)) Hz 偏离声源基准 \(Int(expectedPrimaryHz)) Hz")
-        }
-        if freqDelta > toleranceHz {
-            issues.append("固件 FFT (\(Int(fwHz)) Hz) 与频谱仪 (\(Int(specHz)) Hz) 偏差过大")
-        }
+        var freqDelta = abs(fwHz - specHz)
 
         if let secHz = expectedSecondaryHz {
-            let fwSec = Double(telemetry.secondaryFreqHz)
-            let directMatch = abs(fwSec - secHz) <= toleranceHz
-            let swappedMatch = abs(fwHz - secHz) <= toleranceHz && abs(fwSec - expectedPrimaryHz) <= toleranceHz
-            if !directMatch && !swappedMatch {
-                issues.append("双音次峰检测偏离：fw=(\(Int(fwHz))/\(Int(fwSec)) Hz), expected=(\(Int(expectedPrimaryHz))/\(Int(secHz)) Hz)")
+            // 等幅双音在定点 FFT 和加窗频谱仪上的峰值次序可能相反。
+            // 配对两个实际测量的峰，逐一核对声源与两端偏差，缺任一峰都失败。
+            let expected = [expectedPrimaryHz, secHz].sorted()
+            let firmware = [fwHz, Double(telemetry.secondaryFreqHz)].sorted()
+            let measured = spectrum.topPeaks.prefix(2).map(\.freqHz).sorted()
+            if measured.count != 2 || telemetry.secondaryMagnitude == 0 {
+                issues.append("双音信号缺少第二个有效峰值")
+            } else {
+                freqDelta = max(abs(firmware[0] - measured[0]), abs(firmware[1] - measured[1]))
+                for i in expected.indices {
+                    if abs(firmware[i] - expected[i]) > toleranceHz || abs(measured[i] - expected[i]) > toleranceHz {
+                        issues.append("双音峰值偏离，固件 \(firmware[i]) Hz，频谱仪 \(measured[i]) Hz，预期 \(expected[i]) Hz")
+                    }
+                }
             }
+        } else {
+            if abs(fwHz - expectedPrimaryHz) > toleranceHz {
+                issues.append("固件 FFT 主频 \(Int(fwHz)) Hz 偏离声源基准 \(Int(expectedPrimaryHz)) Hz（容差 ±\(Int(toleranceHz)) Hz）")
+            }
+            if abs(specHz - expectedPrimaryHz) > toleranceHz {
+                issues.append("频谱仪主频 \(Int(specHz)) Hz 偏离声源基准 \(Int(expectedPrimaryHz)) Hz")
+            }
+        }
+        if freqDelta > toleranceHz {
+            issues.append("固件 FFT 与频谱仪对应峰值最大偏差 \(freqDelta) Hz 超过容差")
         }
 
         let ratio: Double

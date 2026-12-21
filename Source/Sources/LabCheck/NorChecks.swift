@@ -533,9 +533,11 @@ func checkFlashPowerCut(install: RenodeInstallation, firmware: Firmware) throws 
     do {
         let norBytes = try Data(contentsOf: norDir.appendingPathComponent(NORFlashModel.w25q64.imageFilename))
         let walAfterErase = FlashLogRecoveryAnalyzer.analyzeSlots(image: norBytes, slots: walSlots)
-        try check(norBytes[0x001000] == 0xFF && norBytes[0x0017FF] == 0xFF && norBytes[0x001F00] == 0xAA
+        try check(norBytes[0x001000] == 0xFF && norBytes[0x0017FF] == 0xFF && norBytes[0x001F00..<0x001F10].elementsEqual([
+                    0x44, 0x33, 0x22, 0x11, 0xAA, 0x55, 0xAA, 0x55, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0
+                  ])
                   && walAfterErase.committedRecords.map(\.sequence) == [1, 2],
-                  "擦除断电后 Sector 1 前半段为 0xFF、后半段保留旧字节 0xAA，且 Sector 0 已提交记录 Rec1/Rec2 完好")
+                  "擦除断电后 Sector 1 前半段为 0xFF、后半段保留固件写入的完整 16 字节种子，且 Sector 0 已提交记录 Rec1/Rec2 完好")
 
         let session = try LabSession(install: install, firmware: firmware, options: makeNorOptions()) { print($0) }
         try session.advance(milliseconds: 5)

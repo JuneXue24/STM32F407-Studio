@@ -847,6 +847,11 @@ burst_next:
 
 /* r0 = ADC1 channel -> returns 12-bit result in r0 */
 adc1_read:
+    /* 切换采样通道后做一次预转换，丢弃上一通道留在流水线中的数据。 */
+    push {r0, lr}
+    bl adc1_convert
+    pop {r0, lr}
+adc1_convert:
     ldr r1, =ADC1_SQR3
     str r0, [r1]
     ldr r1, =ADC1_CR2

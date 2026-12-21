@@ -29,10 +29,12 @@ public struct RenodeSyncConfiguration: Codable, Equatable, Sendable {
         globalQuantumUS &* 1_000
     }
 
-    /// 生成 Renode 同一仿真实例时间同步所需的标准 Monitor 命令序列。
+    // Monitor 的量子和 RunFor 共用同一份微秒值，避免单步时实际推进量与协调器记账不同。
+    var quantumText: String {
+        "\(globalQuantumUS / 1_000_000)." + String(format: "%06u", UInt32(globalQuantumUS % 1_000_000))
+    }
+
     public func renodeSyncCommands() -> [String] {
-        let sec = Double(globalQuantumUS) / 1_000_000.0
-        let quantumText = String(format: "%.6f", sec)
         return [
             "emulation SetGlobalSerialExecution \(serialExecution ? "true" : "false")",
             "emulation SetGlobalQuantum \"\(quantumText)\"",
@@ -663,6 +665,7 @@ public struct SyncReplayRunTrace: Codable, Equatable, Sendable {
 }
 
 public enum SyncReplayDivergenceKind: String, Codable, Equatable, Sendable {
+    case configurationMismatch = "configuration_mismatch"
     case eventOrderOrMetadata = "event_order_or_metadata"
     case messagePayloadMismatch = "message_payload_mismatch"
     case eventCountMismatch = "event_count_mismatch"
@@ -733,9 +736,9 @@ public struct SyncReplayComparisonReport: Codable, Equatable, Sendable {
 /// 确定性重放对比器：剔除宿主墙钟时间和临时 ID 后，逐项核对事件次序、报文内容、提前投递守卫与关键 SRAM 摘要。
 public enum SyncReplayComparator {
     public static func compare(runs: [SyncReplayRunTrace]) -> SyncReplayComparisonReport {
-        guard let baseline = runs.first else {
+        guard runs.count >= 2, let baseline = runs.first else {
             return SyncReplayComparisonReport(
-                totalRuns: 0,
+                totalRuns: runs.count,
                 matchedRuns: 0,
                 isDeterministic: false,
                 baselineEventCount: 0,
@@ -746,8 +749,8 @@ public enum SyncReplayComparator {
                     eventIndex: nil,
                     virtualTimeNS: nil,
                     nodeIndex: nil,
-                    expectedSummary: ">=1 次重放轨迹",
-                    actualSummary: "0 次"
+                    expectedSummary: "至少 2 次重放轨迹",
+                    actualSummary: "\(runs.count) 次"
                 )
             )
         }
@@ -808,6 +811,16 @@ public enum SyncReplayComparator {
             )
         }
 
+        // 只有宿主挂钟和临时目录可以忽略。不同输入条件不能证明同一次实验具有确定性。
+        if baseline.randomSeed != candidate.randomSeed || baseline.globalQuantumUS != candidate.globalQuantumUS {
+            return SyncReplayDivergence(
+                runIndex: candidate.runIndex, kind: .configurationMismatch,
+                eventIndex: nil, virtualTimeNS: nil, nodeIndex: nil,
+                expectedSummary: "seed=\(baseline.randomSeed) quantumUS=\(baseline.globalQuantumUS)",
+                actualSummary: "seed=\(candidate.randomSeed) quantumUS=\(candidate.globalQuantumUS)"
+            )
+        }
+
         let minCount = min(baseline.events.count, candidate.events.count)
         for idx in 0..<minCount {
             let lhs = baseline.events[idx]
@@ -832,12 +845,13 @@ public enum SyncReplayComparator {
         }
 
         if baseline.events.count != candidate.events.count {
+            let firstExtra = baseline.events.count > minCount ? baseline.events[minCount] : candidate.events[minCount]
             return SyncReplayDivergence(
                 runIndex: candidate.runIndex,
                 kind: .eventCountMismatch,
                 eventIndex: minCount,
-                virtualTimeNS: candidate.events.last?.virtualTimeNS,
-                nodeIndex: candidate.events.last?.nodeIndex,
+                virtualTimeNS: firstExtra.virtualTimeNS,
+                nodeIndex: firstExtra.nodeIndex,
                 expectedSummary: "eventCount=\(baseline.events.count)",
                 actualSummary: "eventCount=\(candidate.events.count)"
             )
@@ -1036,6 +1050,7 @@ public struct JointCoSimTopologySpec: Codable, Equatable, Sendable {
 }
 
 public enum JointCoSimValidationErrorKind: String, Codable, Equatable, Sendable {
+    case invalidTopology = "invalid_topology"
     case pinMultiplexConflict = "pin_multiplex_conflict"
     case unsupportedPinForBoard = "unsupported_pin_for_board"
     case invalidAlternateFunction = "invalid_alternate_function"
@@ -1060,8 +1075,12 @@ public struct JointCoSimValidationIssue: Codable, Equatable, Sendable {
 
 /// 联合样例启用前按板型检查引脚复用、收发器占用、RS485 站号唯一性与隔离本地网络约束。
 public enum JointCoSimPinTransceiverValidator {
-    private static let f103ValidPorts: Set<Character> = ["A", "B", "C"]
-    private static let f407ValidPorts: Set<Character> = ["A", "B", "C", "D", "E"]
+    private static func supports(_ pin: Pin, on profile: BoardProfile) -> Bool {
+        switch profile {
+        case .xyd407: return pin.port != "H"
+        case .mini103: return pin.port == "A" || pin.port == "B" || (pin.port == "C" && pin.number >= 13)
+        }
+    }
 
     public static func validate(_ spec: JointCoSimTopologySpec) -> [JointCoSimValidationIssue] {
         var issues: [JointCoSimValidationIssue] = []
@@ -1075,16 +1094,30 @@ public enum JointCoSimPinTransceiverValidator {
             ))
         }
 
+        // 脚本按固定角色索引轮询。不能让缺失的节点或错误的站号被脚本中的常量代替。
+        let template = JointCoSimTopologySpec.standardFourNode.nodes
+        if spec.nodes.count != template.count {
+            issues.append(.init(nodeIndex: nil, nodeName: spec.name, kind: .invalidTopology,
+                                detail: "联合样例需要 4 个节点，实际为 \(spec.nodes.count) 个。"))
+        }
+        for (expected, node) in zip(template, spec.nodes) {
+            if node.nodeIndex != expected.nodeIndex || node.profile != expected.profile
+                || node.role != expected.role || node.rs485StationAddress != expected.rs485StationAddress
+                || node.canNodeID != expected.canNodeID {
+                issues.append(.init(nodeIndex: node.nodeIndex, nodeName: node.name, kind: .invalidTopology,
+                                    detail: "节点 \(expected.nodeIndex) 的板型、角色、站号或 CAN ID 与四节点样例不符。"))
+            }
+        }
+
         var rs485Stations: [UInt8: String] = [:]
 
         for node in spec.nodes {
             // 1. 同一节点内引脚复用冲突检查
             var pinOwners: [String: JointCoSimPinBinding] = [:]
             for binding in node.pinBindings {
-                let pinName = binding.pin.uppercased()
-                let portChar = pinName.dropFirst().first
-                let validPorts = (node.profile == .mini103) ? f103ValidPorts : f407ValidPorts
-                if !pinName.hasPrefix("P") || portChar == nil || !validPorts.contains(portChar!) {
+                let pin = Pin(binding.pin)
+                let pinName = pin?.description ?? binding.pin.uppercased()
+                if pin.map({ supports($0, on: node.profile) }) != true {
                     issues.append(JointCoSimValidationIssue(
                         nodeIndex: node.nodeIndex,
                         nodeName: node.name,
@@ -1092,13 +1125,18 @@ public enum JointCoSimPinTransceiverValidator {
                         detail: "板型「\(node.profile.name)」不支持引脚 \(pinName)（外设 \(binding.peripheral)）。"
                     ))
                 }
-                if node.profile == .mini103 && binding.alternateFunction != nil {
+                if node.profile == .mini103, let af = binding.alternateFunction {
                     issues.append(JointCoSimValidationIssue(
                         nodeIndex: node.nodeIndex,
                         nodeName: node.name,
                         kind: .invalidAlternateFunction,
-                        detail: "STM32F103C8T6 使用 AFIO 重映射，不支持 F407 风格 AF\(binding.alternateFunction!) 编号（引脚 \(pinName)）。"
+                        detail: "STM32F103C8T6 使用 AFIO 重映射，不支持 F407 风格 AF\(af) 编号（引脚 \(pinName)）。"
                     ))
+                }
+                if node.profile == .xyd407, let pin, let af = binding.alternateFunction,
+                   !PinAlternateFunctions.options(for: pin).contains(where: { $0.af == af }) {
+                    issues.append(.init(nodeIndex: node.nodeIndex, nodeName: node.name, kind: .invalidAlternateFunction,
+                                        detail: "\(pinName) 不支持 AF\(af)。"))
                 }
                 if let existing = pinOwners[pinName] {
                     issues.append(JointCoSimValidationIssue(
@@ -1158,17 +1196,21 @@ public enum JointCoSimScenarioRunner {
         }
 
         var engine = MultiMCUSyncTimeEngine(nodeNames: spec.nodes.map(\.name), syncConfig: syncConfig)
+        // 共用 RS485 编码器生成实际线上顺序的 CRC，避免重复重放同一条错误帧。
+        func frame(_ address: UInt8, _ data: [UInt8]) -> String {
+            RS485ModbusCodec.hexString(RS485ModbusCodec.makeFrame(address: address, function: 3, payload: data))
+        }
         // 阶段 1：F407 主站经 RS485 轮询 F103 温度节点 (站号 1) 与 F103 电机节点 (站号 2)
-        engine.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 1, channel: "RS485", payloadHex: "010300010001D5CA", propagationDelayNS: 500_000, priorityKey: 1)
+        engine.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 1, channel: "RS485", payloadHex: frame(1, [0, 1, 0, 1]), propagationDelayNS: 500_000, priorityKey: 1)
         _ = try engine.advanceToNextVisibleEvent()
         engine.recordSRAMWord(nodeIndex: 1, address: 0x2000_0000, value: 0x0000_00FA) // 25.0 °C
-        engine.scheduleMessage(sourceNodeIndex: 1, targetNodeIndex: 0, channel: "RS485", payloadHex: "01030200FA3807", propagationDelayNS: 400_000, priorityKey: 1)
+        engine.scheduleMessage(sourceNodeIndex: 1, targetNodeIndex: 0, channel: "RS485", payloadHex: frame(1, [2, 0, 0xFA]), propagationDelayNS: 400_000, priorityKey: 1)
         _ = try engine.advanceToNextVisibleEvent()
 
-        engine.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 2, channel: "RS485", payloadHex: "02030002000125F9", propagationDelayNS: 500_000, priorityKey: 1)
+        engine.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 2, channel: "RS485", payloadHex: frame(2, [0, 2, 0, 1]), propagationDelayNS: 500_000, priorityKey: 1)
         _ = try engine.advanceToNextVisibleEvent()
         engine.recordSRAMWord(nodeIndex: 2, address: 0x2000_0000, value: 0x0000_0708) // 180.0 RPM
-        engine.scheduleMessage(sourceNodeIndex: 2, targetNodeIndex: 0, channel: "RS485", payloadHex: "0203020708FC72", propagationDelayNS: 400_000, priorityKey: 1)
+        engine.scheduleMessage(sourceNodeIndex: 2, targetNodeIndex: 0, channel: "RS485", payloadHex: frame(2, [2, 7, 8]), propagationDelayNS: 400_000, priorityKey: 1)
         _ = try engine.advanceToNextVisibleEvent()
 
         // 阶段 2：F407 主站与第四节点 F407 运动节点经 CAN 总线同步（含同同步点仲裁裁决）
@@ -1196,7 +1238,8 @@ public enum JointCoSimScenarioRunner {
         spec: JointCoSimTopologySpec = .standardFourNode,
         syncConfig: RenodeSyncConfiguration = RenodeSyncConfiguration()
     ) throws -> (runs: [SyncReplayRunTrace], report: SyncReplayComparisonReport) {
-        let runs = try (0..<max(1, count)).map { idx in
+        guard count >= 2 else { throw LabFailure("确定性重放对比至少需要 2 次冷启动运行。") }
+        let runs = try (0..<count).map { idx in
             try runOnce(runIndex: idx, spec: spec, syncConfig: syncConfig)
         }
         return (runs, SyncReplayComparator.compare(runs: runs))

@@ -939,11 +939,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     txMailbox[mb, reg] = value;
                     if(reg == 0 && (value & 1u) != 0)
                     {
+                        // 离开端点锁后再广播，避免在邮箱分支提前返回而丢失整帧。
                         toBroadcast = BuildAndCompleteTxLocked(mb);
                     }
-                    return;
                 }
-                if(offset >= 0x240 && offset < 0x2B0)
+                else if(offset >= 0x240 && offset < 0x2B0)
                 {
                     int idx = (int)((offset - 0x240) / 8);
                     int half = (int)(((offset - 0x240) % 8) / 4);

@@ -248,9 +248,14 @@ void Reset_Handler(void) {
     /* 5. SPI1 主机回环发送两字节 (0x3C, 0xC3) + RXNEIE */
     SPI1_CR2 = (1u << 6); /* RXNEIE */
     SPI1_CR1 = (1u << 6) | (1u << 2) | (1u << 8) | (1u << 9); /* SPE|MSTR|SSI|SSM */
+    /* 等待 RXNE 中断消费当前字节，防止连续写 DR 覆盖上一字节。超时保留失败现场。 */
     SPI1_DR = 0x3Cu;
+    for (uint32_t i = 0; i < 100000u && TELEM->spi_irq_count < 1u; ++i) {}
+    if (TELEM->spi_irq_count != 1u) { TELEM->error_code = 0x501u; while (1) __asm__ volatile("wfi"); }
     uint32_t rx1 = TELEM->spi_last_rx;
     SPI1_DR = 0xC3u;
+    for (uint32_t i = 0; i < 100000u && TELEM->spi_irq_count < 2u; ++i) {}
+    if (TELEM->spi_irq_count != 2u) { TELEM->error_code = 0x502u; while (1) __asm__ volatile("wfi"); }
     uint32_t rx2 = TELEM->spi_last_rx;
     if (rx1 == 0x3Cu && rx2 == 0xC3u) {
         TELEM->spi_txrx_match = 1u;

@@ -10,6 +10,12 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
+    // Renode 单独编译每个外设文件。控制器只依赖音频源接口，麦克风随后注册。
+    public interface IXYDAudioSource
+    {
+        short[] GenerateStreamFrames(int frames, int sampleRateHz);
+    }
+
     public class XYDI2SController : IDoubleWordPeripheral, IKnownSize
     {
         private readonly IMachine machine;
@@ -83,7 +89,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Queue<short> rxFifo = new Queue<short>();
         private readonly Queue<short> txFifo = new Queue<short>();
         private readonly Queue<short> spectrumTap = new Queue<short>();
-        private readonly List<XYDINMP441> linkedMics = new List<XYDINMP441>();
+        private readonly List<IXYDAudioSource> linkedMics = new List<IXYDAudioSource>();
         private readonly List<(short left, short right)> previewSamples = new List<(short, short)>();
         private readonly List<(int seq, string type, int frames, string detail)> eventLog = new List<(int, string, int, string)>();
         private int eventSeq = 0;
@@ -152,7 +158,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        public void RegisterMicSource(XYDINMP441 mic)
+        public void RegisterMicSource(IXYDAudioSource mic)
         {
             if (mic == null) return;
             lock (sync)
@@ -886,6 +892,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             if (s0par == SPI3_DR_ADDR && s0ndtr >= 32 && s0ndtr <= 8192)
             {
                 bool dbm = (s0cr & (1u << 18)) != 0;
+                // 固件启动后即可读取缓冲配置，无需等首个半缓冲回调。
+                dmaDoubleBufferActive = dbm;
+                dmaCircularActive = dbm || (s0cr & (1u << 8)) != 0;
+                dmaM0Address = SafeReadDmaWord(DMA1_S0M0AR);
+                dmaM1Address = dbm ? SafeReadDmaWord(DMA1_S0M1AR) : dmaM0Address + (s0ndtr / 2) * 2;
+                dmaNdtrHalfWords = (int)s0ndtr;
                 framesPerTick = dbm ? (int)(s0ndtr / 2) : Math.Max(16, (int)(s0ndtr / 4));
             }
 

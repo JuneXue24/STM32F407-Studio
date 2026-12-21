@@ -23,6 +23,12 @@ func checkMultiMCUSyncTime(install: RenodeInstallation, firmwareDir: URL) throws
         syncConfig: syncConfig
     )
     let distinctTempDirs = Set(renodeTraces.map(\.tempSessionIDIgnored)).count
+    // 十次相同的空白 SRAM 也可能来自固件未启动。逐轮核实双向握手结果。
+    let handshakeOK = renodeTraces.allSatisfy { run in
+        run.events.count == 2 && run.sramDigests.count == 2
+            && run.events[0].payloadHex.hasSuffix(",M0=00F103C8,M1=0000005A")
+            && run.events[1].payloadHex.hasSuffix(",M0=00F40701,M1=000000A5")
+    }
     try checkCase(
         "multisync.renode_10x_replay", source: .firmware,
         renodeReport.totalRuns == 10
@@ -30,8 +36,8 @@ func checkMultiMCUSyncTime(install: RenodeInstallation, firmwareDir: URL) throws
             && renodeReport.isDeterministic
             && renodeReport.firstDivergence == nil
             && distinctTempDirs == 10
-            && renodeTraces.allSatisfy { $0.events.count == 2 && $0.sramDigests.count == 2 },
-        "Renode 同一工程冷启动重放 10 次（10 个独立临时目录），剔除宿主时间与临时 ID 后事件次序与 SRAM 摘要 100% 一致"
+            && handshakeOK,
+        "Renode 同一工程冷启动重放 10 次（10 个独立临时目录），剔除宿主时间与临时 ID 后双向握手、PC 与 SRAM 终态摘要 100% 一致"
     )
 
     // 2. 暂停、继续、单步与停止均不会让对端节点提前收到未到期消息
@@ -55,6 +61,13 @@ func checkMultiMCUSyncTime(install: RenodeInstallation, firmwareDir: URL) throws
     session.enqueueInFlightMessage(inFlight)
     let stepRes = try session.stepNode(f103ID, instructions: 2, policy: .freezePeersAndHoldInFlight)
     let stillHeldAfterStep = session.registry.coordinator.pendingInFlightMessages.count == 1
+    // 在同步点和同步点之后各安排一帧，覆盖先前固定推进 1 ms 导致的提前交付。
+    session.enqueueInFlightMessage(InFlightBusMessage(
+        sourceBoardID: f103ID, targetBoardID: f407ID, channel: "USART1",
+        enqueuedAtNS: 0, deliveryTimeNS: 500_001, payloadHex: "5A"
+    ))
+    let quantumStep = try session.stepNode(f103ID, policy: .advancePeersAtSyncQuantum)
+    let pending = session.registry.coordinator.pendingInFlightMessages
     var syncEngine = MultiMCUSyncTimeEngine(nodeNames: ["F103-Node", "F407-Node"], syncConfig: syncConfig)
     syncEngine.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 1, channel: "USART1", payloadHex: "A5", propagationDelayNS: 500_000)
     syncEngine.pause(reason: .userPause)
@@ -66,6 +79,8 @@ func checkMultiMCUSyncTime(install: RenodeInstallation, firmwareDir: URL) throws
     try checkCase(
         "multisync.pause_step_no_premature", source: .firmware,
         stepRes.peersUnchanged && stillHeldAfterStep
+            && quantumStep.virtualTimeNS == 500_000 && pending.count == 1
+            && pending.first?.deliveryTimeNS == 500_001
             && beforeDueDelivered == 0 && afterStopDelivered == 0
             && syncEngine.prematureDeliveryCount == 0,
         "暂停、继续、单步与停止均未让对端节点提前收到未到期跨板消息（prematureDeliveryCount=0）"

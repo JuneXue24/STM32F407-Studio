@@ -6,7 +6,11 @@
 
 ## [v0.39.0 · Build 160](docs/releases/v0.39.0.md) · 开发中
 
-完成 Phase 12「多板型深化与扩展」收官里程碑 **统一虚拟时间与同步调试（单实例同步命令、零延迟死循环保护、10 次冷启动重放核对与 4 节点联合仿真门禁）**：新增 `Source/Sources/LabCore/Projects/MultiMCUSyncTime.swift`，固化 `v0.37.2`/`v0.37.3` 统一虚拟时间协调接口，封装 Renode 单实例时间同步命令（`RenodeSyncConfiguration`：`SetGlobalSerialExecution`、`SetGlobalQuantum`、`SetSeed`）并接入 `MultiMCUDebug.swift`；实现按下一个可见事件推进与同步点交换报文的 `MultiMCUSyncTimeEngine`，完整记录输入序列、传播延迟、随机种子、仲裁决定与暂停原因，内置零延迟事件死循环保护（`ZeroDelayLoopGuardError`）并校验暂停/继续/单步/停止全程无消息提前送达（`prematureDeliveryCount == 0`）；实现 `SyncReplayComparator` 与 `BoardNetwork.runDeterministicReplayTrial`，在 10 次冷启动重放中剔除宿主挂钟时间与临时会话 ID 后逐项比对事件顺序、消息内容与关键 SRAM 摘要，出现差异时精确定位首个分歧事件；建立 4 节点联合仿真拓扑与启动前按板型引脚复用/收发器占用校验器（`JointCoSimTopologySpec.standardFourNode`、`JointCoSimPinTransceiverValidator`、`JointCoSimScenarioRunner`），覆盖 F407 主节点经 RS485（USART1 `PA9/PA10` + DE `PB5` 避开 ETH `RMII_MDIO` `PA2`）轮询两块 F103 温控/电机节点、经 CAN1 联动第四块 F407 运动节点，并通过本地隔离虚拟交换机 `LAN-SW0` 连接 `MQTT-Lab-0` 与 `PLC-ModbusTCP-0`（不访问宿主物理网络）；新增 `MultiMCUSyncTimeChecks.swift`（`stm32-lab-check --multi-sync-time`，5 项 `checkCase`）、`MultiMCUSyncTimeTests.swift`（5 项单元测试）、`CoreChecks.swift` 离线自检第 47 项（累计 218 项 `PASS`）、更新 `BoardNetworkPane.swift` 及 `.github/workflows/freertos-check.yml` 回归步骤，100% 保留既有全部多板模式与工程兼容。
+统一多 MCU 虚拟时间、单节点步进与冷启动重放。[复验记录](docs/releases/v0.39.0.md) 列出实际验证范围与复现边界。
+
+- 修复 F103 平台装载、单步时对端误运行、复位后停在 WFI 及 CAN 邮箱未广播。同步步进遵循所设量子，重放逐轮检查真实双板握手和终态。
+- 四节点模型检查板型与角色、引脚、CRC 和重放条件。单轮输入不再判定为重放成功。
+- 修复 SPI、ADC、SDIO/FAT16、Flash 断电验证、网络扩展加载及 I²S 双缓冲与双音验证。
 
 ## [v0.38.4 · Build 159](docs/releases/v0.38.4.md) · 开发中
 

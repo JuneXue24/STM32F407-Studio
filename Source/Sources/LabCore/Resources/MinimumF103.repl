@@ -20,15 +20,20 @@ rcc: Lab.XYDF103RCC @ sysbus 0x40021000
 afio: Lab.XYDF103AFIO @ sysbus 0x40010000
     [0-15] -> exti@[0-15]
 
-exti: IRQControllers.EXTI @ sysbus 0x40010400
-    numberOfOutputLines: 16
-    0 -> nvic@6
-    1 -> nvic@7
-    2 -> nvic@8
-    3 -> nvic@9
-    4 -> nvic@10
-    [5-9] -> nvic@23
-    [10-15] -> nvic@40
+// 共享 EXTI 中断先合并各线电平，单路清零不能撤销其他仍有效的请求。
+exti: IRQControllers.STM32F4_EXTI @ sysbus 0x40010400
+    numberOfOutputLines: 19
+    [0-4] -> nvic@[6-10]
+    [5-9] -> nvicInput23@[0-4]
+    [10-15] -> nvicInput40@[0-5]
+
+nvicInput23: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 5
+    -> nvic@23
+
+nvicInput40: Miscellaneous.CombinedInput @ none
+    numberOfInputs: 6
+    -> nvic@40
 
 gpioPortA: GPIOPort.STM32F1GPIOPort @ sysbus <0x40010800, +0x400>
     [0-15] -> afio@[0-15]

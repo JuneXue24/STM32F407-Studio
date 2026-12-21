@@ -6,7 +6,7 @@ using Antmicro.Renode.Peripherals;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
-    public class XYDINMP441 : IPeripheral
+    public class XYDINMP441 : IPeripheral, IXYDAudioSource
     {
         private readonly IMachine machine;
         private readonly object sync = new object();

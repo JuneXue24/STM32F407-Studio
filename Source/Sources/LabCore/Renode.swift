@@ -42,7 +42,7 @@ public struct RenodeInstallation: Sendable {
     }
 
     func prepare(directory: URL, boot: BoardBoot = .flash, lessonClock: LessonClock? = nil,
-                 canControllers: Set<Int> = [], replaceEthernet: Bool = false,
+                 canControllers: Set<Int> = [], replaceEthernet: Bool = false, replaceSPI3: Bool = false,
                  dynamicClockTree: Bool = false) throws {
         var source = try String(contentsOf: platform, encoding: .utf8)
         // 仅改写会话副本。原生 CAN2 引用了原生 CAN1，替换 CAN1 时需一起卸下。
@@ -51,6 +51,8 @@ public struct RenodeInstallation: Sendable {
         if canControllers.contains(1) { replacements.append("can1: CAN.STMCAN") }
         if !canControllers.isEmpty { replacements.append("can2: CAN.STMCAN") }
         if replaceEthernet { replacements.append("ethernet: Network.SynopsysEthernetMAC") }
+        // I²S3 与 SPI3 共用同一寄存器区，只有挂载 I²S3 的会话需要替换。
+        if replaceSPI3 { replacements.append("spi3: SPI.STM32SPI") }
         for declaration in replacements {
             let prefix = NSRegularExpression.escapedPattern(for: declaration)
             let pattern = #"(?m)^"# + prefix + #" @ sysbus [^\n]*\n(?:[ \t]+[^\n]*\n)*"#
