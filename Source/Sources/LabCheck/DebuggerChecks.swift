@@ -9,7 +9,12 @@ func checkDebugger(install: RenodeInstallation, firmware: Firmware) throws {
     try lab.step()
     let cpu = try lab.debugSnapshot(base: 0x20000000)
     print("PC " + hex(cpu.pc))
-    try check(cpu.registers.count == 16 && cpu.instructions.count >= 2, "读取内核寄存器与指令")
+    // 调试快照还可包含 MSP、PSP、CONTROL 和 XPSR。逐个检查核心寄存器，防止缺项被扩展项抵消。
+    let required = Set((0...12).map { "R\($0)" } + ["SP", "LR", "PC"])
+    let missing = required.subtracting(cpu.registers.keys).sorted()
+    try check(missing.isEmpty, "读取 16 个核心寄存器" + (missing.isEmpty ? "" : "，缺少 \(missing.joined(separator: ", "))"))
+    try check(cpu.instructions.count >= 2 && cpu.instructions.first?.address == cpu.pc,
+              "反汇编从当前 PC 开始且包含下一条指令")
     let next = cpu.instructions[1].address
     let hit = try lab.debugSteps(until: [cpu.pc, next], limit: 4)
     try check(hit.pc == next && hit.steps == 1, "跳过当前断点并命中下一条指令")

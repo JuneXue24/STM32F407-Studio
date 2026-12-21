@@ -19,12 +19,12 @@ vectors:
 reset:
     store 0x40023830, 8
     store 0x40023840, 4
-    @ PD12 delivers 50 kHz using the TIM4 reload limit of the 1.17.1 Renode model.
+    @ XYDTimer 的 TIM4 输入为 84 MHz，PSC=0，ARR=1679，CCR1=840，PD12 输出 50 kHz、50% PWM。
     store 0x40020c00, 0x02000000
     store 0x40020c24, 0x00020000
     store 0x40000828, 0
-    store 0x4000082c, 200
-    store 0x40000834, 100
+    store 0x4000082c, 1679
+    store 0x40000834, 840
     store 0x40000818, 0x68
     store 0x40000820, 1
     store 0x40000814, 1
