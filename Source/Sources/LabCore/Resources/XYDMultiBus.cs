@@ -1553,4 +1553,502 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(aborted > 0) hub.NotifyResetAbort(this, aborted, now, true);
         }
     }
+
+    // Cross-machine I2C1 network hub (single-master multi-slave, 7-bit address ACK/NACK,
+    // duplicate slave address conflict detection, Repeated START, open-drain pull-up validation,
+    // clock stretching, and incrementing slave data generation).
+    internal sealed class XYDMultiI2CHub
+    {
+        private static readonly object RegistryGate = new object();
+        private static readonly Dictionary<string, XYDMultiI2CHub> Hubs =
+            new Dictionary<string, XYDMultiI2CHub>(StringComparer.Ordinal);
+
+        public static XYDMultiI2CHub GetOrCreate(string busName)
+        {
+            string key = string.IsNullOrWhiteSpace(busName) ? "multii2c0" : busName.Trim();
+            lock(RegistryGate)
+            {
+                if(!Hubs.TryGetValue(key, out var hub))
+                {
+                    hub = new XYDMultiI2CHub(key);
+                    Hubs[key] = hub;
+                }
+                return hub;
+            }
+        }
+
+        private XYDMultiI2CHub(string busName) { BusName = busName; }
+        public string BusName { get; }
+
+        private readonly object gate = new object();
+        private readonly List<XYDMultiI2CEndpoint> nodes = new List<XYDMultiI2CEndpoint>();
+        private readonly Queue<string> eventLog = new Queue<string>();
+        private bool pullUpEnabled = true;
+        private long totalTransactions;
+        private long repeatedStarts;
+        private long ackCount;
+        private long nackCount;
+        private long duplicateAddrConflicts;
+        private long clockStretches;
+        private long openDrainFaults;
+        private long sequence;
+
+        public void Register(XYDMultiI2CEndpoint node)
+        {
+            lock(gate)
+            {
+                nodes.RemoveAll(n => n.NodeIndex == node.NodeIndex);
+                nodes.Add(node);
+            }
+        }
+
+        public void SetPullUpEnabled(bool enabled)
+        {
+            lock(gate) { pullUpEnabled = enabled; }
+        }
+
+        private void RecordLocked(long timeNS, string src, byte addr, bool rstart, bool ack, bool dup, int stretchUS, byte[] payload)
+        {
+            if(eventLog.Count == 64) eventLog.Dequeue();
+            string safeSrc = string.IsNullOrWhiteSpace(src) ? "NODE" : src.Replace(' ', '_').Replace('|', '_');
+            string hex = payload == null || payload.Length == 0 ? "-" : Convert.ToHexString(payload);
+            eventLog.Enqueue(FormattableString.Invariant(
+                $"{++sequence} {timeNS} {safeSrc} {addr:X2} {(rstart ? 1 : 0)} {(ack ? 1 : 0)} {(dup ? 1 : 0)} {stretchUS} {hex}"));
+        }
+
+        public byte[] ExecuteMasterRepeatedStartRead(XYDMultiI2CEndpoint master, byte addr7Bit, byte regOffset, int readCount, long timeNS)
+        {
+            lock(gate)
+            {
+                totalTransactions++;
+                if(!pullUpEnabled)
+                {
+                    openDrainFaults++;
+                    nackCount++;
+                    RecordLocked(timeNS, master.NodeName, addr7Bit, false, false, false, 0, Array.Empty<byte>());
+                    return Array.Empty<byte>();
+                }
+                var matches = nodes.Where(n => !n.IsMaster && n.Address7Bit == addr7Bit).ToList();
+                if(matches.Count >= 2)
+                {
+                    duplicateAddrConflicts++;
+                    nackCount++;
+                    string names = string.Join("+", matches.Select(m => m.NodeName));
+                    RecordLocked(timeNS, names, addr7Bit, false, false, true, 0, Array.Empty<byte>());
+                    return Array.Empty<byte>();
+                }
+                if(matches.Count == 0)
+                {
+                    nackCount++;
+                    RecordLocked(timeNS, master.NodeName, addr7Bit, false, false, false, 0, Array.Empty<byte>());
+                    return Array.Empty<byte>();
+                }
+                var slave = matches[0];
+                slave.RecordRxByte(regOffset);
+                ackCount += 2; // ADDR+W + regOffset
+                repeatedStarts++;
+                ackCount++; // ADDR+R
+                int stretchTotal = 0;
+                int count = Math.Max(0, Math.Min(64, readCount));
+                var result = new byte[count];
+                for(int i = 0; i < count; i++)
+                {
+                    if(slave.ClockStretchUS > 0)
+                    {
+                        clockStretches++;
+                        stretchTotal += slave.ClockStretchUS;
+                    }
+                    result[i] = slave.NextIncrementingByte();
+                }
+                master.RecordMasterRx(result);
+                RecordLocked(timeNS, master.NodeName, addr7Bit, true, true, false, stretchTotal, result);
+                return result;
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                string header = FormattableString.Invariant(
+                    $"MULTII2C_ {nodes.Count} {totalTransactions} {repeatedStarts} {ackCount} {nackCount} {duplicateAddrConflicts} {clockStretches} {openDrainFaults}");
+                return eventLog.Count == 0 ? header : header + "|" + string.Join("|", eventLog);
+            }
+        }
+    }
+
+    // Cross-machine STM32 I2C1 endpoint (0x40005400) for multi-MCU I2C networks.
+    public sealed class XYDMultiI2CEndpoint : IDoubleWordPeripheral, IKnownSize
+    {
+        public XYDMultiI2CEndpoint(IMachine machine, string busName, int nodeIndex, string nodeName)
+        {
+            this.machine = machine;
+            this.NodeIndex = nodeIndex;
+            this.NodeName = string.IsNullOrWhiteSpace(nodeName) ? $"NODE{nodeIndex}" : nodeName.Trim();
+            this.IsMaster = (nodeIndex == 0);
+            this.Address7Bit = (byte)(0x20 + nodeIndex);
+            this.hub = XYDMultiI2CHub.GetOrCreate(busName);
+            EventIRQ = new GPIO();
+            ErrorIRQ = new GPIO();
+            Reset();
+            this.hub.Register(this);
+        }
+
+        public long Size => 0x400;
+        public int NodeIndex { get; }
+        public string NodeName { get; }
+        public bool IsMaster { get; private set; }
+        public byte Address7Bit { get; private set; }
+        public int ClockStretchUS { get; private set; }
+        public GPIO EventIRQ { get; }
+        public GPIO ErrorIRQ { get; }
+
+        private readonly IMachine machine;
+        private readonly XYDMultiI2CHub hub;
+        private readonly object gate = new object();
+        private uint cr1, cr2, oar1, sr1, sr2;
+        private byte nextSeed = 0x10;
+        private readonly List<byte> slaveTxLog = new List<byte>();
+        private readonly List<byte> slaveRxLog = new List<byte>();
+        private readonly List<byte> masterRxLog = new List<byte>();
+
+        private long NowNS()
+        {
+            if(machine.SystemBus.TryGetCurrentCPU(out ICPU cpu)) cpu.SyncTime();
+            return (long)Math.Round(machine.ClockSource.CurrentValue.TotalMicroseconds * 1000.0);
+        }
+
+        internal void RecordRxByte(byte b)
+        {
+            lock(gate) { if(slaveRxLog.Count < 256) slaveRxLog.Add(b); }
+        }
+
+        internal byte NextIncrementingByte()
+        {
+            lock(gate)
+            {
+                byte v = nextSeed;
+                nextSeed = (byte)((nextSeed + 1) & 0xFF);
+                if(slaveTxLog.Count < 256) slaveTxLog.Add(v);
+                return v;
+            }
+        }
+
+        internal void RecordMasterRx(byte[] bytes)
+        {
+            lock(gate)
+            {
+                foreach(var b in bytes) if(masterRxLog.Count < 256) masterRxLog.Add(b);
+            }
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            lock(gate)
+            {
+                switch(offset)
+                {
+                    case 0x00: return cr1;
+                    case 0x04: return cr2;
+                    case 0x08: return oar1;
+                    case 0x14: return sr1;
+                    case 0x18: return sr2;
+                    default: return 0;
+                }
+            }
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            lock(gate)
+            {
+                switch(offset)
+                {
+                    case 0x00: cr1 = value; break;
+                    case 0x04: cr2 = value; break;
+                    case 0x08: oar1 = value; Address7Bit = (byte)((value >> 1) & 0x7Fu); break;
+                    case 0x14: sr1 &= ~value; break;
+                }
+            }
+        }
+
+        public void SetRole(bool isMaster) { IsMaster = isMaster; }
+        public void SetAddress7Bit(int addr) { Address7Bit = (byte)(addr & 0x7F); }
+        public void SetClockStretchUS(int us) { ClockStretchUS = Math.Max(0, us); }
+        public void SetInitialSeed(int seed) { lock(gate) { nextSeed = (byte)(seed & 0xFF); slaveTxLog.Clear(); } }
+        public void SetPullUpEnabled(bool enabled) => hub.SetPullUpEnabled(enabled);
+
+        public string MasterRepeatedStartRead(int addr7Bit, int regOffset, int readCount)
+        {
+            var data = hub.ExecuteMasterRepeatedStartRead(this, (byte)(addr7Bit & 0x7F), (byte)(regOffset & 0xFF), readCount, NowNS());
+            return data.Length == 0 ? "I2CRX_ -" : "I2CRX_ " + Convert.ToHexString(data);
+        }
+
+        public string GetMasterRxHex() { lock(gate) { return "I2CMRX_ " + (masterRxLog.Count == 0 ? "-" : Convert.ToHexString(masterRxLog.ToArray())); } }
+        public string GetSlaveTxHex() { lock(gate) { return "I2CSTX_ " + (slaveTxLog.Count == 0 ? "-" : Convert.ToHexString(slaveTxLog.ToArray())); } }
+        public string Snapshot() => hub.Snapshot();
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                cr1 = cr2 = oar1 = sr1 = sr2 = 0;
+                slaveTxLog.Clear();
+                slaveRxLog.Clear();
+                masterRxLog.Clear();
+                EventIRQ.Set(false);
+                ErrorIRQ.Set(false);
+            }
+        }
+    }
+
+    // Cross-machine SPI1 network hub (SCK/MOSI/MISO + per-slave CS, CPOL/CPHA Mode 0..3,
+    // wrong CS detection, mode mismatch distortion, dual-CS MISO contention, incrementing slave TX).
+    internal sealed class XYDMultiSPIHub
+    {
+        private static readonly object RegistryGate = new object();
+        private static readonly Dictionary<string, XYDMultiSPIHub> Hubs =
+            new Dictionary<string, XYDMultiSPIHub>(StringComparer.Ordinal);
+
+        public static XYDMultiSPIHub GetOrCreate(string busName)
+        {
+            string key = string.IsNullOrWhiteSpace(busName) ? "multispi0" : busName.Trim();
+            lock(RegistryGate)
+            {
+                if(!Hubs.TryGetValue(key, out var hub))
+                {
+                    hub = new XYDMultiSPIHub(key);
+                    Hubs[key] = hub;
+                }
+                return hub;
+            }
+        }
+
+        private XYDMultiSPIHub(string busName) { BusName = busName; }
+        public string BusName { get; }
+
+        private readonly object gate = new object();
+        private readonly List<XYDMultiSPIEndpoint> nodes = new List<XYDMultiSPIEndpoint>();
+        private readonly Queue<string> eventLog = new Queue<string>();
+        private long totalTransfers;
+        private long cleanTransfers;
+        private long wrongCSCount;
+        private long modeMismatchCount;
+        private long dualCSContentionCount;
+        private long sequence;
+
+        public void Register(XYDMultiSPIEndpoint node)
+        {
+            lock(gate)
+            {
+                nodes.RemoveAll(n => n.NodeIndex == node.NodeIndex);
+                nodes.Add(node);
+            }
+        }
+
+        private static byte DistortModeMismatch(byte value, int masterMode, int slaveMode)
+        {
+            bool mCpol = (masterMode & 2) != 0;
+            bool mCpha = (masterMode & 1) != 0;
+            bool sCpol = (slaveMode & 2) != 0;
+            bool sCpha = (slaveMode & 1) != 0;
+            byte outVal = value;
+            if(mCpha != sCpha) outVal = (byte)((outVal >> 1) | 0x80);
+            if(mCpol != sCpol) outVal ^= 0x55;
+            return outVal == value ? (byte)(value ^ 0x01) : outVal;
+        }
+
+        public byte[] ExecuteMasterTransfer(XYDMultiSPIEndpoint master, uint csMask, byte[] txBytes, long timeNS)
+        {
+            lock(gate)
+            {
+                totalTransfers++;
+                var selected = nodes.Where(n => !n.IsMaster && n.CSChannel >= 0 && (csMask & (1u << n.CSChannel)) != 0).ToList();
+                bool wrongCS = selected.Count == 0;
+                bool dualCS = selected.Count >= 2;
+                bool modeMismatch = selected.Any(s => s.SpiMode != master.SpiMode);
+                var rxBytes = new byte[txBytes.Length];
+
+                if(wrongCS)
+                {
+                    wrongCSCount++;
+                    for(int i = 0; i < rxBytes.Length; i++) rxBytes[i] = 0xFF;
+                }
+                else if(dualCS)
+                {
+                    dualCSContentionCount++;
+                    for(int i = 0; i < txBytes.Length; i++)
+                    {
+                        byte combined = 0xFF;
+                        foreach(var s in selected)
+                        {
+                            combined &= s.NextIncrementingByte();
+                            s.RecordRxByte(txBytes[i]);
+                        }
+                        rxBytes[i] = (byte)(combined ^ 0xA5);
+                    }
+                }
+                else
+                {
+                    var slave = selected[0];
+                    if(modeMismatch) modeMismatchCount++;
+                    else cleanTransfers++;
+                    for(int i = 0; i < txBytes.Length; i++)
+                    {
+                        byte sByte = slave.NextIncrementingByte();
+                        if(modeMismatch)
+                        {
+                            slave.RecordRxByte(DistortModeMismatch(txBytes[i], master.SpiMode, slave.SpiMode));
+                            rxBytes[i] = DistortModeMismatch(sByte, master.SpiMode, slave.SpiMode);
+                        }
+                        else
+                        {
+                            slave.RecordRxByte(txBytes[i]);
+                            rxBytes[i] = sByte;
+                        }
+                    }
+                }
+
+                master.RecordMasterRx(rxBytes);
+                if(eventLog.Count == 64) eventLog.Dequeue();
+                string safeSrc = string.IsNullOrWhiteSpace(master.NodeName) ? "NODE" : master.NodeName.Replace(' ', '_').Replace('|', '_');
+                string mosiHex = txBytes.Length == 0 ? "-" : Convert.ToHexString(txBytes);
+                string misoHex = rxBytes.Length == 0 ? "-" : Convert.ToHexString(rxBytes);
+                eventLog.Enqueue(FormattableString.Invariant(
+                    $"{++sequence} {timeNS} {safeSrc} {csMask} {master.SpiMode} {(wrongCS ? 1 : 0)} {(modeMismatch ? 1 : 0)} {(dualCS ? 1 : 0)} {mosiHex} {misoHex}"));
+                return rxBytes;
+            }
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                string header = FormattableString.Invariant(
+                    $"MULTISPI_ {nodes.Count} {totalTransfers} {cleanTransfers} {wrongCSCount} {modeMismatchCount} {dualCSContentionCount}");
+                return eventLog.Count == 0 ? header : header + "|" + string.Join("|", eventLog);
+            }
+        }
+    }
+
+    // Cross-machine STM32 SPI1 endpoint (0x40013000) for multi-MCU SPI networks.
+    public sealed class XYDMultiSPIEndpoint : IDoubleWordPeripheral, IKnownSize
+    {
+        public XYDMultiSPIEndpoint(IMachine machine, string busName, int nodeIndex, string nodeName)
+        {
+            this.machine = machine;
+            this.NodeIndex = nodeIndex;
+            this.NodeName = string.IsNullOrWhiteSpace(nodeName) ? $"NODE{nodeIndex}" : nodeName.Trim();
+            this.IsMaster = (nodeIndex == 0);
+            this.CSChannel = Math.Max(0, nodeIndex - 1);
+            this.hub = XYDMultiSPIHub.GetOrCreate(busName);
+            IRQ = new GPIO();
+            Reset();
+            this.hub.Register(this);
+        }
+
+        public long Size => 0x400;
+        public int NodeIndex { get; }
+        public string NodeName { get; }
+        public bool IsMaster { get; private set; }
+        public int SpiMode { get; private set; }
+        public int CSChannel { get; private set; }
+        public GPIO IRQ { get; }
+
+        private readonly IMachine machine;
+        private readonly XYDMultiSPIHub hub;
+        private readonly object gate = new object();
+        private uint cr1, cr2, sr = 0x02u;
+        private byte nextSeed = 0x40;
+        private readonly List<byte> slaveTxLog = new List<byte>();
+        private readonly List<byte> slaveRxLog = new List<byte>();
+        private readonly List<byte> masterRxLog = new List<byte>();
+
+        private long NowNS()
+        {
+            if(machine.SystemBus.TryGetCurrentCPU(out ICPU cpu)) cpu.SyncTime();
+            return (long)Math.Round(machine.ClockSource.CurrentValue.TotalMicroseconds * 1000.0);
+        }
+
+        internal void RecordRxByte(byte b)
+        {
+            lock(gate) { if(slaveRxLog.Count < 256) slaveRxLog.Add(b); }
+        }
+
+        internal byte NextIncrementingByte()
+        {
+            lock(gate)
+            {
+                byte v = nextSeed;
+                nextSeed = (byte)((nextSeed + 1) & 0xFF);
+                if(slaveTxLog.Count < 256) slaveTxLog.Add(v);
+                return v;
+            }
+        }
+
+        internal void RecordMasterRx(byte[] bytes)
+        {
+            lock(gate)
+            {
+                foreach(var b in bytes) if(masterRxLog.Count < 256) masterRxLog.Add(b);
+            }
+        }
+
+        public uint ReadDoubleWord(long offset)
+        {
+            lock(gate)
+            {
+                switch(offset)
+                {
+                    case 0x00: return cr1;
+                    case 0x04: return cr2;
+                    case 0x08: return sr;
+                    default: return 0;
+                }
+            }
+        }
+
+        public void WriteDoubleWord(long offset, uint value)
+        {
+            lock(gate)
+            {
+                switch(offset)
+                {
+                    case 0x00: cr1 = value; SpiMode = (int)(value & 3u); break;
+                    case 0x04: cr2 = value; break;
+                }
+            }
+        }
+
+        public void SetRole(bool isMaster) { IsMaster = isMaster; }
+        public void SetMode(int mode) { SpiMode = mode & 3; }
+        public void SetCSChannel(int ch) { CSChannel = ch; }
+        public void SetInitialSeed(int seed) { lock(gate) { nextSeed = (byte)(seed & 0xFF); slaveTxLog.Clear(); } }
+
+        public string MasterTransfer(uint csMask, int byteCount)
+        {
+            int count = Math.Max(1, Math.Min(64, byteCount));
+            var tx = new byte[count];
+            for(int i = 0; i < count; i++) tx[i] = (byte)(0xA0 + i);
+            var rx = hub.ExecuteMasterTransfer(this, csMask, tx, NowNS());
+            return "SPIRX_ " + Convert.ToHexString(rx);
+        }
+
+        public string GetMasterRxHex() { lock(gate) { return "SPIMRX_ " + (masterRxLog.Count == 0 ? "-" : Convert.ToHexString(masterRxLog.ToArray())); } }
+        public string GetSlaveTxHex() { lock(gate) { return "SPISTX_ " + (slaveTxLog.Count == 0 ? "-" : Convert.ToHexString(slaveTxLog.ToArray())); } }
+        public string Snapshot() => hub.Snapshot();
+
+        public void Reset()
+        {
+            lock(gate)
+            {
+                cr1 = cr2 = 0;
+                sr = 0x02u;
+                slaveTxLog.Clear();
+                slaveRxLog.Clear();
+                masterRxLog.Clear();
+                IRQ.Set(false);
+            }
+        }
+    }
 }

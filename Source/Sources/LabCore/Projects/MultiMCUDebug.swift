@@ -775,7 +775,7 @@ public final class MultiMCUDebugSession {
                     throw LabFailure("缺少板卡平台描述 \(platform).repl。")
                 }
                 let firmware = try node.firmware()
-                try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+                try BoardNetwork.preparePlatformRepl(resource: resource, profile: node.profile, link: network.link, destination: dir.appendingPathComponent("board\(i).repl"))
                 try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
                 _ = try send("mach create \"node\(i)\"")
                 _ = try send("machine LoadPlatformDescription @board\(i).repl")
@@ -863,6 +863,23 @@ public final class MultiMCUDebugSession {
                 Rx0IRQ -> nvic@20
                 Rx1IRQ -> nvic@21
                 SceIRQ -> nvic@22
+            """
+        case .i2c1:
+            return """
+            multibus: Lab.XYDMultiI2CEndpoint @ sysbus 0x40005400
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+                EventIRQ -> nvic@31
+                ErrorIRQ -> nvic@32
+            """
+        case .spi1:
+            return """
+            multibus: Lab.XYDMultiSPIEndpoint @ sysbus 0x40013000
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+                IRQ -> nvic@35
             """
         default:
             return ""

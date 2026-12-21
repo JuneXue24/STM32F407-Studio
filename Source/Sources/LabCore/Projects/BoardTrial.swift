@@ -134,6 +134,37 @@ extension BoardNetwork {
         return cleaned.isEmpty ? "NODE\(index)" : cleaned
     }
 
+    /// 为避免单地址双挂载冲突（单主 MMIO 归属），在 F103 使用多 MCU I²C1/SPI1 时移除基础平台里的同名独立外设块。
+    public static func preparePlatformRepl(resource: URL, profile: BoardProfile, link: BoardLink, destination: URL) throws {
+        var text = try String(contentsOf: resource, encoding: .utf8)
+        if profile == .mini103 && (link == .i2c1 || link == .spi1) {
+            let blockPrefix = link == .i2c1 ? "i2c1:" : "spi1:"
+            let lines = text.components(separatedBy: .newlines)
+            var filtered: [String] = []
+            var skipping = false
+            for line in lines {
+                if !skipping {
+                    if line.hasPrefix(blockPrefix) {
+                        skipping = true
+                        continue
+                    }
+                    filtered.append(line)
+                } else {
+                    if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                        skipping = false
+                        continue
+                    }
+                    if !line.hasPrefix(" ") && !line.hasPrefix("\t") {
+                        skipping = false
+                        filtered.append(line)
+                    }
+                }
+            }
+            text = filtered.joined(separator: "\n")
+        }
+        try text.write(to: destination, atomically: true, encoding: .utf8)
+    }
+
     private static func busOverlayRepl(link: BoardLink, busName: String, nodeIndex: Int, nodeName: String) -> String? {
         let label = sanitizedNodeLabel(nodeName, fallback: nodeIndex)
         switch link {
@@ -155,6 +186,23 @@ extension BoardNetwork {
                 Rx0IRQ -> nvic@20
                 Rx1IRQ -> nvic@21
                 SceIRQ -> nvic@22
+            """
+        case .i2c1:
+            return """
+            multibus: Lab.XYDMultiI2CEndpoint @ sysbus 0x40005400
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+                EventIRQ -> nvic@31
+                ErrorIRQ -> nvic@32
+            """
+        case .spi1:
+            return """
+            multibus: Lab.XYDMultiSPIEndpoint @ sysbus 0x40013000
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+                IRQ -> nvic@35
             """
         default:
             return nil
@@ -240,7 +288,7 @@ extension BoardNetwork {
             let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
             guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
             let firmware = try node.firmware()
-            try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+            try Self.preparePlatformRepl(resource: resource, profile: node.profile, link: link, destination: dir.appendingPathComponent("board\(i).repl"))
             try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
             try send("mach create \"node\(i)\"")
             try send("machine LoadPlatformDescription @board\(i).repl")
@@ -727,6 +775,185 @@ extension BoardNetwork {
             results.append(MultiMCUCANPhaseSnapshot(label: step.label, nodes: telemetries, detailed: detailedSnap, legacyBus: legacySnap))
         }
         return results
+    }
+
+    /// 运行多 MCU I²C1 跨机联调试验：在启动前校验从机能力，核对主机读取从机递增数据（Repeated START + 时钟拉伸）、
+    /// NACK 无应答、重复地址冲突与开漏上拉异常，返回 `MULTII2C_` 详细抓包快照与收发缓冲。
+    public func runMultiI2CTrial(
+        install: RenodeInstallation,
+        readCount: Int = 4
+    ) throws -> (masterRxHex: String, slave1TxHex: String, snapshot: MultiMCUI2CDetailedSnapshot) {
+        try validate()
+        guard link == .i2c1, nodes.count >= 2 else {
+            throw LabFailure("runMultiI2CTrial 仅适用于配置了 2–4 块板的 I²C1 网络。")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("multii2c-trial-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期 I²C 快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "i2c_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try Self.preparePlatformRepl(resource: resource, profile: node.profile, link: .i2c1, destination: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.busOverlayRepl(link: .i2c1, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            let role = node.i2cRole ?? (i == 0 ? .master : .slave)
+            _ = try send("sysbus.multibus SetRole \(role == .master ? "true" : "false")")
+            if role == .slave {
+                let addr = node.i2cAddress ?? UInt8(0x20 + i)
+                _ = try send("sysbus.multibus SetAddress7Bit \(addr)")
+                _ = try send("sysbus.multibus SetClockStretchUS \(node.i2cClockStretchUS ?? 40)")
+                _ = try send("sysbus.multibus SetInitialSeed \(0x10 + i * 0x10)")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(firmware.vectorAddress))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+
+        _ = try send("emulation RunFor \"0.010\"")
+        let primarySlaveAddr = nodes.count > 1 ? (nodes[1].i2cAddress ?? 0x21) : 0x21
+        _ = try send("mach set \"node0\"")
+        _ = try send("sysbus.multibus MasterRepeatedStartRead \(primarySlaveAddr) 0 \(readCount)")
+        // 无应答（未映射地址 0x5A）
+        _ = try send("sysbus.multibus MasterRepeatedStartRead 90 0 2")
+        // 若有 >=3 节点，注入重复地址冲突再恢复
+        if nodes.count >= 3 {
+            _ = try send("mach set \"node2\"")
+            _ = try send("sysbus.multibus SetAddress7Bit \(primarySlaveAddr)")
+            _ = try send("mach set \"node0\"")
+            _ = try send("sysbus.multibus MasterRepeatedStartRead \(primarySlaveAddr) 0 2")
+            let restoreAddr = nodes[2].i2cAddress ?? 0x22
+            _ = try send("mach set \"node2\"")
+            _ = try send("sysbus.multibus SetAddress7Bit \(restoreAddr)")
+        }
+
+        _ = try send("mach set \"node0\"")
+        let masterRx = try readLine("sysbus.multibus GetMasterRxHex", prefix: "I2CMRX_ ")
+            .replacingOccurrences(of: "I2CMRX_ ", with: "")
+        let snap = try MultiMCUI2CDetailedSnapshot.parse(try readLine("sysbus.multibus Snapshot", prefix: "MULTII2C_"))
+        _ = try send("mach set \"node1\"")
+        let slaveTx = try readLine("sysbus.multibus GetSlaveTxHex", prefix: "I2CSTX_ ")
+            .replacingOccurrences(of: "I2CSTX_ ", with: "")
+        return (masterRx, slaveTx, snap)
+    }
+
+    /// 运行多 MCU SPI1 跨机联调试验：在启动前校验从机能力，核对主机读取从机递增数据、
+    /// 错误片选、CPOL/CPHA 模式不匹配与双从机同时选中（MISO 竞争），返回 `MULTISPI_` 详细抓包快照。
+    public func runMultiSPITrial(
+        install: RenodeInstallation,
+        byteCount: Int = 4
+    ) throws -> (cleanRxHex: String, slave1TxHex: String, snapshot: MultiMCUSPIDetailedSnapshot) {
+        try validate()
+        guard link == .spi1, nodes.count >= 2 else {
+            throw LabFailure("runMultiSPITrial 仅适用于配置了 2–4 块板的 SPI1 网络。")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("multispi-trial-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期 SPI 快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "spi_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try Self.preparePlatformRepl(resource: resource, profile: node.profile, link: .spi1, destination: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.busOverlayRepl(link: .spi1, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            let role = node.spiRole ?? (i == 0 ? .master : .slave)
+            _ = try send("sysbus.multibus SetRole \(role == .master ? "true" : "false")")
+            _ = try send("sysbus.multibus SetMode \((node.spiMode ?? .mode0).rawValue)")
+            if role == .slave {
+                _ = try send("sysbus.multibus SetCSChannel \(node.spiCSChannel ?? (i - 1))")
+                _ = try send("sysbus.multibus SetInitialSeed \(0x40 + (i - 1) * 0x20)")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(firmware.vectorAddress))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+
+        _ = try send("emulation RunFor \"0.010\"")
+        _ = try send("mach set \"node0\"")
+        // 1. 正常片选 CS0 读取从机 1 递增数据
+        let cleanRx = try readLine("sysbus.multibus MasterTransfer 1 \(byteCount)", prefix: "SPIRX_ ")
+            .replacingOccurrences(of: "SPIRX_ ", with: "")
+        _ = try send("mach set \"node1\"")
+        let slave1Tx = try readLine("sysbus.multibus GetSlaveTxHex", prefix: "SPISTX_ ")
+            .replacingOccurrences(of: "SPISTX_ ", with: "")
+        // 2. 错误片选（CS 通道 3 未绑定任何从机）
+        _ = try send("mach set \"node0\"")
+        _ = try send("sysbus.multibus MasterTransfer 8 2")
+        // 3. 模式不匹配（将从机 1 切到 Mode 3，主机仍为 Mode 0）
+        _ = try send("mach set \"node1\"")
+        _ = try send("sysbus.multibus SetMode 3")
+        _ = try send("mach set \"node0\"")
+        _ = try send("sysbus.multibus MasterTransfer 1 2")
+        _ = try send("mach set \"node1\"")
+        _ = try send("sysbus.multibus SetMode 0")
+        // 4. 若有 >=3 节点，同时选中 CS0 + CS1（mask=3）触发双从机 MISO 竞争
+        if nodes.count >= 3 {
+            _ = try send("mach set \"node0\"")
+            _ = try send("sysbus.multibus MasterTransfer 3 2")
+        }
+
+        _ = try send("mach set \"node0\"")
+        let snap = try MultiMCUSPIDetailedSnapshot.parse(try readLine("sysbus.multibus Snapshot", prefix: "MULTISPI_"))
+        return (cleanRx, slave1Tx, snap)
     }
 
     /// 运行 STM32F103C8T6 全外设深度自检（RCC 72 MHz PLL / AFIO / EXTI / TIM2 / ADC1 / SPI1 / I2C1 / USART1..3 / DMA1）。

@@ -24,10 +24,21 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
     public let digest: String
     public var rs485StationAddress: UInt8?
     public var canListenOnly: Bool?
+    public var i2cRole: MultiMCUI2CRole?
+    public var i2cAddress: UInt8?
+    public var i2cSlaveModes: [MultiMCUI2CSlaveMode]?
+    public var i2cClockStretchUS: UInt64?
+    public var spiRole: MultiMCUSPIRole?
+    public var spiMode: MultiMCUSPIMode?
+    public var spiCSChannel: Int?
+    public var spiSlaveModes: [MultiMCUSPISlaveMode]?
     private let image: Data
 
     private enum CodingKeys: String, CodingKey {
-        case id, profile, name, filename, digest, rs485StationAddress, canListenOnly, image
+        case id, profile, name, filename, digest, rs485StationAddress, canListenOnly
+        case i2cRole, i2cAddress, i2cSlaveModes, i2cClockStretchUS
+        case spiRole, spiMode, spiCSChannel, spiSlaveModes
+        case image
     }
 
     public init(
@@ -36,7 +47,15 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
         url: URL,
         id: UUID = UUID(),
         rs485StationAddress: UInt8? = nil,
-        canListenOnly: Bool? = nil
+        canListenOnly: Bool? = nil,
+        i2cRole: MultiMCUI2CRole? = nil,
+        i2cAddress: UInt8? = nil,
+        i2cSlaveModes: [MultiMCUI2CSlaveMode]? = nil,
+        i2cClockStretchUS: UInt64? = nil,
+        spiRole: MultiMCUSPIRole? = nil,
+        spiMode: MultiMCUSPIMode? = nil,
+        spiCSChannel: Int? = nil,
+        spiSlaveModes: [MultiMCUSPISlaveMode]? = nil
     ) throws {
         let firmware = try Firmware(url: url, profile: profile)
         self.id = id
@@ -46,6 +65,14 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
         digest = firmware.sha256
         self.rs485StationAddress = rs485StationAddress
         self.canListenOnly = canListenOnly
+        self.i2cRole = i2cRole
+        self.i2cAddress = i2cAddress
+        self.i2cSlaveModes = i2cSlaveModes
+        self.i2cClockStretchUS = i2cClockStretchUS
+        self.spiRole = spiRole
+        self.spiMode = spiMode
+        self.spiCSChannel = spiCSChannel
+        self.spiSlaveModes = spiSlaveModes
         image = firmware.data
     }
 
@@ -58,6 +85,14 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
         digest = try c.decode(String.self, forKey: .digest)
         rs485StationAddress = try c.decodeIfPresent(UInt8.self, forKey: .rs485StationAddress)
         canListenOnly = try c.decodeIfPresent(Bool.self, forKey: .canListenOnly)
+        i2cRole = try c.decodeIfPresent(MultiMCUI2CRole.self, forKey: .i2cRole)
+        i2cAddress = try c.decodeIfPresent(UInt8.self, forKey: .i2cAddress)
+        i2cSlaveModes = try c.decodeIfPresent([MultiMCUI2CSlaveMode].self, forKey: .i2cSlaveModes)
+        i2cClockStretchUS = try c.decodeIfPresent(UInt64.self, forKey: .i2cClockStretchUS)
+        spiRole = try c.decodeIfPresent(MultiMCUSPIRole.self, forKey: .spiRole)
+        spiMode = try c.decodeIfPresent(MultiMCUSPIMode.self, forKey: .spiMode)
+        spiCSChannel = try c.decodeIfPresent(Int.self, forKey: .spiCSChannel)
+        spiSlaveModes = try c.decodeIfPresent([MultiMCUSPISlaveMode].self, forKey: .spiSlaveModes)
         image = try c.decode(Data.self, forKey: .image)
     }
 
@@ -79,6 +114,8 @@ public enum BoardLink: String, Codable, CaseIterable, Sendable {
     case uart2 = "uart2"
     case rs485 = "rs485"
     case can1 = "can1"
+    case i2c1 = "i2c1"
+    case spi1 = "spi1"
 
     public var title: String {
         switch self {
@@ -87,11 +124,13 @@ public enum BoardLink: String, Codable, CaseIterable, Sendable {
         case .uart2: return "USART2 · PA2 / PA3（双板直连）"
         case .rs485: return "RS485 共享差分总线 · USART1（2–4 节点）"
         case .can1: return "CAN1 共享总线 · 500 kbps（2–4 节点）"
+        case .i2c1: return "I²C1 开漏共享网络 · PB6 / PB7（单主多从 2–4 节点）"
+        case .spi1: return "SPI1 主从网络 · PA5–PA7 + 独立 CS（Mode 0–3 · 2–4 节点）"
         }
     }
 
     public var isSharedMultiNodeBus: Bool {
-        self == .rs485 || self == .can1
+        self == .rs485 || self == .can1 || self == .i2c1 || self == .spi1
     }
 }
 
@@ -140,9 +179,46 @@ public struct BoardNetwork: Codable, Equatable, Sendable {
             guard nodes.count == 2 else {
                 throw LabFailure("串口直连需要恰好两块板。")
             }
-        case .rs485, .can1:
+        case .rs485, .can1, .i2c1, .spi1:
             guard (2...4).contains(nodes.count) else {
                 throw LabFailure("共享总线联调需要 2–4 块开发板。")
+            }
+        }
+        if link == .i2c1 {
+            for (idx, node) in nodes.enumerated() {
+                let role = node.i2cRole ?? (idx == 0 ? .master : .slave)
+                if role == .slave {
+                    for mode in node.i2cSlaveModes ?? [.sevenBitAddress] {
+                        if case .unsupported(let reason, let gap) = MultiMCUSlaveCapabilityMatrix.i2cSlaveSupport(profile: node.profile, mode: mode) {
+                            throw MultiMCUSlaveCapabilityError(
+                                busKind: "I²C1",
+                                nodeName: node.name,
+                                profile: node.profile,
+                                requestedMode: mode.title,
+                                reason: reason,
+                                protocolGap: gap
+                            )
+                        }
+                    }
+                }
+            }
+        } else if link == .spi1 {
+            for (idx, node) in nodes.enumerated() {
+                let role = node.spiRole ?? (idx == 0 ? .master : .slave)
+                if role == .slave {
+                    for mode in node.spiSlaveModes ?? [.standardFullDuplex8Bit] {
+                        if case .unsupported(let reason, let gap) = MultiMCUSlaveCapabilityMatrix.spiSlaveSupport(profile: node.profile, mode: mode) {
+                            throw MultiMCUSlaveCapabilityError(
+                                busKind: "SPI1",
+                                nodeName: node.name,
+                                profile: node.profile,
+                                requestedMode: mode.title,
+                                reason: reason,
+                                protocolGap: gap
+                            )
+                        }
+                    }
+                }
             }
         }
         let names = nodes.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }

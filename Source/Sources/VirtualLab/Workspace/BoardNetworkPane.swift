@@ -58,6 +58,16 @@ struct BoardNetworkPane: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    if model.boardNetwork.link == .i2c1 {
+                        Text("I²C1 开漏网络（单主多从）：支持 7-bit 地址应答/无应答、Repeated START、开漏上拉校验、时钟拉伸与重复地址冲突拦截；未支持的从机模式（10-bit/双地址/General Call/SMBus）启动前明确告知。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if model.boardNetwork.link == .spi1 {
+                        Text("SPI1 主从网络：独立绑定 SCK/MOSI/MISO 与各从机 CS 及 CPOL/CPHA（Mode 0–3），检测错误片选、模式不匹配与双从机同时选中（MISO 竞争）；未支持的从机模式（16-bit/TI/NSS脉冲/硬件CRC/半双工）启动前明确告知。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     Picker("单节点步进规则", selection: $stepPolicy) {
                         ForEach(MultiMCUPeerStepPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
@@ -149,6 +159,6 @@ struct BoardNetworkPane: View {
     }
 
     private var availableLinks: [BoardLink] {
-        model.boardNetwork.nodes.count == 2 ? BoardLink.allCases : [.isolated, .rs485, .can1]
+        model.boardNetwork.nodes.count == 2 ? BoardLink.allCases : [.isolated, .rs485, .can1, .i2c1, .spi1]
     }
 }

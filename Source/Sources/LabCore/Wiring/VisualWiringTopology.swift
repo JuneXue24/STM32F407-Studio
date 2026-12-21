@@ -482,6 +482,8 @@ public struct WiringTopology: Codable, Equatable, Sendable {
     public func inferredLegacyLink() -> BoardLink {
         if nets.contains(where: { $0.busType == .rs485 }) { return .rs485 }
         if nets.contains(where: { $0.busType == .can }) { return .can1 }
+        if nets.contains(where: { $0.busType == .i2c }) { return .i2c1 }
+        if nets.contains(where: { $0.busType == .spi }) { return .spi1 }
         let uartNets = nets.filter { $0.busType == .uartTx || $0.busType == .uartRx }
         if !uartNets.isEmpty {
             let usesUart2 = uartNets.contains { net in
@@ -503,6 +505,10 @@ public enum WiringPortCatalog {
             WiringPort(id: "PA3", displayName: "PA3 (USART2_RX)", pinName: "PA3", direction: .input, voltageDomain: .logic3V3, busType: .uartRx, alternateFunction: "USART2_RX"),
             WiringPort(id: "PB6", displayName: "PB6 (I2C1_SCL)", pinName: "PB6", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .i2c, alternateFunction: "I2C1_SCL"),
             WiringPort(id: "PB7", displayName: "PB7 (I2C1_SDA)", pinName: "PB7", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .i2c, alternateFunction: "I2C1_SDA"),
+            WiringPort(id: "PA5", displayName: "PA5 (SPI1_SCK)", pinName: "PA5", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .spi, alternateFunction: "SPI1_SCK"),
+            WiringPort(id: "PA7", displayName: "PA7 (SPI1_MOSI)", pinName: "PA7", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .spi, alternateFunction: "SPI1_MOSI"),
+            WiringPort(id: "PA6", displayName: "PA6 (SPI1_MISO)", pinName: "PA6", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .spi, alternateFunction: "SPI1_MISO"),
+            WiringPort(id: "PA4", displayName: "PA4 (SPI1_CS)", pinName: "PA4", direction: .openDrainBidirectional, voltageDomain: .logic3V3, busType: .spi, alternateFunction: "SPI1_NSS"),
             WiringPort(id: "RS485_AB", displayName: "RS485 A/B", pinName: nil, direction: .differentialBus, voltageDomain: .rs485Diff, busType: .rs485, alternateFunction: "USART1_RS485"),
             WiringPort(id: "CAN1_BUS", displayName: "CAN1 H/L", pinName: nil, direction: .differentialBus, voltageDomain: .canDiff, busType: .can, alternateFunction: "CAN1"),
             WiringPort(id: "GND", displayName: "GND", pinName: nil, direction: .groundReference, voltageDomain: .ground, busType: .ground, alternateFunction: nil)
@@ -679,6 +685,56 @@ public enum WiringTopologyMigrator {
                     endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "GND", role: .reference) }
                 ))
                 rules.append("旧共享总线 .can1 -> 迁移为多端点 CAN1 差分网络与共地 GND")
+            }
+        case .i2c1:
+            if nodes.count >= 2 {
+                nets.append(WiringNet(
+                    displayName: "I2C1_SCL（开漏上拉）",
+                    busType: .i2c,
+                    voltageDomain: .logic3V3,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "PB6", role: .bidirectional) }
+                ))
+                nets.append(WiringNet(
+                    displayName: "I2C1_SDA（开漏上拉）",
+                    busType: .i2c,
+                    voltageDomain: .logic3V3,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "PB7", role: .bidirectional) }
+                ))
+                nets.append(WiringNet(
+                    displayName: "共地 GND",
+                    busType: .ground,
+                    voltageDomain: .ground,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "GND", role: .reference) }
+                ))
+                rules.append("旧共享总线 .i2c1 -> 迁移为开漏 PB6(SCL)/PB7(SDA) 多端点网络与共地 GND")
+            }
+        case .spi1:
+            if nodes.count >= 2 {
+                nets.append(WiringNet(
+                    displayName: "SPI1_SCK",
+                    busType: .spi,
+                    voltageDomain: .logic3V3,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "PA5", role: .bidirectional) }
+                ))
+                nets.append(WiringNet(
+                    displayName: "SPI1_MOSI",
+                    busType: .spi,
+                    voltageDomain: .logic3V3,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "PA7", role: .bidirectional) }
+                ))
+                nets.append(WiringNet(
+                    displayName: "SPI1_MISO",
+                    busType: .spi,
+                    voltageDomain: .logic3V3,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "PA6", role: .bidirectional) }
+                ))
+                nets.append(WiringNet(
+                    displayName: "共地 GND",
+                    busType: .ground,
+                    voltageDomain: .ground,
+                    endpoints: nodes.map { WiringEndpoint(nodeID: $0.id, portID: "GND", role: .reference) }
+                ))
+                rules.append("旧共享总线 .spi1 -> 迁移为 SPI1 SCK/MOSI/MISO 共享线与共地 GND（各从机独立 CS）")
             }
         }
 

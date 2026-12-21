@@ -2648,4 +2648,130 @@ func checkCore(fixture: URL) throws {
               && (try? MultiMCUCANDetailedSnapshot.parse("BAD")) == nil
               && canNodeRT.canListenOnly == true,
               "多 MCU CAN：逐位仲裁与失败重试、独立邮箱/过滤器/接收队列、被动监听器无 ACK、缺应答错误与恢复及快照解析")
+
+    // 46. v0.38.4 多 MCU I²C 和 SPI：从机能力确认与启动前拦截、独立 I²C/SPI 网络、递增数据缓冲与抓包核对、重复地址/NACK/错误片选/模式不匹配/双从机同时选中、F103 MMIO 单主剥离与快照解析
+    let cap407I2C7 = MultiMCUSlaveCapabilityMatrix.i2cSlaveSupport(profile: .xyd407, mode: .sevenBitAddress).isSupported
+    let cap103I2CStretch = MultiMCUSlaveCapabilityMatrix.i2cSlaveSupport(profile: .mini103, mode: .clockStretching).isSupported
+    let cap103I2C10Bit = MultiMCUSlaveCapabilityMatrix.i2cSlaveSupport(profile: .mini103, mode: .tenBitAddress).isSupported
+    let cap407SPI8 = MultiMCUSlaveCapabilityMatrix.spiSlaveSupport(profile: .xyd407, mode: .standardFullDuplex8Bit).isSupported
+    let cap103SPITI = MultiMCUSlaveCapabilityMatrix.spiSlaveSupport(profile: .mini103, mode: .tiSynchronousMode).isSupported
+    let cap407SPI16 = MultiMCUSlaveCapabilityMatrix.spiSlaveSupport(profile: .xyd407, mode: .frame16Bit).isSupported
+
+    var i2cPreLaunchErr = false
+    do {
+        _ = try MultiMCUI2CNetworkSimulator(nodes: [
+            MultiMCUI2CNodeConfig(nodeIndex: 0, nodeName: "F407-M", profile: .xyd407, role: .master),
+            MultiMCUI2CNodeConfig(nodeIndex: 1, nodeName: "F103-S", profile: .mini103, role: .slave, address7Bit: 0x21, slaveModes: [.tenBitAddress])
+        ])
+    } catch is MultiMCUSlaveCapabilityError {
+        i2cPreLaunchErr = true
+    }
+    var spiPreLaunchErr = false
+    do {
+        _ = try MultiMCUSPINetworkSimulator(nodes: [
+            MultiMCUSPINodeConfig(nodeIndex: 0, nodeName: "F407-M", profile: .xyd407, role: .master),
+            MultiMCUSPINodeConfig(nodeIndex: 1, nodeName: "F103-S", profile: .mini103, role: .slave, csChannel: 0, slaveModes: [.hardwareCRC])
+        ])
+    } catch is MultiMCUSlaveCapabilityError {
+        spiPreLaunchErr = true
+    }
+
+    // 独立 I²C 网络仿真：单主多从、开漏线、Repeated START、时钟拉伸、递增数据核对、NACK、重复地址冲突
+    var i2cSim = try MultiMCUI2CNetworkSimulator(nodes: [
+        MultiMCUI2CNodeConfig(nodeIndex: 0, nodeName: "F407-M", profile: .xyd407, role: .master),
+        MultiMCUI2CNodeConfig(nodeIndex: 1, nodeName: "F103-S1", profile: .mini103, role: .slave, address7Bit: 0x21, slaveModes: [.sevenBitAddress, .clockStretching], clockStretchUS: 40, initialSeed: 0x20),
+        MultiMCUI2CNodeConfig(nodeIndex: 2, nodeName: "F103-S2", profile: .mini103, role: .slave, address7Bit: 0x22, slaveModes: [.sevenBitAddress], clockStretchUS: 0, initialSeed: 0x50)
+    ])
+    let i2cOk = i2cSim.masterWriteThenRepeatedStartRead(address: 0x21, registerOffset: 0x04, readCount: 4)
+    let i2cCapturedReadBytes = i2cOk.events.compactMap { $0.kind == .dataRead ? $0.byte : nil }
+    let i2cS1Snap = i2cOk.slaveSnapshots.first(where: { $0.nodeIndex == 1 })
+    let i2cNack = i2cSim.masterReadIncrementing(address: 0x5A, count: 2)
+    i2cSim.setPullUp(scl: false, sda: true)
+    let i2cOdFault = i2cSim.masterReadIncrementing(address: 0x21, count: 2)
+    i2cSim.setPullUp(scl: true, sda: true)
+    var i2cDupSim = try MultiMCUI2CNetworkSimulator(nodes: [
+        MultiMCUI2CNodeConfig(nodeIndex: 0, nodeName: "F407-M", profile: .xyd407, role: .master),
+        MultiMCUI2CNodeConfig(nodeIndex: 1, nodeName: "F103-S1", profile: .mini103, role: .slave, address7Bit: 0x21),
+        MultiMCUI2CNodeConfig(nodeIndex: 2, nodeName: "F103-S2", profile: .mini103, role: .slave, address7Bit: 0x21)
+    ])
+    let i2cDup = i2cDupSim.masterReadIncrementing(address: 0x21, count: 2)
+
+    // 独立 SPI 网络仿真：显式四线与各自 CS、Mode 0–3、递增数据核对、错误片选、模式不匹配、双从机同时选中
+    var spiSim = try MultiMCUSPINetworkSimulator(nodes: [
+        MultiMCUSPINodeConfig(nodeIndex: 0, nodeName: "F407-M", profile: .xyd407, role: .master, mode: .mode0),
+        MultiMCUSPINodeConfig(nodeIndex: 1, nodeName: "F103-S1", profile: .mini103, role: .slave, mode: .mode0, csChannel: 0, initialSeed: 0x40),
+        MultiMCUSPINodeConfig(nodeIndex: 2, nodeName: "F103-S2", profile: .mini103, role: .slave, mode: .mode3, csChannel: 1, initialSeed: 0x80)
+    ])
+    let spiOk = spiSim.transfer(assertedCSChannels: [0], masterTxBytes: [0x01, 0x02, 0x03, 0x04])
+    let spiS1Snap = spiOk.slaveSnapshots.first(where: { $0.nodeIndex == 1 })
+    let spiWrongCS = spiSim.transfer(assertedCSChannels: [3], masterTxBytes: [0xAA, 0xBB])
+    let spiMismatch = spiSim.transfer(assertedCSChannels: [1], masterTxBytes: [0x11, 0x22])
+    let spiDualCS = spiSim.transfer(assertedCSChannels: [0, 1], masterTxBytes: [0x55, 0x66])
+
+    // BoardNetwork 启动前拦截 + F103 单主 MMIO 剥离 + 拓扑迁移 + 快照解析
+    let i2cNetValid = BoardNetwork(nodes: [
+        try BoardNode(profile: .xyd407, name: "M", url: mdF407URL, i2cRole: .master),
+        try BoardNode(profile: .mini103, name: "S1", url: mdF103URL, i2cRole: .slave, i2cAddress: 0x21, i2cSlaveModes: [.sevenBitAddress, .clockStretching], i2cClockStretchUS: 40)
+    ], link: .i2c1)
+    let i2cNetBad = BoardNetwork(nodes: [
+        try BoardNode(profile: .xyd407, name: "M", url: mdF407URL, i2cRole: .master),
+        try BoardNode(profile: .mini103, name: "S1", url: mdF103URL, i2cRole: .slave, i2cAddress: 0x21, i2cSlaveModes: [.smbusAlert])
+    ], link: .i2c1)
+    let spiNetValid = BoardNetwork(nodes: [
+        try BoardNode(profile: .xyd407, name: "M", url: mdF407URL, spiRole: .master, spiMode: .mode0),
+        try BoardNode(profile: .mini103, name: "S1", url: mdF103URL, spiRole: .slave, spiMode: .mode0, spiCSChannel: 0, spiSlaveModes: [.standardFullDuplex8Bit])
+    ], link: .spi1)
+    var i2cBoardValidateRejected = false
+    do { try i2cNetBad.validate() } catch is MultiMCUSlaveCapabilityError { i2cBoardValidateRejected = true }
+
+    let tmpReplDir = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-repl-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpReplDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpReplDir) }
+    let f103ReplRes = Board.asset("MinimumF103", "repl")!
+    let strippedI2CRepl = tmpReplDir.appendingPathComponent("f103-i2c.repl")
+    let strippedSPIRepl = tmpReplDir.appendingPathComponent("f103-spi.repl")
+    try BoardNetwork.preparePlatformRepl(resource: f103ReplRes, profile: .mini103, link: .i2c1, destination: strippedI2CRepl)
+    try BoardNetwork.preparePlatformRepl(resource: f103ReplRes, profile: .mini103, link: .spi1, destination: strippedSPIRepl)
+    let strippedI2CText = try String(contentsOf: strippedI2CRepl, encoding: .utf8)
+    let strippedSPIText = try String(contentsOf: strippedSPIRepl, encoding: .utf8)
+
+    let i2cTopoMig = WiringTopologyMigrator.migrate(from: i2cNetValid)
+    let spiTopoMig = WiringTopologyMigrator.migrate(from: spiNetValid)
+    let i2cDetSnap = try MultiMCUI2CDetailedSnapshot.parse(
+        "MULTII2C_ 3 3 1 1 1 1 4 0|1 10000 F407-M 21 1 1 0 160 20212223|2 20000 F407-M 5A 1 0 0 0 -|3 30000 F103-S1+F103-S2 21 1 0 1 0 -"
+    )
+    let spiDetSnap = try MultiMCUSPIDetailedSnapshot.parse(
+        "MULTISPI_ 3 4 1 1 1 1|1 10000 F407-M 1 0 0 0 0 A1A2A3A4 40414243|2 20000 F407-M 8 0 1 0 0 A1A2 FFFF|3 30000 F407-M 1 0 0 1 0 A1A2 B5B4|4 40000 F407-M 3 0 0 0 1 A1A2 E1E0"
+    )
+    let i2cNodeRT = try JSONDecoder().decode(BoardNode.self, from: try JSONEncoder().encode(i2cNetValid.nodes[1]))
+    let spiNodeRT = try JSONDecoder().decode(BoardNode.self, from: try JSONEncoder().encode(spiNetValid.nodes[1]))
+
+    try check(cap407I2C7 && cap103I2CStretch && !cap103I2C10Bit && cap407SPI8 && !cap103SPITI && !cap407SPI16
+              && i2cPreLaunchErr && spiPreLaunchErr && i2cBoardValidateRejected
+              && i2cOk.acked && i2cOk.repeatedStartUsed && i2cOk.openDrainValid
+              && i2cOk.clockStretchCount == 4 && i2cOk.totalStretchUS == 160
+              && i2cOk.masterRxBuffer == [0x20, 0x21, 0x22, 0x23]
+              && i2cS1Snap?.txGeneratedBytes == i2cOk.masterRxBuffer
+              && i2cCapturedReadBytes == i2cOk.masterRxBuffer
+              && !i2cNack.acked && !i2cNack.duplicateAddressConflict && i2cNack.masterRxBuffer.isEmpty
+              && !i2cOdFault.openDrainValid
+              && i2cDup.duplicateAddressConflict && !i2cDup.acked
+              && !spiOk.wrongCSUnaddressed && !spiOk.modeMismatchDetected && !spiOk.dualCSContentionDetected
+              && spiOk.masterRxBuffer == [0x40, 0x41, 0x42, 0x43]
+              && spiS1Snap?.txGeneratedBytes == spiOk.masterRxBuffer
+              && spiOk.capture.misoBytes == spiOk.masterRxBuffer
+              && spiWrongCS.wrongCSUnaddressed && spiWrongCS.masterRxBuffer == [0xFF, 0xFF]
+              && spiMismatch.modeMismatchDetected && spiMismatch.masterRxBuffer != [0x80, 0x81]
+              && spiDualCS.dualCSContentionDetected && spiDualCS.selectedSlaveIndices == [1, 2]
+              && !strippedI2CText.contains("\ni2c1:") && strippedI2CText.contains("spi1:")
+              && !strippedSPIText.contains("\nspi1:") && strippedSPIText.contains("i2c1:")
+              && i2cTopoMig.topology.inferredLegacyLink() == .i2c1 && i2cTopoMig.topology.validate().isValid
+              && spiTopoMig.topology.inferredLegacyLink() == .spi1 && spiTopoMig.topology.validate().isValid
+              && i2cDetSnap.repeatedStarts == 1 && i2cDetSnap.duplicateAddressConflicts == 1 && i2cDetSnap.events.count == 3
+              && spiDetSnap.wrongCSCount == 1 && spiDetSnap.modeMismatchCount == 1 && spiDetSnap.dualCSContentionCount == 1 && spiDetSnap.events.count == 4
+              && (try? MultiMCUI2CDetailedSnapshot.parse("BAD")) == nil
+              && (try? MultiMCUSPIDetailedSnapshot.parse("BAD")) == nil
+              && i2cNodeRT.i2cAddress == 0x21 && i2cNodeRT.i2cClockStretchUS == 40
+              && spiNodeRT.spiMode == .mode0 && spiNodeRT.spiCSChannel == 0,
+              "多 MCU I²C 和 SPI：从机能力确认与启动前拦截、递增数据缓冲与抓包核对、Repeated START/时钟拉伸/开漏线、重复地址/NACK/错误片选/模式不匹配/双从机竞争与快照解析")
 }
