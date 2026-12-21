@@ -124,3 +124,48 @@ func checkVirtualCANNode(install: RenodeInstallation, firmware: Firmware) throws
     try check(recovered.errorState == .errorActive && recovered.tec == 0 && recovered.rec == 0,
               "Bus-Off 恢复后节点重新进入 Error Active 状态")
 }
+
+func checkCANFilters(install: RenodeInstallation, firmware: Firmware) throws {
+    let can1ID = UUID(), can2ID = UUID(), usbID = UUID()
+    var options = BoardOptions()
+    options.canTransceivers = [
+        CANAttachment(id: can1ID, config: CANConfiguration(controller: 1, chip: .tja1050, busName: "CAN-Bus-1", txPin: "PA12", rxPin: "PA11", bitrateKbps: 500)),
+        CANAttachment(id: can2ID, config: CANConfiguration(controller: 2, chip: .sn65hvd230, busName: "CAN-Bus-1", txPin: "PB13", rxPin: "PB12", bitrateKbps: 500))
+    ]
+    options.usbCANAdapters = [
+        USBCANAttachment(id: usbID, config: USBCANConfiguration(busName: "CAN-Bus-1", bitrateKbps: 500, listenOnly: true, filterEnabled: false, filters: []))
+    ]
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.advance(milliseconds: 20)
+
+    let controller = try session.canSnapshot(can1ID)
+    let sender = try session.canSnapshot(can2ID)
+    let monitor = try session.usbCANSnapshot(usbID)
+    // 只读固件写入的结果区，不能通过主机操作替代寄存器读写。
+    let words = try (0..<28).map { index in
+        try session.readRAMWord(0x20000000 + UInt32(index * 4))
+    }
+    print("BXCAN", words.map { String($0,radix: 16) }.joined(separator: " "))
+    print("CAN1 rx=\(controller.rxCount) filtered=\(controller.filteredOut) overruns=\(controller.overruns) CAN2 tx=\(sender.txCount) USB=\(monitor.rxCount)")
+    try checkCase("can.irq",source: .firmware,
+                  words[27] == 141 && words[3] & 1 == 1 && words.prefix(3).elementsEqual([1,1,1]) &&
+                  words[4] & 15 == 0 && words[5] == 0,
+                  "CAN1 进入初始化模式，TX、RX0、RX1 各进入一次中断，后续 IER 关闭")
+    try checkCase("can.filters",source: .mixed,
+                  words[6] == 0x64200000 && words[7] == 0x64200002 && words[8] & 15 == 4 && words[9] == 0 &&
+                  words[10] == 0x0d5e6f1c && words[11] == 0x8ad40a1c && words[12] == 1 &&
+                  controller.filteredOut == 2,
+                  "32 位掩码优先于 16 位列表，远程帧无数据，拒绝相邻标准 ID 和扩展高位不匹配帧")
+    try checkCase("can.fifo",source: .mixed,
+                  words[13] == 0x1b && words[14] == 0x13 && words[15...18].elementsEqual([1,2,4,0]) &&
+                  words[19] == 0x1b && words[20...23].elementsEqual([5,6,7,0]) &&
+                  controller.overruns == 2 && controller.fifo0Count == 0 && controller.fifo1Count == 0,
+                  "轮询释放 FIFO0、FIFO1，非锁定覆盖末槽，锁定丢弃新帧，FULL 和 FOVR 可分别清除")
+    try checkCase("can.mailboxes",source: .firmware,
+                  words[24] & 0x1c0f0f0f == 0x1c030300 && words[25] & 0x1c0f0f0f == 0x1c030000 &&
+                  words[26] & 1 == 0, "清 RQCP1 同时清 TXOK1，保留邮箱 2 结果与三个邮箱的空闲位")
+    try checkCase("can.monitor",source: .mixed,
+                  sender.txCount == 14 && controller.txCount == 3 && monitor.listenOnly &&
+                  monitor.rxCount == 17 && monitor.frames.contains { $0.isRemote && $0.dlc == 4 && $0.data.isEmpty },
+                  "USB-CAN 独立观察全部 17 帧，包括控制器拒收的帧和无载荷的远程帧")
+}

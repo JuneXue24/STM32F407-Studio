@@ -878,8 +878,9 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void SyncFifoStatusLocked()
         {
-            rf0r = (rf0r & ~0x0Bu) | (uint)(fifo0.Count & 0x3) | (fifo0.Count >= 3 ? (1u << 3) : 0u);
-            rf1r = (rf1r & ~0x0Bu) | (uint)(fifo1.Count & 0x3) | (fifo1.Count >= 3 ? (1u << 3) : 0u);
+            // 只有 FMP 是实时计数。FULL 和 FOVR 是独立的写 1 清除标志，读寄存器不重新置位。
+            rf0r = (rf0r & ~3u) | (uint)fifo0.Count;
+            rf1r = (rf1r & ~3u) | (uint)fifo1.Count;
         }
 
         private uint NominalBitrateKbpsLocked()
@@ -1000,8 +1001,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                         msr &= ~(value & 0x1Cu);
                         UpdateIrqsLocked();
                         return;
-                    case 0x008: // TSR (W1C on RQCP/TXOK/ALST/TERR for mailboxes 0..2)
-                        tsr &= ~(value & 0x000F0F0Fu);
+                    case 0x008: // 每个 RQCPx 只清除本邮箱的完成与结果位，保留其他邮箱。
+                        for(int slot = 0; slot < 3; slot++)
+                        {
+                            int shift = 8 * slot;
+                            if((value & (1u << shift)) != 0) tsr &= ~(0xFu << shift);
+                        }
                         UpdateIrqsLocked();
                         return;
                     case 0x00C: // RF0R
@@ -1072,8 +1077,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             uint id = extended ? ((tir >> 3) & 0x1FFFFFFFu) : ((tir >> 21) & 0x7FFu);
             int dlc = (int)(tdtr & 0xFu);
             if(dlc > 8) dlc = 8;
-            var data = new byte[dlc];
-            for(int i = 0; i < dlc; i++)
+            // 远程帧保留请求的 DLC，不携带发送邮箱里上一次留下的数据。
+            var data = remote ? Array.Empty<byte>() : new byte[dlc];
+            for(int i = 0; i < data.Length; i++)
             {
                 data[i] = i < 4 ? (byte)((tdlr >> (i * 8)) & 0xFFu) : (byte)((tdhr >> ((i - 4) * 8)) & 0xFFu);
             }
@@ -1151,8 +1157,18 @@ namespace Antmicro.Renode.Peripherals.Lab
                 overrunCount++;
                 if(targetFifo == 0) rf0r |= (1u << 4);
                 else rf1r |= (1u << 4);
-                SyncFifoStatusLocked();
-                return;
+                if((mcr & (1u << 3)) != 0) return; // RFLM 锁定时保留三帧
+                // 非锁定时只覆盖最后一个槽位，保持前两个报文的读取顺序。
+                var first = q.Dequeue();
+                var second = q.Dequeue();
+                q.Clear();
+                q.Enqueue(first);
+                q.Enqueue(second);
+            }
+            else if(q.Count == 2)
+            {
+                if(targetFifo == 0) rf0r |= (1u << 3);
+                else rf1r |= (1u << 3);
             }
             q.Enqueue(frame);
             rxCount++;
@@ -1163,6 +1179,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int MatchFilter(XYDCANFrame frame)
         {
             var owner = FilterOwner;
+            if((owner.fmr & 1u) != 0) return -1; // FINIT 期间不接收
             int can2sb = (int)((owner.fmr >> 8) & 0x3Fu);
             if(can2sb > 28) can2sb = 28;
             int start = controllerIndex == 1 ? 0 : can2sb;
@@ -1170,7 +1187,12 @@ namespace Antmicro.Renode.Peripherals.Lab
 
             uint frameWord32 = (frame.Remote ? 2u : 0u) | (frame.Extended ? 4u : 0u)
                 | (frame.Extended ? ((frame.Id & 0x1FFFFFFFu) << 3) : ((frame.Id & 0x7FFu) << 21));
-            ushort frameHalf16 = (ushort)((frame.Id & 0x7FFu) << 5 | (frame.Remote ? 0x10u : 0u) | (frame.Extended ? 0x08u : 0u));
+            // 16 位格式依次为 STID[10:0]、RTR、IDE、EXID[17:15]。
+            uint standardPart = frame.Extended ? (frame.Id >> 18) : frame.Id;
+            uint extendedPart = frame.Extended ? (8u | ((frame.Id >> 15) & 7u)) : 0u;
+            ushort frameHalf16 = (ushort)(((standardPart & 0x7FFu) << 5) |
+                (frame.Remote ? 0x10u : 0u) | extendedPart);
+            int bestRank = -1, selected = -1;
 
             for(int bank = start; bank < end; bank++)
             {
@@ -1197,9 +1219,15 @@ namespace Antmicro.Renode.Peripherals.Lab
                         ? (frameHalf16 == r1Lo || frameHalf16 == r1Hi || frameHalf16 == r2Lo || frameHalf16 == r2Hi)
                         : (((frameHalf16 & r1Hi) == (r1Lo & r1Hi)) || ((frameHalf16 & r2Hi) == (r2Lo & r2Hi)));
                 }
-                if(matched) return fifo;
+                // 先比位宽、再比列表和掩码，同级保留先匹配的低编号组。
+                int rank = (is32 ? 2 : 0) + (isList ? 1 : 0);
+                if(matched && rank > bestRank)
+                {
+                    bestRank = rank;
+                    selected = fifo;
+                }
             }
-            return -1;
+            return selected;
         }
 
         public string Snapshot()

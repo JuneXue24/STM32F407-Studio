@@ -127,6 +127,10 @@ jobs:
           trap - EXIT
           cleanup
           lab_check="$RUNNER_TEMP/lab/.build/debug/LabCheck"
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/can-filters.elf" Source/Firmware/can-filters.S
+          "$lab_check" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/can-filters.elf" --can-filters
+          "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/can-demo.elf --can
+          "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/can-demo.elf --usb-can
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/rtu-sequence.elf" Source/Firmware/rtu-sequence.S
           "$lab_check" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/rtu-sequence.elf" --rtu-sequence
           "$lab_check" "$RUNNER_TEMP/Renode.app" Source/Firmware/rs485-demo.elf --rs485
