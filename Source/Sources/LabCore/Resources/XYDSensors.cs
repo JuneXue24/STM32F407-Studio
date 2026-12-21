@@ -1136,7 +1136,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                         case 0x37: intPinCfg = val; UpdateInterruptPinLocked(false); break;
                         case 0x38: intEnable = val; UpdateInterruptPinLocked(false); break;
                         case 0x6B:
-                            if((val & 0x80) != 0) ResetInternalLocked();
+                            if((val & 0x80) != 0) SoftResetFromRegisterLocked();
                             else { pwrMgmt1 = (byte)(val & 0x7F); UpdateInterruptPinLocked(false); }
                             break;
                     }
@@ -1214,6 +1214,24 @@ namespace Antmicro.Renode.Peripherals.Lab
                 return FormattableString.Invariant(
                     $"MPU6050_{axMG} {ayMG} {azMG} {gxDeciDPS} {gyDeciDPS} {gzDeciDPS} {tempDeciC} {(int)Math.Round(pitchDeg)} {(int)Math.Round(rollDeg)} {(int)Math.Round(yawDeg)} {AccelRangeGLocked()} {GyroRangeDPSLocked()} {(AwakeLocked ? 1 : 0)} {intStatus:X2} {(pinHigh ? 1 : 0)} {readCount} {writeCount} {intCount}");
             }
+        }
+
+        // I2C 写入 PWR_MGMT_1.DEVICE_RESET (bit7) 时按手册复位寄存器并进入 SLEEP (0x40)，
+        // 保留总线访问计数与外部物理姿态/温度激励，不影响面板侧 Reset()。
+        private void SoftResetFromRegisterLocked()
+        {
+            readOffset = 0;
+            pointer = 0;
+            smplrtDiv = 0x00;
+            dlpfConfig = 0x00;
+            gyroConfig = 0x00;
+            accelConfig = 0x00;
+            motThr = 0x00;
+            intPinCfg = 0x00;
+            intEnable = 0x00;
+            intStatus = 0x00;
+            pwrMgmt1 = 0x40;
+            UpdateInterruptPinLocked(false);
         }
 
         private void ResetInternalLocked()

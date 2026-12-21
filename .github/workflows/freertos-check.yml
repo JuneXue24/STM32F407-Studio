@@ -170,6 +170,8 @@ jobs:
           fi
           test -s "$RUNNER_TEMP/FreeRTOS-Diagnosis.json"
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/sensor-burst.elf --sensor-burst
+          python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/sensor-driver.elf" Source/Firmware/sensor-driver.S
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/sensor-driver.elf" --sensor-driver
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S

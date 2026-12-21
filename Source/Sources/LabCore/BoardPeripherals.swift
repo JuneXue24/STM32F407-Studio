@@ -849,6 +849,15 @@ public extension LabSession {
         }
         try command("sysbus.i2c2.\(sensor.device) SetGyroDeciDPS \(gxDeciDPS) \(gyDeciDPS) \(gzDeciDPS)")
     }
+    func mpu6050SetTemperature(_ id: UUID, deciC: Int) throws {
+        guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")
+        }
+        guard (-400...850).contains(deciC) else {
+            throw LabFailure("MPU6050 芯片温度须在 -40.0 °C 至 85.0 °C 之间。")
+        }
+        try command("sysbus.i2c2.\(sensor.device) SetTemperatureDeciC \(deciC)")
+    }
     func mpu6050TriggerShock(_ id: UUID, impulseMG: Int = 1500) throws {
         guard let sensor = settings.mpu6050Sensors.first(where: { $0.id == id }) else {
             throw LabFailure("未找到已接入的 MPU6050 六轴运动传感器。")

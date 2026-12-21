@@ -46,6 +46,211 @@ func checkSensorBurst(install: RenodeInstallation, firmware: Firmware) throws {
                   "重复寄存器观察项只读取一次")
 }
 
+/// v0.33.0 (Build 143) 六类传感器驱动验收：
+/// 覆盖 TMP102 / INA219 / ADXL345 / MPU6050 初始化、配置回读、连续读取、就绪中断、
+/// 负温度、量程边缘饱和、FIFO 空满、错误 I²C 地址恢复、复位重配与不同读取长度，
+/// 以及 INA180 / 分压模块经 ADC1 采样后的线性与饱和换算；
+/// 固件换算值与预置物理输入按 SensorConversionTable 量化步长独立比对。
+func checkSensorDriver(install: RenodeInstallation, firmware: Firmware) throws {
+    let t = UUID(), i = UUID(), a = UUID(), m = UUID(), ina180 = UUID(), vdiv = UUID()
+    var options = BoardOptions()
+    options.tmp102Sensors = [TMP102Attachment(id: t, config: TMP102Configuration(
+        temperatureDeciC: -255, lowThresholdDeciC: 200, highThresholdDeciC: 300,
+        extendedMode: false, alertActiveHigh: false
+    ))]
+    options.ina219Sensors = [INA219Attachment(id: i, config: INA219Configuration(
+        busVoltageMV: 24_000, currentMA: -800, shuntMilliOhm: 100, calibration: 4096
+    ))]
+    options.adxl345Sensors = [ADXL345Attachment(id: a, config: ADXL345Configuration(
+        range: .g4, fullResolution: true, fifoMode: .stream, watermark: 16,
+        axMG: 0, ayMG: 0, azMG: 1000
+    ))]
+    options.mpu6050Sensors = [MPU6050Attachment(id: m, config: MPU6050Configuration(
+        accelRange: .g2, gyroRange: .dps250, pitchDeg: 0, rollDeg: 0, yawDeg: 0,
+        gxDeciDPS: 0, gyDeciDPS: 0, gzDeciDPS: 0, temperatureDeciC: 250
+    ))]
+    options.ina180Sensors = [INA180Attachment(id: ina180, config: INA180Configuration(
+        gain: .a1, shuntMilliOhm: 100, currentMA: 750, vrefMV: 3300
+    ))]
+    options.voltageDividers = [VoltageDividerAttachment(id: vdiv, config: VoltageDividerConfiguration(
+        r1Ohm: 30_000, r2Ohm: 7_500, inputVoltageMV: 12_000, vrefMV: 3300
+    ))]
+
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+    try lab.advance(milliseconds: 5)
+    let ready = try lab.readRAMWord(0x2000_000C)
+    guard ready == 1 else { throw LabFailure("sensor-driver 固件未就绪（ready=\(ready)）。") }
+
+    var expectedAck: UInt32 = 0
+    func runCommand(_ cmd: UInt32, advanceMS: Int = 5) throws {
+        try lab.writeRAMWord(0x2000_0000, value: cmd)
+        try lab.advance(milliseconds: advanceMS)
+        expectedAck &+= 1
+        let ack = try lab.readRAMWord(0x2000_0008)
+        let pending = try lab.readRAMWord(0x2000_0000)
+        guard ack == expectedAck && pending == 0 else {
+            throw LabFailure("sensor-driver 命令 \(cmd) 未完成（ack=\(ack), expected=\(expectedAck), cmd=\(pending)）。")
+        }
+    }
+    func word(_ offset: UInt32) throws -> UInt32 { try lab.readRAMWord(0x2000_0000 + offset) }
+    func signed(_ offset: UInt32) throws -> Int32 { Int32(bitPattern: try word(offset)) }
+
+    // 1. 错误 I²C2 地址 (0x76) 探测无应答与总线恢复
+    try runCommand(1)
+    let badSR1 = try word(0x20)
+    let recWhoAmI = try word(0x24)
+    let recAdxlDev = try word(0x28)
+    try checkCase("sensor.driver.wrong_addr_recovery", source: .firmware,
+                  (badSR1 & 0x0002) == 0 && recWhoAmI == 0x68 && recAdxlDev == 0xE5,
+                  "I²C2 错误地址 0x76 未置位 ADDR (SR1=\(hex(badSR1)))，清错恢复后正常读回 MPU6050(0x68)/ADXL345(0xE5)")
+
+    // 2. TMP102 初始化、配置回读、负温度 (-25.5 °C) 量化比对与 1B/2B 读取长度恢复
+    try runCommand(2)
+    let tmpCfg12 = try word(0x2C)
+    let tmpRawNeg = try word(0x30)
+    let tmpFwNegC = Double(try signed(0x34)) / 10.0
+    let tmpShortHi = try word(0x38)
+    let tmpRecover = try word(0x3C)
+    let cmpTmpNeg = SensorConversionTable.verify(entryID: "tmp102.temp12", measured: tmpFwNegC, expected: -25.5, stepMultiplier: 2.0)
+    try checkCase("sensor.driver.tmp102_neg_temp_readlen", source: .firmware,
+                  tmpCfg12 == 0x60A0 && tmpRawNeg == 0xE680 && cmpTmpNeg.passed
+                  && tmpShortHi == 0xE6 && tmpRecover == 0xE680,
+                  "TMP102 负温度 -25.5 °C 固件换算 \(tmpFwNegC) °C（容差 ±\(String(format: "%.3f", cmpTmpNeg.tolerance)) °C）及 1B/2B 读长恢复")
+
+    // 3. TMP102 量程边缘 (+150.0 °C)：12 位饱和 (+127.9375 °C) vs 13 位扩展 (+150.0 °C) 与中断锁存/读清
+    try lab.tmp102SetTemperature(t, deciC: 1500)
+    try runCommand(3)
+    let tmpRawSat = try word(0x40)
+    let tmpFwSatC = Double(try signed(0x44)) / 10.0
+    let tmpCfg13 = try word(0x48)
+    let tmpAlertHigh = try word(0x4C)
+    let tmpRawExt = try word(0x50)
+    let tmpFwExtC = Double(try signed(0x54)) / 10.0
+    let cmpTmpSat = SensorConversionTable.verify(entryID: "tmp102.temp12", measured: tmpFwSatC, expected: 127.9375, stepMultiplier: 2.0)
+    let cmpTmpExt = SensorConversionTable.verify(entryID: "tmp102.temp13", measured: tmpFwExtC, expected: 150.0, stepMultiplier: 2.0)
+
+    try lab.tmp102SetTemperature(t, deciC: 250)
+    try runCommand(4)
+    let tmpAlertLatched = try word(0x58)
+    let tmpAlertCleared = try word(0x5C)
+    try checkCase("sensor.driver.tmp102_edge_and_alert", source: .firmware,
+                  tmpRawSat == 0x7FF0 && cmpTmpSat.passed
+                  && tmpCfg13 == 0x66B0 && tmpAlertHigh == 1
+                  && tmpRawExt == 0x4B01 && cmpTmpExt.passed
+                  && tmpAlertLatched == 1 && tmpAlertCleared == 0,
+                  "TMP102 +150 °C 12 位饱和(\(tmpFwSatC) °C)/13 位精确(\(tmpFwExtC) °C) 与 TM=1 中断锁存读清")
+
+    // 4. INA219 软复位、重配量程边缘饱和 (16V/±40mV)、双向负电流与 1B/2B 读取长度
+    try runCommand(5)
+    let inaResetCfg = try word(0x60)
+    let inaResetCal = try word(0x64)
+    let inaCfg16 = try word(0x68)
+    let inaCal16 = try word(0x6C)
+    let inaSatShunt = try signed(0x70)
+    let inaSatBusMV = Double(try word(0x74))
+    let inaBusHi = try word(0x78)
+    let inaBusMV = Double(try word(0x7C))
+    let inaCurMA = Double(try signed(0x80)) / 10.0
+    let inaPwrMW = Double(try word(0x84))
+    let cmpInaSatBus = SensorConversionTable.verify(entryID: "ina219.bus_16v", measured: inaSatBusMV, expected: 16_000.0, stepMultiplier: 1.0)
+    let cmpInaBus = SensorConversionTable.verify(entryID: "ina219.bus_32v", measured: inaBusMV, expected: 24_000.0, stepMultiplier: 1.0)
+    let cmpInaCur = SensorConversionTable.verify(entryID: "ina219.current_cal4096", measured: inaCurMA, expected: -800.0, stepMultiplier: 2.0)
+    let cmpInaPwr = SensorConversionTable.verify(entryID: "ina219.power_cal4096", measured: inaPwrMW, expected: 19_200.0, stepMultiplier: 1.0)
+    try checkCase("sensor.driver.ina219_reset_edge_sign", source: .firmware,
+                  inaResetCfg == 0x399F && inaResetCal == 0
+                  && inaCfg16 == 0x019F && inaCal16 == 0x1000
+                  && inaSatShunt == -4000 && cmpInaSatBus.passed
+                  && inaBusHi == 0xBB && cmpInaBus.passed && cmpInaCur.passed && cmpInaPwr.passed,
+                  "INA219 软复位重配、16V/±40mV 边缘饱和、-800 mA 反向电流与 24 V/19.2 W 换算")
+
+    // 5. ADXL345 初始化、FIFO 空满、Overrun、INT1 就绪中断、±2g 饱和与 6B/2B 读长
+    try runCommand(6)
+    let adxlFmt = try word(0x88)
+    let adxlFifoCtl = try word(0x8C)
+    let adxlFifoEmpty = try word(0x90)
+
+    try lab.adxl345SetAcceleration(a, axMG: 3500, ayMG: -3500, azMG: 1000)
+    try lab.adxl345StepSamples(a, count: 33)
+    try runCommand(7)
+    let adxlFifoFull = try word(0x94)
+    let adxlInt1 = try word(0x98)
+    let adxlSrc1 = try word(0x9C)
+    let adxlSrc2 = try word(0xA0)
+    let adxlAx = Double(try signed(0xA4))
+    let adxlAy = Double(try signed(0xA8))
+    let adxlAz = Double(try signed(0xAC))
+    let adxlFifoAfter = try word(0xB0)
+    let adxlPartialX = try signed(0xB4)
+    let cmpAdxlX = SensorConversionTable.verify(entryID: "adxl345.accel_2g_full", measured: adxlAx, expected: 1996.09375, stepMultiplier: 1.5)
+    let cmpAdxlY = SensorConversionTable.verify(entryID: "adxl345.accel_2g_full", measured: adxlAy, expected: -2000.0, stepMultiplier: 1.5)
+    let cmpAdxlZ = SensorConversionTable.verify(entryID: "adxl345.accel_2g_full", measured: adxlAz, expected: 1000.0, stepMultiplier: 1.5)
+    try checkCase("sensor.driver.adxl345_fifo_irq_edge", source: .firmware,
+                  adxlFmt == 0x08 && adxlFifoCtl == 0x44 && adxlFifoEmpty == 0
+                  && adxlFifoFull == 32 && adxlInt1 == 1 && adxlSrc1 == 0x83 && adxlSrc2 == 0x82
+                  && cmpAdxlX.passed && cmpAdxlY.passed && cmpAdxlZ.passed
+                  && adxlPartialX == 511 && adxlFifoAfter == 30,
+                  "ADXL345 FIFO 空(0)/满(32)/Overrun 清零、INT1 就绪中断、±2g 饱和与 6B/2B 读取")
+
+    // 6. MPU6050 软复位进 SLEEP、唤醒重配、就绪中断清零、14B/6B 大端连读与物理量比对
+    try runCommand(8)
+    let mpuResetPwr = try word(0xB8)
+    let mpuResetAcc = try word(0xBC)
+    let mpuResetIE = try word(0xC0)
+    let mpuResetInt = try word(0xC4)
+    let mpuReconfig = try word(0xC8)
+
+    try lab.mpu6050SetAttitude(m, pitchDeg: 30, rollDeg: 0, yawDeg: 0)
+    try lab.mpu6050SetGyro(m, gxDeciDPS: 1000, gyDeciDPS: -1000, gzDeciDPS: 500)
+    try lab.mpu6050SetTemperature(m, deciC: 300)
+    try lab.advance(milliseconds: 15)
+    let mpuPhysical = try lab.mpu6050Snapshot(m)
+    try runCommand(9)
+    let mpuIntBefore = try word(0xCC)
+    let mpuIntStatus = try word(0xD0)
+    let mpuIntAfter = try word(0xD4)
+    let mpuAx = Double(try signed(0xD8))
+    let mpuAz = Double(try signed(0xDC))
+    let mpuTempC = Double(try signed(0xE0)) / 10.0
+    let mpuGx = Double(try signed(0xE4)) / 10.0
+    let mpuGy = Double(try signed(0xE8)) / 10.0
+    let mpuPartialAz = Double(try signed(0xEC))
+    let cmpMpuAx = SensorConversionTable.verify(entryID: "mpu6050.accel_4g", measured: mpuAx, expected: Double(mpuPhysical.axMG), stepMultiplier: 16.0)
+    let cmpMpuAz = SensorConversionTable.verify(entryID: "mpu6050.accel_4g", measured: mpuAz, expected: Double(mpuPhysical.azMG), stepMultiplier: 16.0)
+    let cmpMpuTemp = SensorConversionTable.verify(entryID: "mpu6050.temp", measured: mpuTempC, expected: 30.0, stepMultiplier: 40.0)
+    let cmpMpuGx = SensorConversionTable.verify(entryID: "mpu6050.gyro_500dps", measured: mpuGx, expected: 100.0, stepMultiplier: 10.0)
+    let cmpMpuGy = SensorConversionTable.verify(entryID: "mpu6050.gyro_500dps", measured: mpuGy, expected: -100.0, stepMultiplier: 10.0)
+    try checkCase("sensor.driver.mpu6050_reset_irq_burst", source: .firmware,
+                  mpuResetPwr == 0x40 && mpuResetAcc == 0 && mpuResetIE == 0 && mpuResetInt == 0
+                  && mpuReconfig == 0x0008_0841
+                  && mpuIntBefore == 1 && (mpuIntStatus & 0x01) != 0 && mpuIntAfter == 0
+                  && cmpMpuAx.passed && cmpMpuAz.passed && cmpMpuTemp.passed && cmpMpuGx.passed && cmpMpuGy.passed
+                  && abs(mpuPartialAz - mpuAz) <= 2.0,
+                  "MPU6050 软复位 SLEEP/重配、INT 读清与 14B/6B 连读物理量换算")
+
+    // 7. INA180 (PA4/ADC1_IN4) 与分压模块 (PA1/ADC1_IN1) 模拟输入线性与饱和采样换算
+    try runCommand(10)
+    let ina180RawLin = try word(0xF0)
+    let ina180CurLin = Double(try word(0xF4))
+    let vdivRawLin = try word(0xF8)
+    let vdivMVLin = Double(try word(0xFC))
+    let cmpIna180Lin = SensorConversionTable.verify(entryID: "ina180.current_a1_100mohm", measured: ina180CurLin, expected: 750.0, stepMultiplier: 3.0)
+    let cmpVdivLin = SensorConversionTable.verify(entryID: "vdiv.voltage_30k_7k5", measured: vdivMVLin, expected: 12_000.0, stepMultiplier: 1.5)
+
+    try lab.ina180SetCurrent(ina180, currentMA: 2500)
+    try lab.voltageDividerSetInputVoltage(vdiv, millivolts: 24_000)
+    try runCommand(10)
+    let ina180RawSat = try word(0xF0)
+    let ina180CurSat = try word(0xF4)
+    let vdivRawSat = try word(0xF8)
+    let vdivMVSat = try word(0xFC)
+    try checkCase("sensor.driver.adc1_ina180_vdiv", source: .firmware,
+                  ina180RawLin > 0 && ina180RawLin < 4095 && cmpIna180Lin.passed
+                  && vdivRawLin > 0 && vdivRawLin < 4095 && cmpVdivLin.passed
+                  && ina180RawSat == 4095 && ina180CurSat == 1650
+                  && vdivRawSat == 4095 && vdivMVSat == 16_500,
+                  "ADC1 采样 INA180(750 mA→\(Int(ina180CurLin)) mA / 饱和 1650 mA) 与分压模块(12000 mV→\(Int(vdivMVLin)) mV / 饱和 16500 mV)")
+}
+
 // 适用于保留 usart1_info / usart2_info 符号的 Keil 课堂工程；若固件已去符号，则自动切换至黑盒串口隔离检查。
 func checkKeilUART(install: RenodeInstallation, firmware: Firmware) throws {
     let lab = try LabSession(install: install, firmware: firmware)

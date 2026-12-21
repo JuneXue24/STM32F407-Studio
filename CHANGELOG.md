@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.33.0 · Build 143](docs/releases/v0.33.0.md) · 开发中
+
+补齐六类工业传感器（TMP102、INA219、ADXL345、MPU6050、INA180、电压分压模块）的固件级驱动回归与统一换算规格表（`SensorConversionSpec.swift`）：`XYDMPU6050` 新增 `PWR_MGMT_1.DEVICE_RESET`（bit 7）寄存器软复位进入 `SLEEP`（`0x40`）并重置配置寄存器、`LabSession` 补充 `mpu6050SetTemperature`；新增 `sensor-driver.S` 邮箱驱动固件与 `stm32-lab-check --sensor-driver` 七项检查（负温度、12/13 位量程饱和、FIFO 空满溢出、错误 I²C 地址 `0x76` 恢复、软复位重配、1B/2B/6B/14B 不同读取长度、TMP102/ADXL345/MPU6050 就绪与告警中断及 ADC1 模拟采集），并将固件换算值与预置物理输入按量化步长容差独立比较，同时完整保留 Build 100 `--sensor-burst` 八项检查。
+
 ## [v0.32.2 · Build 142](docs/releases/v0.32.2.md) · 开发中
 
 bxCAN 与虚拟 CAN 总线新增定时空闲窗口仲裁与真实错误状态机：交换控制器创建/注册与请求顺序后仍严格保持低 ID、数据帧及标准帧优先；区分仲裁失败（不增加 TEC，支持 NART 开关）与无 ACK 错误（只听 USB-CAN 不提供 ACK，自动重传停在 Error Passive 不误判 Bus-Off）；支持接收节点重新接入恢复及独立非 ACK 错误序列触发 Bus-Off 与手动恢复，新增双顺序 `can-arbitration.S` 与 `--can-arbitration` 回归并保持 Build 141 全部 5 项检查兼容。

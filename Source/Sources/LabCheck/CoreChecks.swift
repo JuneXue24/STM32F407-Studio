@@ -1906,4 +1906,23 @@ func checkCore(fixture: URL) throws {
               && mgReport.stackReports.first?.state == .nearLimit
               && mgReport.markdownReport().contains("内存越界与栈溢出诊断报告"),
               "内存越界与栈溢出：内存地图、最后一个合法字节、CPU 跨边界写、DMA 越界、任务栈接近上限、未知堆对象边界无法判断及只读观察守卫")
+
+    // 30. v0.33.0 六类传感器量程、符号、饱和、字节序换算表与量化步长容差校验
+    let convSensors = Set(SensorConversionTable.entries.map(\.sensor))
+    let tmp12Spec = SensorConversionTable.entry(id: "tmp102.temp12")
+    let adxl2gSpec = SensorConversionTable.entry(id: "adxl345.accel_2g_full")
+    let mpu4gSpec = SensorConversionTable.entry(id: "mpu6050.accel_4g")
+    let cmpOk = SensorConversionTable.verify(entryID: "tmp102.temp12", measured: -25.5, expected: -25.5, stepMultiplier: 1.0)
+    let cmpFail = SensorConversionTable.verify(entryID: "tmp102.temp12", measured: -25.3, expected: -25.5, stepMultiplier: 1.0)
+    let ina180Step = SensorConversionTable.ina180CurrentStepMA(gain: 20, shuntMilliOhm: 100)
+    let vdivStep = SensorConversionTable.voltageDividerInputStepMV(r1Ohm: 30_000, r2Ohm: 7_500)
+    try check(convSensors == Set(["TMP102", "INA219", "ADXL345", "MPU6050", "INA180", "VoltageDivider"])
+              && tmp12Spec?.byteOrder == .bigEndian && tmp12Spec?.signFormat == .twoComplement12
+              && tmp12Spec?.saturationMaxRaw == 2047
+              && adxl2gSpec?.byteOrder == .littleEndian && adxl2gSpec?.saturationMinRaw == -512
+              && mpu4gSpec?.byteOrder == .bigEndian && mpu4gSpec?.signFormat == .twoComplement16
+              && cmpOk.passed && !cmpFail.passed
+              && abs(ina180Step - (3300.0 / 4095.0 / 2.0)) < 1e-6
+              && abs(vdivStep - (3300.0 / 4095.0 * 5.0)) < 1e-6,
+              "传感器换算表：六类传感器量程/符号/饱和/字节序规格与量化步长容差校验")
 }
