@@ -1975,4 +1975,41 @@ func checkCore(fixture: URL) throws {
               && allVerified && !mismatchCheck.passed && mismatchCheck.firstMismatchOffset == 0
               && origUnchanged,
               "SDIO 与 FatFs：20 字段快照解析、511/512/513/2560 B 独立只读比对与原镜像 SHA-256 隔离保护")
+
+    // 33. v0.34.1 Flash 掉电与文件恢复（裸介质范围 vs 应用层 WAL 日志分离验证、阶段快照与严格 FatFs 损坏报错）
+    let norBusySt = try NORPowerCutStatus.parse("NORPWRCUT_1 page_program 000200 32 none 000000 0 0")
+    let norCutSt = try NORPowerCutStatus.parse("NORPWRCUT_0 idle 000000 0 sector_erase 001000 4096 2048")
+    let rawPageCut = NORRawMediaCutOutcome.evaluate(model: .w25q64, operation: .pageProgram, address: 0x000200, requestedLength: 32, cutPercent: 50)
+    let rawEraseCut = NORRawMediaCutOutcome.evaluate(model: .w25q64, operation: .sectorErase, address: 0x001234, requestedLength: 4096, cutPercent: 50)
+    let stageSnap = try PowerCutStageSnapshot.parse("PWRCUT_STAGE_cross_page_program 000200 256 16 torn_write raw_nor_page_and")
+    var walImage = Data(repeating: 0xFF, count: 0x2000)
+    let rec1Bytes = FlashWALRecord.encode(sequence: 1, payload: Data("REC1-COMMIT!".utf8))
+    let rec2Bytes = FlashWALRecord.encode(sequence: 2, payload: Data("REC2-COMMIT!".utf8))
+    let rec3Bytes = FlashWALRecord.encode(sequence: 3, payload: Data("REC3-CROSSPAGE-UNCOMMITTED!!".utf8))
+    walImage.replaceSubrange(0x000000..<rec1Bytes.count, with: rec1Bytes)
+    walImage.replaceSubrange(0x000100..<(0x000100 + rec2Bytes.count), with: rec2Bytes)
+    // 跨页写 Rec3 在第 32 字节（Page 2 中途）断电：保留前 32 字节，尾部仍为 0xFF
+    walImage.replaceSubrange(0x0001F0..<(0x0001F0 + 32), with: rec3Bytes.prefix(32))
+    let walRep = FlashLogRecoveryAnalyzer.analyzeSlots(image: walImage, slots: [(0x000000, 32), (0x000100, 32), (0x0001F0, 48), (0x000300, 32)])
+    let isoFatSync = try FatFsValidator.makeIsolatedCopy(from: origCard)
+    defer { isoFatSync.cleanup() }
+    try FatFsPowerCutVerifier.injectDataSyncCut(imageURL: isoFatSync.copyURL)
+    let diagSync = try FatFsPowerCutVerifier.diagnose(imageURL: isoFatSync.copyURL)
+    let isoFatDir = try FatFsValidator.makeIsolatedCopy(from: origCard)
+    defer { isoFatDir.cleanup() }
+    try FatFsPowerCutVerifier.injectDirUpdateCut(imageURL: isoFatDir.copyURL, fileName: "TORNDIR.BIN", declaredSize: 4096)
+    let diagDir = try FatFsPowerCutVerifier.diagnose(imageURL: isoFatDir.copyURL)
+    try check(norBusySt.busy && norBusySt.inflightOperation == .pageProgram
+              && !norCutSt.busy && norCutSt.lastCutOperation == .sectorErase && norCutSt.lastAffectedRange == 0x001000..<0x002000
+              && rawPageCut.alignedRange == 0x000200..<0x000300 && rawPageCut.completedBytes == 16 && rawPageCut.outsideRangePreserved
+              && rawEraseCut.alignedRange == 0x001000..<0x002000 && rawEraseCut.completedBytes == 2048
+              && stageSnap.stage == .crossPageProgram && stageSnap.affectedRange == 0x000200..<0x000300
+              && walRep.committedRecords.map(\.sequence) == [1, 2]
+              && walRep.incompleteTails.count == 1 && walRep.incompleteTails[0].offset == 0x0001F0
+              && walRep.erasedSlotOffsets == [0x000300] && walRep.nextAppendOffset == 0x000300
+              && !diagSync.isHealthy && !diagSync.autoFormatted && !diagSync.fabricatedRecovery && diagSync.imageUntouched
+              && !diagDir.isHealthy && diagDir.errors.contains { $0.contains("TORNDIR.BIN") }
+              && !diagDir.autoFormatted && !diagDir.fabricatedRecovery && diagDir.imageUntouched
+              && (try isoFatSync.verifyOriginalUnchanged()) && (try isoFatDir.verifyOriginalUnchanged()),
+              "Flash 掉电与文件恢复：裸介质范围、应用层 WAL 确认/尾部识别与 FatFs 同步/目录断电严格报错守卫")
 }

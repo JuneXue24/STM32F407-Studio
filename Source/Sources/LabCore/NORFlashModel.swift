@@ -106,3 +106,165 @@ public struct NORChipInfo: Equatable, Sendable {
         return NORChipInfo(capacityBytes: capacity, jedecCapacityID: jedecCap, deviceID: devId)
     }
 }
+
+public enum NORInFlightOperation: String, Codable, Equatable, Sendable {
+    case idle = "idle"
+    case statusWrite = "status_write"
+    case pageProgram = "page_program"
+    case sectorErase = "sector_erase"
+    case blockErase = "block_erase"
+    case chipErase = "chip_erase"
+    case none = "none"
+
+    public var title: String {
+        switch self {
+        case .idle, .none: return "空闲（已提交）"
+        case .statusWrite: return "状态寄存器写入中"
+        case .pageProgram: return "页编程中 (0x02)"
+        case .sectorErase: return "4 KiB 扇区擦除中 (0x20)"
+        case .blockErase: return "32/64 KiB 块擦除中"
+        case .chipErase: return "整片擦除中"
+        }
+    }
+}
+
+public struct NORPowerCutStatus: Equatable, Sendable {
+    public let busy: Bool
+    public let inflightOperation: NORInFlightOperation
+    public let inflightStart: Int
+    public let inflightLength: Int
+    public let lastCutOperation: NORInFlightOperation
+    public let lastCutStart: Int
+    public let lastCutLength: Int
+    public let lastCutWritten: Int
+
+    public var lastAffectedRange: Range<Int>? {
+        guard lastCutLength > 0 else { return nil }
+        return lastCutStart..<(lastCutStart + lastCutLength)
+    }
+
+    public init(
+        busy: Bool,
+        inflightOperation: NORInFlightOperation,
+        inflightStart: Int,
+        inflightLength: Int,
+        lastCutOperation: NORInFlightOperation,
+        lastCutStart: Int,
+        lastCutLength: Int,
+        lastCutWritten: Int
+    ) {
+        self.busy = busy
+        self.inflightOperation = inflightOperation
+        self.inflightStart = inflightStart
+        self.inflightLength = inflightLength
+        self.lastCutOperation = lastCutOperation
+        self.lastCutStart = lastCutStart
+        self.lastCutLength = lastCutLength
+        self.lastCutWritten = lastCutWritten
+    }
+
+    public static func parse(_ raw: String) throws -> NORPowerCutStatus {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = trimmed.hasPrefix("NORPWRCUT_") ? String(trimmed.dropFirst("NORPWRCUT_".count)) : trimmed
+        let parts = body.split(separator: " ")
+        guard parts.count == 8,
+              let busyInt = Int(parts[0]),
+              let inflightOp = NORInFlightOperation(rawValue: String(parts[1])),
+              let inflightStart = Int(parts[2], radix: 16),
+              let inflightLen = Int(parts[3]),
+              let lastOp = NORInFlightOperation(rawValue: String(parts[4])),
+              let lastStart = Int(parts[5], radix: 16),
+              let lastLen = Int(parts[6]),
+              let lastWritten = Int(parts[7]) else {
+            throw LabFailure("无法解析 NOR Flash 掉电状态快照：\(trimmed)")
+        }
+        return NORPowerCutStatus(
+            busy: busyInt != 0,
+            inflightOperation: inflightOp,
+            inflightStart: inflightStart,
+            inflightLength: inflightLen,
+            lastCutOperation: lastOp,
+            lastCutStart: lastStart,
+            lastCutLength: lastLen,
+            lastCutWritten: lastWritten
+        )
+    }
+}
+
+/// Evaluates raw NOR Flash media geometry and physical power-cut blast radius,
+/// independent of any application-layer WAL/journal commit protocol.
+public struct NORRawMediaCutOutcome: Equatable, Sendable {
+    public let model: NORFlashModel
+    public let operation: NORInFlightOperation
+    public let alignedRange: Range<Int>
+    public let completedBytes: Int
+    public let uncommittedBytes: Int
+    public let outsideRangePreserved: Bool
+
+    public static func evaluate(
+        model: NORFlashModel,
+        operation: NORInFlightOperation,
+        address: Int,
+        requestedLength: Int,
+        cutPercent: Int
+    ) -> NORRawMediaCutOutcome {
+        let pct = max(1, min(99, cutPercent))
+        switch operation {
+        case .pageProgram:
+            let pageStart = max(0, min(model.capacityBytes - 256, address & ~255))
+            let req = max(0, min(256, requestedLength))
+            let written = req <= 1 ? 0 : max(1, min(req - 1, (req * pct) / 100))
+            return NORRawMediaCutOutcome(
+                model: model,
+                operation: operation,
+                alignedRange: pageStart..<(pageStart + 256),
+                completedBytes: written,
+                uncommittedBytes: max(0, req - written),
+                outsideRangePreserved: true
+            )
+        case .sectorErase:
+            let secStart = max(0, min(model.capacityBytes - 4096, address & ~4095))
+            let erased = max(1, min(4095, (4096 * pct) / 100))
+            return NORRawMediaCutOutcome(
+                model: model,
+                operation: operation,
+                alignedRange: secStart..<(secStart + 4096),
+                completedBytes: erased,
+                uncommittedBytes: 4096 - erased,
+                outsideRangePreserved: true
+            )
+        case .blockErase:
+            let size = requestedLength == 32768 ? 32768 : 65536
+            let blkStart = max(0, min(model.capacityBytes - size, address & ~(size - 1)))
+            let erased = max(1, min(size - 1, (size * pct) / 100))
+            return NORRawMediaCutOutcome(
+                model: model,
+                operation: operation,
+                alignedRange: blkStart..<(blkStart + size),
+                completedBytes: erased,
+                uncommittedBytes: size - erased,
+                outsideRangePreserved: true
+            )
+        case .chipErase:
+            let size = model.capacityBytes
+            let erased = max(1, min(size - 1, (size * pct) / 100))
+            return NORRawMediaCutOutcome(
+                model: model,
+                operation: operation,
+                alignedRange: 0..<size,
+                completedBytes: erased,
+                uncommittedBytes: size - erased,
+                outsideRangePreserved: false
+            )
+        case .idle, .statusWrite, .none:
+            return NORRawMediaCutOutcome(
+                model: model,
+                operation: operation,
+                alignedRange: 0..<0,
+                completedBytes: 0,
+                uncommittedBytes: 0,
+                outsideRangePreserved: true
+            )
+        }
+    }
+}

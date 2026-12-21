@@ -361,6 +361,56 @@ public enum FatFsValidator {
         // Parse root directory entries
         let rootEntries = try readRootEntries(handle: handle, layout: layout)
 
+        // Read-only cluster chain integrity verification for non-empty files (never mutates or auto-formats).
+        if layout.fsType == .fat16 || layout.fsType == .fat32 {
+            let fatEntrySize = layout.fsType == .fat32 ? 4 : 2
+            let fat1Off = (UInt64(layout.partLBA) + UInt64(layout.rsvdSec)) * UInt64(layout.bytesPerSec)
+            let eocThreshold: UInt32 = layout.fsType == .fat32 ? 0x0FFF_FFF8 : 0xFFF8
+            let clusterBytes = UInt64(layout.secPerClus * layout.bytesPerSec)
+            let maxValidCluster = layout.totalClusters + 1
+
+            for entry in rootEntries where !entry.isDirectory && entry.sizeBytes > 0 {
+                if entry.firstCluster < 2 || entry.firstCluster > maxValidCluster {
+                    issues.append("文件「\(entry.name)」起始簇无效（cluster=\(entry.firstCluster)）。")
+                    continue
+                }
+                var current = entry.firstCluster
+                var visited = Set<UInt32>()
+                var chainClusters: UInt64 = 0
+                let neededClusters = (UInt64(entry.sizeBytes) + clusterBytes - 1) / clusterBytes
+                var chainBroken = false
+
+                while current >= 2 && current <= maxValidCluster && chainClusters < neededClusters + 16 {
+                    if !visited.insert(current).inserted {
+                        issues.append("文件「\(entry.name)」FAT 簇链存在循环引用（cluster=\(current)）。")
+                        chainBroken = true
+                        break
+                    }
+                    let fatOff = fat1Off + UInt64(current) * UInt64(fatEntrySize)
+                    let rawFat = try readBytes(handle, offset: fatOff, count: fatEntrySize)
+                    let nextVal = layout.fsType == .fat32 ? (u32(rawFat, 0) & 0x0FFF_FFFF) : UInt32(u16(rawFat, 0))
+                    if nextVal == 0 {
+                        issues.append("文件「\(entry.name)」目录项指向未分配的 FAT 簇（cluster=\(current)，可能因数据同步或目录更新中断）。")
+                        chainBroken = true
+                        break
+                    }
+                    chainClusters += 1
+                    if nextVal >= eocThreshold {
+                        break
+                    }
+                    if nextVal < 2 || nextVal > maxValidCluster {
+                        issues.append("文件「\(entry.name)」FAT 簇链包含越界簇号（\(current)->\(nextVal)）。")
+                        chainBroken = true
+                        break
+                    }
+                    current = nextVal
+                }
+                if !chainBroken && chainClusters * clusterBytes < UInt64(entry.sizeBytes) {
+                    issues.append("文件「\(entry.name)」声明长度 (\(entry.sizeBytes) B) 超过已分配簇链容量 (\(chainClusters * clusterBytes) B)，存在未完成尾部。")
+                }
+            }
+        }
+
         return FatFsReport(
             fsType: layout.fsType,
             partitionStartLBA: layout.partLBA,

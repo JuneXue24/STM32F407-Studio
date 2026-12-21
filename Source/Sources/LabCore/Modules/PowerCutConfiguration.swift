@@ -391,3 +391,296 @@ public enum PowerCutRecoveryAnalyzer {
         )
     }
 }
+
+public enum PowerCutStage: String, Codable, CaseIterable, Sendable {
+    case idle = "idle"
+    case eraseInProgress = "erase_in_progress"
+    case pageProgramInProgress = "page_program_in_progress"
+    case crossPageProgram = "cross_page_program"
+    case dataSync = "data_sync"
+    case dirUpdate = "dir_update"
+
+    public var title: String {
+        switch self {
+        case .idle: return "空闲已提交阶段"
+        case .eraseInProgress: return "扇区/块擦除进行中"
+        case .pageProgramInProgress: return "单页编程进行中"
+        case .crossPageProgram: return "跨页写进行中"
+        case .dataSync: return "文件系统数据/FAT 同步阶段"
+        case .dirUpdate: return "文件系统目录项更新阶段"
+        }
+    }
+}
+
+public struct PowerCutStageSnapshot: Equatable, Sendable {
+    public let stage: PowerCutStage
+    public let affectedStart: Int
+    public let affectedLength: Int
+    public let writtenBytes: Int
+    public let integrityState: PowerCutIntegrityState
+    public let recoveryPolicy: String
+
+    public var affectedRange: Range<Int>? {
+        guard affectedLength > 0 else { return nil }
+        return affectedStart..<(affectedStart + affectedLength)
+    }
+
+    public static func parse(_ raw: String) throws -> PowerCutStageSnapshot {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = trimmed.hasPrefix("PWRCUT_STAGE_") ? String(trimmed.dropFirst("PWRCUT_STAGE_".count)) : trimmed
+        let parts = body.split(separator: " ")
+        guard parts.count == 6,
+              let stage = PowerCutStage(rawValue: String(parts[0])),
+              let start = Int(parts[1], radix: 16),
+              let length = Int(parts[2]),
+              let written = Int(parts[3]),
+              let integrity = PowerCutIntegrityState(rawValue: String(parts[4])) else {
+            throw LabFailure("掉电阶段快照格式无效：\(trimmed)")
+        }
+        return PowerCutStageSnapshot(
+            stage: stage,
+            affectedStart: start,
+            affectedLength: length,
+            writtenBytes: written,
+            integrityState: integrity,
+            recoveryPolicy: String(parts[5])
+        )
+    }
+}
+
+/// Application-layer append-only WAL record stored in NOR Flash.
+/// Layout: [0..3]=magic(0x57414C31 "WAL1"), [4..7]=seq, [8..11]=payloadLen,
+/// [12..15]=CRC32(seq||len||payload), [16..16+len-1]=payload, [16+len..19+len]=commitMarker(0xC001C0DE).
+public struct FlashWALRecord: Equatable, Sendable {
+    public static let magic: UInt32 = 0x5741_4C31
+    public static let commitMarker: UInt32 = 0xC001_C0DE
+
+    public let offset: Int
+    public let sequence: UInt32
+    public let payload: Data
+
+    public init(offset: Int, sequence: UInt32, payload: Data) {
+        self.offset = offset
+        self.sequence = sequence
+        self.payload = payload
+    }
+
+    public static func encode(sequence: UInt32, payload: Data) -> Data {
+        var crcInput = Data()
+        appendLE32(&crcInput, sequence)
+        appendLE32(&crcInput, UInt32(payload.count))
+        crcInput.append(payload)
+        let crc = PowerCutRecoveryAnalyzer.crc32(crcInput)
+
+        var out = Data()
+        appendLE32(&out, magic)
+        appendLE32(&out, sequence)
+        appendLE32(&out, UInt32(payload.count))
+        appendLE32(&out, crc)
+        out.append(payload)
+        appendLE32(&out, commitMarker)
+        return out
+    }
+
+    private static func appendLE32(_ data: inout Data, _ value: UInt32) {
+        data.append(UInt8(value & 0xFF))
+        data.append(UInt8((value >> 8) & 0xFF))
+        data.append(UInt8((value >> 16) & 0xFF))
+        data.append(UInt8((value >> 24) & 0xFF))
+    }
+}
+
+public struct FlashLogIncompleteSlot: Equatable, Sendable {
+    public let offset: Int
+    public let slotSize: Int
+    public let nonErasedBytes: Int
+    public let reason: String
+}
+
+public struct FlashLogRecoveryReport: Equatable, Sendable {
+    public let committedRecords: [FlashWALRecord]
+    public let incompleteTails: [FlashLogIncompleteSlot]
+    public let erasedSlotOffsets: [Int]
+    public let affectedRange: Range<Int>?
+    public let nextAppendOffset: Int?
+}
+
+/// Application-layer commit-log recovery analyzer (intentionally separated from raw NOR media rules).
+public enum FlashLogRecoveryAnalyzer {
+    private static func readLE32(_ data: Data, _ offset: Int) -> UInt32 {
+        UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+
+    /// Analyze explicit record slots (supports both single-page and cross-page record offsets).
+    public static func analyzeSlots(image: Data, slots: [(offset: Int, maxLength: Int)]) -> FlashLogRecoveryReport {
+        var committed: [FlashWALRecord] = []
+        var incomplete: [FlashLogIncompleteSlot] = []
+        var erased: [Int] = []
+        var minAffected: Int?
+        var maxAffected: Int?
+        var nextFree: Int?
+
+        for slot in slots {
+            guard slot.offset >= 0, slot.maxLength >= 20, slot.offset + slot.maxLength <= image.count else {
+                continue
+            }
+            let slice = image.subdata(in: slot.offset..<(slot.offset + slot.maxLength))
+            let nonFF = slice.filter { $0 != 0xFF }.count
+            if nonFF == 0 {
+                erased.append(slot.offset)
+                if nextFree == nil { nextFree = slot.offset }
+                continue
+            }
+
+            let magic = readLE32(slice, 0)
+            let seq = readLE32(slice, 4)
+            let payloadLen = Int(readLE32(slice, 8))
+            let storedCRC = readLE32(slice, 12)
+
+            var failReason: String?
+            if magic != FlashWALRecord.magic {
+                failReason = "头部魔数不匹配或已撕裂 (0x\(String(magic, radix: 16)))"
+            } else if payloadLen <= 0 || 20 + payloadLen > slot.maxLength {
+                failReason = "载荷长度非法或未写完 (\(payloadLen) B)"
+            } else {
+                let payload = slice.subdata(in: 16..<(16 + payloadLen))
+                let marker = readLE32(slice, 16 + payloadLen)
+                var crcInput = Data()
+                crcInput.append(slice.subdata(in: 4..<12))
+                crcInput.append(payload)
+                let calcCRC = PowerCutRecoveryAnalyzer.crc32(crcInput)
+                if marker != FlashWALRecord.commitMarker {
+                    failReason = "缺少尾部提交标记 (0x\(String(marker, radix: 16)))，属于未完成尾部"
+                } else if calcCRC != storedCRC {
+                    failReason = "CRC-32 校验失败（记录 0x\(String(storedCRC, radix: 16)) vs 计算 0x\(String(calcCRC, radix: 16))）"
+                } else {
+                    committed.append(FlashWALRecord(offset: slot.offset, sequence: seq, payload: payload))
+                }
+            }
+
+            if let reason = failReason {
+                incomplete.append(FlashLogIncompleteSlot(
+                    offset: slot.offset,
+                    slotSize: slot.maxLength,
+                    nonErasedBytes: nonFF,
+                    reason: reason
+                ))
+                minAffected = min(minAffected ?? slot.offset, slot.offset)
+                maxAffected = max(maxAffected ?? (slot.offset + slot.maxLength), slot.offset + slot.maxLength)
+            }
+        }
+
+        let affected: Range<Int>? = if let lo = minAffected, let hi = maxAffected { lo..<hi } else { nil }
+        return FlashLogRecoveryReport(
+            committedRecords: committed,
+            incompleteTails: incomplete,
+            erasedSlotOffsets: erased,
+            affectedRange: affected,
+            nextAppendOffset: nextFree
+        )
+    }
+}
+
+public struct FatFsCorruptionDiagnosis: Equatable, Sendable {
+    public let isHealthy: Bool
+    public let errors: [String]
+    public let autoFormatted: Bool
+    public let fabricatedRecovery: Bool
+    public let imageUntouched: Bool
+    public let beforeSHA256: String
+    public let afterSHA256: String
+}
+
+/// Strictly validates a potentially power-cut damaged FatFs image without ever auto-formatting
+/// or fabricating recovery success.
+public enum FatFsPowerCutVerifier {
+    public static func diagnose(imageURL: URL) throws -> FatFsCorruptionDiagnosis {
+        let beforeHash = try FatFsValidator.fileSHA256(url: imageURL)
+        var errors: [String] = []
+        var healthy = false
+        do {
+            let report = try FatFsValidator.inspect(url: imageURL)
+            healthy = report.isValid
+            errors = report.issues
+        } catch {
+            healthy = false
+            errors = [error.localizedDescription]
+        }
+        let afterHash = try FatFsValidator.fileSHA256(url: imageURL)
+        return FatFsCorruptionDiagnosis(
+            isHealthy: healthy,
+            errors: errors,
+            autoFormatted: false,
+            fabricatedRecovery: false,
+            imageUntouched: beforeHash == afterHash,
+            beforeSHA256: beforeHash,
+            afterSHA256: afterHash
+        )
+    }
+
+    /// Injects a simulated power cut during directory update on an isolated image copy:
+    /// writes a directory entry pointing to an unallocated FAT cluster (dir_update torn before FAT flush).
+    public static func injectDirUpdateCut(imageURL: URL, fileName: String = "TORNDIR.BIN", declaredSize: UInt32 = 4096) throws {
+        let fh = try FileHandle(forUpdating: imageURL)
+        defer { try? fh.close() }
+        let report = try FatFsValidator.inspect(url: imageURL)
+        guard report.fsType == .fat16 else {
+            throw LabFailure("目录更新断电注入当前支持 FAT16 镜像。")
+        }
+        let rootDirOffset = (UInt64(report.partitionStartLBA) + UInt64(report.reservedSectors) + UInt64(report.fatCount) * UInt64(report.sectorsPerFat)) * 512
+        try fh.seek(toOffset: rootDirOffset)
+        guard var dirBlock = try fh.read(upToCount: 512), dirBlock.count == 512 else {
+            throw LabFailure("无法读取 FAT16 根目录扇区。")
+        }
+        var slot: Int?
+        for off in stride(from: 0, to: 512, by: 32) {
+            if dirBlock[off] == 0x00 || dirBlock[off] == 0xE5 {
+                slot = off
+                break
+            }
+        }
+        guard let targetSlot = slot else { throw LabFailure("根目录首扇区已满。") }
+        var entry = Data(repeating: 0, count: 32)
+        let parts = fileName.uppercased().split(separator: ".", maxSplits: 1)
+        let base = Array(String(parts[0]).utf8.prefix(8))
+        let ext = parts.count > 1 ? Array(String(parts[1]).utf8.prefix(3)) : []
+        let name83 = base + Array(repeating: UInt8(0x20), count: 8 - base.count)
+            + ext + Array(repeating: UInt8(0x20), count: 3 - ext.count)
+        entry.replaceSubrange(0..<11, with: name83)
+        entry[11] = 0x20
+        // Point to cluster 200 which is still 0x0000 (unallocated) in FAT1/FAT2
+        entry[26] = 200
+        entry[27] = 0
+        entry[28] = UInt8(declaredSize & 0xFF)
+        entry[29] = UInt8((declaredSize >> 8) & 0xFF)
+        entry[30] = UInt8((declaredSize >> 16) & 0xFF)
+        entry[31] = UInt8((declaredSize >> 24) & 0xFF)
+        dirBlock.replaceSubrange(targetSlot..<(targetSlot + 32), with: entry)
+        try fh.seek(toOffset: rootDirOffset)
+        try fh.write(contentsOf: dirBlock)
+        try fh.synchronize()
+    }
+
+    /// Injects a simulated power cut during FAT/data sync (FAT1 updated, FAT2 stale).
+    public static func injectDataSyncCut(imageURL: URL) throws {
+        let report = try FatFsValidator.inspect(url: imageURL)
+        guard report.fatCount >= 2, report.sectorsPerFat > 0 else {
+            throw LabFailure("镜像不含双 FAT 表。")
+        }
+        let fat2Off = (UInt64(report.partitionStartLBA) + UInt64(report.reservedSectors) + UInt64(report.sectorsPerFat)) * 512
+        let fh = try FileHandle(forUpdating: imageURL)
+        defer { try? fh.close() }
+        try fh.seek(toOffset: fat2Off)
+        guard var sec = try fh.read(upToCount: 512), sec.count == 512 else {
+            throw LabFailure("无法读取 FAT2 首扇区。")
+        }
+        sec[8] ^= 0xFF
+        sec[9] ^= 0x5A
+        try fh.seek(toOffset: fat2Off)
+        try fh.write(contentsOf: sec)
+        try fh.synchronize()
+    }
+}

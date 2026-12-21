@@ -156,12 +156,27 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly LimitTimer timer;
         public string ChipInfo() => "NORINFO_" + cells.Length + " " + jedecCapacityId.ToString("X2") + " " + deviceId.ToString("X2");
         private Action pending;
+        private string inflightStage = "idle";
+        private int inflightStart, inflightLength, inflightPageOffset;
+        private byte[] inflightPayload;
+        private string lastCutStage = "none";
+        private int lastCutStart, lastCutLength, lastCutWritten;
         private bool selected, writeEnabled, asleep, rejectedBusy;
         public bool WPLow { get; set; }
         private byte protection, status2;
         private readonly byte[] tx = new byte[517], rx = new byte[517];
         private string lastProgram = "NONE", eraseReport = "NONE";
         public string EraseReport() => "ERASE_" + eraseReport;
+        public string PowerCutState() => string.Format(
+            "NORPWRCUT_{0} {1} {2:X6} {3} {4} {5:X6} {6} {7}",
+            pending != null ? 1 : 0,
+            inflightStage,
+            inflightStart,
+            inflightLength,
+            lastCutStage,
+            lastCutStart,
+            lastCutLength,
+            lastCutWritten);
         public GPIO Miso { get; } = new GPIO();
         private bool sck, mosi, software, idleHigh;
         private int bits, incoming;
@@ -199,9 +214,14 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
 
         // Fixed teaching delays in virtual microseconds. No wall-clock task touches the image.
-        private void Begin(ulong delay, Action operation)
+        private void Begin(ulong delay, Action operation, string stage = "idle", int opStart = 0, int opLength = 0, byte[] opPayload = null, int opPageOffset = 0)
         {
             pending = operation;
+            inflightStage = stage;
+            inflightStart = opStart;
+            inflightLength = opLength;
+            inflightPayload = opPayload;
+            inflightPageOffset = opPageOffset;
             timer.Limit = delay;
             timer.ResetValue();
             timer.Enabled = true;
@@ -211,8 +231,113 @@ namespace Antmicro.Renode.Peripherals.Lab
             timer.Enabled = false;
             var operation = pending;
             pending = null;
+            inflightStage = "idle";
+            inflightStart = 0;
+            inflightLength = 0;
+            inflightPayload = null;
+            inflightPageOffset = 0;
             writeEnabled = false;
             operation?.Invoke();
+        }
+
+        /// Simulates an abrupt power loss on NOR Flash: committed data outside the active
+        /// operation remains intact, while an in-flight page program or sector/block/chip erase
+        /// leaves media-defined partial bit-AND or partial-0xFF state flushed to disk.
+        public string InjectPowerCut(int cutPercent, string corruptionMode)
+        {
+            int pct = Math.Max(1, Math.Min(99, cutPercent));
+            string mode = string.IsNullOrWhiteSpace(corruptionMode) ? "torn_write" : corruptionMode;
+            writeEnabled = false;
+            selected = false;
+            asleep = false;
+            rejectedBusy = false;
+            index = 0;
+            command = -1;
+            page.Clear();
+
+            if(pending == null)
+            {
+                lastCutStage = "idle";
+                lastCutStart = 0;
+                lastCutLength = 0;
+                lastCutWritten = 0;
+                return "NORCUT_idle 000000 0 0";
+            }
+
+            timer.Enabled = false;
+            pending = null;
+
+            string stage = inflightStage;
+            int opStart = inflightStart;
+            int opLength = inflightLength;
+            var opPayload = inflightPayload;
+            int opPageOffset = inflightPageOffset;
+
+            inflightStage = "idle";
+            inflightStart = 0;
+            inflightLength = 0;
+            inflightPayload = null;
+            inflightPageOffset = 0;
+
+            int affected = 0;
+            if(stage == "page_program" && opPayload != null && opPayload.Length > 0)
+            {
+                int written = opPayload.Length == 1 ? 0 : Math.Max(1, Math.Min(opPayload.Length - 1, (opPayload.Length * pct) / 100));
+                for(int i = 0; i < written; i++)
+                {
+                    int cell = opStart | ((opPageOffset + i) & 255);
+                    cells[cell] &= opPayload[i];
+                }
+                if(mode == "bit_flip" && written > 0)
+                {
+                    int flipCell = opStart | ((opPageOffset + written - 1) & 255);
+                    cells[flipCell] ^= 0x5A;
+                }
+                else if(mode == "erased_tail")
+                {
+                    for(int i = written; i < opPayload.Length; i++)
+                    {
+                        int cell = opStart | ((opPageOffset + i) & 255);
+                        cells[cell] = 0xFF;
+                    }
+                }
+                Commit(opStart, 256);
+                affected = written;
+                Remember("POWERCUT_PROGRAM", opStart + opPageOffset, opLength, written);
+                lastCutStage = stage;
+                lastCutStart = opStart;
+                lastCutLength = 256;
+                lastCutWritten = written;
+                return string.Format("NORCUT_{0} {1:X6} {2} {3}", stage, opStart, 256, written);
+            }
+            if(stage == "sector_erase" || stage == "block_erase" || stage == "chip_erase")
+            {
+                int erased = opLength <= 1 ? 0 : Math.Max(1, Math.Min(opLength - 1, (opLength * pct) / 100));
+                for(int i = 0; i < erased; i++)
+                {
+                    cells[opStart + i] = 0xFF;
+                }
+                if(mode == "bit_flip" && erased < opLength)
+                {
+                    cells[opStart + erased] ^= 0x5A;
+                }
+                Commit(opStart, opLength);
+                affected = erased;
+                Remember("POWERCUT_ERASE", opStart, opLength, erased);
+                eraseReport = "ABORTED " + opStart.ToString("X6") + " " + erased + "/" + opLength;
+                lastCutStage = stage;
+                lastCutStart = opStart;
+                lastCutLength = opLength;
+                lastCutWritten = erased;
+                return string.Format("NORCUT_{0} {1:X6} {2} {3}", stage, opStart, opLength, erased);
+            }
+
+            // Status register write or other non-data op: uncommitted, media unchanged.
+            lastCutStage = stage;
+            lastCutStart = opStart;
+            lastCutLength = opLength;
+            lastCutWritten = affected;
+            return string.Format("NORCUT_{0} {1:X6} {2} {3}", stage, opStart, opLength, affected);
         }
         private string FinishCommand()
         {
@@ -243,7 +368,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 byte next1 = command == 1 ? (byte)(tx[1] & 0xfc) : protection;
                 byte next2 = command == 0x31 ? (byte)(tx[1] & 0x43) :
                     index == 3 ? (byte)(tx[2] & 0x43) : status2;
-                Begin(2000, () => { protection = next1; status2 = next2; UpdateRange(); });
+                Begin(2000, () => { protection = next1; status2 = next2; UpdateRange(); }, "status_write", 0, 2);
                 return " ACCEPT";
             }
             if(command == 2 ? page.Count == 0 : index != (size == cells.Length ? 1 : 4)) return " INCOMPLETE";
@@ -274,10 +399,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     lastProgram = (start + offset).ToString("X6") + " " + requested + " " +
                         before + " " + Convert.ToHexString(cells,start,256) +
                         (requested <= 256 ? " " + Convert.ToHexString(payload) : "");
-                });
+                }, "page_program", start, requested, payload, offset);
                 return offset + index - 4 > 256 ? " ACCEPT WRAP" : " ACCEPT";
             }
             ulong delay = size == 4096 ? 20000UL : size == cells.Length ? 200000UL : 60000UL;
+            string eraseStage = size == 4096 ? "sector_erase" : size == cells.Length ? "chip_erase" : "block_erase";
             string details = command.ToString("X2") + " " + address.ToString("X6") + " " + delay;
             eraseReport = "BUSY " + details;
             Begin(delay, () => {
@@ -287,7 +413,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 Commit(start,size);
                 Remember("ERASE",start,size,changed);
                 eraseReport = "DONE " + details + " " + changed;
-            });
+            }, eraseStage, start, size);
             return " ACCEPT";
         }
 
@@ -382,7 +508,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             else if(command==2 && writeEnabled) page[(n-4)&255]=value;
         }
         public void FinishTransmission() {}
-        public void Reset(){ changes.Clear(); lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){ changes.Clear(); lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; inflightStage="idle"; inflightStart=inflightLength=inflightPageOffset=0; inflightPayload=null; lastCutStage="none"; lastCutStart=lastCutLength=lastCutWritten=0; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.

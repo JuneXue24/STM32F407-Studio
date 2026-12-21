@@ -1304,6 +1304,38 @@ public extension LabSession {
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("power-cut.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @power-cut.repl")
+        for ctrl in settings.powerCutControllers {
+            let cfg = try ctrl.config.checked()
+            switch cfg.target {
+            case .norFlash:
+                try command("sysbus.\(ctrl.device) AttachNor sysbus.spi1.nor")
+                let norPath = directory.appendingPathComponent(settings.norModel.imageFilename).resolvingSymlinksInPath().path
+                try command("sysbus.\(ctrl.device) BindImage \"\(norPath)\"")
+            case .microSD:
+                if settings.inserted {
+                    if !settings.cardSPI {
+                        try command("sysbus.\(ctrl.device) AttachSdio sysbus.sdio")
+                    }
+                    let sdPath = directory.appendingPathComponent(settings.sdCapacity.imageFilename).resolvingSymlinksInPath().path
+                    try command("sysbus.\(ctrl.device) BindImage \"\(sdPath)\"")
+                }
+            case .eeprom:
+                let eePath = directory.appendingPathComponent("eeprom.bin").resolvingSymlinksInPath().path
+                try command("sysbus.\(ctrl.device) BindImage \"\(eePath)\"")
+            case .usbFlashDrive:
+                if let drive = settings.usbFlashDrives.first {
+                    let usbPath = directory.appendingPathComponent(drive.config.capacity.imageFilename).resolvingSymlinksInPath().path
+                    try command("sysbus.\(ctrl.device) BindImage \"\(usbPath)\"")
+                }
+            }
+        }
+    }
+    var norImageURL: URL {
+        directory.appendingPathComponent(settings.norModel.imageFilename).resolvingSymlinksInPath()
+    }
+    func norPowerCutStatus() throws -> NORPowerCutStatus {
+        let raw = try tagged("sysbus.spi1.nor PowerCutState", "NORPWRCUT_")
+        return try NORPowerCutStatus.parse(raw)
     }
     func powerCutSnapshot(_ id: UUID) throws -> PowerCutSnapshot {
         guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
@@ -1311,6 +1343,23 @@ public extension LabSession {
         }
         let raw = try tagged("sysbus.\(ctrl.device) Snapshot", "PWRCUT_")
         return try PowerCutSnapshot.parse(raw)
+    }
+    func powerCutCutAtStage(_ id: UUID, stage: PowerCutStage, cutPercent: Int = 50, corruption: PowerCutCorruptionMode = .tornWrite) throws -> PowerCutStageSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        guard (1...99).contains(cutPercent) else {
+            throw LabFailure("写入中断电进度须在 1%–99% 之间。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) CutAtStage \"\(stage.rawValue)\" \(cutPercent) \"\(corruption.rawValue)\"", "PWRCUT_STAGE_")
+        return try PowerCutStageSnapshot.parse(raw)
+    }
+    func powerCutStageReport(_ id: UUID) throws -> PowerCutStageSnapshot {
+        guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的可控断电装置。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) StageReport", "PWRCUT_STAGE_")
+        return try PowerCutStageSnapshot.parse(raw)
     }
     func powerCutSetPower(_ id: UUID, on: Bool) throws -> PowerCutSnapshot {
         guard let ctrl = settings.powerCutControllers.first(where: { $0.id == id }) else {

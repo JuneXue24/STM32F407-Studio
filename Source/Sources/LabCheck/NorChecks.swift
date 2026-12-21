@@ -406,3 +406,179 @@ func checkSDIOFatFs(install: RenodeInstallation, firmware: Firmware) throws {
     let finalHash = try FatFsValidator.fileSHA256(url: originalImage)
     try check(finalHash == baselineHash, "全部 SDIO/FatFs 验收结束后原镜像 SHA-256 摘要完全一致")
 }
+
+func checkFlashPowerCut(install: RenodeInstallation, firmware: Firmware) throws {
+    let fm = FileManager.default
+    let workDir = fm.temporaryDirectory.appendingPathComponent("stm32-flash-pwrcut-\(UUID().uuidString)", isDirectory: true)
+    let norDir = workDir.appendingPathComponent("nor-media", isDirectory: true)
+    let sdBaseDir = workDir.appendingPathComponent("sd-orig", isDirectory: true)
+    try fm.createDirectory(at: norDir, withIntermediateDirectories: true)
+    try fm.createDirectory(at: sdBaseDir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: workDir) }
+
+    let ctrlId = UUID()
+    func makeNorOptions() -> BoardOptions {
+        var opts = BoardOptions()
+        opts.storage = norDir
+        opts.inserted = false
+        opts.powerCutControllers = [
+            PowerCutAttachment(
+                id: ctrlId,
+                config: PowerCutConfiguration(
+                    target: .norFlash,
+                    triggerMode: .midWrite,
+                    corruptionMode: .tornWrite,
+                    cutAtPercent: 50,
+                    nominalVoltageMV: 3300,
+                    brownoutThresholdMV: 2700
+                )
+            )
+        ]
+        return opts
+    }
+
+    let walSlots: [(offset: Int, maxLength: Int)] = [
+        (0x000000, 32),
+        (0x000100, 32),
+        (0x0001F0, 48)
+    ]
+
+    // 1. 会话 1：写入已提交记录 Rec1/Rec2 与 Sector 1 基线数据，验证空闲断电不破坏已提交数据；
+    //    随后发起跨页写 Rec3 (0x0001F0..0x00021F)，在第二页 BUSY 期间切断模拟电源。
+    do {
+        let session = try LabSession(install: install, firmware: firmware, options: makeNorOptions()) { print($0) }
+        try session.advance(milliseconds: 5)
+        try check(try session.readRAMWord(0x2000_0000) == 0x5057_5243
+                  && session.readRAMWord(0x2000_0004) == 1
+                  && session.readRAMWord(0x2000_000C) == 0
+                  && session.readRAMWord(0x2000_0010) == 0,
+                  "Flash 掉电固件首次启动扫描空片，已提交与未完成记录数均为 0")
+
+        // cmd 1: 写入 Rec1、Rec2 并预置 Sector 1 数据 (0x001000 & 0x001F00)
+        try session.writeRAMWord(0x2000_0008, value: 1)
+        try session.advance(milliseconds: 20)
+        let stCommitted = try session.readRAMWord(0x2000_0004)
+        let norIdle = try session.norPowerCutStatus()
+        try check(stCommitted == 2 && !norIdle.busy && norIdle.inflightOperation == .idle,
+                  "已提交记录 Rec1/Rec2 写盘完成且 NOR Flash 回到空闲态")
+
+        // 空闲态断电测试：不得破坏已提交数据
+        let idleCut = try session.powerCutCutAtStage(ctrlId, stage: .idle, cutPercent: 50, corruption: .tornWrite)
+        try check(idleCut.stage == .idle && idleCut.writtenBytes == 0 && idleCut.affectedLength == 0,
+                  "空闲阶段断电不产生受影响范围，已提交数据保持完整")
+        _ = try session.powerCutSetPower(ctrlId, on: true)
+
+        // cmd 2: 发起跨页写 Rec3@0x0001F0 (前 16 B 提交到 Page 1，后 32 B 在 Page 2 处于 BUSY)
+        try session.writeRAMWord(0x2000_0008, value: 2)
+        var reachedCrossBusy = false
+        for _ in 0..<10 {
+            try session.advance(milliseconds: 1)
+            if try session.readRAMWord(0x2000_0004) == 3 {
+                reachedCrossBusy = true
+                break
+            }
+        }
+        let crossSR1 = try session.readRAMWord(0x2000_0014)
+        let norBusyCross = try session.norPowerCutStatus()
+        try check(reachedCrossBusy && (crossSR1 & 1) == 1 && norBusyCross.busy
+                  && norBusyCross.inflightOperation == .pageProgram && norBusyCross.inflightStart == 0x000200,
+                  "跨页写第二页进入 NOR BUSY 状态 (SR1=0x\(String(crossSR1, radix: 16)), page=0x\(String(norBusyCross.inflightStart, radix: 16)))")
+
+        // 在跨页写第二页 BUSY 期间切断模拟电源
+        let crossCut = try session.powerCutCutAtStage(ctrlId, stage: .crossPageProgram, cutPercent: 50, corruption: .tornWrite)
+        let afterCrossNor = try session.norPowerCutStatus()
+        try check(crossCut.stage == .crossPageProgram && crossCut.affectedStart == 0x000200
+                  && crossCut.affectedLength == 256 && crossCut.writtenBytes == 16
+                  && !afterCrossNor.busy && afterCrossNor.lastCutOperation == .pageProgram,
+                  "跨页写断电精准记录阶段、受影响页范围 (0x000200+256 B) 与部分落盘字节数 (16 B)")
+    }
+
+    // 2. 销毁并重建会话 2：固件重新上电扫描 NOR Flash，并独立对比应用层日志恢复与裸介质范围
+    do {
+        let norBytes = try Data(contentsOf: norDir.appendingPathComponent(NORFlashModel.w25q64.imageFilename))
+        let walReport = FlashLogRecoveryAnalyzer.analyzeSlots(image: norBytes, slots: walSlots)
+        let rawOutcome = NORRawMediaCutOutcome.evaluate(model: .w25q64, operation: .pageProgram, address: 0x000200, requestedLength: 32, cutPercent: 50)
+        try check(walReport.committedRecords.map(\.sequence) == [1, 2]
+                  && walReport.incompleteTails.count == 1
+                  && walReport.incompleteTails[0].offset == 0x0001F0
+                  && walReport.affectedRange == 0x0001F0..<0x000220
+                  && rawOutcome.alignedRange == 0x000200..<0x000300 && rawOutcome.completedBytes == 16,
+                  "跨页写断电后：裸介质仅影响 Page 2 (0x000200..0x000300)，应用层 WAL 确认 Rec1/Rec2 并检出 Rec3 未完成尾部")
+
+        let session = try LabSession(install: install, firmware: firmware, options: makeNorOptions()) { print($0) }
+        try session.advance(milliseconds: 5)
+        let bootCommitted = try session.readRAMWord(0x2000_000C)
+        let bootIncomplete = try session.readRAMWord(0x2000_0010)
+        let sec1Before = try session.readRAMWord(0x2000_0018)
+        try check(bootCommitted == 2 && bootIncomplete == 1 && sec1Before == 0x1122_3344,
+                  "销毁并重建会话后固件独立检出 2 条已提交记录、1 条未完成尾部，且 Sector 1 基线字 0x11223344 完好")
+
+        // cmd 3: 发起 Sector 1 (0x001000) 4 KiB 擦除，在 20 ms 擦除 BUSY 窗口内切断模拟电源
+        try session.writeRAMWord(0x2000_0008, value: 3)
+        try session.advance(milliseconds: 2)
+        let eraseSt = try session.readRAMWord(0x2000_0004)
+        let eraseSR1 = try session.readRAMWord(0x2000_0014)
+        let norBusyErase = try session.norPowerCutStatus()
+        try check(eraseSt == 4 && (eraseSR1 & 1) == 1 && norBusyErase.busy
+                  && norBusyErase.inflightOperation == .sectorErase && norBusyErase.inflightStart == 0x001000,
+                  "4 KiB 扇区擦除进入 NOR BUSY 状态 (sector=0x001000, len=4096)")
+
+        let eraseCut = try session.powerCutCutAtStage(ctrlId, stage: .eraseInProgress, cutPercent: 50, corruption: .erasedTail)
+        try check(eraseCut.stage == .eraseInProgress && eraseCut.affectedStart == 0x001000
+                  && eraseCut.affectedLength == 4096 && eraseCut.writtenBytes == 2048,
+                  "擦除中断电精准记录阶段、4 KiB 受影响扇区 (0x001000..0x002000) 与已擦除前半段 (2048 B)")
+    }
+
+    // 3. 销毁并重建会话 3：核验扇区擦除断电后的部分擦除态，且相邻 Sector 0 的已提交日志不受影响
+    do {
+        let norBytes = try Data(contentsOf: norDir.appendingPathComponent(NORFlashModel.w25q64.imageFilename))
+        let walAfterErase = FlashLogRecoveryAnalyzer.analyzeSlots(image: norBytes, slots: walSlots)
+        try check(norBytes[0x001000] == 0xFF && norBytes[0x0017FF] == 0xFF && norBytes[0x001F00] == 0xAA
+                  && walAfterErase.committedRecords.map(\.sequence) == [1, 2],
+                  "擦除断电后 Sector 1 前半段为 0xFF、后半段保留旧字节 0xAA，且 Sector 0 已提交记录 Rec1/Rec2 完好")
+
+        let session = try LabSession(install: install, firmware: firmware, options: makeNorOptions()) { print($0) }
+        try session.advance(milliseconds: 5)
+        let bootCommitted = try session.readRAMWord(0x2000_000C)
+        let bootIncomplete = try session.readRAMWord(0x2000_0010)
+        let sec1After = try session.readRAMWord(0x2000_0018)
+        try check(bootCommitted == 2 && bootIncomplete == 1 && sec1After == 0xFFFF_FFFF,
+                  "擦除断电后重建会话：固件确认 Sector 1 首字已变为 0xFFFFFFFF 且 Sector 0 记录计数一致")
+    }
+
+    // 4. FatFs 数据同步 (data_sync) 与目录更新 (dir_update) 断电后销毁重建会话：
+    //    损坏的文件系统必须明确报错，绝不自动格式化或伪造恢复成功，且原镜像保持不变。
+    let origSD = sdBaseDir.appendingPathComponent(MicroSDCapacity.mb32.imageFilename)
+    try FatFsImageBuilder.createImage(at: origSD, capacity: .mb32, volumeLabel: "PWRCUTSD")
+    let origSDHash = try FatFsValidator.fileSHA256(url: origSD)
+
+    // 4a. data_sync 断电（FAT1/FAT2 不一致）
+    let isoSync = try FatFsValidator.makeIsolatedCopy(from: origSD, filename: MicroSDCapacity.mb32.imageFilename)
+    defer { isoSync.cleanup() }
+    try FatFsPowerCutVerifier.injectDataSyncCut(imageURL: isoSync.copyURL)
+    let syncDiag = try FatFsPowerCutVerifier.diagnose(imageURL: isoSync.copyURL)
+    try check(!syncDiag.isHealthy && !syncDiag.errors.isEmpty
+              && !syncDiag.autoFormatted && !syncDiag.fabricatedRecovery && syncDiag.imageUntouched
+              && (try isoSync.verifyOriginalUnchanged()),
+              "FatFs 数据同步断电后明确报错（FAT1/FAT2 不一致），未自动格式化或伪造恢复成功")
+
+    // 4b. dir_update 断电（目录项指向未分配簇）并挂载重建会话检查
+    let isoDir = try FatFsValidator.makeIsolatedCopy(from: origSD, filename: MicroSDCapacity.mb32.imageFilename)
+    defer { isoDir.cleanup() }
+    try FatFsPowerCutVerifier.injectDirUpdateCut(imageURL: isoDir.copyURL, fileName: "TORNDIR.BIN", declaredSize: 4096)
+    do {
+        var sdOpts = BoardOptions()
+        sdOpts.storage = isoDir.tempDirectory
+        sdOpts.inserted = true
+        sdOpts.sdCapacity = .mb32
+        let sdSession = try LabSession(install: install, firmware: firmware, options: sdOpts) { print($0) }
+        let report = try sdSession.inspectFatFs()
+        try check(!report.isValid && report.issues.contains { $0.contains("TORNDIR.BIN") },
+                  "目录更新断电后重建会话通过 inspectFatFs() 明确检出 TORNDIR.BIN 悬空簇链错误")
+    }
+    let dirDiag = try FatFsPowerCutVerifier.diagnose(imageURL: isoDir.copyURL)
+    try check(!dirDiag.isHealthy && !dirDiag.autoFormatted && !dirDiag.fabricatedRecovery && dirDiag.imageUntouched
+              && (try isoDir.verifyOriginalUnchanged())
+              && (try FatFsValidator.fileSHA256(url: origSD)) == origSDHash,
+              "目录更新断电验收结束后未自动格式化、未伪造恢复，且原始 SD 镜像 SHA-256 保持不变")
+}

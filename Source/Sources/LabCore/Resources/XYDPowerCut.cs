@@ -54,6 +54,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int boundImageOffset;
         private int boundImageLength;
 
+        private XYDNor boundNor;
+        private XYDSdio boundSdio;
+        private string lastCutStage = "idle";
+        private int lastAffectedStart;
+        private int lastAffectedLength;
+        private string lastRecoveryPolicy = "none";
+
         public GPIO PvdAlert { get; }
 
         public XYDPowerCutController(
@@ -116,6 +123,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             integrityState = "clean";
             boundImageOffset = 0;
             boundImageLength = 0;
+            lastCutStage = "idle";
+            lastAffectedStart = 0;
+            lastAffectedLength = 0;
+            lastRecoveryPolicy = "none";
 
             PvdAlert.Unset();
         }
@@ -123,6 +134,86 @@ namespace Antmicro.Renode.Peripherals.Lab
         public void BindImage(string path)
         {
             boundImagePath = string.IsNullOrWhiteSpace(path) ? null : path;
+        }
+
+        public void AttachNor(XYDNor nor)
+        {
+            boundNor = nor;
+        }
+
+        public void AttachSdio(XYDSdio sdio)
+        {
+            boundSdio = sdio;
+        }
+
+        public string CutAtStage(string stage, int percent, string corruption)
+        {
+            lastCutStage = string.IsNullOrWhiteSpace(stage) ? "idle" : stage.Trim();
+            cutPercent = Math.Max(1, Math.Min(99, percent));
+            if (!string.IsNullOrWhiteSpace(corruption))
+            {
+                corruptionMode = corruption.Trim();
+            }
+            armed = false;
+            powerOn = false;
+            railVoltageMV = 0;
+            cutEvents++;
+            PvdAlert.Set();
+
+            lastAffectedStart = 0;
+            lastAffectedLength = 0;
+            lastCutWritten = 0;
+
+            if (target == "nor_flash" && boundNor != null)
+            {
+                var norRes = boundNor.InjectPowerCut(cutPercent, corruptionMode);
+                // Format: NORCUT_<stage> <startHex> <length> <written>
+                var trimmed = norRes.StartsWith("NORCUT_") ? norRes.Substring("NORCUT_".Length) : norRes;
+                var parts = trimmed.Split(' ');
+                if (parts.Length >= 4)
+                {
+                    int.TryParse(parts[1], System.Globalization.NumberStyles.HexNumber, null, out lastAffectedStart);
+                    int.TryParse(parts[2], out lastAffectedLength);
+                    int.TryParse(parts[3], out lastCutWritten);
+                }
+                if (lastAffectedLength > 0)
+                {
+                    tornWrites++;
+                    integrityState = corruptionMode == "erased_tail" ? "erased_tail"
+                        : corruptionMode == "bit_flip" ? "bit_flip"
+                        : "torn_write";
+                    lastRecoveryPolicy = "raw_nor_keep_committed";
+                }
+                else
+                {
+                    integrityState = "clean";
+                    lastRecoveryPolicy = "none";
+                }
+            }
+            else if (lastCutStage == "data_sync" || lastCutStage == "dir_update")
+            {
+                integrityState = corruptionMode == "fat_table_mismatch" ? "fat_mismatch" : "torn_write";
+                lastRecoveryPolicy = "fatfs_strict_error";
+            }
+            else
+            {
+                integrityState = "power_off";
+                lastRecoveryPolicy = "none";
+            }
+
+            return StageReport();
+        }
+
+        public string StageReport()
+        {
+            return string.Format(
+                "PWRCUT_STAGE_{0} {1:X6} {2} {3} {4} {5}",
+                lastCutStage,
+                lastAffectedStart,
+                lastAffectedLength,
+                lastCutWritten,
+                integrityState,
+                lastRecoveryPolicy);
         }
 
         public string PowerOff()
