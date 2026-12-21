@@ -2,7 +2,7 @@ name: Check FreeRTOS trace and firmware
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
+    branches: [main]
     paths: ['Source/**', 'Modules/**', '.github/workflows/freertos-check.yml']
 permissions:
   contents: read

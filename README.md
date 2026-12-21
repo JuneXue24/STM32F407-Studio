@@ -4,9 +4,11 @@
 
 # STM32F407 Studio
 
-**[develop](https://github.com/JuneXue24/STM32F407-Studio/tree/develop) · [v0.39.0 · Build 160](docs/releases/v0.39.0.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**[main](https://github.com/JuneXue24/STM32F407-Studio/tree/main) · [v0.39.0 · Build 160](docs/releases/v0.39.0.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
-开发分支的 FreeRTOS 窗口内置三套教学固件。载入后先推进 25 ms，再暂停查看状态。
+源码与自动化回归统一使用 `main`。上方版本号表示源码进度，已发布的安装包见 [GitHub Releases](https://github.com/JuneXue24/STM32F407-Studio/releases)。
+
+FreeRTOS 窗口内置三套教学固件。载入后先推进 25 ms，再暂停查看状态。
 
 | 实验 | 操作 | 可观察的结果 |
 | --- | --- | --- |

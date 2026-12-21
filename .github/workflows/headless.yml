@@ -1,7 +1,7 @@
 name: Portable headless regression
 on:
   push:
-    branches: [develop]
+    branches: [main]
   pull_request:
     paths:
       - 'Source/Scripts/**'

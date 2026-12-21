@@ -2,7 +2,7 @@ name: Build FreeRTOS diagnostics lab
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
+    branches: [main]
     paths: ['Source/Firmware/Diagnosis/**', '.github/workflows/diagnosis-rtos.yml']
 permissions:
   contents: read

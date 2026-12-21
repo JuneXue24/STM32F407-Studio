@@ -2,7 +2,7 @@ name: Build FreeRTOS teaching firmware
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
+    branches: [main]
     paths: ['Source/Firmware/FreeRTOS/**', '.github/workflows/freertos-fixture.yml']
 permissions:
   contents: read
