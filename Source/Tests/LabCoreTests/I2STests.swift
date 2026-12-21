@@ -81,4 +81,73 @@ final class I2STests: XCTestCase {
         let roundTrip = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(i2s3))
         XCTAssertEqual(roundTrip.i2sController, i2s3.i2sController)
     }
+
+    func testFirmwareDiagnosticsAndFFTAudit() throws {
+        let diag = try I2SFirmwareDiagnostics.parse("I2SFW_12,8,0F00,030A,0061,0003,1,1,1,20004000,20004400,512,3,3,6,0,0,6,1")
+        XCTAssertEqual(diag.mmioReads, 12)
+        XCTAssertEqual(diag.mmioWrites, 8)
+        XCTAssertTrue(diag.dmaDoubleBuffer)
+        XCTAssertEqual(diag.dmaM0Address, 0x2000_4000)
+        XCTAssertEqual(diag.dmaM1Address, 0x2000_4400)
+        XCTAssertThrowsError(try I2SFirmwareDiagnostics.parse("BAD"))
+
+        let words: [UInt32] = [
+            I2SFFTClientTelemetry.expectedMagic, 3, 2, 2, 0,
+            16_000, 256, 8, 0x136,
+            0x0F00, 0x030A, 0x0061,
+            3, 3, 6, 1,
+            1000, 16, 4200, 3000, 1800,
+            5200, 10, 7400, 15,
+            0, 0, 2, 0,
+            120, 0, 1
+        ]
+        let tel = try I2SFFTClientTelemetry.decode(words: words)
+        XCTAssertTrue(tel.isReady)
+        XCTAssertEqual(tel.dominantFreqHz, 1000)
+        XCTAssertEqual(tel.secondaryFreqHz, 3000)
+
+        let wmSnap = try WM8978Snapshot.parse("WM8978-Codec,3,26,1,16000,1,1,1,1,54,45,40,mic,0,0,0,0/0/0/0/0,8,0,0,0,0,0,0|R4=010;R52=136|1,I2C_WR,R52=0x136")
+        let bars = Array(repeating: "-600", count: 64).joined(separator: ";")
+        let specSnap = try SpectrumAnalyzerSnapshot.parse("SPEC_FFT-Spectrum-0,audio_i2s,3,1,256,hann,16000,1,2,10000,-60,120,420,15000,-500,-120,-400,10000,30000|\(bars)|\(bars)|10000:-60;30000:-120|1,FFT,f=1000.0Hz")
+
+        let report = I2SDMAFFTAudit.evaluate(
+            telemetry: tel,
+            diagnostics: diag,
+            wm8978: wmSnap,
+            spectrum: specSnap,
+            expectedPrimaryHz: 1000.0,
+            expectedSecondaryHz: 3000.0,
+            requireLeftDominant: true
+        )
+        XCTAssertTrue(report.passed)
+        XCTAssertGreaterThan(report.channelSeparationRatio, 100.0)
+    }
+
+    func testStoppedGuardDetectsAutonomousUpdates() throws {
+        let beforeDiag = try I2SFirmwareDiagnostics.parse("I2SFW_12,10,0B00,030A,0000,0000,0,0,0,20004000,20004400,512,3,3,6,0,0,6,0")
+        let mutatedDiag = try I2SFirmwareDiagnostics.parse("I2SFW_12,10,0B00,030A,0000,0000,0,0,0,20004000,20004400,512,4,3,7,0,0,7,0")
+        let words: [UInt32] = [
+            I2SFFTClientTelemetry.expectedMagic, 4, 3, 3, 0,
+            16_000, 256, 8, 0x136,
+            0x0B00, 0x030A, 0x0000,
+            3, 3, 6, 1,
+            1000, 16, 4200, 3000, 1800,
+            5200, 10, 7400, 15,
+            0, 0, 2, 10,
+            120, 0, 0
+        ]
+        let tel = try I2SFFTClientTelemetry.decode(words: words)
+
+        XCTAssertTrue(I2SDMAFFTAudit.verifyStoppedGuard(
+            beforeTelemetry: tel, afterTelemetry: tel,
+            beforeDiag: beforeDiag, afterDiag: beforeDiag
+        ).isEmpty)
+
+        let issues = I2SDMAFFTAudit.verifyStoppedGuard(
+            beforeTelemetry: tel, afterTelemetry: tel,
+            beforeDiag: beforeDiag, afterDiag: mutatedDiag
+        )
+        XCTAssertFalse(issues.isEmpty)
+    }
 }
+

@@ -171,3 +171,182 @@ func checkSpectrumAnalyzer(install: RenodeInstallation, firmware: Firmware) thro
     try check(clearedSnap.events.contains(where: { $0.eventType == "CLR_PEAK" }),
               "频谱分析仪峰值保持清除与分析日志记录正常")
 }
+
+func checkI2SDMAFFT(install: RenodeInstallation, firmware: Firmware) throws {
+    let i2sId = UUID()
+    let micLId = UUID()
+    let codecId = UUID()
+    let specId = UUID()
+
+    var i2sCfg = I2SConfiguration()
+    i2sCfg.bus = .i2s3
+    i2sCfg.mode = .masterRx
+    i2sCfg.sampleRate = .hz16000
+    i2sCfg.dmaBufferFrames = 256
+
+    var micLCfg = INMP441Configuration()
+    micLCfg.micName = "INMP441-L"
+    micLCfg.bus = .i2s3
+    micLCfg.channel = .left
+    micLCfg.source = .sine
+    micLCfg.splDb = 108.0
+    micLCfg.frequencyHz = 1000
+    micLCfg.secondaryFrequencyHz = 3000
+    micLCfg.noiseFloorEnabled = false
+
+    var codecCfg = WM8978Configuration()
+    codecCfg.bus = .i2s3
+
+    var specCfg = SpectrumAnalyzerConfiguration()
+    specCfg.source = .audioI2S
+    specCfg.i2sBus = .i2s3
+    specCfg.fftSize = .n256
+    specCfg.windowFunction = .hann
+    specCfg.sampleRateHz = 16_000
+
+    var options = BoardOptions()
+    options.i2sControllers = [I2SAttachment(id: i2sId, name: "I²S3 控制器", config: i2sCfg)]
+    options.inmp441Mics = [INMP441Attachment(id: micLId, name: "INMP441 左声道", config: micLCfg)]
+    options.wm8978Codecs = [WM8978Attachment(id: codecId, name: "WM8978 编解码器", config: codecCfg)]
+    options.spectrumAnalyzers = [SpectrumAnalyzerAttachment(id: specId, name: "FFT 频谱仪", config: specCfg)]
+
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+
+    let telemBase = I2SFFTClientTelemetry.baseAddress
+    let mboxBase = I2SFFTClientTelemetry.mailboxAddress
+
+    func readTelemetry() throws -> I2SFFTClientTelemetry {
+        var words: [UInt32] = []
+        words.reserveCapacity(I2SFFTClientTelemetry.wordCount)
+        for i in 0..<I2SFFTClientTelemetry.wordCount {
+            words.append(try lab.readRAMWord(telemBase + UInt32(i * 4)))
+        }
+        return try I2SFFTClientTelemetry.decode(words: words)
+    }
+
+    var cmdSeq: UInt32 = 0
+    func runCommand(_ cmd: UInt32, arg0: UInt32 = 0, maxSteps: Int = 45, stepMS: Int = 10) throws -> I2SFFTClientTelemetry {
+        cmdSeq += 1
+        let targetSeq = cmdSeq
+        try lab.writeRAMWord(mboxBase + 0, value: cmd)
+        try lab.writeRAMWord(mboxBase + 8, value: arg0)
+        try lab.writeRAMWord(mboxBase + 12, value: 0)
+        try lab.writeRAMWord(mboxBase + 4, value: targetSeq)
+        for _ in 0..<maxSteps {
+            try lab.advance(milliseconds: stepMS)
+            let snap = try readTelemetry()
+            if snap.cmdDone >= targetSeq { return snap }
+        }
+        let last = try readTelemetry()
+        throw LabFailure("i2s-dma-fft 固件命令 \(cmd) (seq=\(targetSeq)) 超时未完成 (phase=\(last.phase), done=\(last.cmdDone), err=0x\(String(last.lastError, radix: 16)))")
+    }
+
+    // 1. 固件启动就绪检查
+    var boot = try readTelemetry()
+    for _ in 0..<20 {
+        try lab.advance(milliseconds: 5)
+        boot = try readTelemetry()
+        if boot.isReady { break }
+    }
+    try checkCase("i2s_dma_fft.boot", source: .firmware,
+                  boot.isReady && boot.fftSize == 256 && boot.lastError == 0,
+                  "i2s-dma-fft 固件启动完成并建立 SRAM 遥测与邮箱接口")
+
+    // 2. 固件配置 WM8978 (I2C2 @ 0x1A) + I2S3 (0x40003C00) + DMA1 Stream0 双缓冲 (0x20004000 / 0x20004400)
+    let tInit = try runCommand(1, arg0: 16_000)
+    let wmSnap = try lab.wm8978Snapshot(codecId)
+    let diagInit = try lab.i2sFirmwareDiagnostics(i2sId)
+    try checkCase("i2s_dma_fft.init_wm8978_i2s_dma", source: .mixed,
+                  tInit.phase >= 2 && tInit.wm8978Writes >= 8 && tInit.wm8978R52 == 0x136
+                  && wmSnap.i2cWrites >= 8 && wmSnap.headphoneVolume == 54
+                  && diagInit.mmioWrites >= 3 && diagInit.dmaStreamEnabled && diagInit.dmaDoubleBuffer
+                  && diagInit.dmaM0Address == 0x2000_4000 && diagInit.dmaM1Address == 0x2000_4400
+                  && diagInit.dmaNdtrHalfWords == 512 && diagInit.streaming,
+                  "固件经 I²C2 配置 WM8978、经 MMIO 配置 I²S3 与 DMA1 Stream0 双缓冲并启动采样流")
+
+    // 3. 单音 1 kHz (左声道 INMP441)：验证 DMA HT/TC + IRQ 51 + 片上 256 点 FFT 与频谱仪主频一致性及左右声道隔离
+    let tSingle = try runCommand(2, arg0: 3, maxSteps: 60, stepMS: 10)
+    try lab.spectrumAnalyzeFrame(specId)
+    let specSingle = try lab.spectrumSnapshot(specId)
+    let diagSingle = try lab.i2sFirmwareDiagnostics(i2sId)
+    let auditSingle = I2SDMAFFTAudit.evaluate(
+        telemetry: tSingle,
+        diagnostics: diagSingle,
+        wm8978: wmSnap,
+        spectrum: specSingle,
+        expectedPrimaryHz: 1000.0,
+        expectedSecondaryHz: nil,
+        requireLeftDominant: true
+    )
+    try checkCase("i2s_dma_fft.single_tone_1khz_audit", source: .mixed,
+                  auditSingle.passed && tSingle.fftRuns >= 1,
+                  "1 kHz 左声道正弦激励：DMA 双缓冲 HT/TC 中断、片上 FFT (\(tSingle.dominantFreqHz) Hz) 与频谱仪 (\(Int(specSingle.dominantFreqHz)) Hz) 一致且左声道隔离显著")
+
+    // 4. 双音 1 kHz + 3 kHz：切换 INMP441 声源为双音并验证片上 FFT 同时锁定主频与次峰
+    try lab.inmp441SetSource(micLId, source: .dualTone)
+    try lab.inmp441SetAcousticParams(micLId, splDb: 108.0, frequencyHz: 1000, secondaryFrequencyHz: 3000, digitalGainDb: 0.0)
+    let tDual = try runCommand(2, arg0: 3, maxSteps: 60, stepMS: 10)
+    try lab.spectrumAnalyzeFrame(specId)
+    let specDual = try lab.spectrumSnapshot(specId)
+    let diagDual = try lab.i2sFirmwareDiagnostics(i2sId)
+    let auditDual = I2SDMAFFTAudit.evaluate(
+        telemetry: tDual,
+        diagnostics: diagDual,
+        wm8978: wmSnap,
+        spectrum: specDual,
+        expectedPrimaryHz: 1000.0,
+        expectedSecondaryHz: 3000.0,
+        requireLeftDominant: true
+    )
+    try checkCase("i2s_dma_fft.dual_tone_1k_3k", source: .mixed,
+                  auditDual.passed && tDual.fftRuns >= 2,
+                  "1 kHz + 3 kHz 双音激励：片上 FFT 准确跟踪主峰 (\(tDual.dominantFreqHz) Hz) 与次峰 (\(tDual.secondaryFreqHz) Hz)")
+
+    // 5. 停止 I²S3 与 DMA1 Stream0 后推进仿真 40 ms：严禁任何外设 DMA/定时或固件计数自行增长
+    let tStopped0 = try runCommand(3)
+    let diagStopped0 = try lab.i2sFirmwareDiagnostics(i2sId)
+    try lab.advance(milliseconds: 40)
+    let tStopped1 = try readTelemetry()
+    let diagStopped1 = try lab.i2sFirmwareDiagnostics(i2sId)
+    let stopIssues = I2SDMAFFTAudit.verifyStoppedGuard(
+        beforeTelemetry: tStopped0,
+        afterTelemetry: tStopped1,
+        beforeDiag: diagStopped0,
+        afterDiag: diagStopped1
+    )
+    try checkCase("i2s_dma_fft.stop_zero_autonomous_updates", source: .mixed,
+                  stopIssues.isEmpty && tStopped1.stoppedTicks > tStopped0.stoppedTicks,
+                  "停止 I²S3 与 DMA1 Stream0 后推进 40 ms，DMA HT/TC、定时器与 FFT 遥测零自行更新")
+
+    // 6. 重启采样流并切换 2.5 kHz 单音验证恢复跟踪
+    try lab.inmp441SetSource(micLId, source: .sine)
+    try lab.inmp441SetAcousticParams(micLId, splDb: 108.0, frequencyHz: 2500, secondaryFrequencyHz: 3000, digitalGainDb: 0.0)
+    _ = try runCommand(4, arg0: 16_000)
+    let tRestart = try runCommand(2, arg0: 3, maxSteps: 60, stepMS: 10)
+    try lab.spectrumAnalyzeFrame(specId)
+    let specRestart = try lab.spectrumSnapshot(specId)
+    let diagRestart = try lab.i2sFirmwareDiagnostics(i2sId)
+    let auditRestart = I2SDMAFFTAudit.evaluate(
+        telemetry: tRestart,
+        diagnostics: diagRestart,
+        wm8978: wmSnap,
+        spectrum: specRestart,
+        expectedPrimaryHz: 2500.0,
+        expectedSecondaryHz: nil,
+        requireLeftDominant: true
+    )
+    try checkCase("i2s_dma_fft.restart_2500hz", source: .mixed,
+                  auditRestart.passed && tRestart.fftRuns >= 3,
+                  "重启 I²S3/DMA 流后切换 2.5 kHz 单音，片上 FFT (\(tRestart.dominantFreqHz) Hz) 与频谱仪同步跟踪恢复")
+
+    // 7. 故障注入验证：注入 UDR 与 OVR，固件通过 SPI3_SR/DR 观测并累加故障计数
+    try lab.i2sInjectFault(i2sId, fault: .underrun)
+    try lab.i2sInjectFault(i2sId, fault: .overrun)
+    let tFault = try runCommand(5)
+    let diagFault = try lab.i2sFirmwareDiagnostics(i2sId)
+    try checkCase("i2s_dma_fft.fault_udr_ovr", source: .mixed,
+                  diagFault.underrunCount >= 1 && diagFault.overrunCount >= 1
+                  && (tFault.udrCount >= 1 || tFault.ovrCount >= 1),
+                  "注入 I²S UDR/OVR 故障后外设状态位与固件中断/轮询故障计数同步捕获")
+}
+

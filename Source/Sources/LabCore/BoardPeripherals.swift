@@ -2080,9 +2080,18 @@ public extension LabSession {
     internal func mountI2SControllers() throws {
         guard !settings.i2sControllers.isEmpty else { return }
         var definitions = [String]()
+        var mappedI2S3 = false
         for ctrl in settings.i2sControllers {
-            _ = try ctrl.config.checked()
-            definitions.append("\(ctrl.device): Lab.XYDI2SController @ sysbus")
+            let cfg = try ctrl.config.checked()
+            if cfg.bus == .i2s3 && !mappedI2S3 {
+                mappedI2S3 = true
+                definitions += [
+                    "\(ctrl.device): Lab.XYDI2SController @ sysbus 0x40003C00",
+                    "    IRQ -> nvic@51"
+                ]
+            } else {
+                definitions.append("\(ctrl.device): Lab.XYDI2SController @ sysbus")
+            }
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("i2s.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @i2s.repl")
@@ -2097,6 +2106,13 @@ public extension LabSession {
         }
         let raw = try tagged("sysbus.\(ctrl.device) Snapshot", "I2S_")
         return try I2SSnapshot.parse(raw)
+    }
+    func i2sFirmwareDiagnostics(_ id: UUID) throws -> I2SFirmwareDiagnostics {
+        guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 I²S 音频控制器。")
+        }
+        let raw = try tagged("sysbus.\(ctrl.device) FirmwareDiagnostics", "I2SFW_")
+        return try I2SFirmwareDiagnostics.parse(raw)
     }
     func i2sStart(_ id: UUID) throws {
         guard let ctrl = settings.i2sControllers.first(where: { $0.id == id }) else {

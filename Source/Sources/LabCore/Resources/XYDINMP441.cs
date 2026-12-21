@@ -76,8 +76,22 @@ namespace Antmicro.Renode.Peripherals.Lab
                 linkedI2S = controller;
                 if (controller != null)
                 {
+                    controller.RegisterMicSource(this);
                     AppendEvent("LINK", 0, $"I2S{bus}_{channel.ToUpperInvariant()}");
                 }
+            }
+        }
+
+        /// <summary>
+        /// Called by XYDI2SController during active firmware-driven I2S RX DMA streaming
+        /// to pull continuous stereo PCM16 frames without bypassing I2S/DMA state.
+        /// </summary>
+        public short[] GenerateStreamFrames(int frames, int sampleRateHz)
+        {
+            lock (sync)
+            {
+                int safeFrames = Math.Max(16, Math.Min(2048, frames));
+                return SynthesizeFramesInternal(source, safeFrames, sampleRateHz, "DMA_PULL", pushToI2S: false);
             }
         }
 
@@ -238,6 +252,12 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private string SynthesizeAndFeed(string activeSource, int frames, int sampleRateHz, string eventTag)
         {
+            SynthesizeFramesInternal(activeSource, frames, sampleRateHz, eventTag, pushToI2S: true);
+            return "INMP441ACT_OK";
+        }
+
+        private short[] SynthesizeFramesInternal(string activeSource, int frames, int sampleRateHz, string eventTag, bool pushToI2S)
+        {
             double sr = Math.Max(8000, sampleRateHz);
             double spl = splDeciDb / 10.0;
             double gain = digitalGainDeciDb / 10.0;
@@ -348,13 +368,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             dbfsDeci = (int)Math.Round(measuredDbfs * 10.0);
             estimatedSplDeci = (int)Math.Round((94.0 + (measuredDbfs + 26.0 - gain)) * 10.0);
 
-            if (linkedI2S != null)
+            if (pushToI2S && linkedI2S != null)
             {
                 linkedI2S.FeedExternalRxSamples(stereo);
             }
 
             AppendEvent(localClips > 0 ? "AOP_CLIP" : eventTag, frames, $"{measuredDbfs:F1}dBFS");
-            return "INMP441ACT_OK";
+            return stereo;
         }
 
         private double NextNoiseUnit()

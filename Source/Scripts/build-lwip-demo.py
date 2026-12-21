@@ -102,7 +102,7 @@ for entry in sym_entries:
     if nm and entry[5] == text_idx and (entry[3] & 0xF) == 2:
         func_offsets[nm] = entry[1] & ~1
 
-for required in (b"Reset_Handler", b"Default_Handler", b"SysTick_Handler", b"ETH_IRQHandler"):
+for required in (b"Reset_Handler", b"Default_Handler", b"SysTick_Handler"):
     assert required in func_offsets, f"Missing required handler {required!r}"
 
 
@@ -159,13 +159,15 @@ if b".rel.text" in by_name:
 default_vec = (code_base + func_offsets[b"Default_Handler"]) | 1
 reset_vec = (code_base + func_offsets[b"Reset_Handler"]) | 1
 systick_vec = (code_base + func_offsets[b"SysTick_Handler"]) | 1
-eth_vec = (code_base + func_offsets[b"ETH_IRQHandler"]) | 1
 
 vectors = [default_vec] * 128
 vectors[0] = 0x20020000
 vectors[1] = reset_vec
 vectors[15] = systick_vec   # SysTick
-vectors[77] = eth_vec       # NVIC IRQ 61 (STM32F407 ETH global interrupt)
+if b"SPI3_IRQHandler" in func_offsets:
+    vectors[67] = (code_base + func_offsets[b"SPI3_IRQHandler"]) | 1  # NVIC IRQ 51 (SPI3/I2S3)
+if b"ETH_IRQHandler" in func_offsets:
+    vectors[77] = (code_base + func_offsets[b"ETH_IRQHandler"]) | 1   # NVIC IRQ 61 (ETH)
 
 payload = struct.pack("<128I", *vectors) + bytes(text) + bytes(rodata_blob)
 start = 0x100

@@ -2118,4 +2118,47 @@ func checkCore(fixture: URL) throws {
               && !mqmbIdleFail.passed && mqmbIdleFail.issues.count == 2
               && mqmbFW.vectorAddress == 0x0800_0000 && mqmbFW.stackPointer == 0x2002_0000 && mqmbFW.loadBytes > 400,
               "MQTT 与 Modbus TCP：TCP 字节流诊断解析、32 字客户端遥测、端到端审计、关闭网络任务无自行更新守卫与 mqtt-modbus-client.elf 加载")
+
+    // 37. v0.36.0 I²S、DMA 与 FFT：固件 MMIO/DMA 诊断解析、32 字 FFT 遥测解码、端到端频谱/声道审计、停流零自行更新守卫与 i2s-dma-fft.elf 加载
+    let i2sFwDiag = try I2SFirmwareDiagnostics.parse("I2SFW_12,8,0F00,030A,0061,0003,1,1,1,20004000,20004400,512,3,3,6,0,0,6,1")
+    let i2sFwStopped0 = try I2SFirmwareDiagnostics.parse("I2SFW_12,10,0B00,030A,0000,0000,0,0,0,20004000,20004400,512,3,3,6,0,0,6,0")
+    let i2sFwStoppedMut = try I2SFirmwareDiagnostics.parse("I2SFW_12,10,0B00,030A,0000,0000,0,0,0,20004000,20004400,512,4,3,7,0,0,7,0")
+    let i2sFftWords: [UInt32] = [
+        I2SFFTClientTelemetry.expectedMagic, 3, 2, 2, 0,
+        16_000, 256, 8, 0x136,
+        0x0F00, 0x030A, 0x0061,
+        3, 3, 6, 1,
+        1000, 16, 4200, 3000, 1800,
+        5200, 12, 7400, 20,
+        0, 0, 2, 0,
+        120, 0, 1
+    ]
+    let i2sFftTel = try I2SFFTClientTelemetry.decode(words: i2sFftWords)
+    let i2sWmSnap = try WM8978Snapshot.parse("WM8978-Codec,3,26,1,16000,1,1,1,1,54,45,40,mic,0,0,0,0/0/0/0/0,8,0,0,0,0,0,0|R4=010;R52=136|1,I2C_WR,R52=0x136")
+    let i2sSpecSnap = try SpectrumAnalyzerSnapshot.parse("SPEC_FFT-Spectrum-0,audio_i2s,3,1,256,hann,16000,1,2,10000,-60,120,420,15000,-500,-120,-400,10000,30000|\(specBars)|\(specBars)|10000:-60;30000:-120|1,FFT,f=1000.0Hz")
+    let i2sAuditPass = I2SDMAFFTAudit.evaluate(
+        telemetry: i2sFftTel,
+        diagnostics: i2sFwDiag,
+        wm8978: i2sWmSnap,
+        spectrum: i2sSpecSnap,
+        expectedPrimaryHz: 1000.0,
+        expectedSecondaryHz: 3000.0,
+        requireLeftDominant: true
+    )
+    let i2sStopPass = I2SDMAFFTAudit.verifyStoppedGuard(
+        beforeTelemetry: i2sFftTel, afterTelemetry: i2sFftTel,
+        beforeDiag: i2sFwStopped0, afterDiag: i2sFwStopped0
+    )
+    let i2sStopFail = I2SDMAFFTAudit.verifyStoppedGuard(
+        beforeTelemetry: i2sFftTel, afterTelemetry: i2sFftTel,
+        beforeDiag: i2sFwStopped0, afterDiag: i2sFwStoppedMut
+    )
+    let i2sFftFW = try Firmware(url: fwDir.appendingPathComponent("i2s-dma-fft.elf"))
+    try check(i2sFwDiag.dmaDoubleBuffer && i2sFwDiag.dmaM0Address == 0x2000_4000 && i2sFwDiag.dmaM1Address == 0x2000_4400
+              && (try? I2SFirmwareDiagnostics.parse("BAD")) == nil
+              && i2sFftTel.isReady && i2sFftTel.dominantFreqHz == 1000 && i2sFftTel.secondaryFreqHz == 3000
+              && i2sAuditPass.passed && i2sAuditPass.channelSeparationRatio > 100.0
+              && i2sStopPass.isEmpty && !i2sStopFail.isEmpty
+              && i2sFftFW.vectorAddress == 0x0800_0000 && i2sFftFW.stackPointer == 0x2002_0000 && i2sFftFW.loadBytes > 400,
+              "I²S、DMA 与 FFT：19 字段固件诊断解析、32 字 FFT 遥测、双音与声道分离审计、停流零自行更新守卫与 i2s-dma-fft.elf 加载")
 }
