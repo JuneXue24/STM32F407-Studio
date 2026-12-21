@@ -47,13 +47,24 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum BoardLink: String, Codable, CaseIterable, Sendable {
-    case isolated = "isolated", uart1 = "uart1", uart2 = "uart2"
+    case isolated = "isolated"
+    case uart1 = "uart1"
+    case uart2 = "uart2"
+    case rs485 = "rs485"
+    case can1 = "can1"
+
     public var title: String {
         switch self {
         case .isolated: return "各板独立"
-        case .uart1: return "USART1 · PA9 / PA10"
-        case .uart2: return "USART2 · PA2 / PA3"
+        case .uart1: return "USART1 · PA9 / PA10（双板直连）"
+        case .uart2: return "USART2 · PA2 / PA3（双板直连）"
+        case .rs485: return "RS485 共享差分总线 · USART1（2–4 节点）"
+        case .can1: return "CAN1 共享总线 · 500 kbps（2–4 节点）"
         }
+    }
+
+    public var isSharedMultiNodeBus: Bool {
+        self == .rs485 || self == .can1
     }
 }
 
@@ -69,8 +80,17 @@ public struct BoardNetwork: Codable, Equatable, Sendable {
         guard nodes.count <= 4, Set(nodes.map(\.id)).count == nodes.count else {
             throw LabFailure("一次最多配置四块板，每块板需要独立标识。")
         }
-        guard link == .isolated || nodes.count == 2 else {
-            throw LabFailure("串口直连需要恰好两块板。")
+        switch link {
+        case .isolated:
+            break
+        case .uart1, .uart2:
+            guard nodes.count == 2 else {
+                throw LabFailure("串口直连需要恰好两块板。")
+            }
+        case .rs485, .can1:
+            guard (2...4).contains(nodes.count) else {
+                throw LabFailure("共享总线联调需要 2–4 块开发板。")
+            }
         }
         let names = nodes.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard names.allSatisfy({ !$0.isEmpty && $0.count <= 48 }), Set(names).count == names.count else {

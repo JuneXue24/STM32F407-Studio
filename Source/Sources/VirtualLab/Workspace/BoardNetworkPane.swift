@@ -32,9 +32,9 @@ struct BoardNetworkPane: View {
                         }
                     }
                 }
-                if model.boardNetwork.nodes.count == 2 {
+                if model.boardNetwork.nodes.count >= 2 {
                     Picker("板间连线", selection: $model.boardNetwork.link) {
-                        ForEach(BoardLink.allCases, id: \.self) { Text($0.title).tag($0) }
+                        ForEach(availableLinks, id: \.self) { Text($0.title).tag($0) }
                     }
                 }
                 if model.boardNetwork.nodes.isEmpty {
@@ -109,10 +109,14 @@ struct BoardNetworkPane: View {
             let name = (1...4).map { "节点 \($0)" }.first { name in !draft.nodes.contains { $0.name == name } }
             guard let name else { return }
             draft.nodes.append(try BoardNode(profile: profile, name: name, url: url))
-            if draft.nodes.count != 2 { draft.link = .isolated }
+            if draft.nodes.count != 2 && !draft.link.isSharedMultiNodeBus { draft.link = .isolated }
             try draft.validate()
             model.boardNetwork = draft
             model.networkReport = ""
         } catch { model.report(error) }
+    }
+
+    private var availableLinks: [BoardLink] {
+        model.boardNetwork.nodes.count == 2 ? BoardLink.allCases : [.isolated, .rs485, .can1]
     }
 }

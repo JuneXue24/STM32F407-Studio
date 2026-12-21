@@ -28,6 +28,24 @@ public struct F103PeripheralTrialResult: Sendable {
     public let audit: F103PeripheralAuditResult
 }
 
+public struct MultiMCUBusPhaseStep: Sendable {
+    public let label: String
+    public let faultBeforeRun: MultiMCUBusFaultAction?
+    public let milliseconds: Int
+
+    public init(label: String, faultBeforeRun: MultiMCUBusFaultAction? = nil, milliseconds: Int) {
+        self.label = label
+        self.faultBeforeRun = faultBeforeRun
+        self.milliseconds = milliseconds
+    }
+}
+
+public struct MultiMCUBusPhaseSnapshot: Sendable {
+    public let label: String
+    public let nodes: [MultiMCUNodeTelemetry]
+    public let bus: MultiMCUBusSnapshot
+}
+
 extension BoardNetwork {
     private static func loadF103Extensions(into dir: URL, send: (String) throws -> Void) throws {
         let fm = FileManager.default
@@ -40,6 +58,51 @@ extension BoardNetwork {
                 try fm.copyItem(at: res, to: dst)
             }
             try send("include @\(name).cs")
+        }
+    }
+
+    private static func loadMultiBusExtension(into dir: URL, send: (String) throws -> Void) throws {
+        let fm = FileManager.default
+        guard let res = Board.asset("XYDMultiBus", "cs") else {
+            throw LabFailure("缺少多节点共享总线脚本 XYDMultiBus.cs。")
+        }
+        let dst = dir.appendingPathComponent("XYDMultiBus.cs")
+        if !fm.fileExists(atPath: dst.path) {
+            try fm.copyItem(at: res, to: dst)
+        }
+        try send("include @XYDMultiBus.cs")
+    }
+
+    private static func sanitizedNodeLabel(_ name: String, fallback index: Int) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+        let cleaned = String(name.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        return cleaned.isEmpty ? "NODE\(index)" : cleaned
+    }
+
+    private static func busOverlayRepl(link: BoardLink, busName: String, nodeIndex: Int, nodeName: String) -> String? {
+        let label = sanitizedNodeLabel(nodeName, fallback: nodeIndex)
+        switch link {
+        case .rs485:
+            return """
+            multibus: Lab.XYDMultiRS485Endpoint @ sysbus
+                uart: usart1
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+            """
+        case .can1:
+            return """
+            multibus: Lab.XYDMultiCANEndpoint @ sysbus 0x40006400
+                busName: "\(busName)"
+                nodeIndex: \(nodeIndex)
+                nodeName: "\(label)"
+                TxIRQ -> nvic@19
+                Rx0IRQ -> nvic@20
+                Rx1IRQ -> nvic@21
+                SceIRQ -> nvic@22
+            """
+        default:
+            return nil
         }
     }
 
@@ -74,7 +137,11 @@ extension BoardNetwork {
         if nodes.contains(where: { $0.profile == .mini103 }) {
             try Self.loadF103Extensions(into: dir, send: send)
         }
-        if link != .isolated { try send("emulation CreateUARTHub \"wire\"") }
+        if link.isSharedMultiNodeBus {
+            try Self.loadMultiBusExtension(into: dir, send: send)
+        }
+        if link == .uart1 || link == .uart2 { try send("emulation CreateUARTHub \"wire\"") }
+        let busName = "bus_" + UUID().uuidString.prefix(8)
         for (i, node) in nodes.enumerated() {
             let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
             guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
@@ -83,7 +150,12 @@ extension BoardNetwork {
             try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
             try send("mach create \"node\(i)\"")
             try send("machine LoadPlatformDescription @board\(i).repl")
-            if link != .isolated {
+            if let overlay = Self.busOverlayRepl(link: link, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            if link == .uart1 || link == .uart2 {
                 let port = link == .uart1 ? "usart1" : "usart2"
                 try send("connector Connect sysbus.\(port) wire")
             }
@@ -113,6 +185,114 @@ extension BoardNetwork {
                                     marker: word(node.profile.sram.lowerBound), reply: word(node.profile.sram.lowerBound + 4),
                                     led: output ? lit : nil, ledPin: node.profile == .mini103 ? "PC13" : "PC4")
         }
+    }
+
+    /// 运行多 MCU 共享总线分阶段联调（支持正常通信、故障注入与恢复阶段），返回每阶段全部节点遥测与总线抓包快照。
+    public func runMultiBusTrial(
+        install: RenodeInstallation,
+        phases: [MultiMCUBusPhaseStep]
+    ) throws -> [MultiMCUBusPhaseSnapshot] {
+        try validate()
+        guard link.isSharedMultiNodeBus else {
+            throw LabFailure("runMultiBusTrial 仅适用于 RS485 或 CAN1 共享总线。")
+        }
+        guard !phases.isEmpty else {
+            throw LabFailure("请至少提供一个执行阶段。")
+        }
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("multibus-trial-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func readWord(_ address: UInt32) throws -> UInt32 {
+            let response = try send("sysbus ReadDoubleWord " + hex(address))
+            let words = response.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+                let text = line.trimmingCharacters(in: .whitespaces)
+                return text.hasPrefix("0x") ? UInt32(text.dropFirst(2), radix: 16) : nil
+            }
+            guard words.count == 1 else { throw LabFailure("读取节点内存 \(hex(address)) 失败。") }
+            return words[0]
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期总线快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "mbus_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.busOverlayRepl(link: link, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            let vector = firmware.vectorAddress
+            guard try readWord(vector) == firmware.stackPointer, try readWord(vector + 4) == firmware.resetVector else {
+                throw LabFailure("\(node.name) 启动向量与固件不一致。")
+            }
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(vector))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+
+        var results: [MultiMCUBusPhaseSnapshot] = []
+        for phase in phases {
+            if let fault = phase.faultBeforeRun {
+                _ = try send("mach set \"node0\"")
+                switch fault {
+                case .disconnect(let idx):
+                    _ = try send("sysbus.multibus SetNodeConnected \(idx) false")
+                case .reconnect(let idx):
+                    _ = try send("sysbus.multibus SetNodeConnected \(idx) true")
+                case .dropNextFrames(let count):
+                    _ = try send("sysbus.multibus SetDropNextFrames \(count)")
+                case .corruptNextCrc(let count):
+                    _ = try send("sysbus.multibus SetCorruptNextCrc \(count)")
+                case .clearAll:
+                    _ = try send("sysbus.multibus ClearFaults")
+                }
+            }
+            let ms = max(1, min(10000, phase.milliseconds))
+            let period = String(format: "%d.%03d", ms / 1000, ms % 1000)
+            _ = try send("emulation RunFor \"\(period)\"")
+
+            var telemetries: [MultiMCUNodeTelemetry] = []
+            for i in 0..<nodes.count {
+                _ = try send("mach set \"node\(i)\"")
+                var words: [UInt32] = []
+                words.reserveCapacity(MultiMCUNodeTelemetry.wordCount)
+                for w in 0..<MultiMCUNodeTelemetry.wordCount {
+                    words.append(try readWord(MultiMCUNodeTelemetry.baseAddress + UInt32(w * 4)))
+                }
+                telemetries.append(try MultiMCUNodeTelemetry.decode(words: words))
+            }
+            _ = try send("mach set \"node0\"")
+            let busSnap = try MultiMCUBusSnapshot.parse(try readLine("sysbus.multibus Snapshot", prefix: "MULTIBUS_"))
+            results.append(MultiMCUBusPhaseSnapshot(label: phase.label, nodes: telemetries, bus: busSnap))
+        }
+        return results
     }
 
     /// 运行 STM32F103C8T6 全外设深度自检（RCC 72 MHz PLL / AFIO / EXTI / TIM2 / ADC1 / SPI1 / I2C1 / USART1..3 / DMA1）。

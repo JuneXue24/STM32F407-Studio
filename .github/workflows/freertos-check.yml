@@ -189,6 +189,12 @@ jobs:
           python3 Source/Scripts/build-f103-demo.py "$RUNNER_TEMP/f103-peripherals.elf" Source/Firmware/f103-peripherals.c
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/mini103.elf --mini103
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/f103-peripherals.elf" --f103-peripherals
+          python3 Source/Scripts/build-lwip-demo.py "$RUNNER_TEMP/multi-rs485-master-f407.elf" Source/Firmware/multi-rs485-master-f407.c
+          python3 Source/Scripts/build-f103-demo.py "$RUNNER_TEMP/multi-rs485-slave1-f103.elf" Source/Firmware/multi-rs485-slave-f103.c -DSLAVE_ADDR=1
+          python3 Source/Scripts/build-f103-demo.py "$RUNNER_TEMP/multi-rs485-slave2-f103.elf" Source/Firmware/multi-rs485-slave-f103.c -DSLAVE_ADDR=2
+          python3 Source/Scripts/build-lwip-demo.py "$RUNNER_TEMP/multi-can-f407.elf" Source/Firmware/multi-can-f407.c
+          python3 Source/Scripts/build-f103-demo.py "$RUNNER_TEMP/multi-can-f103.elf" Source/Firmware/multi-can-f103.c
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/multi-rs485-master-f407.elf" --multi-bus
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S

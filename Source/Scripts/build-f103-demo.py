@@ -10,6 +10,7 @@ from fixture_toolchain import clang_command
 root = pathlib.Path(__file__).resolve().parent.parent
 destination = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "Firmware" / "f103-peripherals.elf"
 source = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / "Firmware" / "f103-peripherals.c"
+extra_flags = sys.argv[3:]
 
 with tempfile.TemporaryDirectory(prefix="stm32-f103-") as work:
     obj = pathlib.Path(work) / "f103.o"
@@ -17,6 +18,7 @@ with tempfile.TemporaryDirectory(prefix="stm32-f103-") as work:
         clang_command() + [
             "--target=arm-none-eabi", "-mcpu=cortex-m3", "-mthumb",
             "-ffreestanding", "-fno-builtin", "-fno-common", "-O1",
+            *extra_flags,
             "-c", str(source), "-o", str(obj),
         ],
         check=True,
@@ -167,6 +169,8 @@ irq_map = {
     b"EXTI1_IRQHandler": 16 + 7,
     b"DMA1_Channel1_IRQHandler": 16 + 11,
     b"ADC1_2_IRQHandler": 16 + 18,
+    b"CAN1_RX0_IRQHandler": 16 + 20,
+    b"CAN1_SCE_IRQHandler": 16 + 22,
     b"TIM2_IRQHandler": 16 + 28,
     b"SPI1_IRQHandler": 16 + 35,
     b"USART1_IRQHandler": 16 + 37,

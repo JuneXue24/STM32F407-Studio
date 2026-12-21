@@ -29,6 +29,7 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDWM8978", "cs") != nil
               && Board.asset("XYDSpectrum", "cs") != nil
               && Board.asset("XYDF103", "cs") != nil
+              && Board.asset("XYDMultiBus", "cs") != nil
               && Board.asset("MinimumF103", "repl") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
@@ -2209,4 +2210,52 @@ func checkCore(fixture: URL) throws {
               && f103AuditOk.passed && !f103AuditMismatch.passed
               && f103FW.vectorAddress == 0x0800_0000 && f103FW.stackPointer == 0x2000_5000 && f103FW.loadBytes > 400,
               "STM32F103C8T6 外设深化：72 MHz 时钟树与超频检出、AFIO/EXTI、6 类外设快照解析、24 字遥测审计与 f103-peripherals.elf 加载")
+
+    // 39. v0.37.1 多 MCU 共享虚拟总线联调：2–4 节点 RS485/CAN1 拓扑校验、帧级快照解析、16 字遥测审计与 5 份多板固件加载
+    let mbRs485Snap = try MultiMCUBusSnapshot.parse("MULTIBUS_RS485 3 6 0 1 0 4|1 120000 n0 RS485 len=6 01030001C5CD 0 0|2 180000 n1 RS485 len=6 01831234ABCD 0 1")
+    let mbCanSnap = try MultiMCUBusSnapshot.parse("MULTIBUS_CAN1 2 4 1 0 0 0|1 250000 n0 CAN1 id=0x101,dlc=4 A5000001 0 0|2 310000 n1 CAN1 id=0x201,dlc=4 5A000001 1 0")
+    let mbMasterTel = try MultiMCUNodeTelemetry.decode(words: [
+        MultiMCUNodeTelemetry.expectedMagic, 1, 0, 1, 6, 4, 4, 1, 0, 2, 0x0001_0002, 0, 6, 0x7, 0, 0
+    ])
+    let mbSlave1Tel = try MultiMCUNodeTelemetry.decode(words: [
+        MultiMCUNodeTelemetry.expectedMagic, 2, 1, 1, 2, 4, 2, 0, 0, 1, 0, 0, 2, 0x1, 0, 0
+    ])
+    let mbSlave2Tel = try MultiMCUNodeTelemetry.decode(words: [
+        MultiMCUNodeTelemetry.expectedMagic, 2, 2, 1, 2, 4, 2, 0, 0, 2, 0, 0, 2, 0x1, 0, 0
+    ])
+    let mbCanF407Tel = try MultiMCUNodeTelemetry.decode(words: [
+        MultiMCUNodeTelemetry.expectedMagic, 1, 0x101, 2, 4, 3, 3, 1, 1, 0x201, 0x5A00_0001, 0, 4, 0x9, 4, 0
+    ])
+    let mbCanF103Tel = try MultiMCUNodeTelemetry.decode(words: [
+        MultiMCUNodeTelemetry.expectedMagic, 2, 0x201, 2, 3, 3, 3, 0, 0, 0x101, 0xA500_0001, 0, 3, 0x1, 3, 0
+    ])
+    let mbRs485Audit = MultiMCUBusAudit.evaluateRS485ThreeNode(master: mbMasterTel, slave1: mbSlave1Tel, slave2: mbSlave2Tel, bus: mbRs485Snap)
+    let mbCanAudit = MultiMCUBusAudit.evaluateCANHeterogeneous(nodeF407: mbCanF407Tel, nodeF103: mbCanF103Tel, bus: mbCanSnap)
+    let mbFwM485URL = fwDir.appendingPathComponent("multi-rs485-master-f407.elf")
+    let mbFwS1URL = fwDir.appendingPathComponent("multi-rs485-slave1-f103.elf")
+    let mbFwS2URL = fwDir.appendingPathComponent("multi-rs485-slave2-f103.elf")
+    let mbFwCF407URL = fwDir.appendingPathComponent("multi-can-f407.elf")
+    let mbFwCF103URL = fwDir.appendingPathComponent("multi-can-f103.elf")
+    let mbNet3RS485 = BoardNetwork(nodes: [
+        try BoardNode(profile: .xyd407, name: "Master", url: mbFwM485URL),
+        try BoardNode(profile: .mini103, name: "Slave1", url: mbFwS1URL),
+        try BoardNode(profile: .mini103, name: "Slave2", url: mbFwS2URL)
+    ], link: .rs485)
+    let mbNet3UART = BoardNetwork(nodes: mbNet3RS485.nodes, link: .uart1)
+    let mbFwM485 = try Firmware(url: mbFwM485URL, profile: .xyd407)
+    let mbFwS1 = try Firmware(url: mbFwS1URL, profile: .mini103)
+    let mbFwS2 = try Firmware(url: mbFwS2URL, profile: .mini103)
+    let mbFwCF407 = try Firmware(url: mbFwCF407URL, profile: .xyd407)
+    let mbFwCF103 = try Firmware(url: mbFwCF103URL, profile: .mini103)
+    try check(BoardLink.rs485.isSharedMultiNodeBus && BoardLink.can1.isSharedMultiNodeBus && !BoardLink.uart1.isSharedMultiNodeBus
+              && (try? mbNet3RS485.validate()) != nil && (try? mbNet3UART.validate()) == nil
+              && mbRs485Snap.kind == .rs485 && mbRs485Snap.nodeCount == 3 && mbRs485Snap.isNodeDisconnected(2) && !mbRs485Snap.isNodeDisconnected(0)
+              && mbRs485Snap.events.count == 2 && mbRs485Snap.events[1].corrupted
+              && mbCanSnap.kind == .can1 && mbCanSnap.droppedFrames == 1 && mbCanSnap.events[1].dropped
+              && (try? MultiMCUBusSnapshot.parse("BAD")) == nil
+              && mbRs485Audit.passed && mbCanAudit.passed
+              && mbFwM485.vectorAddress == 0x0800_0000 && mbFwM485.stackPointer == 0x2002_0000
+              && mbFwS1.stackPointer == 0x2000_5000 && mbFwS2.stackPointer == 0x2000_5000
+              && mbFwCF407.stackPointer == 0x2002_0000 && mbFwCF103.stackPointer == 0x2000_5000,
+              "多 MCU 共享虚拟总线联调：2–4 节点 RS485/CAN1 拓扑校验、帧级快照解析、16 字遥测审计与 5 份跨板固件加载")
 }

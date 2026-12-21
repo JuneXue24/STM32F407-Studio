@@ -164,6 +164,10 @@ vectors = [default_vec] * 128
 vectors[0] = 0x20020000
 vectors[1] = reset_vec
 vectors[15] = systick_vec   # SysTick
+if b"CAN1_RX0_IRQHandler" in func_offsets:
+    vectors[36] = (code_base + func_offsets[b"CAN1_RX0_IRQHandler"]) | 1  # NVIC IRQ 20 (CAN1_RX0)
+if b"CAN1_SCE_IRQHandler" in func_offsets:
+    vectors[38] = (code_base + func_offsets[b"CAN1_SCE_IRQHandler"]) | 1  # NVIC IRQ 22 (CAN1_SCE)
 if b"SPI3_IRQHandler" in func_offsets:
     vectors[67] = (code_base + func_offsets[b"SPI3_IRQHandler"]) | 1  # NVIC IRQ 51 (SPI3/I2S3)
 if b"ETH_IRQHandler" in func_offsets:
