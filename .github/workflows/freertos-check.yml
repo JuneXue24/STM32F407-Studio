@@ -186,6 +186,9 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/mqtt-modbus-client.elf" --mqtt-modbus
           python3 Source/Scripts/build-lwip-demo.py "$RUNNER_TEMP/i2s-dma-fft.elf" Source/Firmware/i2s-dma-fft.c
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/i2s-dma-fft.elf" --i2s-dma-fft
+          python3 Source/Scripts/build-f103-demo.py "$RUNNER_TEMP/f103-peripherals.elf" Source/Firmware/f103-peripherals.c
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/mini103.elf --mini103
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/f103-peripherals.elf" --f103-peripherals
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S

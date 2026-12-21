@@ -27,7 +27,9 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDI2S", "cs") != nil
               && Board.asset("XYDINMP441", "cs") != nil
               && Board.asset("XYDWM8978", "cs") != nil
-              && Board.asset("XYDSpectrum", "cs") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("XYDSpectrum", "cs") != nil
+              && Board.asset("XYDF103", "cs") != nil
+              && Board.asset("MinimumF103", "repl") != nil, "虚拟平台配置和外设扩展资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -2161,4 +2163,50 @@ func checkCore(fixture: URL) throws {
               && i2sStopPass.isEmpty && !i2sStopFail.isEmpty
               && i2sFftFW.vectorAddress == 0x0800_0000 && i2sFftFW.stackPointer == 0x2002_0000 && i2sFftFW.loadBytes > 400,
               "I²S、DMA 与 FFT：19 字段固件诊断解析、32 字 FFT 遥测、双音与声道分离审计、停流零自行更新守卫与 i2s-dma-fft.elf 加载")
+
+    // 38. v0.37.0 STM32F103C8T6 外设深化：72 MHz 时钟树与超频检出、AFIO/EXTI 路由、6 类外设快照解析、24 字遥测审计与 f103-peripherals.elf 加载
+    let f103HsiTree = F103ClockTree()
+    let f103Cfgr72: UInt32 = (7 << 18) | (1 << 16) | (2 << 14) | (4 << 8) | (2 << 2) | 2
+    let f103Cr72: UInt32 = 0x0303_0083
+    let f103Pll72Tree = F103ClockTree(cr: f103Cr72, cfgr: f103Cfgr72)
+    let f103Overclock = F103ClockTree(cr: f103Cr72, cfgr: (10 << 18) | (1 << 16) | (0 << 14) | (0 << 8) | (2 << 2) | 2)
+    let f103RccSnap = try F103RCCSnapshot.parse("F103RCC_03030083 001D840A 00000001 0000523D 00240001 8000000 72000000 72000000 36000000 72000000 12000000 72000000 72000000 1 1 1")
+    let f103AfioSnap = try F103AFIOSnapshot.parse("F103AFIO_00000000 00000001 00000010 00000000 00000000 00000000 00000000")
+    let f103DmaSnap = try F103DMASnapshot.parse("F103DMA1_00000007 4 1 0|1,1,1,0,0,20000100,20000120,4;2,0,0,0,0,00000000,00000000,0;3,0,0,0,0,00000000,00000000,0;4,0,0,0,0,00000000,00000000,0;5,0,0,0,0,00000000,00000000,0;6,0,0,0,0,00000000,00000000,0;7,0,0,0,0,00000000,00000000,0")
+    let f103AdcSnap = try F103ADCSnapshot.parse("F103ADC1_00000010 00000020 001E0001 00000000 00000005 09A4 1 1 5")
+    let f103SpiSnap = try F103SPISnapshot.parse("F103SPI1_0344 0040 0002 2 2 C3 C3 1")
+    let f103I2cSnap = try F103I2CSnapshot.parse("F103I2C1_0001 0024 0000 0000 00B4 4 2 1 52")
+    let f103Words: [UInt32] = [
+        F103PeripheralTelemetry.expectedMagic, 0x3FF, f103Cr72, f103Cfgr72,
+        0x0000_0001, 0x0000_0010, 1,
+        3, 500,
+        1, 2468, 1,
+        1, 0xC3, 2,
+        1, 0xA5, 0x5A, 1,
+        0x7, 4, 1,
+        1, 0
+    ]
+    let f103Tel = try F103PeripheralTelemetry.decode(words: f103Words)
+    let f103AuditOk = F103PeripheralAudit.evaluate(
+        telemetry: f103Tel, rcc: f103RccSnap, afio: f103AfioSnap,
+        dma: f103DmaSnap, adc: f103AdcSnap, spi: f103SpiSnap, i2c: f103I2cSnap,
+        expectedAdcRaw: 2468
+    )
+    let f103AuditMismatch = F103PeripheralAudit.evaluate(
+        telemetry: f103Tel, rcc: f103RccSnap, afio: f103AfioSnap,
+        dma: f103DmaSnap, adc: f103AdcSnap, spi: f103SpiSnap, i2c: f103I2cSnap,
+        expectedAdcRaw: 1234
+    )
+    let f103FW = try Firmware(url: fwDir.appendingPathComponent("f103-peripherals.elf"), profile: .mini103)
+    try check(f103HsiTree.sysclkHz == 8_000_000 && f103HsiTree.validationIssues().isEmpty
+              && f103Pll72Tree.sysclkHz == 72_000_000 && f103Pll72Tree.pclk1Hz == 36_000_000
+              && f103Pll72Tree.adcClkHz == 12_000_000 && f103Pll72Tree.validationIssues().isEmpty
+              && f103Overclock.validationIssues().count >= 3
+              && f103AfioSnap.config.extiPortName(forLine: 1) == "PB" && f103AfioSnap.config.spi1Remapped
+              && f103DmaSnap.channel(1)?.transfers == 4 && f103AdcSnap.dr == 2468
+              && f103SpiSnap.lastRx == 0xC3 && f103I2cSnap.nackCount == 1
+              && (try? F103RCCSnapshot.parse("BAD")) == nil
+              && f103AuditOk.passed && !f103AuditMismatch.passed
+              && f103FW.vectorAddress == 0x0800_0000 && f103FW.stackPointer == 0x2000_5000 && f103FW.loadBytes > 400,
+              "STM32F103C8T6 外设深化：72 MHz 时钟树与超频检出、AFIO/EXTI、6 类外设快照解析、24 字遥测审计与 f103-peripherals.elf 加载")
 }
