@@ -22,16 +22,33 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public let filename: String
     public let digest: String
+    public var rs485StationAddress: UInt8?
     private let image: Data
 
-    public init(profile: BoardProfile, name: String, url: URL, id: UUID = UUID()) throws {
+    private enum CodingKeys: String, CodingKey {
+        case id, profile, name, filename, digest, rs485StationAddress, image
+    }
+
+    public init(profile: BoardProfile, name: String, url: URL, id: UUID = UUID(), rs485StationAddress: UInt8? = nil) throws {
         let firmware = try Firmware(url: url, profile: profile)
         self.id = id
         self.profile = profile
         self.name = name
         filename = url.lastPathComponent
         digest = firmware.sha256
+        self.rs485StationAddress = rs485StationAddress
         image = firmware.data
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        profile = try c.decode(BoardProfile.self, forKey: .profile)
+        name = try c.decode(String.self, forKey: .name)
+        filename = try c.decode(String.self, forKey: .filename)
+        digest = try c.decode(String.self, forKey: .digest)
+        rs485StationAddress = try c.decodeIfPresent(UInt8.self, forKey: .rs485StationAddress)
+        image = try c.decode(Data.self, forKey: .image)
     }
 
     // 仅使用工程内保存的字节。原始路径既不参与加载，也不会暴露在工程里。

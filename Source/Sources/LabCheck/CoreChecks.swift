@@ -2516,4 +2516,67 @@ func checkCore(fixture: URL) throws {
               && utSnap.deliveredFrames == 4 && utSnap.baudErrors == 1 && utSnap.resetAborts == 1
               && (try? MultiMCUUartTimingSnapshot.parse("BAD")) == nil,
               "多 MCU UART 时序：默认字节流兼容、BRR/OVER8/校验/停止位帧建模、波特率与校验不匹配检出、错接隔离、连续帧排队与中途复位清理")
+
+    // 44. v0.38.2 多 MCU RS485：共享半双工总线语义、一主两从轮询、未寻址从机静默、广播无应答、重复地址与发送重叠显式冲突（不静默串行化）及恢复、单节点断连隔离、接线收发端追踪与详细快照解析
+    var rsSim = MultiMCURS485BusSimulator(
+        netID: "net-rs485-selftest",
+        nodes: [
+            RS485NodeConfig(nodeID: "m0", nodeName: "F407-Master", role: .master, stationAddress: 0),
+            RS485NodeConfig(nodeID: "s1", nodeName: "F103-Slave1", role: .slave, stationAddress: 1),
+            RS485NodeConfig(nodeID: "s2", nodeName: "F103-Slave2", role: .slave, stationAddress: 2)
+        ]
+    )
+    let rsP1 = rsSim.pollSlave(masterID: "m0", targetAddress: 1)
+    let rsP2 = rsSim.pollSlave(masterID: "m0", targetAddress: 2)
+    let rsBcast = rsSim.pollSlave(masterID: "m0", targetAddress: 0, functionCode: 0x06)
+    // 重复地址冲突：将 s2 临时改为站号 1，轮询 1 必触发显式冲突而不静默串行化
+    rsSim.setStationAddress("s2", address: 1)
+    let rsDup = rsSim.pollSlave(masterID: "m0", targetAddress: 1)
+    // 恢复站号 2 后验证再次轮询可恢复
+    rsSim.setStationAddress("s2", address: 2)
+    let rsDupRec = rsSim.pollSlave(masterID: "m0", targetAddress: 2)
+    // 发送重叠冲突：s1 与 s2 同时驱动总线，严禁静默串行化
+    let rsT0 = rsSim.currentTimeNS + 500_000
+    let rsStateBusy = rsSim.beginTransmit(nodeID: "s1", frame: RS485ModbusCodec.makeFrame(address: 1, function: 0x03, payload: [0x02, 0x00, 0x01]), at: rsT0)
+    let rsStateCol = rsSim.beginTransmit(nodeID: "s2", frame: RS485ModbusCodec.makeFrame(address: 2, function: 0x03, payload: [0x02, 0x00, 0x02]), at: rsT0 + 200_000)
+    let rsOvEv = rsSim.finishActiveTransmissions()
+    let rsOvRec = rsSim.pollSlave(masterID: "m0", targetAddress: 1)
+    // 单从机断连隔离与重连恢复
+    rsSim.setNodeConnected("s2", connected: false)
+    let rsIsoS1 = rsSim.pollSlave(masterID: "m0", targetAddress: 1)
+    let rsIsoS2 = rsSim.pollSlave(masterID: "m0", targetAddress: 2)
+    rsSim.setNodeConnected("s2", connected: true)
+    let rsReconnS2 = rsSim.pollSlave(masterID: "m0", targetAddress: 2)
+    let rsMetrics = rsSim.metrics
+    let rsDetSnap = try MultiMCURS485DetailedSnapshot.parse(
+        "MULTIRS485_ 3 12 1 2 0 2 8400000 12600000 450000 0 4|1 120000 F407-Master 6 1 0 0 0 010300010001D5CA|2 570000 F103-Slave1 5 1 0 0 450000 01030200117848|3 900000 F407-Master 6 0 1 0 0 000600010001181B|4 1500000 F103-Slave1+F103-Slave2 1 0 0 1 0 -"
+    )
+    let rsNodeRoundTrip = try JSONDecoder().decode(
+        BoardNode.self,
+        from: try JSONEncoder().encode(try BoardNode(profile: .mini103, name: "S1", url: mbFwS1URL, rs485StationAddress: 1))
+    )
+
+    try check(!rsP1.collided && rsP1.respondedNodeIDs == ["s1"] && rsP1.silentSlaveIDs == ["s2"]
+              && !rsP2.collided && rsP2.respondedNodeIDs == ["s2"] && rsP2.silentSlaveIDs == ["s1"]
+              && rsP1.requestEvent.wiringTrace.transmitterNodeID == "m0"
+              && rsP1.requestEvent.wiringTrace.receiverNodeIDs == ["s1", "s2"]
+              && rsSim.nodeStats(for: "s1")?.unaddressedSilences ?? 0 >= 1
+              && rsSim.nodeStats(for: "s2")?.unaddressedSilences ?? 0 >= 1
+              && !rsBcast.collided && !rsBcast.timedOut && rsBcast.responseEvent == nil && rsBcast.respondedNodeIDs.isEmpty
+              && rsSim.nodeStats(for: "s1")?.broadcastRxCount == 1 && rsSim.nodeStats(for: "s2")?.broadcastRxCount == 1
+              && rsDup.collided && rsDup.responseEvent?.kind == .collision
+              && Set(rsDup.responseEvent?.wiringTrace.collidedDriverIDs ?? []) == Set(["s1", "s2"])
+              && !rsDupRec.collided && rsDupRec.respondedNodeIDs == ["s2"]
+              && rsStateBusy == .busy(driverNodeID: "s1") && rsStateCol.isCollision
+              && rsOvEv?.kind == .collision && rsSim.currentBusState == .idle
+              && !rsOvRec.collided && rsOvRec.respondedNodeIDs == ["s1"]
+              && !rsIsoS1.timedOut && !rsIsoS1.collided && rsIsoS2.timedOut && !rsReconnS2.timedOut
+              && rsMetrics.totalBusyNS > 0 && rsMetrics.totalIdleNS > 0 && rsMetrics.collisionCount == 2
+              && rsMetrics.broadcastCount == 1 && (rsMetrics.averageResponseLatencyNS ?? 0) > 0
+              && rsDetSnap.nodeCount == 3 && rsDetSnap.broadcastFrames == 1 && rsDetSnap.collisionCount == 2
+              && rsDetSnap.isNodeDisconnected(2) && !rsDetSnap.isNodeDisconnected(1)
+              && rsDetSnap.events.count == 4 && rsDetSnap.events[2].isBroadcast && rsDetSnap.events[3].collided
+              && (try? MultiMCURS485DetailedSnapshot.parse("BAD")) == nil
+              && rsNodeRoundTrip.rs485StationAddress == 1,
+              "多 MCU RS485：共享半双工一主两从轮询、未寻址静默、广播无应答、重复地址与发送重叠冲突不串行化及恢复、断连隔离与快照解析")
 }

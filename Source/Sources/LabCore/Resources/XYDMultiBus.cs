@@ -67,6 +67,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly List<XYDMultiRS485Endpoint> rs485Nodes = new List<XYDMultiRS485Endpoint>();
         private readonly List<XYDMultiCANEndpoint> canNodes = new List<XYDMultiCANEndpoint>();
         private readonly Queue<string> frameLog = new Queue<string>();
+        private readonly Queue<string> rs485DetailedLog = new Queue<string>();
 
         private uint disconnectedMask;
         private int dropNextFrames;
@@ -76,6 +77,15 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long corruptedFrames;
         private long collisionCount;
         private long sequence;
+        private long rs485DetailedSeq;
+        private uint rs485ActiveDriverMask;
+        private bool rs485ActiveCollision;
+        private long rs485BusyNS;
+        private long rs485IdleNS;
+        private long rs485LastTransitionNS;
+        private long rs485BroadcastFrames;
+        private long rs485LastRequestEndNS;
+        private long rs485LastResponseLatencyNS;
 
         public void RegisterRS485(XYDMultiRS485Endpoint node)
         {
@@ -101,7 +111,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 if(connected) disconnectedMask &= ~(1u << nodeIndex);
-                else disconnectedMask |= (1u << nodeIndex);
+                else
+                {
+                    disconnectedMask |= (1u << nodeIndex);
+                    rs485ActiveDriverMask &= ~(1u << nodeIndex);
+                    if(rs485ActiveDriverMask == 0) rs485ActiveCollision = false;
+                }
             }
         }
 
@@ -137,6 +152,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 disconnectedMask = 0;
                 dropNextFrames = 0;
                 corruptNextCrc = 0;
+                rs485ActiveDriverMask = 0;
+                rs485ActiveCollision = false;
             }
         }
 
@@ -152,8 +169,27 @@ namespace Antmicro.Renode.Peripherals.Lab
                 corruptedFrames = 0;
                 collisionCount = 0;
                 sequence = 0;
+                rs485DetailedSeq = 0;
+                rs485ActiveDriverMask = 0;
+                rs485ActiveCollision = false;
+                rs485BusyNS = 0;
+                rs485IdleNS = 0;
+                rs485LastTransitionNS = 0;
+                rs485BroadcastFrames = 0;
+                rs485LastRequestEndNS = 0;
+                rs485LastResponseLatencyNS = 0;
                 frameLog.Clear();
+                rs485DetailedLog.Clear();
             }
+        }
+
+        private void AccountRS485TimeLocked(long nowNS)
+        {
+            if(nowNS <= rs485LastTransitionNS) return;
+            long delta = nowNS - rs485LastTransitionNS;
+            if(rs485ActiveDriverMask == 0) rs485IdleNS += delta;
+            else rs485BusyNS += delta;
+            rs485LastTransitionNS = nowNS;
         }
 
         private void RecordEventLocked(long timeNS, string srcName, string proto, string summary, byte[] payload,
@@ -167,6 +203,91 @@ namespace Antmicro.Renode.Peripherals.Lab
                 $"{++sequence} {timeNS} {safeSrc} {proto} {safeSummary} {hex} {(dropped ? 1 : 0)} {(corrupted ? 1 : 0)}"));
         }
 
+        private void RecordRS485DetailedLocked(long timeNS, string srcName, uint dstMask, byte addr,
+            bool isBroadcast, bool collided, long respLatencyNS, byte[] payload)
+        {
+            if(rs485DetailedLog.Count == 64) rs485DetailedLog.Dequeue();
+            string safeSrc = string.IsNullOrWhiteSpace(srcName) ? "NODE" : srcName.Replace(' ', '_').Replace('|', '_');
+            string hex = payload == null || payload.Length == 0 ? "-" : Convert.ToHexString(payload);
+            rs485DetailedLog.Enqueue(FormattableString.Invariant(
+                $"{++rs485DetailedSeq} {timeNS} {safeSrc} {dstMask} {addr} {(isBroadcast ? 1 : 0)} {(collided ? 1 : 0)} {respLatencyNS} {hex}"));
+        }
+
+        public void NotifyRS485TxStart(XYDMultiRS485Endpoint sender, long timeNS)
+        {
+            lock(gate)
+            {
+                if((disconnectedMask & (1u << sender.NodeIndex)) != 0) return;
+                AccountRS485TimeLocked(timeNS);
+                uint bit = 1u << sender.NodeIndex;
+                // Two drivers asserting DE/TX simultaneously -> explicit collision (never silently serialized).
+                if((rs485ActiveDriverMask & ~bit) != 0)
+                {
+                    if(!rs485ActiveCollision) collisionCount++;
+                    rs485ActiveCollision = true;
+                }
+                rs485ActiveDriverMask |= bit;
+            }
+        }
+
+        public void NotifyRS485TxAbort(XYDMultiRS485Endpoint sender, long timeNS)
+        {
+            lock(gate)
+            {
+                AccountRS485TimeLocked(timeNS);
+                rs485ActiveDriverMask &= ~(1u << sender.NodeIndex);
+                if(rs485ActiveDriverMask == 0) rs485ActiveCollision = false;
+            }
+        }
+
+        public void InjectRS485OverlapCollision(int nodeA, int nodeB, long timeNS)
+        {
+            lock(gate)
+            {
+                AccountRS485TimeLocked(timeNS);
+                uint maskA = (nodeA >= 0 && nodeA < 16) ? (1u << nodeA) : 0u;
+                uint maskB = (nodeB >= 0 && nodeB < 16) ? (1u << nodeB) : 0u;
+                rs485ActiveDriverMask |= (maskA | maskB);
+                collisionCount++;
+                corruptedFrames++;
+                rs485BusyNS += 694_000; // ~8 bytes @ 115200 8N1
+                string srcA = rs485Nodes.FirstOrDefault(n => n.NodeIndex == nodeA)?.NodeName ?? $"NODE{nodeA}";
+                string srcB = rs485Nodes.FirstOrDefault(n => n.NodeIndex == nodeB)?.NodeName ?? $"NODE{nodeB}";
+                uint rxMask = 0;
+                foreach(var n in rs485Nodes)
+                {
+                    if(n.NodeIndex != nodeA && n.NodeIndex != nodeB && (disconnectedMask & (1u << n.NodeIndex)) == 0)
+                        rxMask |= (1u << n.NodeIndex);
+                }
+                RecordEventLocked(timeNS, $"{srcA}+{srcB}", "RS485", "COLLISION", Array.Empty<byte>(), false, true);
+                RecordRS485DetailedLocked(timeNS, $"{srcA}+{srcB}", rxMask, 0, false, true, 0, Array.Empty<byte>());
+                // Release bus after collision window so subsequent polls can recover cleanly.
+                rs485ActiveDriverMask &= ~(maskA | maskB);
+                if(rs485ActiveDriverMask == 0) rs485ActiveCollision = false;
+            }
+        }
+
+        public void InjectRS485Broadcast(int sourceNodeIndex, byte funcCode, long timeNS)
+        {
+            XYDMultiRS485Endpoint sender = null;
+            lock(gate)
+            {
+                sender = rs485Nodes.FirstOrDefault(n => n.NodeIndex == sourceNodeIndex);
+            }
+            if(sender == null) return;
+            byte[] frame = new byte[8] { 0x00, funcCode, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00 };
+            ushort crc = 0xFFFF;
+            for(int i = 0; i < 6; i++)
+            {
+                crc ^= frame[i];
+                for(int b = 0; b < 8; b++)
+                    crc = (ushort)((crc & 1) != 0 ? ((crc >> 1) ^ 0xA001) : (crc >> 1));
+            }
+            frame[6] = (byte)(crc & 0xFF);
+            frame[7] = (byte)(crc >> 8);
+            BroadcastRS485(sender, frame, timeNS);
+        }
+
         public void BroadcastRS485(XYDMultiRS485Endpoint sender, byte[] frame, long timeNS)
         {
             if(frame == null || frame.Length == 0) return;
@@ -174,19 +295,41 @@ namespace Antmicro.Renode.Peripherals.Lab
             byte[] delivered = frame;
             bool dropped = false;
             bool corrupted = false;
+            bool collided = false;
+            uint dstMask = 0;
+            long respLatency = 0;
+            byte addr = frame[0];
+            bool isBroadcast = (addr == 0x00);
 
             lock(gate)
             {
+                AccountRS485TimeLocked(timeNS);
+                long frameDurNS = Math.Max(10_000L, (long)frame.Length * 86_805L);
+                if(rs485ActiveDriverMask == 0) rs485BusyNS += frameDurNS;
+                uint bit = 1u << sender.NodeIndex;
+                collided = rs485ActiveCollision;
+                rs485ActiveDriverMask &= ~bit;
+                if(rs485ActiveDriverMask == 0) rs485ActiveCollision = false;
+
                 totalFrames++;
                 string summary = frame.Length >= 2
                     ? FormattableString.Invariant($"A{frame[0]:X2}_F{frame[1]:X2}_{frame.Length}B")
                     : FormattableString.Invariant($"{frame.Length}B");
 
-                if((disconnectedMask & (1u << sender.NodeIndex)) != 0)
+                if((disconnectedMask & bit) != 0)
                 {
                     dropped = true;
                     droppedFrames++;
                     RecordEventLocked(timeNS, sender.NodeName, "RS485", summary, frame, true, false);
+                    RecordRS485DetailedLocked(timeNS, sender.NodeName, 0, addr, isBroadcast, false, 0, frame);
+                    return;
+                }
+                if(collided)
+                {
+                    corrupted = true;
+                    corruptedFrames++;
+                    RecordEventLocked(timeNS, sender.NodeName, "RS485", "COLLISION_" + summary, frame, false, true);
+                    RecordRS485DetailedLocked(timeNS, sender.NodeName, 0, addr, isBroadcast, true, 0, frame);
                     return;
                 }
                 if(dropNextFrames > 0)
@@ -195,6 +338,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     dropped = true;
                     droppedFrames++;
                     RecordEventLocked(timeNS, sender.NodeName, "RS485", summary, frame, true, false);
+                    RecordRS485DetailedLocked(timeNS, sender.NodeName, 0, addr, isBroadcast, false, 0, frame);
                     return;
                 }
                 if(corruptNextCrc > 0 && frame.Length >= 2)
@@ -205,9 +349,24 @@ namespace Antmicro.Renode.Peripherals.Lab
                     delivered = (byte[])frame.Clone();
                     delivered[delivered.Length - 1] ^= 0xFF;
                 }
-                RecordEventLocked(timeNS, sender.NodeName, "RS485", summary, delivered, dropped, corrupted);
+
+                if(isBroadcast) rs485BroadcastFrames++;
+                if(sender.NodeIndex == 0)
+                {
+                    rs485LastRequestEndNS = timeNS;
+                }
+                else if(rs485LastRequestEndNS > 0 && timeNS >= rs485LastRequestEndNS)
+                {
+                    respLatency = timeNS - rs485LastRequestEndNS;
+                    rs485LastResponseLatencyNS = respLatency;
+                }
+
                 targets = rs485Nodes.Where(n => n.NodeIndex != sender.NodeIndex
                     && (disconnectedMask & (1u << n.NodeIndex)) == 0).ToArray();
+                foreach(var peer in targets) dstMask |= (1u << peer.NodeIndex);
+
+                RecordEventLocked(timeNS, sender.NodeName, "RS485", summary, delivered, dropped, corrupted);
+                RecordRS485DetailedLocked(timeNS, sender.NodeName, dstMask, addr, isBroadcast, false, respLatency, delivered);
             }
 
             if(targets != null)
@@ -284,11 +443,21 @@ namespace Antmicro.Renode.Peripherals.Lab
                 return frameLog.Count == 0 ? header : header + "|" + string.Join("|", frameLog);
             }
         }
+
+        public string RS485DetailedSnapshot()
+        {
+            lock(gate)
+            {
+                string header = FormattableString.Invariant(
+                    $"MULTIRS485_ {rs485Nodes.Count} {totalFrames} {rs485BroadcastFrames} {collisionCount} {droppedFrames} {corruptedFrames} {rs485BusyNS} {rs485IdleNS} {rs485LastResponseLatencyNS} {rs485ActiveDriverMask} {disconnectedMask}");
+                return rs485DetailedLog.Count == 0 ? header : header + "|" + string.Join("|", rs485DetailedLog);
+            }
+        }
     }
 
     // Cross-machine shared RS485 bus endpoint attached to a node's STM32_UART (USART1/USART2).
-    // Buffers outgoing frames delimited by a short idle gap (600 us) or fixed 8-byte frame flush,
-    // then broadcasts to all other connected MCUs on the same virtual RS485 bus.
+    // Tracks per-node direction/station address, half-duplex bus busy/idle/collision/response metrics,
+    // and broadcasts frames delimited by a short idle gap (600 us) to all connected peer MCUs.
     public sealed class XYDMultiRS485Endpoint : IPeripheral
     {
         public XYDMultiRS485Endpoint(IMachine machine, STM32_UART uart, string busName, int nodeIndex, string nodeName)
@@ -297,6 +466,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.uart = uart;
             this.NodeIndex = nodeIndex;
             this.NodeName = string.IsNullOrWhiteSpace(nodeName) ? $"NODE{nodeIndex}" : nodeName.Trim();
+            this.StationAddress = nodeIndex;
             this.hub = XYDMultiBusHub.GetOrCreate(busName, "RS485");
             this.flushTimer = new LimitTimer(machine.ClockSource, 1000000, this, $"multiRs485Flush{nodeIndex}",
                 workMode: WorkMode.OneShot, eventEnabled: true);
@@ -307,6 +477,8 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public int NodeIndex { get; }
         public string NodeName { get; }
+        public int StationAddress { get; private set; }
+        public bool DrivingBus { get; private set; }
 
         private readonly IMachine machine;
         private readonly STM32_UART uart;
@@ -323,14 +495,22 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void OnUartTx(byte value)
         {
+            bool started = false;
+            long now = NowNS();
             lock(gate)
             {
+                if(txBuffer.Count == 0)
+                {
+                    started = true;
+                    DrivingBus = true;
+                }
                 if(txBuffer.Count < 256) txBuffer.Add(value);
                 flushTimer.Enabled = false;
                 flushTimer.Limit = 600UL; // 600 us inter-frame idle gap (~6.9 chars @ 115200)
                 flushTimer.ResetValue();
                 flushTimer.Enabled = true;
             }
+            if(started) hub.NotifyRS485TxStart(this, now);
         }
 
         private void OnFlushTimer()
@@ -342,6 +522,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(txBuffer.Count == 0) return;
                 frame = txBuffer.ToArray();
                 txBuffer.Clear();
+                DrivingBus = false;
                 now = NowNS();
             }
             hub.BroadcastRS485(this, frame, now);
@@ -356,20 +537,30 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public void SetStationAddress(int address) { StationAddress = Math.Max(0, Math.Min(247, address)); }
+        public void SetDirection(bool txEnable) { DrivingBus = txEnable; }
         public void SetNodeConnected(int nodeIndex, bool connected) => hub.SetNodeConnected(nodeIndex, connected);
         public void SetDropNextFrames(int count) => hub.SetDropNextFrames(count);
         public void SetCorruptNextCrc(int count) => hub.SetCorruptNextCrc(count);
+        public void InjectOverlapCollision(int nodeA, int nodeB) => hub.InjectRS485OverlapCollision(nodeA, nodeB, NowNS());
+        public void InjectBroadcast(int sourceNodeIndex, byte funcCode) => hub.InjectRS485Broadcast(sourceNodeIndex, funcCode, NowNS());
         public void ClearFaults() => hub.ClearFaults();
         public void ResetBusStats() => hub.ResetStats();
         public string Snapshot() => hub.Snapshot();
+        public string DetailedSnapshot() => hub.RS485DetailedSnapshot();
 
         public void Reset()
         {
+            bool wasDriving;
+            long now = NowNS();
             lock(gate)
             {
+                wasDriving = DrivingBus;
+                DrivingBus = false;
                 flushTimer.Enabled = false;
                 txBuffer.Clear();
             }
+            if(wasDriving) hub.NotifyRS485TxAbort(this, now);
         }
     }
 

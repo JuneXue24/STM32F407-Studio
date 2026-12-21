@@ -48,6 +48,11 @@ struct BoardNetworkPane: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    if model.boardNetwork.link == .rs485 {
+                        Text("RS485 半双工共享总线：各节点独立维护 DE/RE 方向与站号，记录占用/空闲/响应时间与收发端路径；两路同时驱动或重复地址回复触发显式冲突（不静默串行化）。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     Picker("单节点步进规则", selection: $stepPolicy) {
                         ForEach(MultiMCUPeerStepPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                     }

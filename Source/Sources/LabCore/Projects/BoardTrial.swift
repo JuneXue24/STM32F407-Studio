@@ -46,6 +46,33 @@ public struct MultiMCUBusPhaseSnapshot: Sendable {
     public let bus: MultiMCUBusSnapshot
 }
 
+public enum MultiMCURS485Action: Sendable {
+    case normalPoll
+    case injectBroadcast(sourceNodeIndex: Int, functionCode: UInt8)
+    case injectOverlapCollision(nodeA: Int, nodeB: Int)
+    case disconnect(nodeIndex: Int)
+    case reconnect(nodeIndex: Int)
+    case clearFaults
+}
+
+public struct MultiMCURS485PhaseStep: Sendable {
+    public let label: String
+    public let actionBeforeRun: MultiMCURS485Action
+    public let milliseconds: Int
+
+    public init(label: String, actionBeforeRun: MultiMCURS485Action = .normalPoll, milliseconds: Int) {
+        self.label = label
+        self.actionBeforeRun = actionBeforeRun
+        self.milliseconds = milliseconds
+    }
+}
+
+public struct MultiMCURS485PhaseSnapshot: Sendable {
+    public let label: String
+    public let nodes: [MultiMCUNodeTelemetry]
+    public let detailed: MultiMCURS485DetailedSnapshot
+}
+
 extension BoardNetwork {
     private static func loadF103Extensions(into dir: URL, send: (String) throws -> Void) throws {
         let fm = FileManager.default
@@ -429,6 +456,121 @@ extension BoardNetwork {
             _ = try send("mach set \"node0\"")
             let busSnap = try MultiMCUBusSnapshot.parse(try readLine("sysbus.multibus Snapshot", prefix: "MULTIBUS_"))
             results.append(MultiMCUBusPhaseSnapshot(label: phase.label, nodes: telemetries, bus: busSnap))
+        }
+        return results
+    }
+
+    /// 运行多 MCU RS485 共享半双工详细分阶段联调（支持站号配置、广播、重叠冲突注入、单节点断连隔离与重连恢复），
+    /// 返回每阶段各节点遥测与 `MULTIRS485_` 详细总线指标快照（含占用/空闲/响应时间/冲突/收发掩码）。
+    public func runMultiRS485DetailedTrial(
+        install: RenodeInstallation,
+        steps: [MultiMCURS485PhaseStep]
+    ) throws -> [MultiMCURS485PhaseSnapshot] {
+        try validate()
+        guard link == .rs485 else {
+            throw LabFailure("runMultiRS485DetailedTrial 仅适用于 RS485 共享总线。")
+        }
+        guard !steps.isEmpty else {
+            throw LabFailure("请至少提供一个 RS485 执行阶段。")
+        }
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("multirs485-trial-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func readWord(_ address: UInt32) throws -> UInt32 {
+            let response = try send("sysbus ReadDoubleWord " + hex(address))
+            let words = response.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+                let text = line.trimmingCharacters(in: .whitespaces)
+                return text.hasPrefix("0x") ? UInt32(text.dropFirst(2), radix: 16) : nil
+            }
+            guard words.count == 1 else { throw LabFailure("读取节点内存 \(hex(address)) 失败。") }
+            return words[0]
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期 RS485 详细快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "rs485_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.busOverlayRepl(link: .rs485, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            if let addr = node.rs485StationAddress {
+                _ = try send("sysbus.multibus SetStationAddress \(addr)")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            let vector = firmware.vectorAddress
+            guard try readWord(vector) == firmware.stackPointer, try readWord(vector + 4) == firmware.resetVector else {
+                throw LabFailure("\(node.name) 启动向量与固件不一致。")
+            }
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(vector))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+
+        var results: [MultiMCURS485PhaseSnapshot] = []
+        for step in steps {
+            _ = try send("mach set \"node0\"")
+            switch step.actionBeforeRun {
+            case .normalPoll:
+                break
+            case .injectBroadcast(let sourceNodeIndex, let functionCode):
+                _ = try send("sysbus.multibus InjectBroadcast \(sourceNodeIndex) \(functionCode)")
+            case .injectOverlapCollision(let nodeA, let nodeB):
+                _ = try send("sysbus.multibus InjectOverlapCollision \(nodeA) \(nodeB)")
+            case .disconnect(let idx):
+                _ = try send("sysbus.multibus SetNodeConnected \(idx) false")
+            case .reconnect(let idx):
+                _ = try send("sysbus.multibus SetNodeConnected \(idx) true")
+            case .clearFaults:
+                _ = try send("sysbus.multibus ClearFaults")
+            }
+
+            let ms = max(1, min(10000, step.milliseconds))
+            let period = String(format: "%d.%03d", ms / 1000, ms % 1000)
+            _ = try send("emulation RunFor \"\(period)\"")
+
+            var telemetries: [MultiMCUNodeTelemetry] = []
+            for i in 0..<nodes.count {
+                _ = try send("mach set \"node\(i)\"")
+                var words: [UInt32] = []
+                words.reserveCapacity(MultiMCUNodeTelemetry.wordCount)
+                for w in 0..<MultiMCUNodeTelemetry.wordCount {
+                    words.append(try readWord(MultiMCUNodeTelemetry.baseAddress + UInt32(w * 4)))
+                }
+                telemetries.append(try MultiMCUNodeTelemetry.decode(words: words))
+            }
+            _ = try send("mach set \"node0\"")
+            let detailedSnap = try MultiMCURS485DetailedSnapshot.parse(
+                try readLine("sysbus.multibus DetailedSnapshot", prefix: "MULTIRS485_")
+            )
+            results.append(MultiMCURS485PhaseSnapshot(label: step.label, nodes: telemetries, detailed: detailedSnap))
         }
         return results
     }
