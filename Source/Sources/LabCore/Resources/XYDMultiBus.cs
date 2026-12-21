@@ -68,6 +68,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly List<XYDMultiCANEndpoint> canNodes = new List<XYDMultiCANEndpoint>();
         private readonly Queue<string> frameLog = new Queue<string>();
         private readonly Queue<string> rs485DetailedLog = new Queue<string>();
+        private readonly Queue<string> canDetailedLog = new Queue<string>();
 
         private uint disconnectedMask;
         private int dropNextFrames;
@@ -86,6 +87,15 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long rs485BroadcastFrames;
         private long rs485LastRequestEndNS;
         private long rs485LastResponseLatencyNS;
+        private bool canStrictAckCheck;
+        private uint canListenOnlyMask;
+        private long canArbContests;
+        private long canArbLosses;
+        private long canAckErrors;
+        private long canBusErrors;
+        private long canFilterHits;
+        private long canFilterRejects;
+        private long canDetailedSeq;
 
         public void RegisterRS485(XYDMultiRS485Endpoint node)
         {
@@ -178,9 +188,60 @@ namespace Antmicro.Renode.Peripherals.Lab
                 rs485BroadcastFrames = 0;
                 rs485LastRequestEndNS = 0;
                 rs485LastResponseLatencyNS = 0;
+                canArbContests = 0;
+                canArbLosses = 0;
+                canAckErrors = 0;
+                canBusErrors = 0;
+                canFilterHits = 0;
+                canFilterRejects = 0;
+                canDetailedSeq = 0;
                 frameLog.Clear();
                 rs485DetailedLog.Clear();
+                canDetailedLog.Clear();
             }
+        }
+
+        public void SetCANStrictAckCheck(bool enabled)
+        {
+            lock(gate) { canStrictAckCheck = enabled; }
+        }
+
+        public void SetCANListenOnly(int nodeIndex, bool listenOnly)
+        {
+            if(nodeIndex < 0 || nodeIndex >= 16) return;
+            lock(gate)
+            {
+                if(listenOnly) canListenOnlyMask |= (1u << nodeIndex);
+                else canListenOnlyMask &= ~(1u << nodeIndex);
+            }
+        }
+
+        private static int CompareCANPriority(uint lhsId, bool lhsExt, bool lhsRtr, uint rhsId, bool rhsExt, bool rhsRtr)
+        {
+            uint baseA = lhsExt ? ((lhsId >> 18) & 0x7FFu) : (lhsId & 0x7FFu);
+            uint baseB = rhsExt ? ((rhsId >> 18) & 0x7FFu) : (rhsId & 0x7FFu);
+            if(baseA != baseB) return baseA < baseB ? -1 : 1;
+            int rankA = lhsExt ? 2 : (lhsRtr ? 1 : 0);
+            int rankB = rhsExt ? 2 : (rhsRtr ? 1 : 0);
+            if(rankA != rankB) return rankA < rankB ? -1 : 1;
+            if(lhsExt && rhsExt)
+            {
+                uint extA = lhsId & 0x3FFFFu;
+                uint extB = rhsId & 0x3FFFFu;
+                if(extA != extB) return extA < extB ? -1 : 1;
+                if(lhsRtr != rhsRtr) return !lhsRtr ? -1 : 1;
+            }
+            return 0;
+        }
+
+        private void RecordCANDetailedLocked(long timeNS, string srcName, uint frameId, bool ext, bool rtr,
+            int dlc, bool acked, uint rxMask, int errCode, byte[] payload)
+        {
+            if(canDetailedLog.Count == 64) canDetailedLog.Dequeue();
+            string safeSrc = string.IsNullOrWhiteSpace(srcName) ? "NODE" : srcName.Replace(' ', '_').Replace('|', '_');
+            string hex = payload == null || payload.Length == 0 ? "-" : Convert.ToHexString(payload);
+            canDetailedLog.Enqueue(FormattableString.Invariant(
+                $"{++canDetailedSeq} {timeNS} {safeSrc} {frameId:X} {(ext ? 1 : 0)} {(rtr ? 1 : 0)} {dlc} {(acked ? 1 : 0)} {rxMask} {errCode} {hex}"));
         }
 
         private void AccountRS485TimeLocked(long nowNS)
@@ -378,14 +439,61 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public void InjectCANArbitrationContest(int nodeA, uint idA, bool extA, bool rtrA,
+            int nodeB, uint idB, bool extB, bool rtrB, long timeNS)
+        {
+            XYDMultiCANEndpoint epA = null;
+            XYDMultiCANEndpoint epB = null;
+            lock(gate)
+            {
+                epA = canNodes.FirstOrDefault(n => n.NodeIndex == nodeA);
+                epB = canNodes.FirstOrDefault(n => n.NodeIndex == nodeB);
+                if(epA == null || epB == null) return;
+                canArbContests++;
+                canArbLosses++;
+            }
+            int cmp = CompareCANPriority(idA, extA, rtrA, idB, extB, rtrB);
+            var winner = cmp <= 0 ? epA : epB;
+            var loser = cmp <= 0 ? epB : epA;
+            uint winId = cmp <= 0 ? idA : idB;
+            bool winExt = cmp <= 0 ? extA : extB;
+            bool winRtr = cmp <= 0 ? rtrA : rtrB;
+            uint loseId = cmp <= 0 ? idB : idA;
+            bool loseExt = cmp <= 0 ? extB : extA;
+            bool loseRtr = cmp <= 0 ? rtrB : rtrA;
+
+            var winPkt = new XYDMultiCANPacket
+            {
+                Id = winId, Extended = winExt, Remote = winRtr, Dlc = winRtr ? 0 : 4,
+                Data = winRtr ? Array.Empty<byte>() : new byte[] { 0xA1, 0x00, 0x00, 0x01 },
+                SourceIndex = winner.NodeIndex, SourceName = winner.NodeName, TimeNS = timeNS
+            };
+            var retryPkt = new XYDMultiCANPacket
+            {
+                Id = loseId, Extended = loseExt, Remote = loseRtr, Dlc = loseRtr ? 0 : 4,
+                Data = loseRtr ? Array.Empty<byte>() : new byte[] { 0xB2, 0x00, 0x00, 0x02 },
+                SourceIndex = loser.NodeIndex, SourceName = loser.NodeName, TimeNS = timeNS + 250_000
+            };
+            // Winner transmits first; loser retains frame and retries automatically without incrementing TEC.
+            BroadcastCAN(winner, winPkt);
+            BroadcastCAN(loser, retryPkt);
+        }
+
         public void BroadcastCAN(XYDMultiCANEndpoint sender, XYDMultiCANPacket packet)
         {
             if(packet == null) return;
             XYDMultiCANEndpoint[] targets = null;
             bool corrupted = false;
+            bool noAckFault = false;
+            bool hasAckProvider = false;
 
             lock(gate)
             {
+                // Passive listen-only monitors never transmit onto the shared bus.
+                if((canListenOnlyMask & (1u << sender.NodeIndex)) != 0 || sender.ListenOnly)
+                {
+                    return;
+                }
                 totalFrames++;
                 string summary = FormattableString.Invariant(
                     $"ID{packet.Id:X}_DLC{packet.Dlc}{(packet.Extended ? "_EXT" : "")}{(packet.Remote ? "_RTR" : "")}");
@@ -408,10 +516,36 @@ namespace Antmicro.Renode.Peripherals.Lab
                     corruptNextCrc--;
                     corrupted = true;
                     corruptedFrames++;
+                    canBusErrors++;
                 }
-                RecordEventLocked(packet.TimeNS, sender.NodeName, "CAN1", summary, packet.Data, false, corrupted);
                 targets = canNodes.Where(n => n.NodeIndex != sender.NodeIndex
                     && (disconnectedMask & (1u << n.NodeIndex)) == 0).ToArray();
+                // Only connected normal (non-listen-only, non-Bus-Off) peers provide ACK.
+                hasAckProvider = targets.Any(n => !n.ListenOnly && (canListenOnlyMask & (1u << n.NodeIndex)) == 0 && !n.IsBusOff);
+
+                if(!corrupted && canStrictAckCheck && !hasAckProvider)
+                {
+                    noAckFault = true;
+                    canAckErrors++;
+                    RecordEventLocked(packet.TimeNS, sender.NodeName, "CAN1", "NOACK_" + summary, packet.Data, true, false);
+                    RecordCANDetailedLocked(packet.TimeNS, sender.NodeName, packet.Id, packet.Extended, packet.Remote,
+                        packet.Dlc, false, 0u, 3, packet.Data);
+                }
+                else
+                {
+                    RecordEventLocked(packet.TimeNS, sender.NodeName, "CAN1", summary, packet.Data, false, corrupted);
+                    if(corrupted)
+                    {
+                        RecordCANDetailedLocked(packet.TimeNS, sender.NodeName, packet.Id, packet.Extended, packet.Remote,
+                            packet.Dlc, false, 0u, 6, packet.Data);
+                    }
+                }
+            }
+
+            if(noAckFault)
+            {
+                sender.NotifyAckError();
+                return;
             }
 
             if(corrupted)
@@ -424,12 +558,34 @@ namespace Antmicro.Renode.Peripherals.Lab
                 return;
             }
 
+            uint rxMask = 0;
+            int hits = 0;
+            int rejects = 0;
             if(targets != null)
             {
                 foreach(var peer in targets)
                 {
-                    peer.ReceiveFromBus(packet);
+                    if(peer.ReceiveFromBus(packet))
+                    {
+                        rxMask |= (1u << peer.NodeIndex);
+                        hits++;
+                    }
+                    else
+                    {
+                        rejects++;
+                    }
                 }
+            }
+            if(hasAckProvider)
+            {
+                sender.NotifyTxAcked();
+            }
+            lock(gate)
+            {
+                canFilterHits += hits;
+                canFilterRejects += rejects;
+                RecordCANDetailedLocked(packet.TimeNS, sender.NodeName, packet.Id, packet.Extended, packet.Remote,
+                    packet.Dlc, hasAckProvider, rxMask, 0, packet.Data);
             }
         }
 
@@ -451,6 +607,16 @@ namespace Antmicro.Renode.Peripherals.Lab
                 string header = FormattableString.Invariant(
                     $"MULTIRS485_ {rs485Nodes.Count} {totalFrames} {rs485BroadcastFrames} {collisionCount} {droppedFrames} {corruptedFrames} {rs485BusyNS} {rs485IdleNS} {rs485LastResponseLatencyNS} {rs485ActiveDriverMask} {disconnectedMask}");
                 return rs485DetailedLog.Count == 0 ? header : header + "|" + string.Join("|", rs485DetailedLog);
+            }
+        }
+
+        public string CANDetailedSnapshot()
+        {
+            lock(gate)
+            {
+                string header = FormattableString.Invariant(
+                    $"MULTICAN_ {canNodes.Count} {totalFrames} {canArbContests} {canArbLosses} {canAckErrors} {canBusErrors} {canFilterHits} {canFilterRejects} {canListenOnlyMask} {disconnectedMask} {(canStrictAckCheck ? 1 : 0)}");
+                return canDetailedLog.Count == 0 ? header : header + "|" + string.Join("|", canDetailedLog);
             }
         }
     }
@@ -586,6 +752,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         public long Size => 0x400;
         public int NodeIndex { get; }
         public string NodeName { get; }
+        public bool ListenOnly { get; private set; }
+        public bool IsBusOff { get { lock(gate) { return tec >= 256; } } }
         public GPIO TxIRQ { get; }
         public GPIO Rx0IRQ { get; }
         public GPIO Rx1IRQ { get; }
@@ -821,23 +989,50 @@ namespace Antmicro.Renode.Peripherals.Lab
             };
         }
 
-        internal void ReceiveFromBus(XYDMultiCANPacket packet)
+        internal bool ReceiveFromBus(XYDMultiCANPacket packet)
         {
             lock(gate)
             {
-                if((msr & 3u) != 0) return;
+                if((msr & 3u) != 0) return false;
                 int fifo = MatchFilterLocked(packet);
-                if(fifo < 0) return;
+                if(fifo < 0) return false;
                 var q = fifo == 0 ? fifo0 : fifo1;
                 if(q.Count >= 3)
                 {
                     if(fifo == 0) rf0r |= (1u << 4); else rf1r |= (1u << 4);
-                    if((mcr & (1u << 3)) != 0) { UpdateIrqsLocked(); return; }
+                    if((mcr & (1u << 3)) != 0) { UpdateIrqsLocked(); return true; }
                     q.Dequeue();
                 }
                 q.Enqueue(packet);
+                if(!ListenOnly && rec > 0) { rec = Math.Max(0, rec - 1); SyncEsrLocked(); }
                 SyncFifoLocked();
                 UpdateIrqsLocked();
+                return true;
+            }
+        }
+
+        internal void NotifyAckError()
+        {
+            lock(gate)
+            {
+                lec = 3; // ACK error (LEC = 3)
+                // ISO 11898-1 / v0.32.2: ACK error increments TEC up to Error Passive (128), never false Bus-Off.
+                if(tec < 128) tec = Math.Min(128, tec + 8);
+                msr |= 4u;
+                SyncEsrLocked();
+                UpdateIrqsLocked();
+            }
+        }
+
+        internal void NotifyTxAcked()
+        {
+            lock(gate)
+            {
+                if(tec > 0 && tec < 256)
+                {
+                    tec = Math.Max(0, tec - 1);
+                    SyncEsrLocked();
+                }
             }
         }
 
@@ -872,12 +1067,22 @@ namespace Antmicro.Renode.Peripherals.Lab
             return -1;
         }
 
+        public void SetListenOnly(bool enabled)
+        {
+            ListenOnly = enabled;
+            hub.SetCANListenOnly(NodeIndex, enabled);
+        }
+
+        public void SetStrictAckCheck(bool enabled) => hub.SetCANStrictAckCheck(enabled);
+        public void InjectArbitrationContest(int nodeA, uint idA, bool extA, bool rtrA, int nodeB, uint idB, bool extB, bool rtrB)
+            => hub.InjectCANArbitrationContest(nodeA, idA, extA, rtrA, nodeB, idB, extB, rtrB, NowNS());
         public void SetNodeConnected(int nodeIndex, bool connected) => hub.SetNodeConnected(nodeIndex, connected);
         public void SetDropNextFrames(int count) => hub.SetDropNextFrames(count);
         public void SetCorruptNextCrc(int count) => hub.SetCorruptNextCrc(count);
         public void ClearFaults() => hub.ClearFaults();
         public void ResetBusStats() => hub.ResetStats();
         public string Snapshot() => hub.Snapshot();
+        public string DetailedSnapshot() => hub.CANDetailedSnapshot();
 
         private void ResetLocked()
         {

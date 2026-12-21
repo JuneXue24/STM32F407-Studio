@@ -23,13 +23,21 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
     public let filename: String
     public let digest: String
     public var rs485StationAddress: UInt8?
+    public var canListenOnly: Bool?
     private let image: Data
 
     private enum CodingKeys: String, CodingKey {
-        case id, profile, name, filename, digest, rs485StationAddress, image
+        case id, profile, name, filename, digest, rs485StationAddress, canListenOnly, image
     }
 
-    public init(profile: BoardProfile, name: String, url: URL, id: UUID = UUID(), rs485StationAddress: UInt8? = nil) throws {
+    public init(
+        profile: BoardProfile,
+        name: String,
+        url: URL,
+        id: UUID = UUID(),
+        rs485StationAddress: UInt8? = nil,
+        canListenOnly: Bool? = nil
+    ) throws {
         let firmware = try Firmware(url: url, profile: profile)
         self.id = id
         self.profile = profile
@@ -37,6 +45,7 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
         filename = url.lastPathComponent
         digest = firmware.sha256
         self.rs485StationAddress = rs485StationAddress
+        self.canListenOnly = canListenOnly
         image = firmware.data
     }
 
@@ -48,6 +57,7 @@ public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
         filename = try c.decode(String.self, forKey: .filename)
         digest = try c.decode(String.self, forKey: .digest)
         rs485StationAddress = try c.decodeIfPresent(UInt8.self, forKey: .rs485StationAddress)
+        canListenOnly = try c.decodeIfPresent(Bool.self, forKey: .canListenOnly)
         image = try c.decode(Data.self, forKey: .image)
     }
 

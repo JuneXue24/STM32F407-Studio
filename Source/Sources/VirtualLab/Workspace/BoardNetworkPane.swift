@@ -53,6 +53,11 @@ struct BoardNetworkPane: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    if model.boardNetwork.link == .can1 {
+                        Text("CAN1 共享总线：共享逐位非破坏性仲裁（与节点顺序无关，失败方自动重试且不递增 TEC），各节点独立拥有邮箱、过滤器与接收 FIFO；被动监听器不提供 ACK，无有效应答节点触发 ACK 错误并在恢复后自动续通。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     Picker("单节点步进规则", selection: $stepPolicy) {
                         ForEach(MultiMCUPeerStepPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                     }

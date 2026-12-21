@@ -73,6 +73,34 @@ public struct MultiMCURS485PhaseSnapshot: Sendable {
     public let detailed: MultiMCURS485DetailedSnapshot
 }
 
+public enum MultiMCUCANAction: Sendable {
+    case normalRun
+    case injectArbitrationContest(nodeA: Int, idA: UInt32, extendedA: Bool, remoteA: Bool, nodeB: Int, idB: UInt32, extendedB: Bool, remoteB: Bool)
+    case disconnect(nodeIndex: Int)
+    case reconnect(nodeIndex: Int)
+    case setListenOnly(nodeIndex: Int, enabled: Bool)
+    case clearFaults
+}
+
+public struct MultiMCUCANPhaseStep: Sendable {
+    public let label: String
+    public let actionBeforeRun: MultiMCUCANAction
+    public let milliseconds: Int
+
+    public init(label: String, actionBeforeRun: MultiMCUCANAction = .normalRun, milliseconds: Int) {
+        self.label = label
+        self.actionBeforeRun = actionBeforeRun
+        self.milliseconds = milliseconds
+    }
+}
+
+public struct MultiMCUCANPhaseSnapshot: Sendable {
+    public let label: String
+    public let nodes: [MultiMCUNodeTelemetry]
+    public let detailed: MultiMCUCANDetailedSnapshot
+    public let legacyBus: MultiMCUBusSnapshot
+}
+
 extension BoardNetwork {
     private static func loadF103Extensions(into dir: URL, send: (String) throws -> Void) throws {
         let fm = FileManager.default
@@ -571,6 +599,132 @@ extension BoardNetwork {
                 try readLine("sysbus.multibus DetailedSnapshot", prefix: "MULTIRS485_")
             )
             results.append(MultiMCURS485PhaseSnapshot(label: step.label, nodes: telemetries, detailed: detailedSnap))
+        }
+        return results
+    }
+
+    /// 运行多 MCU CAN1 共享总线详细分阶段联调（支持普通收发节点与被动监听器分离建模、严格 ACK 错误路径、仲裁竞争注入与恢复），
+    /// 同时返回 `MULTICAN_` 详细快照与兼容的 `MULTIBUS_CAN1` 快照。
+    public func runMultiCANDetailedTrial(
+        install: RenodeInstallation,
+        steps: [MultiMCUCANPhaseStep]
+    ) throws -> [MultiMCUCANPhaseSnapshot] {
+        try validate()
+        guard link == .can1 else {
+            throw LabFailure("runMultiCANDetailedTrial 仅适用于 CAN1 共享总线。")
+        }
+        guard !steps.isEmpty else {
+            throw LabFailure("请至少提供一个 CAN 执行阶段。")
+        }
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("multican-trial-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func readWord(_ address: UInt32) throws -> UInt32 {
+            let response = try send("sysbus ReadDoubleWord " + hex(address))
+            let words = response.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+                let text = line.trimmingCharacters(in: .whitespaces)
+                return text.hasPrefix("0x") ? UInt32(text.dropFirst(2), radix: 16) : nil
+            }
+            guard words.count == 1 else { throw LabFailure("读取节点内存 \(hex(address)) 失败。") }
+            return words[0]
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期 CAN 总线快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "can_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.busOverlayRepl(link: .can1, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "bus\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            if node.canListenOnly == true {
+                _ = try send("sysbus.multibus SetListenOnly true")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            let vector = firmware.vectorAddress
+            guard try readWord(vector) == firmware.stackPointer, try readWord(vector + 4) == firmware.resetVector else {
+                throw LabFailure("\(node.name) 启动向量与固件不一致。")
+            }
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(vector))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+
+        // 启用严格 ACK 校验：仅在线普通节点提供 ACK，被动监听器不提供 ACK。
+        _ = try send("mach set \"node0\"")
+        _ = try send("sysbus.multibus SetStrictAckCheck true")
+
+        var results: [MultiMCUCANPhaseSnapshot] = []
+        for step in steps {
+            switch step.actionBeforeRun {
+            case .normalRun:
+                break
+            case .injectArbitrationContest(let nodeA, let idA, let extA, let rtrA, let nodeB, let idB, let extB, let rtrB):
+                _ = try send("mach set \"node0\"")
+                _ = try send("sysbus.multibus InjectArbitrationContest \(nodeA) \(idA) \(extA ? "true" : "false") \(rtrA ? "true" : "false") \(nodeB) \(idB) \(extB ? "true" : "false") \(rtrB ? "true" : "false")")
+            case .disconnect(let idx):
+                _ = try send("mach set \"node0\"")
+                _ = try send("sysbus.multibus SetNodeConnected \(idx) false")
+            case .reconnect(let idx):
+                _ = try send("mach set \"node0\"")
+                _ = try send("sysbus.multibus SetNodeConnected \(idx) true")
+            case .setListenOnly(let idx, let enabled):
+                _ = try send("mach set \"node\(idx)\"")
+                _ = try send("sysbus.multibus SetListenOnly \(enabled ? "true" : "false")")
+            case .clearFaults:
+                _ = try send("mach set \"node0\"")
+                _ = try send("sysbus.multibus ClearFaults")
+            }
+
+            let ms = max(1, min(10000, step.milliseconds))
+            let period = String(format: "%d.%03d", ms / 1000, ms % 1000)
+            _ = try send("emulation RunFor \"\(period)\"")
+
+            var telemetries: [MultiMCUNodeTelemetry] = []
+            for i in 0..<nodes.count {
+                _ = try send("mach set \"node\(i)\"")
+                var words: [UInt32] = []
+                words.reserveCapacity(MultiMCUNodeTelemetry.wordCount)
+                for w in 0..<MultiMCUNodeTelemetry.wordCount {
+                    words.append(try readWord(MultiMCUNodeTelemetry.baseAddress + UInt32(w * 4)))
+                }
+                telemetries.append(try MultiMCUNodeTelemetry.decode(words: words))
+            }
+            _ = try send("mach set \"node0\"")
+            let detailedSnap = try MultiMCUCANDetailedSnapshot.parse(
+                try readLine("sysbus.multibus DetailedSnapshot", prefix: "MULTICAN_")
+            )
+            let legacySnap = try MultiMCUBusSnapshot.parse(
+                try readLine("sysbus.multibus Snapshot", prefix: "MULTIBUS_")
+            )
+            results.append(MultiMCUCANPhaseSnapshot(label: step.label, nodes: telemetries, detailed: detailedSnap, legacyBus: legacySnap))
         }
         return results
     }

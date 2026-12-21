@@ -2579,4 +2579,73 @@ func checkCore(fixture: URL) throws {
               && (try? MultiMCURS485DetailedSnapshot.parse("BAD")) == nil
               && rsNodeRoundTrip.rs485StationAddress == 1,
               "多 MCU RS485：共享半双工一主两从轮询、未寻址静默、广播无应答、重复地址与发送重叠冲突不串行化及恢复、断连隔离与快照解析")
+
+    // 45. v0.38.3 多 MCU CAN：共享 v0.32.2 仲裁与错误状态机、节点独立邮箱/过滤器/接收队列、被动监听器不提供 ACK、缺应答错误路径与恢复及快照解析
+    var canSim = MultiMCUCANBusSimulator(
+        busName: "CAN1-SelfTest",
+        nodes: [
+            MultiMCUCANNodeConfig(nodeID: "tx_hi", nodeName: "F407-HighID", role: .normal),
+            MultiMCUCANNodeConfig(nodeID: "tx_lo", nodeName: "F103-LowID", role: .normal),
+            MultiMCUCANNodeConfig(
+                nodeID: "rx_ok",
+                nodeName: "F103-RX",
+                role: .normal,
+                filters: [
+                    .standardMask(bankIndex: 0, id: 0x120, mask: 0x7FF, fifoIndex: 0),
+                    .standardMask(bankIndex: 1, id: 0x300, mask: 0x7FF, fifoIndex: 1)
+                ]
+            ),
+            MultiMCUCANNodeConfig(nodeID: "mon_ro", nodeName: "F103-Monitor", role: .listenOnly)
+        ]
+    )
+    let canMonTxRejected = canSim.enqueueTx(nodeID: "mon_ro", id: 0x100, data: [0x01]) == nil
+    let canEnqHi = canSim.enqueueTx(nodeID: "tx_hi", id: 0x300, data: [0xB2, 0x01]) != nil
+    let canEnqLo = canSim.enqueueTx(nodeID: "tx_lo", id: 0x120, data: [0xA1, 0x02]) != nil
+    let canR1 = canSim.runArbitrationRound(at: 100_000)
+    let canHiTecAfterLoss = canSim.nodeState(for: "tx_hi")?.tec ?? -1
+    let canR2 = canSim.runArbitrationRound(at: 350_000)
+    let canRxState = canSim.nodeState(for: "rx_ok")!
+    let canMonState = canSim.nodeState(for: "mon_ro")!
+    // 去掉有效应答节点（断开 tx_lo 与 rx_ok，仅剩被动监听器 mon_ro 在线）验证 ACK 错误路径不误判 Bus-Off
+    canSim.setNodeConnected("tx_lo", connected: false)
+    canSim.setNodeConnected("rx_ok", connected: false)
+    _ = canSim.enqueueTx(nodeID: "tx_hi", id: 0x301, data: [0xEE])
+    var canNoAckSeen = true
+    for step in 0..<20 {
+        let r = canSim.runArbitrationRound(at: Int64(500_000 + step * 100_000))
+        if r.acknowledged || !r.ackProviderIDs.isEmpty { canNoAckSeen = false }
+    }
+    let mcanErrPassive = canSim.nodeState(for: "tx_hi")!
+    // 恢复有效应答节点 rx_ok 检查通信恢复
+    canSim.setNodeConnected("rx_ok", connected: true)
+    let canRecRound = canSim.runArbitrationRound(at: 3_000_000)
+    let canAfterRec = canSim.nodeState(for: "tx_hi")!
+    // 独立非 ACK 错误触发 Bus-Off 与显式恢复
+    for _ in 0..<32 { _ = canSim.injectNonAckBusError(nodeID: "tx_hi", errorType: .bitDominant) }
+    let canBusOffState = canSim.nodeState(for: "tx_hi")?.errorState
+    let canBusOffRecovered = canSim.recoverBusOff(nodeID: "tx_hi")
+    let canDetSnap = try MultiMCUCANDetailedSnapshot.parse(
+        "MULTICAN_ 3 10 2 2 4 0 12 3 4 2 1|1 120000 F103-TX2 101 0 0 4 1 5 0 A1000001|2 370000 F407-TX1 201 0 0 4 0 0 3 B2000002"
+    )
+    let canNodeRT = try JSONDecoder().decode(
+        BoardNode.self,
+        from: try JSONEncoder().encode(try BoardNode(profile: .mini103, name: "CAN-Mon", url: mbFwCF103URL, canListenOnly: true))
+    )
+    try check(canMonTxRejected && canEnqHi && canEnqLo
+              && canR1.winnerNodeID == "tx_lo" && canR1.winnerFrameID == 0x120
+              && canR1.loserNodeIDs == ["tx_hi"] && canHiTecAfterLoss == 0
+              && canR1.acknowledged && !canR1.ackProviderIDs.contains("mon_ro")
+              && canR2.winnerNodeID == "tx_hi" && canR2.winnerFrameID == 0x300 && canR2.acknowledged
+              && canRxState.filterHitCount == 2 && canRxState.rxDeliveredCount == 2
+              && canRxState.fifo0.first?.sourceNodeID == "tx_lo" && canRxState.fifo1.first?.sourceNodeID == "tx_hi"
+              && canMonState.rxDeliveredCount == 2 && canMonState.fifo0.first?.sourceNodeName == "F103-LowID"
+              && canNoAckSeen && mcanErrPassive.lastError == .ack && mcanErrPassive.errorState == .errorPassive
+              && mcanErrPassive.tec == 128 && mcanErrPassive.busOffCount == 0
+              && canRecRound.acknowledged && canAfterRec.errorState == .errorActive && canAfterRec.tec == 127
+              && canBusOffState == .busOff && canBusOffRecovered && canSim.nodeState(for: "tx_hi")?.errorState == .errorActive
+              && canDetSnap.nodeCount == 3 && canDetSnap.isNodeListenOnly(2) && canDetSnap.isNodeDisconnected(1)
+              && canDetSnap.ackErrors == 4 && canDetSnap.events.count == 2
+              && (try? MultiMCUCANDetailedSnapshot.parse("BAD")) == nil
+              && canNodeRT.canListenOnly == true,
+              "多 MCU CAN：逐位仲裁与失败重试、独立邮箱/过滤器/接收队列、被动监听器无 ACK、缺应答错误与恢复及快照解析")
 }
