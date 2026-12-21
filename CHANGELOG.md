@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.33.1 · Build 144](docs/releases/v0.33.1.md) · 开发中
+
+打通 PWM、TB6612FNG、直流减速电机、编码器 A/B 相与 STM32 硬件定时器编码器计数及真实固件 PID 闭环：`XYDMotorEncoder` 新增 `encoderTimer`/`encoderChannelA`/`encoderChannelB` 硬件定时器直连，将全部格雷码正交相变无丢脉冲地送入 `XYDTimer` 编码器模式（同时保持 GPIO 追踪边沿安全上限），`BoardPeripherals.mountMotors()` 按 `MotorEncoderTimerRoute` 自动生成 `motors.repl` 路由；新增 `MotorPIDTelemetry.swift`（硬件定时器引脚路由表与阶跃/扰动误差、超调、稳定时间、方向、占空比分析器）与 `LabSession.readRAMBytes`；新增 `motor-pid.S` 真实固件（`TIM4_CH1` 21 kHz PWM、`PD3/PD6/PA8` TB6612 控向与使能、`TIM3` 编码器模式 3、`TIM6` 10 ms 周期中断计算抗饱和 PID 与限幅）及 `stm32-lab-check --motor-pid` 六项检查（禁用面板自带 PID、150/180/200 RPM 同负载阶跃、50→150 mN·m 负载突变恢复与停用固件控制后停止跟踪），同时完整保留既有 `--tb6612`/`--dc-motor`/`--motor-encoder`/`--dc-psu`/`--motor-bench` 五项检查。
+
 ## [v0.33.0 · Build 143](docs/releases/v0.33.0.md) · 开发中
 
 补齐六类工业传感器（TMP102、INA219、ADXL345、MPU6050、INA180、电压分压模块）的固件级驱动回归与统一换算规格表（`SensorConversionSpec.swift`）：`XYDMPU6050` 新增 `PWR_MGMT_1.DEVICE_RESET`（bit 7）寄存器软复位进入 `SLEEP`（`0x40`）并重置配置寄存器、`LabSession` 补充 `mpu6050SetTemperature`；新增 `sensor-driver.S` 邮箱驱动固件与 `stm32-lab-check --sensor-driver` 七项检查（负温度、12/13 位量程饱和、FIFO 空满溢出、错误 I²C 地址 `0x76` 恢复、软复位重配、1B/2B/6B/14B 不同读取长度、TMP102/ADXL345/MPU6050 就绪与告警中断及 ADC1 模拟采集），并将固件换算值与预置物理输入按量化步长容差独立比较，同时完整保留 Build 100 `--sensor-burst` 八项检查。

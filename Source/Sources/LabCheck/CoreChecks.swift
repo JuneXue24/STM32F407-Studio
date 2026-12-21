@@ -1925,4 +1925,27 @@ func checkCore(fixture: URL) throws {
               && abs(ina180Step - (3300.0 / 4095.0 / 2.0)) < 1e-6
               && abs(vdivStep - (3300.0 / 4095.0 * 5.0)) < 1e-6,
               "传感器换算表：六类传感器量程/符号/饱和/字节序规格与量化步长容差校验")
+
+    // 31. v0.33.1 电机编码器硬件定时器路由与固件 PID 闭环阶跃/扰动指标分析校验
+    let encRouteTim3 = MotorEncoderTimerRoute.resolve(pinA: "pb4", pinB: "PB5")
+    let encRouteSwapped = MotorEncoderTimerRoute.resolve(pinA: "PB5", pinB: "PB4")
+    let encRouteNone = MotorEncoderTimerRoute.resolve(pinA: "PC0", pinB: "PC1")
+    let pidSamples: [MotorPIDSample] = [
+        MotorPIDSample(tick: 1, targetDeciRPM: 1500, measuredDeciRPM: 400, dutyPermille: 400),
+        MotorPIDSample(tick: 2, targetDeciRPM: 1500, measuredDeciRPM: 1100, dutyPermille: 600),
+        MotorPIDSample(tick: 3, targetDeciRPM: 1500, measuredDeciRPM: 1680, dutyPermille: 580),
+        MotorPIDSample(tick: 4, targetDeciRPM: 1500, measuredDeciRPM: 1520, dutyPermille: 545),
+        MotorPIDSample(tick: 5, targetDeciRPM: 1500, measuredDeciRPM: 1505, dutyPermille: 540),
+        MotorPIDSample(tick: 6, targetDeciRPM: 1500, measuredDeciRPM: 1500, dutyPermille: 540)
+    ]
+    let pidMetrics = MotorPIDAnalyzer.analyzeStep(samples: pidSamples, targetRPM: 150.0, periodMS: 10, settlingBandRPM: 15.0, steadyWindowSamples: 3)
+    try check(encRouteTim3 == MotorEncoderTimerRoute(timerDevice: "timer3", timerInstance: 3, channelA: 0, channelB: 1)
+              && encRouteSwapped == MotorEncoderTimerRoute(timerDevice: "timer3", timerInstance: 3, channelA: 1, channelB: 0)
+              && encRouteNone == nil
+              && pidMetrics.sampleCount == 6
+              && abs(pidMetrics.overshootPercent - 12.0) < 0.01
+              && pidMetrics.settlingTimeMS == 30
+              && pidMetrics.steadyStateErrorRPM < 1.0
+              && pidMetrics.finalDirection == .cw && pidMetrics.finalDutyPermille == 540,
+              "电机 PID 闭环：编码器 TIM 硬件引脚路由表与阶跃误差/超调/稳定时间/占空比指标分析")
 }

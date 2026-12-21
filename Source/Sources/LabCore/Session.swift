@@ -350,6 +350,10 @@ public final class LabSession {
         try command("sysbus WriteDoubleWord \(hex(address)) \(hex(value))")
     }
 
+    public func readRAMBytes(_ address: UInt32, count: Int) throws -> Data {
+        try pausedRAM(address, count: count)
+    }
+
     /// Reuse the session-private binary capture. Never read registers or cross RAM banks.
     func pausedRAM(_ ram: UInt32, count: Int) throws -> Data {
         guard !running, FlashComparison.validBuffer(ram, count: count) else {

@@ -984,6 +984,13 @@ public extension LabSession {
             ]
             if cfg.sensorKind == .abQuadrature, let pB = Pin(cfg.pinB) {
                 definitions.append("    PinB -> gpioPort\(pB.port)@\(pB.number)")
+                if let route = MotorEncoderTimerRoute.resolve(pinA: pA.description, pinB: pB.description) {
+                    definitions += [
+                        "    encoderTimer: \(route.timerDevice)",
+                        "    encoderChannelA: \(route.channelA)",
+                        "    encoderChannelB: \(route.channelB)"
+                    ]
+                }
             }
             if !cfg.pinZ.isEmpty, let pZ = Pin(cfg.pinZ) {
                 definitions.append("    PinZ -> gpioPort\(pZ.port)@\(pZ.number)")

@@ -593,7 +593,8 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public XYDMotorEncoder(IMachine machine, XYDDCGearedMotor motor, int channel = 0,
             string sensorKind = "abQuadrature", int pulsesPerRev = 11,
-            bool mountedOnRotor = true, bool invertDirection = false)
+            bool mountedOnRotor = true, bool invertDirection = false,
+            XYDTimer encoderTimer = null, int encoderChannelA = 0, int encoderChannelB = 1)
         {
             this.motor = motor;
             this.channel = channel == 1 ? 1 : 0;
@@ -601,6 +602,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.pulsesPerRev = Math.Max(1, Math.Min(2048, pulsesPerRev));
             this.mountedOnRotor = mountedOnRotor;
             this.invertDirection = invertDirection;
+            this.encoderTimer = encoderTimer;
+            this.encoderChannelA = encoderChannelA == 1 ? 1 : 0;
+            this.encoderChannelB = encoderChannelB == 0 ? 0 : 1;
 
             timer = new LimitTimer(machine.ClockSource, 1000, this, "motor-encoder-tick", 10, Direction.Ascending, true, WorkMode.Periodic, true);
             timer.LimitReached += () =>
@@ -619,6 +623,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly int pulsesPerRev;
         private readonly bool mountedOnRotor;
         private readonly bool invertDirection;
+        private readonly XYDTimer encoderTimer;
+        private readonly int encoderChannelA;
+        private readonly int encoderChannelB;
         private readonly LimitTimer timer;
         private readonly object gate = new object();
 
@@ -638,7 +645,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool wasMoving;
         private long updates;
 
-        private void ApplyPhaseLocked(int newPhase)
+        private void ApplyPhaseLocked(int newPhase, bool emitGpio = true)
         {
             phase = ((newPhase % 4) + 4) % 4;
             switch(phase)
@@ -648,8 +655,16 @@ namespace Antmicro.Renode.Peripherals.Lab
                 case 2: aHigh = true; bHigh = true; break;
                 default: aHigh = false; bHigh = true; break;
             }
-            PinA.Set(aHigh);
-            PinB.Set(bHigh);
+            if(encoderTimer != null)
+            {
+                encoderTimer.OnGPIO(encoderChannelA, aHigh);
+                encoderTimer.OnGPIO(encoderChannelB, bHigh);
+            }
+            if(emitGpio)
+            {
+                PinA.Set(aHigh);
+                PinB.Set(bHigh);
+            }
         }
 
         private void SyncFromMotorLocked()
@@ -677,12 +692,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                     {
                         signedCount += wholeSteps;
                         int stepDir = wholeSteps > 0 ? 1 : -1;
-                        int maxEmit = Math.Min(Math.Abs(wholeSteps), 16);
-                        int startPhase = ((phase + wholeSteps - stepDir * maxEmit) % 4 + 4) % 4;
-                        phase = startPhase;
-                        for(int i = 0; i < maxEmit; i++)
+                        int absSteps = Math.Abs(wholeSteps);
+                        // 硬件编码器定时器接收全部格雷码步进以防高转速丢脉冲；GPIO 引脚翻转按 128 步封顶避免大步长刷爆波形追踪。
+                        int gpioSkip = Math.Max(0, absSteps - 128);
+                        for(int i = 0; i < absSteps; i++)
                         {
-                            ApplyPhaseLocked(phase + stepDir);
+                            ApplyPhaseLocked(phase + stepDir, emitGpio: i >= gpioSkip);
                         }
                     }
                     else
@@ -816,6 +831,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                 PinA.Set(false);
                 PinB.Set(false);
                 PinZ.Set(false);
+                if(encoderTimer != null)
+                {
+                    encoderTimer.OnGPIO(encoderChannelA, false);
+                    encoderTimer.OnGPIO(encoderChannelB, false);
+                }
                 direction = "stopped";
                 signedCount = 0;
                 indexCount = 0;

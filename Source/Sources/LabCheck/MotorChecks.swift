@@ -246,3 +246,164 @@ func checkMotorBench(install: RenodeInstallation, firmware: Firmware) throws {
     try check(!resetSnap.faultLatched && resetSnap.updates == 0,
               "电机综合实验台复位后清除故障与计数器")
 }
+
+/// 真实固件 PWM + TB6612FNG + 电机 + 编码器 + TIM3/TIM4/TIM6 PID 闭环端到端检查（v0.33.1，需真实 Renode 环境）。
+/// 固件模式下禁用面板自带 PID 控制器，由 MCU 固件通过 TIM4_CH1 输出 PWM、PD3/PD6/PA8 控向与使能、
+/// TIM3 编码器模式 3 读取 A/B 相正交计数、TIM6 10 ms 定时中断计算 PID 与限幅。
+/// 依次验收：150/180/200 RPM 阶跃、相同负载下稳态误差 < 15 RPM、负载突变恢复、停用固件控制后不再自动跟踪新目标。
+func checkMotorPID(install: RenodeInstallation, firmware: Firmware) throws {
+    let psuId = UUID()
+    let driverId = UUID()
+    let motorId = UUID()
+    let encId = UUID()
+    let benchId = UUID()
+
+    var options = BoardOptions()
+    options.dcPowerSupplies = [DCPowerSupplyAttachment(id: psuId, config: DCPowerSupplyConfiguration(setVoltageMV: 12_000, currentLimitMA: 3_000))]
+    options.tb6612Drivers = [TB6612Attachment(id: driverId, config: TB6612Configuration())]
+    options.dcMotors = [DCMotorAttachment(id: motorId, config: DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA))]
+    options.motorEncoders = [MotorEncoderAttachment(id: encId, config: MotorEncoderConfiguration(
+        channel: .channelA,
+        sensorKind: .abQuadrature,
+        pinA: "PB4",
+        pinB: "PB5",
+        pinZ: "",
+        pulsesPerRev: 11,
+        mountedOnRotor: true,
+        invertDirection: false
+    ))]
+    // 固件模式下禁用面板自带 PID 控制器，模型仅负责机械响应与传感器反馈
+    options.motorBenches = [MotorBenchAttachment(id: benchId, config: MotorBenchConfiguration(
+        channel: .channelA,
+        pidEnabled: false,
+        targetRPM: 0
+    ))]
+
+    let session = try LabSession(install: install, firmware: firmware, options: options) { print($0) }
+
+    func readInt32(_ addr: UInt32) throws -> Int {
+        Int(Int32(bitPattern: try session.readRAMWord(addr)))
+    }
+    func readTraceSamples(afterTick startTick: Int) throws -> [MotorPIDSample] {
+        let total = Int(try session.readRAMWord(0x2000_002C))
+        let count = min(total, 256)
+        guard count > 0 else { return [] }
+        let raw = try session.readRAMBytes(0x2000_0100, count: 256 * 16)
+        func u32(_ off: Int) -> UInt32 {
+            UInt32(raw[off])
+                | (UInt32(raw[off + 1]) << 8)
+                | (UInt32(raw[off + 2]) << 16)
+                | (UInt32(raw[off + 3]) << 24)
+        }
+        var samples: [MotorPIDSample] = []
+        samples.reserveCapacity(count)
+        let wrIdx = Int(try session.readRAMWord(0x2000_0030)) & 0xFF
+        let startIdx = total >= 256 ? wrIdx : 0
+        for i in 0..<count {
+            let slot = (startIdx + i) & 0xFF
+            let base = slot * 16
+            let tick = Int(u32(base))
+            if tick <= startTick { continue }
+            let tgt = Int(Int32(bitPattern: u32(base + 4)))
+            let meas = Int(Int32(bitPattern: u32(base + 8)))
+            let duty = Int(Int32(bitPattern: u32(base + 12)))
+            samples.append(MotorPIDSample(tick: tick, targetDeciRPM: tgt, measuredDeciRPM: meas, dutyPermille: duty))
+        }
+        return samples.sorted { $0.tick < $1.tick }
+    }
+
+    // 1. 固件初始化与面板控制器禁用验证
+    try session.advance(milliseconds: 60)
+    let ready = try session.readRAMWord(0x2000_000C)
+    let bootTicks = Int(try session.readRAMWord(0x2000_0010))
+    let bootBench = try session.motorBenchSnapshot(benchId)
+    let bootDriver = try session.tb6612Snapshot(driverId)
+    let bootMotor = try session.dcMotorSnapshot(motorId)
+    try checkCase("motor.pid.wiring_and_panel_disabled", source: .mixed,
+                  ready == 1 && bootTicks >= 4 && !bootBench.pidEnabled
+                  && !bootDriver.channelA.overridden && !bootDriver.standbyActive
+                  && abs(bootMotor.outputRPM) < 1.0,
+                  "固件完成 TIM4 PWM / TIM3 编码器 / TIM6 10 ms 中断初始化，面板 PID 保持禁用，未使能时电机静止")
+
+    // 2. 150 RPM 阶跃（负载 50 mN·m）
+    let tickBefore150 = Int(try session.readRAMWord(0x2000_0010))
+    try session.writeRAMWord(0x2000_0008, value: 1)      // cmd_reset_pid = 1
+    try session.writeRAMWord(0x2000_0004, value: 1500)   // target = 150.0 RPM
+    try session.writeRAMWord(0x2000_0000, value: 1)      // ctrl_enable = 1
+    try session.advance(milliseconds: 1200)
+    let s150 = try readTraceSamples(afterTick: tickBefore150)
+    let m150 = MotorPIDAnalyzer.analyzeStep(samples: s150, targetRPM: 150.0)
+    let drv150 = try session.tb6612Snapshot(driverId)
+    let mot150 = try session.dcMotorSnapshot(motorId)
+    let bench150 = try session.motorBenchSnapshot(benchId)
+    let encTotal150 = try readInt32(0x2000_0028)
+    try checkCase("motor.pid.step_150", source: .firmware,
+                  m150.sampleCount >= 80 && m150.steadyStateErrorRPM < 15.0
+                  && m150.settlingTimeMS != nil && m150.finalDirection == .cw && m150.finalDutyPermille > 0
+                  && !drv150.channelA.overridden && drv150.standbyActive && drv150.channelA.mode == .cw
+                  && drv150.channelA.pwmFreqHz >= 20_000 && drv150.channelA.pwmFreqHz <= 22_000
+                  && !bench150.pidEnabled && !bench150.faultLatched
+                  && abs(mot150.outputRPM - 150.0) < 15.0 && encTotal150 > 500,
+                  "150 RPM 阶跃（50 mN·m）：\(m150.summaryText) · 电机实测=\(String(format: "%.1f", mot150.outputRPM)) RPM · PWM=\(drv150.channelA.pwmFreqHz) Hz")
+
+    // 3. 180 RPM 阶跃（相同 50 mN·m 负载下复核）
+    let tickBefore180 = Int(try session.readRAMWord(0x2000_0010))
+    try session.writeRAMWord(0x2000_0004, value: 1800)   // target = 180.0 RPM
+    try session.advance(milliseconds: 1000)
+    let s180 = try readTraceSamples(afterTick: tickBefore180)
+    let m180 = MotorPIDAnalyzer.analyzeStep(samples: s180, targetRPM: 180.0)
+    let drv180 = try session.tb6612Snapshot(driverId)
+    let mot180 = try session.dcMotorSnapshot(motorId)
+    try checkCase("motor.pid.step_180", source: .firmware,
+                  m180.sampleCount >= 70 && m180.steadyStateErrorRPM < 15.0
+                  && m180.settlingTimeMS != nil && m180.finalDirection == .cw
+                  && m180.finalDutyPermille > m150.finalDutyPermille
+                  && !drv180.channelA.overridden && abs(mot180.outputRPM - 180.0) < 15.0,
+                  "180 RPM 阶跃（50 mN·m）：\(m180.summaryText) · 电机实测=\(String(format: "%.1f", mot180.outputRPM)) RPM")
+
+    // 4. 200 RPM 阶跃（相同 50 mN·m 负载下复核）
+    let tickBefore200 = Int(try session.readRAMWord(0x2000_0010))
+    try session.writeRAMWord(0x2000_0004, value: 2000)   // target = 200.0 RPM
+    try session.advance(milliseconds: 1000)
+    let s200 = try readTraceSamples(afterTick: tickBefore200)
+    let m200 = MotorPIDAnalyzer.analyzeStep(samples: s200, targetRPM: 200.0)
+    let drv200 = try session.tb6612Snapshot(driverId)
+    let mot200 = try session.dcMotorSnapshot(motorId)
+    try checkCase("motor.pid.step_200", source: .firmware,
+                  m200.sampleCount >= 70 && m200.steadyStateErrorRPM < 15.0
+                  && m200.settlingTimeMS != nil && m200.finalDirection == .cw
+                  && m200.finalDutyPermille > m180.finalDutyPermille
+                  && !drv200.channelA.overridden && abs(mot200.outputRPM - 200.0) < 15.0,
+                  "200 RPM 阶跃（50 mN·m）：\(m200.summaryText) · 电机实测=\(String(format: "%.1f", mot200.outputRPM)) RPM")
+
+    // 5. 负载突变扰动抑制（50 -> 150 mN·m @ 200 RPM）
+    let tickBeforeLoad = Int(try session.readRAMWord(0x2000_0010))
+    try session.dcMotorSetLoad(motorId, loadTorqueMilliNm: 150)
+    try session.advance(milliseconds: 1200)
+    let sLoad = try readTraceSamples(afterTick: tickBeforeLoad)
+    let mLoad = MotorPIDAnalyzer.analyzeStep(samples: sLoad, targetRPM: 200.0)
+    let drvLoad = try session.tb6612Snapshot(driverId)
+    let motLoad = try session.dcMotorSnapshot(motorId)
+    try checkCase("motor.pid.load_disturbance", source: .firmware,
+                  mLoad.sampleCount >= 80 && mLoad.maxDipFromTargetRPM > 2.0
+                  && mLoad.steadyStateErrorRPM < 15.0 && mLoad.settlingTimeMS != nil
+                  && mLoad.finalDirection == .cw
+                  && mLoad.finalDutyPermille > m200.finalDutyPermille + 80
+                  && !drvLoad.channelA.overridden && abs(motLoad.outputRPM - 200.0) < 15.0,
+                  "负载突变 50→150 mN·m 扰动恢复：\(mLoad.summaryText) · 最大跌落=\(String(format: "%.1f", mLoad.maxDipFromTargetRPM)) RPM · 电机实测=\(String(format: "%.1f", motLoad.outputRPM)) RPM")
+
+    // 6. 停用固件控制后不得继续自动跟踪新目标（120 RPM）
+    try session.writeRAMWord(0x2000_0000, value: 0)      // ctrl_enable = 0
+    try session.writeRAMWord(0x2000_0004, value: 1200)   // 新目标 = 120.0 RPM
+    try session.motorBenchSetTargetRPM(benchId, rpm: 120)
+    try session.advance(milliseconds: 1000)
+    let offDuty = try readInt32(0x2000_0018)
+    let offDriver = try session.tb6612Snapshot(driverId)
+    let offMotor = try session.dcMotorSnapshot(motorId)
+    let offBench = try session.motorBenchSnapshot(benchId)
+    try checkCase("motor.pid.disable_no_tracking", source: .firmware,
+                  offDuty == 0 && !offDriver.standbyActive && !offDriver.channelA.overridden
+                  && offDriver.channelA.effectiveMV == 0 && !offBench.pidEnabled
+                  && abs(offMotor.outputRPM) < 5.0,
+                  "停用固件控制并改设新目标 120 RPM 后：占空比=0‰、STBY 关断、面板 PID 保持禁用、电机停转 (实测 \(String(format: "%.1f", offMotor.outputRPM)) RPM)")
+}
