@@ -12,6 +12,14 @@ namespace Antmicro.Renode.Peripherals.Lab
     // virtual node ARP & ICMP Echo auto-reply, fault injection, and 64-frame packet monitoring.
     public class XYDVirtualSwitch : IPeripheral
     {
+        private sealed class TcpPeerConn
+        {
+            public uint PeerIss;
+            public uint PeerSeq;
+            public uint PeerAck;
+            public bool Established;
+        }
+
         private sealed class SwitchPort
         {
             public int Index;
@@ -21,10 +29,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             public byte[] Ip = new byte[4];
             public bool LinkUp = true;
             public bool AutoReply = true;
+            public int DropNextCount;
             public long RxFrames;
             public long TxFrames;
             public long DroppedFrames;
             public XYDSTM32EthMAC EthMac;
+            public Dictionary<string, TcpPeerConn> TcpPeers = new Dictionary<string, TcpPeerConn>();
         }
 
         private sealed class MacEntry
@@ -78,9 +88,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                 autoReplies = 0;
                 foreach(var p in ports.Values)
                 {
+                    p.DropNextCount = 0;
                     p.RxFrames = 0;
                     p.TxFrames = 0;
                     p.DroppedFrames = 0;
+                    p.TcpPeers.Clear();
                 }
             }
         }
@@ -129,6 +141,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                     p.LinkUp = up;
                     if(!up)
                     {
+                        p.TcpPeers.Clear();
                         var stale = new List<string>();
                         foreach(var kv in macTable)
                         {
@@ -136,6 +149,17 @@ namespace Antmicro.Renode.Peripherals.Lab
                         }
                         foreach(var k in stale) macTable.Remove(k);
                     }
+                }
+            }
+        }
+
+        public void DropNextIngress(int portIndex, int count)
+        {
+            lock(sync)
+            {
+                if(ports.TryGetValue(portIndex, out var p))
+                {
+                    p.DropNextCount = Math.Max(0, Math.Min(64, count));
                 }
             }
         }
@@ -310,8 +334,18 @@ namespace Antmicro.Renode.Peripherals.Lab
                 return false;
             }
 
+            // Deterministic one-shot ingress drop (for repeatable retransmission tests)
+            if(depth == 0 && ingress.DropNextCount > 0)
+            {
+                ingress.DropNextCount--;
+                ingress.DroppedFrames++;
+                droppedFrames++;
+                RecordPacket(packetSeq, srcPort, 0, "DROP", frame);
+                return false;
+            }
+
             // Deterministic loss injection (only on top-level frames so tests are predictable)
-            if(lossPercent > 0 && ((packetSeq * 37) % 100) < lossPercent)
+            if(depth == 0 && lossPercent > 0 && ((packetSeq * 37) % 100) < lossPercent)
             {
                 ingress.DroppedFrames++;
                 droppedFrames++;
@@ -429,21 +463,110 @@ namespace Antmicro.Renode.Peripherals.Lab
                     return BuildARP(node.Mac, node.Ip, reqMac, reqIp, isReply: true);
                 }
             }
-            // IPv4 ICMP Echo Request (proto == 1, type == 8) targeting node.Ip
-            if(etherType == 0x0800 && frame.Length >= 42)
+            // IPv4 ICMP / UDP / TCP targeting node.Ip
+            if(etherType == 0x0800 && frame.Length >= 34)
             {
                 int ihl = (frame[14] & 0x0F) * 4;
-                if(ihl >= 20 && frame.Length >= 14 + ihl + 8 && frame[14 + 9] == 1 && IpSliceEquals(frame, 14 + 16, node.Ip))
+                int ipTotalLen = (frame[16] << 8) | frame[17];
+                int maxIpEnd = Math.Min(frame.Length, 14 + Math.Max(ihl, ipTotalLen));
+                if(ihl >= 20 && IpSliceEquals(frame, 14 + 16, node.Ip))
                 {
-                    int icmpOff = 14 + ihl;
-                    if(frame[icmpOff] == 8)
+                    byte proto = frame[14 + 9];
+                    var srcMac = new byte[6];
+                    var srcIp = new byte[4];
+                    Array.Copy(frame, 6, srcMac, 0, 6);
+                    Array.Copy(frame, 14 + 12, srcIp, 0, 4);
+
+                    // ICMP Echo Request (proto == 1, type == 8)
+                    if(proto == 1 && frame.Length >= 14 + ihl + 8)
                     {
-                        var srcMac = new byte[6];
-                        var srcIp = new byte[4];
-                        Array.Copy(frame, 6, srcMac, 0, 6);
-                        Array.Copy(frame, 14 + 12, srcIp, 0, 4);
-                        int seq = (frame[icmpOff + 6] << 8) | frame[icmpOff + 7];
-                        return BuildICMP(node.Mac, srcMac, node.Ip, srcIp, isReply: true, seq: seq);
+                        int icmpOff = 14 + ihl;
+                        if(frame[icmpOff] == 8)
+                        {
+                            int seq = (frame[icmpOff + 6] << 8) | frame[icmpOff + 7];
+                            return BuildICMP(node.Mac, srcMac, node.Ip, srcIp, isReply: true, seq: seq);
+                        }
+                    }
+                    // UDP Echo (proto == 17)
+                    if(proto == 17 && maxIpEnd >= 14 + ihl + 8)
+                    {
+                        int udpOff = 14 + ihl;
+                        ushort srcPort = (ushort)((frame[udpOff] << 8) | frame[udpOff + 1]);
+                        ushort dstPort = (ushort)((frame[udpOff + 2] << 8) | frame[udpOff + 3]);
+                        int udpLen = (frame[udpOff + 4] << 8) | frame[udpOff + 5];
+                        int payloadLen = Math.Max(0, Math.Min(udpLen - 8, maxIpEnd - (udpOff + 8)));
+                        var payload = new byte[payloadLen];
+                        if(payloadLen > 0) Array.Copy(frame, udpOff + 8, payload, 0, payloadLen);
+                        return BuildUDP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, payload);
+                    }
+                    // TCP Echo Peer (proto == 6)
+                    if(proto == 6 && maxIpEnd >= 14 + ihl + 20)
+                    {
+                        int tcpOff = 14 + ihl;
+                        ushort srcPort = (ushort)((frame[tcpOff] << 8) | frame[tcpOff + 1]);
+                        ushort dstPort = (ushort)((frame[tcpOff + 2] << 8) | frame[tcpOff + 3]);
+                        uint seq = ReadBE32(frame, tcpOff + 4);
+                        int dataOff = ((frame[tcpOff + 12] >> 4) & 0x0F) * 4;
+                        byte flags = frame[tcpOff + 13];
+                        if(dataOff < 20 || tcpOff + dataOff > maxIpEnd) return null;
+                        int payloadLen = Math.Max(0, maxIpEnd - (tcpOff + dataOff));
+                        string key = string.Format("{0}.{1}.{2}.{3}:{4}->{5}",
+                            srcIp[0], srcIp[1], srcIp[2], srcIp[3], srcPort, dstPort);
+
+                        bool isRst = (flags & 0x04) != 0;
+                        bool isSyn = (flags & 0x02) != 0;
+                        bool isFin = (flags & 0x01) != 0;
+                        bool isAck = (flags & 0x10) != 0;
+
+                        if(isRst)
+                        {
+                            node.TcpPeers.Remove(key);
+                            return null;
+                        }
+                        if(isSyn && !isAck)
+                        {
+                            uint iss = 0x50000001u;
+                            if(!node.TcpPeers.TryGetValue(key, out var conn))
+                            {
+                                conn = new TcpPeerConn { PeerIss = iss, PeerSeq = iss + 1, PeerAck = seq + 1, Established = false };
+                                node.TcpPeers[key] = conn;
+                            }
+                            else
+                            {
+                                conn.PeerAck = seq + 1;
+                            }
+                            return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, conn.PeerIss, conn.PeerAck, 0x12, null);
+                        }
+                        if(!node.TcpPeers.TryGetValue(key, out var active))
+                        {
+                            return null;
+                        }
+                        if(isFin)
+                        {
+                            active.PeerAck = seq + (uint)payloadLen + 1;
+                            uint finSeq = active.PeerSeq;
+                            active.PeerSeq += 1;
+                            node.TcpPeers.Remove(key);
+                            return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, finSeq, active.PeerAck, 0x11, null);
+                        }
+                        if(payloadLen > 0)
+                        {
+                            active.Established = true;
+                            var payload = new byte[payloadLen];
+                            Array.Copy(frame, tcpOff + dataOff, payload, 0, payloadLen);
+                            if(seq == active.PeerAck)
+                            {
+                                active.PeerAck += (uint)payloadLen;
+                                uint outSeq = active.PeerSeq;
+                                active.PeerSeq += (uint)payloadLen;
+                                return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, outSeq, active.PeerAck, 0x18, payload);
+                            }
+                            return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, active.PeerSeq, active.PeerAck, 0x10, null);
+                        }
+                        if(isAck)
+                        {
+                            active.Established = true;
+                        }
                     }
                 }
             }
@@ -490,11 +613,47 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
             if(etherType == 0x0800 && frame.Length >= 34)
             {
+                int ihl = (frame[14] & 0x0F) * 4;
+                byte p = frame[23];
+                if(p == 17 && ihl >= 20 && frame.Length >= 14 + ihl + 8)
+                {
+                    int u = 14 + ihl;
+                    int sp = (frame[u] << 8) | frame[u + 1];
+                    int dp = (frame[u + 2] << 8) | frame[u + 3];
+                    int ulen = Math.Max(0, ((frame[u + 4] << 8) | frame[u + 5]) - 8);
+                    return string.Format("{0}.{1}.{2}.{3}:{4}->{5}.{6}.{7}.{8}:{9}[len={10}]",
+                        frame[26], frame[27], frame[28], frame[29], sp,
+                        frame[30], frame[31], frame[32], frame[33], dp, ulen);
+                }
+                if(p == 6 && ihl >= 20 && frame.Length >= 14 + ihl + 20)
+                {
+                    int t = 14 + ihl;
+                    int sp = (frame[t] << 8) | frame[t + 1];
+                    int dp = (frame[t + 2] << 8) | frame[t + 3];
+                    int doff = ((frame[t + 12] >> 4) & 0x0F) * 4;
+                    int ipTot = (frame[16] << 8) | frame[17];
+                    int plen = Math.Max(0, ipTot - ihl - doff);
+                    string flg = FormatTcpFlags(frame[t + 13]);
+                    return string.Format("{0}.{1}.{2}.{3}:{4}->{5}.{6}.{7}.{8}:{9}[{10}:len={11}]",
+                        frame[26], frame[27], frame[28], frame[29], sp,
+                        frame[30], frame[31], frame[32], frame[33], dp, flg, plen);
+                }
                 return string.Format("{0}.{1}.{2}.{3}->{4}.{5}.{6}.{7}",
                     frame[26], frame[27], frame[28], frame[29],
                     frame[30], frame[31], frame[32], frame[33]);
             }
             return string.Format("ET=0x{0:X4}", etherType);
+        }
+
+        private static string FormatTcpFlags(byte f)
+        {
+            var parts = new List<string>();
+            if((f & 0x02) != 0) parts.Add("SYN");
+            if((f & 0x01) != 0) parts.Add("FIN");
+            if((f & 0x04) != 0) parts.Add("RST");
+            if((f & 0x08) != 0) parts.Add("PSH");
+            if((f & 0x10) != 0) parts.Add("ACK");
+            return parts.Count == 0 ? "NONE" : string.Join("-", parts);
         }
 
         private static byte[] BuildARP(byte[] srcMac, byte[] srcIp, byte[] dstMac, byte[] dstIp, bool isReply)
@@ -548,6 +707,118 @@ namespace Antmicro.Renode.Peripherals.Lab
             frame[icmpOff + 2] = (byte)(icmpCsum >> 8);
             frame[icmpOff + 3] = (byte)(icmpCsum & 0xFF);
             return frame;
+        }
+
+        private static byte[] BuildUDP(byte[] srcMac, byte[] dstMac, byte[] srcIp, byte[] dstIp, ushort srcPort, ushort dstPort, byte[] payload)
+        {
+            int pLen = payload == null ? 0 : payload.Length;
+            int udpLen = 8 + pLen;
+            int ipLen = 20 + udpLen;
+            var frame = new byte[14 + ipLen];
+            Array.Copy(dstMac, 0, frame, 0, 6);
+            Array.Copy(srcMac, 0, frame, 6, 6);
+            frame[12] = 0x08; frame[13] = 0x00;
+
+            int ipOff = 14;
+            frame[ipOff + 0] = 0x45;
+            frame[ipOff + 2] = (byte)(ipLen >> 8);
+            frame[ipOff + 3] = (byte)(ipLen & 0xFF);
+            frame[ipOff + 4] = 0x56; frame[ipOff + 5] = 0x55;
+            frame[ipOff + 6] = 0x40;
+            frame[ipOff + 8] = 64;
+            frame[ipOff + 9] = 17;
+            Array.Copy(srcIp, 0, frame, ipOff + 12, 4);
+            Array.Copy(dstIp, 0, frame, ipOff + 16, 4);
+            ushort ipCsum = Checksum16(frame, ipOff, 20);
+            frame[ipOff + 10] = (byte)(ipCsum >> 8);
+            frame[ipOff + 11] = (byte)(ipCsum & 0xFF);
+
+            int udpOff = ipOff + 20;
+            frame[udpOff + 0] = (byte)(srcPort >> 8);
+            frame[udpOff + 1] = (byte)(srcPort & 0xFF);
+            frame[udpOff + 2] = (byte)(dstPort >> 8);
+            frame[udpOff + 3] = (byte)(dstPort & 0xFF);
+            frame[udpOff + 4] = (byte)(udpLen >> 8);
+            frame[udpOff + 5] = (byte)(udpLen & 0xFF);
+            if(pLen > 0) Array.Copy(payload, 0, frame, udpOff + 8, pLen);
+            ushort udpCsum = TransportChecksum(srcIp, dstIp, 17, frame, udpOff, udpLen);
+            if(udpCsum == 0) udpCsum = 0xFFFF;
+            frame[udpOff + 6] = (byte)(udpCsum >> 8);
+            frame[udpOff + 7] = (byte)(udpCsum & 0xFF);
+            return frame;
+        }
+
+        private static byte[] BuildTCP(byte[] srcMac, byte[] dstMac, byte[] srcIp, byte[] dstIp,
+            ushort srcPort, ushort dstPort, uint seq, uint ack, byte flags, byte[] payload)
+        {
+            int pLen = payload == null ? 0 : payload.Length;
+            int tcpLen = 20 + pLen;
+            int ipLen = 20 + tcpLen;
+            var frame = new byte[14 + ipLen];
+            Array.Copy(dstMac, 0, frame, 0, 6);
+            Array.Copy(srcMac, 0, frame, 6, 6);
+            frame[12] = 0x08; frame[13] = 0x00;
+
+            int ipOff = 14;
+            frame[ipOff + 0] = 0x45;
+            frame[ipOff + 2] = (byte)(ipLen >> 8);
+            frame[ipOff + 3] = (byte)(ipLen & 0xFF);
+            frame[ipOff + 4] = 0x56; frame[ipOff + 5] = 0x54;
+            frame[ipOff + 6] = 0x40;
+            frame[ipOff + 8] = 64;
+            frame[ipOff + 9] = 6;
+            Array.Copy(srcIp, 0, frame, ipOff + 12, 4);
+            Array.Copy(dstIp, 0, frame, ipOff + 16, 4);
+            ushort ipCsum = Checksum16(frame, ipOff, 20);
+            frame[ipOff + 10] = (byte)(ipCsum >> 8);
+            frame[ipOff + 11] = (byte)(ipCsum & 0xFF);
+
+            int tcpOff = ipOff + 20;
+            frame[tcpOff + 0] = (byte)(srcPort >> 8);
+            frame[tcpOff + 1] = (byte)(srcPort & 0xFF);
+            frame[tcpOff + 2] = (byte)(dstPort >> 8);
+            frame[tcpOff + 3] = (byte)(dstPort & 0xFF);
+            WriteBE32(frame, tcpOff + 4, seq);
+            WriteBE32(frame, tcpOff + 8, ack);
+            frame[tcpOff + 12] = 0x50;
+            frame[tcpOff + 13] = flags;
+            frame[tcpOff + 14] = 0x10; frame[tcpOff + 15] = 0x00;
+            if(pLen > 0) Array.Copy(payload, 0, frame, tcpOff + 20, pLen);
+            ushort tcpCsum = TransportChecksum(srcIp, dstIp, 6, frame, tcpOff, tcpLen);
+            frame[tcpOff + 16] = (byte)(tcpCsum >> 8);
+            frame[tcpOff + 17] = (byte)(tcpCsum & 0xFF);
+            return frame;
+        }
+
+        private static uint ReadBE32(byte[] buf, int off) =>
+            ((uint)buf[off] << 24) | ((uint)buf[off + 1] << 16) | ((uint)buf[off + 2] << 8) | buf[off + 3];
+
+        private static void WriteBE32(byte[] buf, int off, uint val)
+        {
+            buf[off + 0] = (byte)((val >> 24) & 0xFF);
+            buf[off + 1] = (byte)((val >> 16) & 0xFF);
+            buf[off + 2] = (byte)((val >> 8) & 0xFF);
+            buf[off + 3] = (byte)(val & 0xFF);
+        }
+
+        private static ushort TransportChecksum(byte[] srcIp, byte[] dstIp, byte proto, byte[] buf, int offset, int length)
+        {
+            uint sum = 0;
+            sum += (uint)((srcIp[0] << 8) | srcIp[1]);
+            sum += (uint)((srcIp[2] << 8) | srcIp[3]);
+            sum += (uint)((dstIp[0] << 8) | dstIp[1]);
+            sum += (uint)((dstIp[2] << 8) | dstIp[3]);
+            sum += proto;
+            sum += (uint)length;
+            int i = 0;
+            while(i + 1 < length)
+            {
+                sum += (uint)((buf[offset + i] << 8) | buf[offset + i + 1]);
+                i += 2;
+            }
+            if(i < length) sum += (uint)(buf[offset + i] << 8);
+            while((sum >> 16) != 0) sum = (sum & 0xFFFFu) + (sum >> 16);
+            return (ushort)(~sum & 0xFFFFu);
         }
 
         private static ushort Checksum16(byte[] buf, int offset, int length)

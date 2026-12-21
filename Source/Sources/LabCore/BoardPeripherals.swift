@@ -1667,6 +1667,15 @@ public extension LabSession {
         }
         try command("sysbus.\(sw.device) SetFaults \(lossPercent) \(latencyUS)")
     }
+    func virtualSwitchDropNextIngress(_ id: UUID, port: Int, count: Int = 1) throws {
+        guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的虚拟以太网交换机。")
+        }
+        guard (0..<8).contains(port), (0...64).contains(count) else {
+            throw LabFailure("交换机端口号须在 0–7，丢包帧数须在 0–64。")
+        }
+        try command("sysbus.\(sw.device) DropNextIngress \(port) \(count)")
+    }
     func virtualSwitchSetCapture(_ id: UUID, enabled: Bool) throws {
         guard let sw = settings.virtualSwitches.first(where: { $0.id == id }) else {
             throw LabFailure("未找到已接入的虚拟以太网交换机。")

@@ -267,6 +267,151 @@ func checkEthernetMACDMA(install: RenodeInstallation, firmware: Firmware) throws
                   "链路重连后 BMSR 锁存低位->实时连通、ICMP seq=99 恢复收发且交换机重新学习 Port 0 MAC")
 }
 
+func checkLwIPStack(install: RenodeInstallation, firmware: Firmware) throws {
+    let netifCfg = try LwIPNetifConfig.defaultIsolated.checked()
+    try checkCase("lwip.config.isolated", source: .model,
+                  !netifCfg.usesHostPhysicalNetwork && netifCfg.ipAddress == "192.168.1.101" && netifCfg.mtu == 1500,
+                  "LwIP 静态 IPv4 netif 配置校验通过且与宿主物理网络严格隔离")
+
+    let phyId = UUID()
+    let swId = UUID()
+    var options = BoardOptions()
+    options.ethernetPHYs = [
+        EthernetPHYAttachment(
+            id: phyId,
+            name: "LAN8720A PHY",
+            config: EthernetPHYConfiguration(
+                chip: .lan8720a,
+                phyAddress: 0,
+                macAddress: netifCfg.macAddress,
+                ipAddress: netifCfg.ipAddress,
+                speed: .mbps100,
+                fullDuplex: true,
+                autoNegotiation: true,
+                linkUp: true,
+                loopbackEcho: false,
+                resetPin: ""
+            )
+        )
+    ]
+    options.virtualSwitches = [
+        VirtualSwitchAttachment(
+            id: swId,
+            name: "LAN-SW0",
+            config: VirtualSwitchConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+
+    let sramBase: UInt32 = 0x2000_0000
+    func readTelemetry() throws -> LwIPStackTelemetry {
+        var words: [UInt32] = []
+        words.reserveCapacity(LwIPStackTelemetry.wordCount)
+        for i in 0..<LwIPStackTelemetry.wordCount {
+            words.append(try lab.readRAMWord(sramBase + UInt32(i * 4)))
+        }
+        return try LwIPStackTelemetry.decode(words: words)
+    }
+    func runCommand(_ cmd: UInt32, expectedSeq: UInt32, maxSteps: Int = 35, stepMS: Int = 5) throws -> LwIPStackTelemetry {
+        try lab.writeRAMWord(sramBase + 0x08, value: cmd)
+        for _ in 0..<maxSteps {
+            try lab.advance(milliseconds: stepMS)
+            let snap = try readTelemetry()
+            if snap.doneSeq >= expectedSeq { return snap }
+        }
+        let last = try readTelemetry()
+        throw LabFailure("lwip-stack 固件命令 \(cmd) 超时未完成 (stage=\(last.stage), done_seq=\(last.doneSeq), tick=\(last.sysTickMs)ms)")
+    }
+
+    // 1. 静态 IP netif、虚拟时间 SysTick、FreeRTOS tcpip_thread 消息队列与链路回调初始化
+    var boot = try readTelemetry()
+    for _ in 0..<25 {
+        try lab.advance(milliseconds: 5)
+        boot = try readTelemetry()
+        if boot.magic == LwIPStackTelemetry.expectedMagic && boot.stage >= 1 && boot.sysTickMs >= 5 { break }
+    }
+    try checkCase("lwip.boot.netif_rtos", source: .firmware,
+                  boot.magic == LwIPStackTelemetry.expectedMagic && boot.stage >= 1
+                  && boot.netifLinkUp && boot.linkCallbackCount >= 1
+                  && boot.sysTickMs >= 5 && boot.tcpipThreadLoops >= 1
+                  && boot.timerTickCount >= 1 && boot.pbufInUse == 0,
+                  "LwIP 最小工程完成静态 IP netif 初始化、虚拟时间 SysTick、tcpip_thread 轮询与链路回调")
+
+    // 2. ARP 地址解析 (192.168.1.101 -> 192.168.1.20)
+    let tArp = try runCommand(1, expectedSeq: 1)
+    let swArp = try lab.virtualSwitchSnapshot(swId)
+    let arpPkts = VirtualSwitchEngine.filterPackets(swArp.packets, protocolFilter: "ARP")
+    try checkCase("lwip.arp.resolve", source: .mixed,
+                  tArp.stage >= 2 && tArp.arpTxCount == 1 && tArp.arpRxCount == 1
+                  && tArp.formattedResolvedIP == "192.168.1.20"
+                  && tArp.mboxPostCount >= 1 && tArp.mboxFetchCount >= 1
+                  && tArp.isPbufBalanced && arpPkts.count >= 2,
+                  "隔离虚拟网络完成 ARP 地址解析 (192.168.1.20)、邮箱投递与 pbuf 零泄漏回收")
+
+    // 3. ICMP Ping (seq=101)
+    let tIcmp = try runCommand(2, expectedSeq: 2)
+    let swIcmp = try lab.virtualSwitchSnapshot(swId)
+    let icmpPkts = VirtualSwitchEngine.filterPackets(swIcmp.packets, protocolFilter: "ICMP")
+    try checkCase("lwip.icmp.ping", source: .mixed,
+                  tIcmp.stage >= 3 && tIcmp.icmpTxCount == 1 && tIcmp.icmpRxCount == 1
+                  && tIcmp.icmpLastSeq == 101 && tIcmp.isPbufBalanced && icmpPkts.count >= 2,
+                  "LwIP ICMP Echo Ping (seq=101) 往返校验通过且交换机抓包一致")
+
+    // 4. UDP 回显 ("LWIP-UDP1", 5001 -> 7000)
+    let tUdp = try runCommand(3, expectedSeq: 3)
+    let swUdp = try lab.virtualSwitchSnapshot(swId)
+    let udpPkts = VirtualSwitchEngine.filterPackets(swUdp.packets, protocolFilter: "UDP")
+    try checkCase("lwip.udp.echo", source: .mixed,
+                  tUdp.stage >= 4 && tUdp.udpTxCount == 1 && tUdp.udpRxCount == 1
+                  && tUdp.udpEchoMatched == 1 && tUdp.isPbufBalanced && udpPkts.count >= 2,
+                  "LwIP UDP 回显 (5001->7000) 载荷逐字节匹配且 pbuf 全额释放")
+
+    // 5. TCP 建连、载荷回显与 FIN 正常关闭 (49152 -> 7000)
+    let tTcp = try runCommand(4, expectedSeq: 4)
+    let swTcp = try lab.virtualSwitchSnapshot(swId)
+    let tcpPkts = VirtualSwitchEngine.filterPackets(swTcp.packets, protocolFilter: "TCP")
+    try checkCase("lwip.tcp.session", source: .mixed,
+                  tTcp.stage >= 5 && tTcp.tcpState == .closed
+                  && tTcp.tcpEchoMatched == 1 && tTcp.tcpClosedClean == 1
+                  && tTcp.tcpTxCount >= 3 && tTcp.tcpRxCount >= 3
+                  && tTcp.isPbufBalanced && tcpPkts.count >= 6,
+                  "LwIP TCP 三次握手建连、PSH/ACK 载荷回显与 FIN/ACK 正常关闭闭环")
+
+    // 6. 注入单次丢包：交换机丢弃 Port 0 首个 SYN，验证虚拟时间 RTO 触发重传并完成回显
+    try lab.virtualSwitchDropNextIngress(swId, port: 0, count: 1)
+    let tRtx = try runCommand(5, expectedSeq: 5, maxSteps: 50, stepMS: 5)
+    let swRtx = try lab.virtualSwitchSnapshot(swId)
+    let dropCount = swRtx.packets.filter { $0.action == .drop }.count
+    try checkCase("lwip.fault.packet_loss_rtx", source: .mixed,
+                  tRtx.stage >= 6 && tRtx.tcpRetransmitCount >= 1
+                  && tRtx.tcpEchoMatched == 2 && tRtx.tcpClosedClean == 2
+                  && tRtx.isPbufBalanced && dropCount >= 1,
+                  "注入丢包后 LwIP 虚拟时间定时器触发 TCP SYN 重传并完成回显与关闭")
+
+    // 7. 注入断链：PHY 断链触发 netif 链路回调、TCP 建连超时中止且 pbuf 完全回收
+    try lab.ethernetPHYSetLink(phyId, up: false, speed: .mbps10, fullDuplex: false)
+    let tDown = try runCommand(6, expectedSeq: 6, maxSteps: 60, stepMS: 5)
+    try checkCase("lwip.fault.link_down_timeout", source: .mixed,
+                  tDown.stage >= 7 && !tDown.netifLinkUp
+                  && tDown.linkCallbackCount >= 2
+                  && tDown.tcpTimeoutCount >= 1 && tDown.tcpState == .timedOut
+                  && tDown.isPbufBalanced,
+                  "注入断链后触发 netif 链路回调、TCP 超时中止且 pbuf 缓存无泄漏")
+
+    // 8. 恢复链路：ICMP seq=202 + UDP 恢复收发，并用数据包序列与固件计数交叉核对同一会话
+    try lab.ethernetPHYSetLink(phyId, up: true, speed: .mbps100, fullDuplex: true)
+    let tRec = try runCommand(7, expectedSeq: 7, maxSteps: 40, stepMS: 5)
+    let swFinal = try lab.virtualSwitchSnapshot(swId)
+    let audit = LwIPSessionAudit.verify(telemetry: tRec, switchSnapshot: swFinal, mcuMAC: netifCfg.macAddress)
+    try checkCase("lwip.recovery.session_audit", source: .mixed,
+                  tRec.stage >= 8 && tRec.netifLinkUp && tRec.linkCallbackCount >= 3
+                  && tRec.icmpTxCount == 2 && tRec.icmpRxCount == 2 && tRec.icmpLastSeq == 202
+                  && tRec.udpTxCount == 2 && tRec.udpRxCount == 2 && tRec.udpEchoMatched == 2
+                  && tRec.isPbufBalanced
+                  && audit.mcuSourceMACMatched && audit.countsConsistent && audit.droppedPackets >= 1,
+                  "恢复链路后完成 ICMP/UDP 恢复，且交换机数据包序列与固件端计数核实为同一隔离会话")
+}
+
 func checkVirtualSwitch(install: RenodeInstallation, firmware: Firmware) throws {
     let phyId = UUID()
     let swId = UUID()

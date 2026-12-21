@@ -2032,4 +2032,50 @@ func checkCore(fixture: URL) throws {
               && !rdesOk.ownedByDMA && rdesOk.firstDescriptor && rdesOk.lastDescriptor && rdesOk.frameLength == 42
               && ethFW.vectorAddress == 0x0800_0000 && ethFW.stackPointer == 0x2002_0000 && ethFW.loadBytes > 400,
               "Ethernet MAC/PHY/DMA：XYDSTM32EthMAC 后端选型、14 字段描述符诊断、TDES0/RDES0 位域解码与 eth-mac-dma.elf 固件加载")
+
+    // 35. v0.35.1 LwIP 协议栈：静态 IP 隔离配置、32 字 SRAM 遥测解码、UDP/TCP/DROP 抓包解析、会话一致性审计与 lwip-stack.elf 固件加载
+    let lwipCfg = try LwIPNetifConfig.defaultIsolated.checked()
+    var lwipHostCfg = LwIPNetifConfig.defaultIsolated
+    lwipHostCfg.usesHostPhysicalNetwork = true
+    let lwipWords: [UInt32] = [
+        LwIPStackTelemetry.expectedMagic, 8, 0, 7, 140, 1, 3, 18, 15,
+        18, 18, 0, 420, 15, 15, 140,
+        1, 1, 0xC0A8_0114,
+        2, 2, 202,
+        2, 2, 2,
+        LwIPTCPState.closed.rawValue, 8, 6, 1, 1, 2, 2
+    ]
+    let lwipTel = try LwIPStackTelemetry.decode(words: lwipWords)
+    let lwipSwRaw = "LAN-SW0,4,300,0,0,1,20,1600,15,2,3,1,0,2,18|0,STM32-ETH,eth_mac,02-00-40-7E-01-01,192.168.1.101,1,0,18,15,0;2,PLC-Node,virtual_node,02-00-5E-00-00-20,192.168.1.20,1,1,15,18,0|02-00-40-7E-01-01,0,18;02-00-5E-00-00-20,2,15|" + [
+        "1,0,14,FLOOD,ARP,42,02-00-40-7E-01-01,FF-FF-FF-FF-FF-FF,REQ:192.168.1.101->192.168.1.20",
+        "2,2,1,FWD,ARP,42,02-00-5E-00-00-20,02-00-40-7E-01-01,REPLY:192.168.1.20->192.168.1.101",
+        "3,0,4,FWD,ICMP,56,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101->192.168.1.20",
+        "4,2,1,FWD,ICMP,56,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20->192.168.1.101",
+        "5,0,4,FWD,ICMP,56,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101->192.168.1.20",
+        "6,2,1,FWD,ICMP,56,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20->192.168.1.101",
+        "7,0,4,FWD,UDP,51,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:5001->192.168.1.20:7000[len=9]",
+        "8,2,1,FWD,UDP,51,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20:7000->192.168.1.101:5001[len=9]",
+        "9,0,4,FWD,UDP,51,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:5001->192.168.1.20:7000[len=9]",
+        "10,2,1,FWD,UDP,51,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20:7000->192.168.1.101:5001[len=9]",
+        "11,0,0,DROP,TCP,54,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:49153->192.168.1.20:7000[SYN:len=0]",
+        "12,0,4,FWD,TCP,54,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:49152->192.168.1.20:7000[SYN:len=0]",
+        "13,2,1,FWD,TCP,54,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20:7000->192.168.1.101:49152[SYN+ACK:len=0]",
+        "14,0,4,FWD,TCP,54,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:49152->192.168.1.20:7000[ACK:len=0]",
+        "15,0,4,FWD,TCP,63,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:49152->192.168.1.20:7000[PSH+ACK:len=9]",
+        "16,2,1,FWD,TCP,63,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20:7000->192.168.1.101:49152[PSH+ACK:len=9]",
+        "17,0,4,FWD,TCP,54,02-00-40-7E-01-01,02-00-5E-00-00-20,192.168.1.101:49152->192.168.1.20:7000[FIN+ACK:len=0]",
+        "18,2,1,FWD,TCP,54,02-00-5E-00-00-20,02-00-40-7E-01-01,192.168.1.20:7000->192.168.1.101:49152[FIN+ACK:len=0]"
+    ].joined(separator: ";")
+    let lwipSwSnap = try VirtualSwitchSnapshot.parse(lwipSwRaw)
+    let lwipAudit = LwIPSessionAudit.verify(telemetry: lwipTel, switchSnapshot: lwipSwSnap)
+    let lwipFW = try Firmware(url: fwDir.appendingPathComponent("lwip-stack.elf"))
+    try check(!lwipCfg.usesHostPhysicalNetwork && lwipCfg.mtu == 1500
+              && (try? lwipHostCfg.checked()) == nil
+              && lwipTel.magic == LwIPStackTelemetry.expectedMagic
+              && lwipTel.isPbufBalanced && lwipTel.formattedResolvedIP == "192.168.1.20"
+              && lwipTel.tcpRetransmitCount == 1 && lwipTel.tcpTimeoutCount == 1
+              && lwipAudit.mcuSourceMACMatched && lwipAudit.countsConsistent
+              && lwipAudit.udpPackets == 4 && lwipAudit.tcpPackets == 8 && lwipAudit.droppedPackets == 1
+              && lwipFW.vectorAddress == 0x0800_0000 && lwipFW.stackPointer == 0x2002_0000 && lwipFW.loadBytes > 400,
+              "LwIP 协议栈：隔离静态 IP 配置、32 字遥测解码、UDP/TCP/DROP 抓包审计与 lwip-stack.elf 固件加载")
 }
