@@ -106,4 +106,54 @@ final class EthernetPHYTests: XCTestCase {
         XCTAssertEqual(decoded.modules.first?.kind, .ethernetPHY)
         XCTAssertEqual(decoded.modules.first?.ethernetPHY?.chip, .lan8720a)
     }
+
+    func testMACBackendComparison() {
+        let cmp = EthernetMACBackendComparison.active
+        XCTAssertEqual(cmp.selected, .xydSTM32EthMAC)
+        XCTAssertTrue(cmp.selected.supportsIsolatedVirtualSwitch)
+        XCTAssertFalse(cmp.selected.usesHostPhysicalNetwork)
+        XCTAssertEqual(cmp.candidates.count, 2)
+        XCTAssertFalse(cmp.rationale.isEmpty)
+    }
+
+    func testDMADiagnosticsParsing() throws {
+        let diag = try EthernetDMADiagnostics.parse(
+            "ETHDIAG_20000400,20000440,20000430,20000470,20000980,20000B80,2,2,1,1,1,00008400,002A0300,9"
+        )
+        XCTAssertEqual(diag.dmatdlar, 0x2000_0400)
+        XCTAssertEqual(diag.dmardlar, 0x2000_0440)
+        XCTAssertEqual(diag.dmachtdr, 0x2000_0430)
+        XCTAssertEqual(diag.dmachrdr, 0x2000_0470)
+        XCTAssertEqual(diag.txRingWraps, 2)
+        XCTAssertEqual(diag.rxRingWraps, 2)
+        XCTAssertEqual(diag.tbuEvents, 1)
+        XCTAssertEqual(diag.rbuEvents, 1)
+        XCTAssertEqual(diag.txLinkDrops, 1)
+        XCTAssertEqual(diag.lastTxDescStatus, 0x0000_8400)
+        XCTAssertEqual(diag.lastRxDescStatus, 0x002A_0300)
+        XCTAssertEqual(diag.irqCount, 9)
+        XCTAssertThrowsError(try EthernetDMADiagnostics.parse("BAD"))
+    }
+
+    func testDescriptorWordDecoding() {
+        let txOk = EthernetDescriptorWord.decodeTX(0x7020_0000)
+        XCTAssertFalse(txOk.ownedByDMA)
+        XCTAssertFalse(txOk.errorSummary)
+        XCTAssertFalse(txOk.noCarrier)
+        XCTAssertTrue(txOk.endOfRing)
+        XCTAssertTrue(txOk.firstSegment)
+        XCTAssertTrue(txOk.lastSegment)
+
+        let txLinkDown = EthernetDescriptorWord.decodeTX(0x7000_8400)
+        XCTAssertFalse(txLinkDown.ownedByDMA)
+        XCTAssertTrue(txLinkDown.errorSummary)
+        XCTAssertTrue(txLinkDown.noCarrier)
+
+        let rxOk = EthernetDescriptorWord.decodeRX(0x002A_0300)
+        XCTAssertFalse(rxOk.ownedByDMA)
+        XCTAssertFalse(rxOk.errorSummary)
+        XCTAssertTrue(rxOk.firstDescriptor)
+        XCTAssertTrue(rxOk.lastDescriptor)
+        XCTAssertEqual(rxOk.frameLength, 42)
+    }
 }

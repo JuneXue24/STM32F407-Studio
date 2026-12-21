@@ -18,6 +18,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public GPIO IRQ { get; } = new GPIO();
         public long Size => 0x1400;
         public Action<byte[]> SwitchTxCallback { get; set; }
+        public Action<bool> SwitchLinkCallback { get; set; }
 
         // PHY identity & link state
         private string chipName = "LAN8720A";
@@ -74,6 +75,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long mdioWrites = 0;
         private long droppedFrames = 0;
         private long irqCount = 0;
+        private long txRingWraps = 0;
+        private long rxRingWraps = 0;
+        private long tbuEvents = 0;
+        private long rbuEvents = 0;
+        private long txLinkDrops = 0;
+        private uint lastTxDescStatus = 0;
+        private uint lastRxDescStatus = 0;
 
         public XYDSTM32EthMAC(IMachine machine)
         {
@@ -118,6 +126,13 @@ namespace Antmicro.Renode.Peripherals.Lab
                 mdioWrites = 0;
                 droppedFrames = 0;
                 irqCount = 0;
+                txRingWraps = 0;
+                rxRingWraps = 0;
+                tbuEvents = 0;
+                rbuEvents = 0;
+                txLinkDrops = 0;
+                lastTxDescStatus = 0;
+                lastRxDescStatus = 0;
                 linkLatchedDown = !linkUp;
 
                 ResetPhyRegisters();
@@ -163,6 +178,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         public void SetLinkState(bool up, int speed, bool duplex)
         {
+            Action<bool> linkCb;
             lock(sync)
             {
                 if(!up) linkLatchedDown = true;
@@ -171,7 +187,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                 fullDuplex = duplex;
                 autoNegComplete = autoNegEnabled && linkUp;
                 SyncPhyStatusRegisters();
+                linkCb = SwitchLinkCallback;
             }
+            linkCb?.Invoke(up);
         }
 
         public void SetLoopbackEcho(bool enabled)
@@ -515,6 +533,29 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public string DescriptorStatus()
+        {
+            lock(sync)
+            {
+                return "ETHDIAG_" + string.Join(",",
+                    string.Format("{0:X8}", dmatdlar),
+                    string.Format("{0:X8}", dmardlar),
+                    string.Format("{0:X8}", dmachtdr),
+                    string.Format("{0:X8}", dmachrdr),
+                    string.Format("{0:X8}", dmachtbar),
+                    string.Format("{0:X8}", dmachrbar),
+                    txRingWraps,
+                    rxRingWraps,
+                    tbuEvents,
+                    rbuEvents,
+                    txLinkDrops,
+                    string.Format("{0:X8}", lastTxDescStatus),
+                    string.Format("{0:X8}", lastRxDescStatus),
+                    irqCount
+                );
+            }
+        }
+
         private void ExecuteMdioFromRegisters()
         {
             int pa = (int)((macmiiar >> 11) & 0x1Fu);
@@ -643,6 +684,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             if(dmatdlar == 0 || (dmaomr & (1u << 13)) == 0) return;
             if(dmachtdr == 0) dmachtdr = dmatdlar;
             var sysbus = machine.SystemBus;
+            var switchOutbound = new List<byte[]>();
             int guard = 0;
             while(guard++ < 32)
             {
@@ -651,6 +693,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if((tdes0 & 0x80000000u) == 0)
                 {
                     dmasr |= (1u << 2); // TBUS (Transmit Buffer Unavailable)
+                    tbuEvents++;
                     break;
                 }
                 uint tdes1 = sysbus.ReadDoubleWord(descAddr + 4);
@@ -659,6 +702,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                 int len = (int)(tdes1 & 0x1FFFu);
                 dmachtbar = tdes2;
 
+                uint completedTdes0 = tdes0 & ~0x80000000u;
+                completedTdes0 &= ~((1u << 15) | (1u << 10)); // Clear ES/NC before evaluating
                 if(len >= 14 && len <= 1518 && tdes2 != 0)
                 {
                     var frame = new byte[len];
@@ -666,34 +711,61 @@ namespace Antmicro.Renode.Peripherals.Lab
                     {
                         frame[i] = sysbus.ReadByte(tdes2 + (uint)i);
                     }
-                    txFrames++;
-                    txBytes += len;
-                    LogFrame("TX", frame);
-
                     bool macLoopback = (maccr & (1u << 12)) != 0;
                     if(macLoopback || phyLoopback)
                     {
+                        txFrames++;
+                        txBytes += len;
+                        LogFrame("TX", frame);
                         EnqueueRxFrame(frame, "LOOP");
                     }
-                    else if(SwitchTxCallback != null)
+                    else if(!linkUp || phyPowerDown)
                     {
-                        SwitchTxCallback(frame);
+                        // RM0090 TDES0: ES (bit 15) | NC (No Carrier, bit 10)
+                        completedTdes0 |= (1u << 15) | (1u << 10);
+                        txLinkDrops++;
+                        droppedFrames++;
+                        LogFrame("TX_DROP", frame);
                     }
-                    else if(loopbackEcho)
+                    else
                     {
-                        EnqueueRxFrame(frame, "LOOP");
+                        txFrames++;
+                        txBytes += len;
+                        LogFrame("TX", frame);
+                        if(SwitchTxCallback != null)
+                        {
+                            switchOutbound.Add(frame);
+                        }
+                        else if(loopbackEcho)
+                        {
+                            EnqueueRxFrame(frame, "LOOP");
+                        }
                     }
                 }
+                else
+                {
+                    completedTdes0 |= (1u << 15); // ES for invalid length/buffer
+                    droppedFrames++;
+                }
 
-                // Clear OWN bit
-                sysbus.WriteDoubleWord(descAddr, tdes0 & ~0x80000000u);
+                // Clear OWN bit and persist completion status before forwarding to switch
+                sysbus.WriteDoubleWord(descAddr, completedTdes0);
+                lastTxDescStatus = completedTdes0;
                 dmasr |= (1u << 0); // TS (Transmit Status)
 
                 bool chained = (tdes0 & (1u << 20)) != 0;
                 bool endOfRing = (tdes0 & (1u << 21)) != 0;
                 if(chained && tdes3 != 0) dmachtdr = tdes3 & ~3u;
-                else if(endOfRing) dmachtdr = dmatdlar;
+                else if(endOfRing)
+                {
+                    dmachtdr = dmatdlar;
+                    txRingWraps++;
+                }
                 else dmachtdr = descAddr + 16;
+            }
+            foreach(var frame in switchOutbound)
+            {
+                SwitchTxCallback?.Invoke(frame);
             }
             DrainRxQueueToDescriptors();
             RefreshSummaryBits();
@@ -714,6 +786,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if((rdes0 & 0x80000000u) == 0)
                 {
                     dmasr |= (1u << 7); // RBUS (Receive Buffer Unavailable)
+                    rbuEvents++;
                     break;
                 }
                 uint rdes1 = sysbus.ReadDoubleWord(descAddr + 4);
@@ -723,23 +796,34 @@ namespace Antmicro.Renode.Peripherals.Lab
                 dmachrbar = rdes2;
 
                 var frame = rxQueue.Dequeue();
-                int writeLen = Math.Min(frame.Length, bufCap);
-                if(rdes2 != 0)
+                uint newRdes0;
+                if(rdes2 == 0 || bufCap == 0)
                 {
+                    droppedFrames++;
+                    newRdes0 = (1u << 15); // ES: invalid RX buffer
+                }
+                else
+                {
+                    int writeLen = Math.Min(frame.Length, bufCap);
                     for(int i = 0; i < writeLen; i++)
                     {
                         sysbus.WriteByte(rdes2 + (uint)i, frame[i]);
                     }
+                    // RDES0: clear OWN, set FS (bit 9) | LS (bit 8) | FL (bits 29:16)
+                    newRdes0 = ((uint)(writeLen & 0x3FFF) << 16) | (1u << 9) | (1u << 8);
                 }
-                // RDES0: clear OWN, set FS (bit 9) | LS (bit 8) | FL (bits 29:16)
-                uint newRdes0 = ((uint)(writeLen & 0x3FFF) << 16) | (1u << 9) | (1u << 8);
                 sysbus.WriteDoubleWord(descAddr, newRdes0);
+                lastRxDescStatus = newRdes0;
                 dmasr |= (1u << 6); // RS (Receive Status)
 
                 bool chained = (rdes1 & (1u << 14)) != 0;
                 bool endOfRing = (rdes1 & (1u << 15)) != 0;
                 if(chained && rdes3 != 0) dmachrdr = rdes3 & ~3u;
-                else if(endOfRing) dmachrdr = dmardlar;
+                else if(endOfRing)
+                {
+                    dmachrdr = dmardlar;
+                    rxRingWraps++;
+                }
                 else dmachrdr = descAddr + 16;
             }
             RefreshSummaryBits();

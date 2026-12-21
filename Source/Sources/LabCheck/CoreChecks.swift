@@ -2012,4 +2012,24 @@ func checkCore(fixture: URL) throws {
               && !diagDir.autoFormatted && !diagDir.fabricatedRecovery && diagDir.imageUntouched
               && (try isoFatSync.verifyOriginalUnchanged()) && (try isoFatDir.verifyOriginalUnchanged()),
               "Flash 掉电与文件恢复：裸介质范围、应用层 WAL 确认/尾部识别与 FatFs 同步/目录断电严格报错守卫")
+
+    // 34. v0.35.0 Ethernet MAC/PHY/DMA 后端选型、描述符诊断、TDES0/RDES0 位域解码与最小固件核实
+    let ethBackend = EthernetMACBackendComparison.active
+    let ethDiag = try EthernetDMADiagnostics.parse("ETHDIAG_20000400,20000440,20000430,20000470,20000980,20000B80,2,2,1,1,1,00008400,002A0300,9")
+    let tdesOk = EthernetDescriptorWord.decodeTX(0x7020_0000)
+    let tdesDrop = EthernetDescriptorWord.decodeTX(0x7000_8400)
+    let rdesOk = EthernetDescriptorWord.decodeRX(0x002A_0300)
+    let ethFW = try Firmware(url: fwDir.appendingPathComponent("eth-mac-dma.elf"))
+    try check(ethBackend.selected == .xydSTM32EthMAC && ethBackend.selected.supportsIsolatedVirtualSwitch
+              && !ethBackend.selected.usesHostPhysicalNetwork
+              && ethBackend.candidates.count == 2 && !ethBackend.rationale.isEmpty
+              && ethDiag.dmatdlar == 0x2000_0400 && ethDiag.dmardlar == 0x2000_0440
+              && ethDiag.txRingWraps == 2 && ethDiag.rxRingWraps == 2
+              && ethDiag.tbuEvents == 1 && ethDiag.rbuEvents == 1 && ethDiag.txLinkDrops == 1
+              && ethDiag.irqCount == 9 && (try? EthernetDMADiagnostics.parse("BAD")) == nil
+              && !tdesOk.ownedByDMA && !tdesOk.errorSummary && !tdesOk.noCarrier && tdesOk.endOfRing
+              && !tdesDrop.ownedByDMA && tdesDrop.errorSummary && tdesDrop.noCarrier
+              && !rdesOk.ownedByDMA && rdesOk.firstDescriptor && rdesOk.lastDescriptor && rdesOk.frameLength == 42
+              && ethFW.vectorAddress == 0x0800_0000 && ethFW.stackPointer == 0x2002_0000 && ethFW.loadBytes > 400,
+              "Ethernet MAC/PHY/DMA：XYDSTM32EthMAC 后端选型、14 字段描述符诊断、TDES0/RDES0 位域解码与 eth-mac-dma.elf 固件加载")
 }

@@ -107,6 +107,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 {
                     int capturedPort = portIndex;
                     mac.SwitchTxCallback = frame => HandleIngress(capturedPort, frame, 0);
+                    mac.SwitchLinkCallback = up => SetPortLink(capturedPort, up);
                 }
             }
         }

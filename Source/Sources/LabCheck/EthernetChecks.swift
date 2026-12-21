@@ -98,6 +98,175 @@ func checkEthernetPHY(install: RenodeInstallation, firmware: Firmware) throws {
               "断开网线后 BMSR Link 位同步拉低")
 }
 
+func checkEthernetMACDMA(install: RenodeInstallation, firmware: Firmware) throws {
+    let backend = EthernetMACBackendComparison.active
+    try checkCase("eth.mac.backend_selection", source: .model,
+                  backend.selected == .xydSTM32EthMAC && backend.selected.supportsIsolatedVirtualSwitch && !backend.selected.usesHostPhysicalNetwork,
+                  "已选定 XYDSTM32EthMAC 为唯一数据搬运主体并与宿主物理网络隔离")
+
+    let phyId = UUID()
+    let swId = UUID()
+    var options = BoardOptions()
+    options.ethernetPHYs = [
+        EthernetPHYAttachment(
+            id: phyId,
+            name: "LAN8720A PHY",
+            config: EthernetPHYConfiguration(
+                chip: .lan8720a,
+                phyAddress: 0,
+                macAddress: "02:00:40:7E:01:01",
+                ipAddress: "192.168.1.101",
+                speed: .mbps100,
+                fullDuplex: true,
+                autoNegotiation: true,
+                linkUp: true,
+                loopbackEcho: false,
+                resetPin: ""
+            )
+        )
+    ]
+    options.virtualSwitches = [
+        VirtualSwitchAttachment(
+            id: swId,
+            name: "LAN-SW0",
+            config: VirtualSwitchConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+
+    let sramBase: UInt32 = 0x2000_0000
+    let txRingBase: UInt32 = 0x2000_0400
+    let rxRingBase: UInt32 = 0x2000_0440
+    func readTelemetry(_ offset: UInt32) throws -> UInt32 {
+        try lab.readRAMWord(sramBase + offset)
+    }
+    func runCommand(_ cmd: UInt32, expectedSeq: UInt32) throws {
+        try lab.writeRAMWord(sramBase + 0x08, value: cmd)
+        for _ in 0..<20 {
+            try lab.advance(milliseconds: 5)
+            if try readTelemetry(0x0C) >= expectedSeq { return }
+        }
+        throw LabFailure("eth-mac-dma 固件命令 \(cmd) 超时未完成 (done_seq=\(try readTelemetry(0x0C)))")
+    }
+
+    // 1. 启动与 MDIO / 描述符基址 / IRQ 61 初始化验证
+    for _ in 0..<20 {
+        try lab.advance(milliseconds: 5)
+        if try readTelemetry(0x00) == 0x4554_4835 && (try readTelemetry(0x04)) >= 1 { break }
+    }
+    let magic = try readTelemetry(0x00)
+    let phyId1 = try readTelemetry(0x10)
+    let phyId2 = try readTelemetry(0x14)
+    let bmsrBoot = try readTelemetry(0x18)
+    let scsrBoot = try readTelemetry(0x1C)
+    let missId = try readTelemetry(0x20)
+    let bootDiag = try lab.ethernetPHYDescriptorStatus(phyId)
+    try checkCase("eth.mac.boot_mdio", source: .firmware,
+                  magic == 0x4554_4835
+                  && phyId1 == 0x0007 && phyId2 == 0xC0F1
+                  && (bmsrBoot & 0x0024) == 0x0024
+                  && scsrBoot == 0x1058 && missId == 0xFFFF
+                  && bootDiag.dmatdlar == txRingBase && bootDiag.dmardlar == rxRingBase,
+                  "最小固件核实板级 ETH 映射、MDIO (PHYIDR1/2/BMSR/SCSR/缺失PA=5) 与收发描述符基址")
+
+    // 2. 单帧收发：固件发 ARP Request -> VirtualSwitch 转发 -> PLC-Node 自动 ARP Reply -> DMA RX + IRQ 61
+    try runCommand(1, expectedSeq: 1)
+    let tx0Word = EthernetDescriptorWord.decodeTX(try lab.readRAMWord(txRingBase))
+    let arpReplies = try readTelemetry(0x3C)
+    let txSent1 = try readTelemetry(0x34)
+    let rxConsumed1 = try readTelemetry(0x38)
+    let irqTotal1 = try readTelemetry(0x24)
+    let irqTx1 = try readTelemetry(0x28)
+    let irqRx1 = try readTelemetry(0x2C)
+    let lastRxType1 = try readTelemetry(0x48)
+    let lastRxLen1 = try readTelemetry(0x44)
+    let swArp = try lab.virtualSwitchSnapshot(swId)
+    let swArpPackets = VirtualSwitchEngine.filterPackets(swArp.packets, protocolFilter: "ARP")
+    try checkCase("eth.mac.single_frame", source: .mixed,
+                  txSent1 == 1 && rxConsumed1 == 1 && arpReplies == 1
+                  && lastRxType1 == 0x0806 && lastRxLen1 == 42
+                  && !tx0Word.ownedByDMA && !tx0Word.errorSummary && !tx0Word.noCarrier
+                  && irqTotal1 >= 1 && irqTx1 >= 1 && irqRx1 >= 1
+                  && swArpPackets.count >= 2
+                  && swArp.macTable.contains(where: { $0.portIndex == 0 && $0.macAddress == "02:00:40:7E:01:01" }),
+                  "单帧 ARP 收发闭环：SRAM 遥测、TDES0 所有权归还、IRQ 61 计数与虚拟交换机抓包/Port 0 MAC 学习一致")
+
+    // 3. 环回绕：6 帧 ICMP Echo 突发穿越 4 槽 TX/RX 描述符环 (TER/RER)
+    try runCommand(2, expectedSeq: 2)
+    let txSent2 = try readTelemetry(0x34)
+    let rxConsumed2 = try readTelemetry(0x38)
+    let icmpReplies2 = try readTelemetry(0x40)
+    let lastSeq2 = try readTelemetry(0x4C)
+    let txIdx2 = try readTelemetry(0x64)
+    let rxIdx2 = try readTelemetry(0x68)
+    let wrapDiag = try lab.ethernetPHYDescriptorStatus(phyId)
+    let swWrap = try lab.virtualSwitchSnapshot(swId)
+    let swIcmpPackets = VirtualSwitchEngine.filterPackets(swWrap.packets, protocolFilter: "ICMP")
+    try checkCase("eth.mac.ring_wrap", source: .mixed,
+                  txSent2 == 7 && rxConsumed2 == 7 && icmpReplies2 == 6 && lastSeq2 == 6
+                  && txIdx2 == 3 && rxIdx2 == 3
+                  && wrapDiag.txRingWraps >= 1 && wrapDiag.rxRingWraps >= 1
+                  && swIcmpPackets.count >= 12,
+                  "4 槽 TX/RX 描述符环回绕 (TER/RER)：6 帧 ICMP 往返无错位且交换机捕获完整双向报文")
+
+    // 4. 描述符不足 (RBUS) 与重装恢复 (DMARPDR)
+    try runCommand(3, expectedSeq: 3)
+    try lab.virtualSwitchSendPing(swId, ingressPort: 1, dstIP: "192.168.1.101", sequence: 55)
+    try lab.virtualSwitchSendPing(swId, ingressPort: 1, dstIP: "192.168.1.101", sequence: 56)
+    try lab.advance(milliseconds: 10)
+    let rbuDiag = try lab.ethernetPHYDescriptorStatus(phyId)
+    let rbuPhy = try lab.ethernetPHYSnapshot(phyId)
+    let irqRbu = try readTelemetry(0x30)
+    let rxHeldCount = try readTelemetry(0x38)
+    try checkCase("eth.mac.rx_exhaustion", source: .mixed,
+                  rbuDiag.rbuEvents >= 1 && irqRbu >= 1
+                  && rbuPhy.rxQueueCount >= 2 && rxHeldCount == 7,
+                  "RX 描述符全部 OWN=0 时触发 RBUS 中断并安全暂存队列不丢失帧")
+
+    try runCommand(4, expectedSeq: 4)
+    let recPhy = try lab.ethernetPHYSnapshot(phyId)
+    let rxAfterRec = try readTelemetry(0x38)
+    try checkCase("eth.mac.rx_recovery", source: .mixed,
+                  recPhy.rxQueueCount == 0 && rxAfterRec >= 9,
+                  "固件重装 RX 描述符并写 DMARPDR 后排空暂存队列并恢复接收")
+
+    // 5. 链路断开：PHY 同步交换机 Port 0 断链清表，固件发送返回 TDES0 ES|NC 且交换机不收帧
+    try lab.ethernetPHYSetLink(phyId, up: false, speed: .mbps10, fullDuplex: false)
+    let swBeforeDownTx = try lab.virtualSwitchSnapshot(swId)
+    let port0RxBefore = swBeforeDownTx.ports.first(where: { $0.index == 0 })?.rxFrames ?? 0
+    try runCommand(5, expectedSeq: 5)
+    let downBmsr = try readTelemetry(0x50)
+    let downTdes0 = EthernetDescriptorWord.decodeTX(try readTelemetry(0x54))
+    let downDiag = try lab.ethernetPHYDescriptorStatus(phyId)
+    let swAfterDownTx = try lab.virtualSwitchSnapshot(swId)
+    let port0Down = swAfterDownTx.ports.first(where: { $0.index == 0 })
+    try checkCase("eth.mac.link_down", source: .mixed,
+                  (downBmsr & 0x0004) == 0
+                  && !downTdes0.ownedByDMA && downTdes0.errorSummary && downTdes0.noCarrier
+                  && downDiag.txLinkDrops >= 1
+                  && port0Down?.linkUp == false
+                  && (port0Down?.rxFrames ?? -1) == port0RxBefore
+                  && !swAfterDownTx.macTable.contains(where: { $0.portIndex == 0 }),
+                  "链路断开后 BMSR=0、TDES0 置位 ES|NC、交换机 Port 0 清表且不转发断链发送帧")
+
+    // 6. 链路重连：2 次 BMSR 核实锁存低位 -> 实时连通，重发 ICMP seq=99 恢复收发与 MAC 学习
+    try lab.ethernetPHYSetLink(phyId, up: true, speed: .mbps100, fullDuplex: true)
+    try runCommand(6, expectedSeq: 6)
+    let reconnBmsr1 = try readTelemetry(0x58)
+    let reconnBmsr2 = try readTelemetry(0x5C)
+    let reconnTdes0 = EthernetDescriptorWord.decodeTX(try readTelemetry(0x60))
+    let icmpRepliesFinal = try readTelemetry(0x40)
+    let lastSeqFinal = try readTelemetry(0x4C)
+    let swReconn = try lab.virtualSwitchSnapshot(swId)
+    try checkCase("eth.mac.link_reconnect", source: .mixed,
+                  (reconnBmsr1 & 0x0004) == 0 && (reconnBmsr2 & 0x0004) != 0
+                  && !reconnTdes0.ownedByDMA && !reconnTdes0.errorSummary && !reconnTdes0.noCarrier
+                  && icmpRepliesFinal == 7 && lastSeqFinal == 99
+                  && swReconn.ports.first(where: { $0.index == 0 })?.linkUp == true
+                  && swReconn.macTable.contains(where: { $0.portIndex == 0 && $0.macAddress == "02:00:40:7E:01:01" }),
+                  "链路重连后 BMSR 锁存低位->实时连通、ICMP seq=99 恢复收发且交换机重新学习 Port 0 MAC")
+}
+
 func checkVirtualSwitch(install: RenodeInstallation, firmware: Firmware) throws {
     let phyId = UUID()
     let swId = UUID()

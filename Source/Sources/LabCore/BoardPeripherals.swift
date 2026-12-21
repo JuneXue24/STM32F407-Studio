@@ -1550,6 +1550,13 @@ public extension LabSession {
         let raw = try tagged("sysbus.\(phy.device) Snapshot", "ETHPHY_")
         return try EthernetPHYSnapshot.parse(raw)
     }
+    func ethernetPHYDescriptorStatus(_ id: UUID) throws -> EthernetDMADiagnostics {
+        guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的原生以太网 PHY 模块。")
+        }
+        let raw = try tagged("sysbus.\(phy.device) DescriptorStatus", "ETHDIAG_")
+        return try EthernetDMADiagnostics.parse(raw)
+    }
     func ethernetPHYSetLink(_ id: UUID, up: Bool, speed: EthernetLinkSpeed, fullDuplex: Bool) throws {
         guard let phy = settings.ethernetPHYs.first(where: { $0.id == id }) else {
             throw LabFailure("未找到已接入的原生以太网 PHY 模块。")

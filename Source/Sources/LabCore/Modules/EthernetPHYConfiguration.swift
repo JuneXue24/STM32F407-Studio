@@ -393,3 +393,131 @@ public enum EthernetFrameCodec {
         return (bmsr, vendor)
     }
 }
+
+public enum EthernetMACBackend: String, CaseIterable, Codable, Sendable {
+    case xydSTM32EthMAC = "xyd_stm32_eth_mac"
+    case renodeSynopsysMAC = "renode_synopsys_mac"
+
+    public var displayName: String {
+        switch self {
+        case .xydSTM32EthMAC: return "XYDSTM32EthMAC (XYDEthernet.cs)"
+        case .renodeSynopsysMAC: return "Renode Network.SynopsysEthernetMAC"
+        }
+    }
+
+    public var supportsIsolatedVirtualSwitch: Bool { self == .xydSTM32EthMAC }
+    public var supportsRMIIPHYVendorRegs: Bool { self == .xydSTM32EthMAC }
+    public var supportsDescriptorDiagnostics: Bool { self == .xydSTM32EthMAC }
+    public var usesHostPhysicalNetwork: Bool { false }
+}
+
+public struct EthernetMACBackendComparison: Equatable, Sendable {
+    public let selected: EthernetMACBackend
+    public let candidates: [EthernetMACBackend]
+    public let rationale: String
+
+    public static let active = EthernetMACBackendComparison(
+        selected: .xydSTM32EthMAC,
+        candidates: [.xydSTM32EthMAC, .renodeSynopsysMAC],
+        rationale: "选定 XYDSTM32EthMAC 作为唯一数据搬运主体（加载时卸载原生 SynopsysEthernetMAC），直接映射 0x40028000、NVIC IRQ 61、LAN8720A/DP83848/KSZ8081 MDIO 及 SRAM 收发描述符环，并将帧桥接至 XYDVirtualSwitch，完全隔离宿主物理网络。"
+    )
+}
+
+public struct EthernetDMADiagnostics: Equatable, Sendable {
+    public let dmatdlar: UInt32
+    public let dmardlar: UInt32
+    public let dmachtdr: UInt32
+    public let dmachrdr: UInt32
+    public let dmachtbar: UInt32
+    public let dmachrbar: UInt32
+    public let txRingWraps: Int
+    public let rxRingWraps: Int
+    public let tbuEvents: Int
+    public let rbuEvents: Int
+    public let txLinkDrops: Int
+    public let lastTxDescStatus: UInt32
+    public let lastRxDescStatus: UInt32
+    public let irqCount: Int
+
+    public static func parse(_ raw: String) throws -> EthernetDMADiagnostics {
+        let trimmed = raw.hasPrefix("ETHDIAG_") ? String(raw.dropFirst("ETHDIAG_".count)) : raw
+        let f = trimmed.split(separator: ",").map(String.init)
+        guard f.count == 14,
+              let dmatdlar = UInt32(f[0], radix: 16),
+              let dmardlar = UInt32(f[1], radix: 16),
+              let dmachtdr = UInt32(f[2], radix: 16),
+              let dmachrdr = UInt32(f[3], radix: 16),
+              let dmachtbar = UInt32(f[4], radix: 16),
+              let dmachrbar = UInt32(f[5], radix: 16),
+              let txRingWraps = Int(f[6]),
+              let rxRingWraps = Int(f[7]),
+              let tbuEvents = Int(f[8]),
+              let rbuEvents = Int(f[9]),
+              let txLinkDrops = Int(f[10]),
+              let lastTxDescStatus = UInt32(f[11], radix: 16),
+              let lastRxDescStatus = UInt32(f[12], radix: 16),
+              let irqCount = Int(f[13]) else {
+            throw LabFailure("ETH DMA 描述符诊断快照格式无效。")
+        }
+        return EthernetDMADiagnostics(
+            dmatdlar: dmatdlar,
+            dmardlar: dmardlar,
+            dmachtdr: dmachtdr,
+            dmachrdr: dmachrdr,
+            dmachtbar: dmachtbar,
+            dmachrbar: dmachrbar,
+            txRingWraps: txRingWraps,
+            rxRingWraps: rxRingWraps,
+            tbuEvents: tbuEvents,
+            rbuEvents: rbuEvents,
+            txLinkDrops: txLinkDrops,
+            lastTxDescStatus: lastTxDescStatus,
+            lastRxDescStatus: lastRxDescStatus,
+            irqCount: irqCount
+        )
+    }
+}
+
+public enum EthernetDescriptorWord {
+    public struct TXStatus: Equatable, Sendable {
+        public let ownedByDMA: Bool
+        public let interruptOnCompletion: Bool
+        public let lastSegment: Bool
+        public let firstSegment: Bool
+        public let endOfRing: Bool
+        public let secondAddressChained: Bool
+        public let errorSummary: Bool
+        public let noCarrier: Bool
+    }
+
+    public struct RXStatus: Equatable, Sendable {
+        public let ownedByDMA: Bool
+        public let frameLength: Int
+        public let errorSummary: Bool
+        public let firstDescriptor: Bool
+        public let lastDescriptor: Bool
+    }
+
+    public static func decodeTX(_ tdes0: UInt32) -> TXStatus {
+        TXStatus(
+            ownedByDMA: (tdes0 & 0x8000_0000) != 0,
+            interruptOnCompletion: (tdes0 & (1 << 30)) != 0,
+            lastSegment: (tdes0 & (1 << 29)) != 0,
+            firstSegment: (tdes0 & (1 << 28)) != 0,
+            endOfRing: (tdes0 & (1 << 21)) != 0,
+            secondAddressChained: (tdes0 & (1 << 20)) != 0,
+            errorSummary: (tdes0 & (1 << 15)) != 0,
+            noCarrier: (tdes0 & (1 << 10)) != 0
+        )
+    }
+
+    public static func decodeRX(_ rdes0: UInt32) -> RXStatus {
+        RXStatus(
+            ownedByDMA: (rdes0 & 0x8000_0000) != 0,
+            frameLength: Int((rdes0 >> 16) & 0x3FFF),
+            errorSummary: (rdes0 & (1 << 15)) != 0,
+            firstDescriptor: (rdes0 & (1 << 9)) != 0,
+            lastDescriptor: (rdes0 & (1 << 8)) != 0
+        )
+    }
+}
