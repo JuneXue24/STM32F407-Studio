@@ -46,6 +46,10 @@ struct BoardNetworkPane: View {
                     Text(stepPolicy.ruleSummary)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                    DisclosureGroup("可视化接线（节点/端口/网络 · 撤销/重做）") {
+                        VisualWiringCanvas(network: $model.boardNetwork)
+                            .padding(.top, 4)
+                    }
                 }
                 if model.boardNetwork.nodes.isEmpty {
                     Button("载入 F103 最小系统示例") { loadDemo(pair: false) }

@@ -2369,4 +2369,70 @@ func checkCore(fixture: URL) throws {
               && mdObs.boardID == mdID407 && mdObs.runID == mdReg.coordinator.runID
               && mdMissingOK && mdSwapOK && mdGuardExisted && mdGuardCleaned && !mdGuard.exists,
               "多 MCU 装载与调试：独立上下文、同 SRAM 隔离、单节点复位、统一虚拟时间协调与缺文件/交换固件/临时目录清理")
+
+    // 42. v0.38.0 可视化接线：加载双示例工程、显式迁移、被动探针共享、撤销/重做、保存重开保真及非法连接拦截
+    let repoOrSourceRoot = fwDir.deletingLastPathComponent()
+    let exCandidate1 = repoOrSourceRoot.appendingPathComponent("Source/Examples", isDirectory: true)
+    let exCandidate2 = repoOrSourceRoot.appendingPathComponent("Examples", isDirectory: true)
+    let examplesDir = FileManager.default.fileExists(atPath: exCandidate1.path) ? exCandidate1 : exCandidate2
+    let vwDoc1 = try ProjectDocument.read(examplesDir.appendingPathComponent("F103-F407-USART1.stm32lab"))
+    let vwDoc2 = try ProjectDocument.read(examplesDir.appendingPathComponent("F103-F407-USART2.stm32lab"))
+    let vwMig1 = vwDoc1.network.resolvedTopology()
+    let vwMig2 = vwDoc2.network.resolvedTopology()
+    var vwEditor = WiringTopologyEditor(topology: vwMig1.topology)
+    let vwNodeA = vwEditor.current.nodes[0]
+    let vwNodeB = vwEditor.current.nodes[1]
+    let vwOrigIDs = vwDoc1.network.nodes.map(\.id)
+    let vwOrigDigests = vwDoc1.network.nodes.map(\.digest)
+    try vwEditor.renameNode(id: vwNodeA.id, displayName: "传感节点-F103")
+    let vwProbe1 = try vwEditor.addPassiveProbe(name: "逻辑分析仪探针-1")
+    _ = try vwEditor.connect(fromNodeID: vwProbe1, fromPortID: "PROBE_IN", toNodeID: vwNodeA.id, toPortID: "PA9")
+    let vwProbe2 = try vwEditor.addPassiveProbe(name: "示波器探针-2")
+    _ = try vwEditor.connect(fromNodeID: vwProbe2, fromPortID: "PROBE_IN", toNodeID: vwNodeA.id, toPortID: "PA9")
+    let vwProbesValid = vwEditor.current.validate().isValid
+    let vwUndo1 = vwEditor.undo() != nil
+    let vwUndo2 = vwEditor.undo() != nil
+    let vwCountAfterUndo = vwEditor.current.nodes.count
+    let vwRedo1 = vwEditor.redo() != nil
+    let vwCountAfterRedo = vwEditor.current.nodes.count
+    var vwSavedDoc = vwDoc1
+    vwSavedDoc.network.topology = vwEditor.current
+    vwSavedDoc.network.link = vwEditor.current.inferredLegacyLink()
+    let vwTmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-wiring-\(UUID().uuidString).stm32lab")
+    defer { try? FileManager.default.removeItem(at: vwTmpURL) }
+    try vwSavedDoc.write(to: vwTmpURL, embed: true)
+    let vwReopened = try ProjectDocument.read(vwTmpURL)
+
+    let vwIdA = UUID(), vwIdB = UUID()
+    let vwTestA = WiringNode(id: vwIdA, kind: .mcuF103, displayName: "F103", ports: WiringPortCatalog.standardPorts(for: .mini103))
+    var vwPortsB = WiringPortCatalog.standardPorts(for: .xyd407)
+    vwPortsB.append(WiringPort(id: "EXT_5V", displayName: "5V IO", direction: .input, voltageDomain: .logic5V, busType: .gpio))
+    vwPortsB.append(WiringPort(id: "ISO_IN", displayName: "隔离输入", direction: .input, voltageDomain: .logic3V3, busType: .gpio, powerReference: "ISO_GND"))
+    let vwTestB = WiringNode(id: vwIdB, kind: .mcuF407, displayName: "F407", ports: vwPortsB)
+    var vwBadEditor = WiringTopologyEditor(topology: WiringTopology(nodes: [vwTestA, vwTestB], nets: []))
+    func catchesViolation(_ expected: WiringViolationKind, _ block: () throws -> Void) -> Bool {
+        do { try block(); return false } catch let issue as WiringValidationIssue { return issue.kind == expected } catch { return false }
+    }
+    let vwRejSelf = catchesViolation(.selfConnection) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PA9", toNodeID: vwIdA, toPortID: "PA10") }
+    let vwRejPP = catchesViolation(.pushPullContention) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PC13", toNodeID: vwIdB, toPortID: "PC4") }
+    let vwRejMiss = catchesViolation(.missingNode) { _ = try vwBadEditor.connect(fromNodeID: UUID(), fromPortID: "PA9", toNodeID: vwIdB, toPortID: "PA10") }
+    let vwRejVolt = catchesViolation(.voltageDomainMismatch) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PC13", toNodeID: vwIdB, toPortID: "EXT_5V") }
+    let vwRejRef = catchesViolation(.powerReferenceMismatch) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PC13", toNodeID: vwIdB, toPortID: "ISO_IN") }
+    let vwRejBus = catchesViolation(.busTypeMismatch) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PA9", toNodeID: vwIdB, toPortID: "PB6") }
+    let vwUndoClean = vwBadEditor.undoStack.isEmpty && vwBadEditor.current.nets.isEmpty
+    _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PB6", toNodeID: vwIdB, toPortID: "PB6")
+    let vwRejDup = catchesViolation(.duplicateEndpoint) { _ = try vwBadEditor.connect(fromNodeID: vwIdA, fromPortID: "PB6", toNodeID: vwIdB, toPortID: "PB7") }
+
+    try check(vwDoc1.network.link == .uart1 && vwDoc2.network.link == .uart2
+              && vwMig1.ruleVersion == WiringTopologyMigrator.ruleVersion
+              && vwMig1.topology.nets.count == 3 && vwMig2.topology.nets.count == 3
+              && vwMig1.topology.validate().isValid && vwMig2.topology.validate().isValid
+              && vwEditor.current.node(id: vwNodeA.id)?.displayName == "传感节点-F103"
+              && vwProbesValid && vwUndo1 && vwUndo2 && vwCountAfterUndo == 3 && vwRedo1 && vwCountAfterRedo == 4
+              && vwReopened.network.nodes.map(\.id) == vwOrigIDs
+              && vwReopened.network.nodes.map(\.digest) == vwOrigDigests
+              && vwReopened.network.topology == vwEditor.current
+              && vwReopened.network.topology?.node(id: vwNodeB.id)?.id == vwNodeB.id
+              && vwRejSelf && vwRejPP && vwRejMiss && vwRejVolt && vwRejRef && vwRejBus && vwUndoClean && vwRejDup,
+              "可视化接线：双示例迁移、被动探针共享、撤销重做、保存重开保真及非法自连/推挽硬连/丢失节点/电气与重复端点拦截")
 }

@@ -71,9 +71,27 @@ public enum BoardLink: String, Codable, CaseIterable, Sendable {
 public struct BoardNetwork: Codable, Equatable, Sendable {
     public var nodes: [BoardNode]
     public var link: BoardLink
-    public init(nodes: [BoardNode] = [], link: BoardLink = .isolated) {
+    public var topology: WiringTopology?
+
+    private enum CodingKeys: String, CodingKey {
+        case nodes, link, topology
+    }
+
+    public init(nodes: [BoardNode] = [], link: BoardLink = .isolated, topology: WiringTopology? = nil) {
         self.nodes = nodes
         self.link = link
+        self.topology = topology
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nodes = try c.decode([BoardNode].self, forKey: .nodes)
+        link = try c.decode(BoardLink.self, forKey: .link)
+        topology = try c.decodeIfPresent(WiringTopology.self, forKey: .topology)
+    }
+
+    public func resolvedTopology() -> WiringMigrationReport {
+        WiringTopologyMigrator.migrate(from: self)
     }
 
     public func validate() throws {
@@ -97,6 +115,18 @@ public struct BoardNetwork: Codable, Equatable, Sendable {
             throw LabFailure("请使用不重复的节点名称，每个名称为 1–48 个字符。")
         }
         for node in nodes { _ = try node.firmware() }
+        if let topology {
+            let validation = topology.validate()
+            if let first = validation.issues.first {
+                throw LabFailure(first.message)
+            }
+            let boardIDs = Set(nodes.map(\.id))
+            for topoNode in topology.nodes where topoNode.kind.boardProfile != nil {
+                guard boardIDs.contains(topoNode.id) else {
+                    throw LabFailure("接线拓扑引用了不在当前工程中的 MCU 节点「\(topoNode.displayName)」。")
+                }
+            }
+        }
     }
 }
 #endif
