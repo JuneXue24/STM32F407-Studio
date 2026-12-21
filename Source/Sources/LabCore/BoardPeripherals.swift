@@ -12,6 +12,7 @@ public struct BoardOptions: Sendable {
     public var inserted = true
     public var cardSPI = false
     public var sdCapacity: MicroSDCapacity = .mb32
+    public var sdReadOnly = false
     public var battery = true
     public var eepromAddress = 0x50
     public var eepromDelay = false
@@ -155,6 +156,18 @@ public extension LabSession {
     func sdioClearStats() throws {
         try command("sysbus.sdio ClearStats")
     }
+    func sdioSetReadOnly(_ enabled: Bool) throws {
+        try command("sysbus.sdio SetReadOnly \(enabled ? "true" : "false")")
+    }
+    func sdioSetInjectDataTimeout(_ enabled: Bool) throws {
+        try command("sysbus.sdio SetInjectDataTimeout \(enabled ? "true" : "false")")
+    }
+    func sdioDetachCard() throws {
+        try command("sysbus.sdio DetachCard")
+    }
+    var sdioImageURL: URL {
+        directory.appendingPathComponent(settings.sdCapacity.imageFilename).resolvingSymlinksInPath()
+    }
     func inspectFatFs() throws -> FatFsReport {
         guard settings.inserted else { throw LabFailure("microSD 卡未插入。") }
         let url = directory.appendingPathComponent(settings.sdCapacity.imageFilename).resolvingSymlinksInPath()
@@ -261,6 +274,9 @@ public extension LabSession {
             } else {
                 let highCap = settings.sdCapacity.isHighCapacity || UInt64(max(0, size)) > 2_147_483_648
                 try command("sysbus.sdio UseFile @\(imgName) \(size) \(highCap ? "true" : "false")")
+                if settings.sdReadOnly {
+                    try command("sysbus.sdio SetReadOnly true")
+                }
             }
         }
         if let addr=settings.i2cAddress {

@@ -124,6 +124,52 @@ public struct SDIOSnapshot: Sendable, Equatable {
     public let sta: UInt32
     public let clkcr: UInt32
     public let errorCount: Int
+    public let readOnly: Bool
+    public let timeoutInjected: Bool
+
+    public init(
+        inserted: Bool,
+        capacityBytes: UInt64,
+        highCapacity: Bool,
+        busWidth: SDIOBusWidth,
+        cardState: SDIOCardState,
+        lastCommand: Int,
+        commandCount: Int,
+        readBlocks: Int,
+        writeBlocks: Int,
+        dmaRxBlocks: Int,
+        dmaTxBlocks: Int,
+        dmaRxBytes: UInt64,
+        dmaTxBytes: UInt64,
+        lastLBA: UInt32,
+        dctrl: UInt32,
+        sta: UInt32,
+        clkcr: UInt32,
+        errorCount: Int,
+        readOnly: Bool = false,
+        timeoutInjected: Bool = false
+    ) {
+        self.inserted = inserted
+        self.capacityBytes = capacityBytes
+        self.highCapacity = highCapacity
+        self.busWidth = busWidth
+        self.cardState = cardState
+        self.lastCommand = lastCommand
+        self.commandCount = commandCount
+        self.readBlocks = readBlocks
+        self.writeBlocks = writeBlocks
+        self.dmaRxBlocks = dmaRxBlocks
+        self.dmaTxBlocks = dmaTxBlocks
+        self.dmaRxBytes = dmaRxBytes
+        self.dmaTxBytes = dmaTxBytes
+        self.lastLBA = lastLBA
+        self.dctrl = dctrl
+        self.sta = sta
+        self.clkcr = clkcr
+        self.errorCount = errorCount
+        self.readOnly = readOnly
+        self.timeoutInjected = timeoutInjected
+    }
 
     public var dmaEnabled: Bool { (dctrl & (1 << 3)) != 0 }
     public var transferActive: Bool { (dctrl & 1) != 0 }
@@ -140,7 +186,7 @@ public struct SDIOSnapshot: Sendable, Equatable {
 
     public static func parse(_ raw: String) throws -> SDIOSnapshot {
         let fields = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
-        guard fields.count == 18,
+        guard (fields.count == 18 || fields.count >= 20),
               let ins = Int(fields[0]),
               let cap = UInt64(fields[1]),
               let hc = Int(fields[2]),
@@ -161,6 +207,8 @@ public struct SDIOSnapshot: Sendable, Equatable {
               let errCnt = Int(fields[17]) else {
             throw LabFailure("SDIO 状态快照格式无效：\(raw)")
         }
+        let ro = fields.count >= 20 ? (Int(fields[18]) ?? 0) != 0 : false
+        let to = fields.count >= 20 ? (Int(fields[19]) ?? 0) != 0 : false
         return SDIOSnapshot(
             inserted: ins != 0,
             capacityBytes: cap,
@@ -179,7 +227,9 @@ public struct SDIOSnapshot: Sendable, Equatable {
             dctrl: dctrl,
             sta: sta,
             clkcr: clkcr,
-            errorCount: errCnt
+            errorCount: errCnt,
+            readOnly: ro,
+            timeoutInjected: to
         )
     }
 }

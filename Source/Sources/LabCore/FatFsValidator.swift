@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum FatFsType: String, Sendable, Equatable {
@@ -570,5 +571,107 @@ public enum FatFsValidator {
             hops += 1
         }
         return result
+    }
+
+    /// Streaming SHA-256 digest of an image file (read-only) for verifying original image immutability.
+    public static func fileSHA256(url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let chunk = try handle.read(upToCount: 256 * 1024) ?? Data()
+            if chunk.isEmpty { break }
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Create an isolated temporary copy of a source card image so firmware tests never mutate the user's original image.
+    public static func makeIsolatedCopy(from originalURL: URL, filename: String? = nil) throws -> FatFsIsolatedImage {
+        let fm = FileManager.default
+        let resolvedOriginal = originalURL.resolvingSymlinksInPath()
+        guard fm.fileExists(atPath: resolvedOriginal.path) else {
+            throw LabFailure("源 microSD 镜像不存在：\(resolvedOriginal.path)")
+        }
+        let originalHash = try fileSHA256(url: resolvedOriginal)
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("stm32-sdio-fatfs-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let copyName = filename ?? resolvedOriginal.lastPathComponent
+        let copyURL = tempDir.appendingPathComponent(copyName)
+        try fm.copyItem(at: resolvedOriginal, to: copyURL)
+        return FatFsIsolatedImage(
+            originalURL: resolvedOriginal,
+            originalSHA256: originalHash,
+            tempDirectory: tempDir,
+            copyURL: copyURL
+        )
+    }
+
+    /// Independent read-only verification of a file written by firmware after sync/unmount.
+    public static func verifyFile(url: URL, name: String, expected: Data) throws -> FatFsFileCheckResult {
+        let report = try inspect(url: url)
+        let target = name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let entry = report.rootEntries.first(where: { $0.name.uppercased() == target && !$0.isDirectory }) else {
+            return FatFsFileCheckResult(
+                name: target,
+                exists: false,
+                expectedLength: expected.count,
+                actualLength: 0,
+                bytesMatch: false,
+                fatConsistent: report.fatCopiesConsistent,
+                firstMismatchOffset: 0
+            )
+        }
+        let actual = try readFile(url: url, name: target, maxBytes: max(expected.count, Int(entry.sizeBytes)) + 16)
+        let lengthMatches = Int(entry.sizeBytes) == expected.count && actual.count == expected.count
+        var firstMismatch: Int? = nil
+        let common = min(actual.count, expected.count)
+        for idx in 0..<common where actual[idx] != expected[idx] {
+            firstMismatch = idx
+            break
+        }
+        if firstMismatch == nil && !lengthMatches {
+            firstMismatch = common
+        }
+        return FatFsFileCheckResult(
+            name: target,
+            exists: true,
+            expectedLength: expected.count,
+            actualLength: Int(entry.sizeBytes),
+            bytesMatch: lengthMatches && firstMismatch == nil,
+            fatConsistent: report.fatCopiesConsistent,
+            firstMismatchOffset: firstMismatch
+        )
+    }
+}
+
+public struct FatFsFileCheckResult: Sendable, Equatable {
+    public let name: String
+    public let exists: Bool
+    public let expectedLength: Int
+    public let actualLength: Int
+    public let bytesMatch: Bool
+    public let fatConsistent: Bool
+    public let firstMismatchOffset: Int?
+
+    public var passed: Bool {
+        exists && actualLength == expectedLength && bytesMatch && fatConsistent
+    }
+}
+
+public struct FatFsIsolatedImage: Sendable {
+    public let originalURL: URL
+    public let originalSHA256: String
+    public let tempDirectory: URL
+    public let copyURL: URL
+
+    /// Confirm the user's original card image digest was never modified during testing.
+    public func verifyOriginalUnchanged() throws -> Bool {
+        let current = try FatFsValidator.fileSHA256(url: originalURL)
+        return current == originalSHA256
+    }
+
+    public func cleanup() {
+        try? FileManager.default.removeItem(at: tempDirectory)
     }
 }

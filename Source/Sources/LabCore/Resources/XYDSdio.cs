@@ -24,6 +24,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long offset;
         private long configuredCapacity;
         private bool forceHighCapacity;
+        private bool readOnly;
+        private bool injectDataTimeout;
         private bool app, selected, reading, writing, multi;
         private int state;
         private int busWidth = 1;
@@ -51,6 +53,34 @@ namespace Antmicro.Renode.Peripherals.Lab
             file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
             configuredCapacity = capacityBytes > 0 ? capacityBytes : file.Length;
             forceHighCapacity = highCapacity;
+            readOnly = false;
+            injectDataTimeout = false;
+        }
+
+        public void SetReadOnly(bool enabled)
+        {
+            readOnly = enabled;
+        }
+
+        public void SetInjectDataTimeout(bool enabled)
+        {
+            injectDataTimeout = enabled;
+        }
+
+        public void DetachCard()
+        {
+            file?.Flush();
+            file?.Dispose();
+            file = null;
+            configuredCapacity = 0;
+            forceHighCapacity = false;
+            readOnly = false;
+            injectDataTimeout = false;
+            reading = writing = multi = selected = app = false;
+            remaining = 0;
+            state = 0;
+            busWidth = 1;
+            Update();
         }
 
         public void ClearStats()
@@ -69,6 +99,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             state = 0;
             busWidth = 1;
             app = selected = reading = writing = multi = false;
+            injectDataTimeout = false;
             special = null;
             specialPos = 0;
             ClearStats();
@@ -128,11 +159,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             special = fixedData;
             specialPos = 0;
             remaining = fixedData != null ? (uint)fixedData.Length : (length == 0 ? blockSize : length);
-            if (fixedData == null && (file == null || offset < 0 || offset + remaining > EffectiveCapacity))
+            if (fixedData == null && (injectDataTimeout || (!read && readOnly) || file == null || offset < 0 || offset + remaining > EffectiveCapacity))
             {
                 flags |= 1u << 3; // DTIMEOUT
                 errorCount++;
                 reading = writing = false;
+                remaining = 0;
+                Update();
             }
             else
             {
@@ -335,6 +368,12 @@ namespace Antmicro.Renode.Peripherals.Lab
                         errorCount++;
                         break;
                     }
+                    if ((c == 24 || c == 25) && readOnly)
+                    {
+                        response[0] |= 1u << 26; // WP_VIOLATION
+                        errorCount++;
+                        break;
+                    }
                     StartData(c < 24, HighCapacity ? (long)arg * 512L : (long)arg);
                     break;
                 case 23: // SET_BLOCK_COUNT / ACMD23 SET_WR_BLK_ERASE_COUNT
@@ -371,7 +410,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private uint FifoRead()
         {
-            if (!reading || remaining == 0) return 0;
+            if (!reading || remaining == 0 || (special == null && file == null)) return 0;
             uint word = 0;
             int n = (int)Math.Min(4, remaining);
             if (special == null) file.Position = offset;
@@ -388,7 +427,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void FifoWrite(uint word)
         {
-            if (!writing || remaining == 0) return;
+            if (!writing || remaining == 0 || file == null || readOnly) return;
             int n = (int)Math.Min(4, remaining);
             file.Position = offset;
             for (int i = 0; i < n; i++)
@@ -404,7 +443,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             uint sta = flags | DynamicFlags();
             return string.Format(
-                "SDIO_{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14:X8} {15:X8} {16:X8} {17}",
+                "SDIO_{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14:X8} {15:X8} {16:X8} {17} {18} {19}",
                 file != null ? 1 : 0,
                 EffectiveCapacity,
                 HighCapacity ? 1 : 0,
@@ -422,7 +461,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                 dataCtrl,
                 sta,
                 reg[1],
-                errorCount
+                errorCount,
+                readOnly ? 1 : 0,
+                injectDataTimeout ? 1 : 0
             );
         }
 

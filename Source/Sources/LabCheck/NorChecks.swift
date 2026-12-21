@@ -285,3 +285,124 @@ func checkPowerCut(install: RenodeInstallation, firmware: Firmware) throws {
     try check(fatRecovery.beforeValid && !fatRecovery.afterCutValid && fatRecovery.afterRecoveryValid,
               "FatFs 双表同步断电损坏被成功检出，并通过 FAT1 副本修复恢复一致")
 }
+
+private func sdioTestPattern(length: Int, seed: UInt8) -> Data {
+    var data = Data(count: length)
+    let base = Int(seed) * 29
+    for i in 0..<length {
+        data[i] = UInt8((base + i * 7 + (i >> 8)) & 0xFF)
+    }
+    return data
+}
+
+func checkSDIOFatFs(install: RenodeInstallation, firmware: Firmware) throws {
+    let fm = FileManager.default
+    let baseDir = fm.temporaryDirectory.appendingPathComponent("stm32-sdio-orig-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: baseDir) }
+
+    let originalImage = baseDir.appendingPathComponent(MicroSDCapacity.mb32.imageFilename)
+    try FatFsImageBuilder.createImage(at: originalImage, capacity: .mb32)
+    let baselineHash = try FatFsValidator.fileSHA256(url: originalImage)
+
+    // 1. 正常挂载、511/512/513/2560 B 跨块写入、同步、关闭、重挂载校验 + 容量不足 + 传输超时注入
+    let isoNormal = try FatFsValidator.makeIsolatedCopy(from: originalImage, filename: MicroSDCapacity.mb32.imageFilename)
+    defer { isoNormal.cleanup() }
+    do {
+        var opts = BoardOptions()
+        opts.storage = isoNormal.tempDirectory
+        opts.inserted = true
+        opts.sdCapacity = .mb32
+        opts.sdReadOnly = false
+        let session = try LabSession(install: install, firmware: firmware, options: opts) { print($0) }
+        try session.advance(milliseconds: 50)
+
+        let magic = try session.readRAMWord(0x2000_0000)
+        let doneFlag = try session.readRAMWord(0x2000_0004)
+        let remountMask = try session.readRAMWord(0x2000_000C)
+        let irqDataEnd = try session.readRAMWord(0x2000_0010)
+        let irqDTimeout = try session.readRAMWord(0x2000_0014)
+        let oobOk = try session.readRAMWord(0x2000_001C)
+
+        try check(magic == 0x5344_4653 && doneFlag == 0xCAFE_0001,
+                  "SDIO 固件完成初始化、FAT16 挂载、四文件写入与重挂载校验 (done=0x\(String(doneFlag, radix: 16)))")
+        try check(remountMask == 0x0F,
+                  "固件重挂载后逐字节核验 F511/F512/F513/MULTI 全部通过 (mask=0x\(String(remountMask, radix: 16)))")
+        try check(irqDataEnd >= 10,
+                  "SDIO NVIC@49 中断路径已触发 DATAEND 完成中断 (irq_dataend=\(irqDataEnd))")
+        try check(oobOk == 1 && irqDTimeout >= 1,
+                  "超出 32 MiB 容量的越界写入触发 DTIMEOUT 与中断告警 (oob=\(oobOk), dtimeout=\(irqDTimeout))")
+
+        let snap = try session.sdioSnapshot()
+        try check(snap.inserted && snap.busWidth.rawValue == 4 && !snap.readOnly && snap.dmaRxBlocks > 0 && snap.dmaTxBlocks > 0
+                  && snap.dmaRxBytes >= 4096 && snap.dmaTxBytes >= 4096,
+                  "SDIO 4-bit 总线与 DMA2 Stream3/6 通道 4 读写路径统计正确 (rx=\(snap.dmaRxBytes) B, tx=\(snap.dmaTxBytes) B)")
+
+        // 固件已暂停并同步完毕：FatFsValidator 仅做独立只读检查，避免并发写同一镜像
+        let report = try FatFsValidator.inspect(url: isoNormal.copyURL)
+        try check(report.isValid && report.fsType == .fat16 && report.fatCopiesConsistent && report.rootEntries.count == 4,
+                  "FatFsValidator 独立只读校验通过（FAT16、FAT1/FAT2 一致、4 个根目录文件）")
+        let cases: [(String, Int, UInt8)] = [
+            ("F511.BIN", 511, 1),
+            ("F512.BIN", 512, 2),
+            ("F513.BIN", 513, 3),
+            ("MULTI.BIN", 2560, 4)
+        ]
+        for (name, len, seed) in cases {
+            let res = try FatFsValidator.verifyFile(url: isoNormal.copyURL, name: name, expected: sdioTestPattern(length: len, seed: seed))
+            try check(res.passed, "独立只读比对 \(name) 长度(\(res.actualLength)/\(len) B)与逐字节内容一致")
+        }
+
+        // 注入传输超时并通知固件邮箱触发读块探针
+        try session.sdioSetInjectDataTimeout(true)
+        let toSnap = try session.sdioSnapshot()
+        try check(toSnap.timeoutInjected, "SDIO 数据传输超时注入开关已生效")
+        try session.writeRAMWord(0x2000_0040, value: 1)
+        try session.advance(milliseconds: 20)
+        let mbDone = try session.readRAMWord(0x2000_0040)
+        let timeoutOk = try session.readRAMWord(0x2000_0044)
+        let irqDTimeoutAfter = try session.readRAMWord(0x2000_0014)
+        try check(mbDone == 2 && timeoutOk == 1 && irqDTimeoutAfter > irqDTimeout,
+                  "注入传输超时后固件捕获 DTIMEOUT 并触发 SDIO 中断 (dtimeout \(irqDTimeout)->\(irqDTimeoutAfter))")
+    }
+    try check(try isoNormal.verifyOriginalUnchanged(), "正常与超时测试仅使用临时副本，用户原镜像 SHA-256 未变")
+
+    // 2. 只读卡保护场景：CMD24 写入返回 WP_VIOLATION，镜像字节未被修改
+    let isoRO = try FatFsValidator.makeIsolatedCopy(from: originalImage, filename: MicroSDCapacity.mb32.imageFilename)
+    defer { isoRO.cleanup() }
+    let roBeforeHash = try FatFsValidator.fileSHA256(url: isoRO.copyURL)
+    do {
+        var opts = BoardOptions()
+        opts.storage = isoRO.tempDirectory
+        opts.inserted = true
+        opts.sdCapacity = .mb32
+        opts.sdReadOnly = true
+        let session = try LabSession(install: install, firmware: firmware, options: opts) { print($0) }
+        try session.advance(milliseconds: 50)
+        let roDone = try session.readRAMWord(0x2000_0004)
+        let roOk = try session.readRAMWord(0x2000_0020)
+        let snap = try session.sdioSnapshot()
+        try check(roDone == 0xDEAD_0002 && roOk == 1 && snap.readOnly && snap.errorCount > 0,
+                  "只读 microSD 卡拒绝写入并返回 R1 WP_VIOLATION (err=\(snap.errorCount))")
+    }
+    let roAfterHash = try FatFsValidator.fileSHA256(url: isoRO.copyURL)
+    try check(roAfterHash == roBeforeHash && (try isoRO.verifyOriginalUnchanged()),
+              "只读场景下卡镜像副本与原镜像摘要均保持不变")
+
+    // 3. 无卡场景：CMD8 触发 CTIMEOUT 与 SDIO 中断
+    do {
+        var opts = BoardOptions()
+        opts.inserted = false
+        let session = try LabSession(install: install, firmware: firmware, options: opts) { print($0) }
+        try session.advance(milliseconds: 50)
+        let ncDone = try session.readRAMWord(0x2000_0004)
+        let ncOk = try session.readRAMWord(0x2000_0024)
+        let irqCTimeout = try session.readRAMWord(0x2000_0018)
+        let snap = try session.sdioSnapshot()
+        try check(ncDone == 0xDEAD_0001 && ncOk == 1 && irqCTimeout >= 1 && !snap.inserted && snap.errorCount > 0,
+                  "无卡启动时 CMD8 触发 CTIMEOUT 与 SDIO 中断 (ctimeout=\(irqCTimeout))")
+    }
+
+    let finalHash = try FatFsValidator.fileSHA256(url: originalImage)
+    try check(finalHash == baselineHash, "全部 SDIO/FatFs 验收结束后原镜像 SHA-256 摘要完全一致")
+}

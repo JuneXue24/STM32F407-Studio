@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.34.0 · Build 145](docs/releases/v0.34.0.md) · 开发中
+
+完成 SDIO、microSD 卡与 FatFs 固件磁盘接口联调和隔离校验：`XYDSdio.cs` 补齐 `SetReadOnly`（`CMD24`/`CMD25` 返回 R1 `WP_VIOLATION` bit 26 并阻断写入）、`SetInjectDataTimeout`（触发 `DTIMEOUT` bit 3 与 `NVIC@49` 中断）、`DetachCard`、`FifoRead`/`FifoWrite` 空句柄与只读守卫，以及向后兼容的 20 字段 `SDIO_` 快照（`SDIOSnapshot` 同时兼容旧 18 字段与新 20 字段）；`BoardPeripherals.swift` 新增 `BoardOptions.sdReadOnly` 及 `sdioSetReadOnly`/`sdioSetInjectDataTimeout`/`sdioDetachCard`/`sdioImageURL`；`FatFsValidator.swift` 新增流式 SHA-256 摘要（`fileSHA256`）、临时镜像副本隔离（`makeIsolatedCopy` / `FatFsIsolatedImage.verifyOriginalUnchanged()`）与只读文件比对（`verifyFile`），确保测试仅在临时副本上执行且仅在固件同步停机后由宿主独立只读检查；新增 `sdio-fatfs.S` 真实固件（4-bit SDIO 初始化、`DMA2 Stream3/6 CH4`、`NVIC@49` `SDIO_IRQHandler`、FAT16 BPB 解析、写入 `F511.BIN` 511 B / `F512.BIN` 512 B / `F513.BIN` 513 B 跨块 / `MULTI.BIN` 2560 B 跨块跨簇、双 FAT 同步、关闭重挂载逐字节核验，以及无卡 `CTIMEOUT`、只读 `WP_VIOLATION`、容量不足越界与传输超时注入）与 `stm32-lab-check --sdio-fatfs`（保留既有 `--microsd` 不变）。
+
 ## [v0.33.1 · Build 144](docs/releases/v0.33.1.md) · 开发中
 
 打通 PWM、TB6612FNG、直流减速电机、编码器 A/B 相与 STM32 硬件定时器编码器计数及真实固件 PID 闭环：`XYDMotorEncoder` 新增 `encoderTimer`/`encoderChannelA`/`encoderChannelB` 硬件定时器直连，将全部格雷码正交相变无丢脉冲地送入 `XYDTimer` 编码器模式（同时保持 GPIO 追踪边沿安全上限），`BoardPeripherals.mountMotors()` 按 `MotorEncoderTimerRoute` 自动生成 `motors.repl` 路由；新增 `MotorPIDTelemetry.swift`（硬件定时器引脚路由表与阶跃/扰动误差、超调、稳定时间、方向、占空比分析器）与 `LabSession.readRAMBytes`；新增 `motor-pid.S` 真实固件（`TIM4_CH1` 21 kHz PWM、`PD3/PD6/PA8` TB6612 控向与使能、`TIM3` 编码器模式 3、`TIM6` 10 ms 周期中断计算抗饱和 PID 与限幅）及 `stm32-lab-check --motor-pid` 六项检查（禁用面板自带 PID、150/180/200 RPM 同负载阶跃、50→150 mN·m 负载突变恢复与停用固件控制后停止跟踪），同时完整保留既有 `--tb6612`/`--dc-motor`/`--motor-encoder`/`--dc-psu`/`--motor-bench` 五项检查。

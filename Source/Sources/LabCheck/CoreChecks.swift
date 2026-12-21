@@ -1948,4 +1948,31 @@ func checkCore(fixture: URL) throws {
               && pidMetrics.steadyStateErrorRPM < 1.0
               && pidMetrics.finalDirection == .cw && pidMetrics.finalDutyPermille == 540,
               "电机 PID 闭环：编码器 TIM 硬件引脚路由表与阶跃误差/超调/稳定时间/占空比指标分析")
+
+    // 32. v0.34.0 SDIO 快照（18/20 字段）、临时镜像副本 SHA-256 不变性与 511/512/513/多块只读比对校验
+    let sdioLegacy = try SDIOSnapshot.parse("1 33554432 0 4 4 17 24 8 6 8 6 4096 3072 161 0000009B 00000500 00000000 0")
+    let sdioExt = try SDIOSnapshot.parse("1 33554432 0 4 4 24 30 8 6 8 6 4096 3072 161 00000099 00000008 00000000 2 1 1")
+    let sdioTmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("stm32-selftest-sdio-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: sdioTmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: sdioTmpDir) }
+    let origCard = sdioTmpDir.appendingPathComponent("user-orig.img")
+    try FatFsImageBuilder.createImage(at: origCard, capacity: .mb32)
+    let isoCard = try FatFsValidator.makeIsolatedCopy(from: origCard)
+    defer { isoCard.cleanup() }
+    let testLengths: [(String, Int, UInt8)] = [("F511.BIN", 511, 1), ("F512.BIN", 512, 2), ("F513.BIN", 513, 3), ("MULTI.BIN", 2560, 4)]
+    var allVerified = true
+    for (fname, flen, fseed) in testLengths {
+        var payload = Data(count: flen)
+        for i in 0..<flen { payload[i] = UInt8((Int(fseed) * 29 + i * 7 + (i >> 8)) & 0xFF) }
+        try FatFsValidator.writeTestFile(url: isoCard.copyURL, name: fname, content: payload)
+        let vr = try FatFsValidator.verifyFile(url: isoCard.copyURL, name: fname, expected: payload)
+        if !vr.passed { allVerified = false }
+    }
+    let mismatchCheck = try FatFsValidator.verifyFile(url: isoCard.copyURL, name: "F511.BIN", expected: Data(repeating: 0xAA, count: 511))
+    let origUnchanged = try isoCard.verifyOriginalUnchanged()
+    try check(!sdioLegacy.readOnly && !sdioLegacy.timeoutInjected
+              && sdioExt.readOnly && sdioExt.timeoutInjected && sdioExt.errorCount == 2
+              && allVerified && !mismatchCheck.passed && mismatchCheck.firstMismatchOffset == 0
+              && origUnchanged,
+              "SDIO 与 FatFs：20 字段快照解析、511/512/513/2560 B 独立只读比对与原镜像 SHA-256 隔离保护")
 }
