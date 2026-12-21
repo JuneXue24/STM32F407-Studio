@@ -215,9 +215,24 @@ final class LabModel: ObservableObject {
     var lastRX=Date.distantPast, lastTX=Date.distantPast
     @Published var cameraAction = ""
     @Published var cameraRevision = 0
+    @Published var viewerBoardProfile: BoardProfile = .xyd407
+    @Published var viewerPinSearch = ""
+    var boardViewerState = Board3DViewerState(profile: .xyd407)
+    func switchViewerBoard(_ profile: BoardProfile) {
+        guard profile != viewerBoardProfile else { return }
+        boardViewerState.switchProfile(to: profile)
+        viewerBoardProfile = profile
+        savedCamera = nil
+        boardReady = false
+        checkedWires = ""
+        viewerPinSearch = ""
+        if profile != .xyd407 { circuit = nil }
+        cameraAction = "立体"
+        cameraRevision += 1
+    }
     @Published var showJumpers = false
     var jumperModule: ModuleSpec? {
-        guard showJumpers else { return nil }
+        guard showJumpers, viewerBoardProfile == .xyd407 else { return nil }
         return modules.first { $0.enabled && $0.id == selectedModule } ?? modules.first { $0.enabled }
     }
     var checkedWires = ""

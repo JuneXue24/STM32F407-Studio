@@ -1,7 +1,8 @@
 import Foundation
 
-// Project the two 2×22 headers using the same 90×116 mm model and orthographic
-// camera as the offline viewer. The overlay never intercepts a board gesture.
+// Project board headers using the active board descriptor's dimensions and
+// header coordinates (F407 90×116 mm or F103 22.86×53.34 mm) and the same
+// orthographic camera as the offline viewer. Never intercepts board gestures.
 enum BoardOverlay {
     static let script = #"""
     (() => {
@@ -18,7 +19,8 @@ enum BoardOverlay {
       overlay.id = 'pin-layer';
       canvas.parentElement.appendChild(overlay);
       const g = overlay.getContext('2d');
-      let headers = [], active = new Set(), show = false, highlight = false;
+      let boardCfg = null;
+      let headers = [], active = new Set(), show = false, highlight = false, searchPin = '';
       const card = document.createElement('div');
       card.style.cssText = 'position:fixed;pointer-events:none;z-index:100;white-space:pre-line;overflow-wrap:anywhere;max-width:min(280px,80vw);border-radius:13px;padding:10px 13px;box-shadow:0 3px 18px #0003;font:12px/1.6 -apple-system,sans-serif;display:none';
       document.body.appendChild(card);
@@ -127,6 +129,47 @@ enum BoardOverlay {
         pickLead(i);
       },true);
       canvas.parentElement.addEventListener('pointerleave',()=>pickLead(-1));
+      function projectHeaderPins(w,h,s,m){
+        const dots = [];
+        if (boardCfg && Array.isArray(boardCfg.headers) && boardCfg.headers.length) {
+          const halfW = boardCfg.width / 2, halfH = boardCfg.height / 2;
+          for (const hdr of boardCfg.headers) {
+            const cols = Math.max(1, hdr.columns || 1);
+            const pitch = hdr.pitch || 2.54;
+            const list = hdr.pins || [];
+            list.forEach((name, i) => {
+              const isGPIO = /^P[A-EH]\d+$/.test(name);
+              const matched = searchPin && name.toUpperCase() === searchPin;
+              if (!isGPIO && !matched) return;
+              const col = i % cols, row = Math.floor(i / cols);
+              const bx = hdr.originX + col * pitch;
+              const by = hdr.originY + row * pitch;
+              const x = bx - halfW;
+              const y = halfH - by;
+              const z = m[8] < 0 ? (hdr.backZ ?? -2.5) : (hdr.frontZ ?? 6.65);
+              const px = w/2 + pan[0] + s*(m[0]*x + m[3]*y + m[6]*z);
+              const py = h/2 + pan[1] - s*(m[1]*x + m[4]*y + m[7]*z);
+              const hot = (highlight && active.has(name)) || matched;
+              const side = (bx < halfW ? -1 : 1) * (m[0] < 0 ? -1 : 1);
+              dots.push({connector: hdr.id + " · " + (i+1) + " 脚", px, py, name, hot, matched, side});
+            });
+          }
+          return dots;
+        }
+        headers.forEach((list,k) => list.forEach((name,i) => {
+          const isGPIO = /^P[A-EH]\d+$/.test(name);
+          const matched = searchPin && name.toUpperCase() === searchPin;
+          if (!isGPIO && !matched) return;
+          const hot = (highlight && active.has(name)) || matched;
+          const x = (k ? 80.1 : 6.05) + (i%2)*2.54 - 45;
+          const y = 58 - (k ? 20.6 : 22.6) - Math.floor(i/2)*2.54;
+          const z = m[8] < 0 ? -2.5 : 6.65;
+          const px = w/2+pan[0]+s*(m[0]*x+m[3]*y+m[6]*z);
+          const py = h/2+pan[1]-s*(m[1]*x+m[4]*y+m[7]*z);
+          dots.push({connector:"P"+(k+1)+" · "+(i+1)+" 脚",px,py,name,hot,matched,side:(i%2 ? 1 : -1)*(m[0] < 0 ? -1 : 1)});
+        }));
+        return dots;
+      }
       function labels() {
         clearPin(); targets=[]; boxes=[];
         const [w,h] = size(), d = devicePixelRatio || 1;
@@ -140,31 +183,24 @@ enum BoardOverlay {
 
         const s = cssScale(w,h), m = matrix3;
         const rects = [];
-        const dots = [];
-        headers.forEach((list,k) => list.forEach((name,i) => {
-          if (!/^P[A-EH]\d+$/.test(name)) return;
-          const hot = highlight && active.has(name);
-
-          const x = (k ? 80.1 : 6.05) + (i%2)*2.54 - 45;
-          const y = 58 - (k ? 20.6 : 22.6) - Math.floor(i/2)*2.54;
-          const z = m[8] < 0 ? -2.5 : 6.65;
-          const px = w/2+pan[0]+s*(m[0]*x+m[3]*y+m[6]*z);
-          const py = h/2+pan[1]-s*(m[1]*x+m[4]*y+m[7]*z);
-          dots.push({connector:"P"+(k+1)+" · "+(i+1)+" 脚",px,py,name,hot,side:(i%2 ? 1 : -1)*(m[0] < 0 ? -1 : 1)});
-        }));
-        dots.sort((a,b)=>Number(b.hot)-Number(a.hot));
+        const dots = projectHeaderPins(w,h,s,m);
+        dots.sort((a,b)=>Number(b.matched)-Number(a.matched) || Number(b.hot)-Number(a.hot));
         for (const target of dots) {
-          const {px,py,name,hot,side}=target;
+          const {px,py,name,hot,matched,side}=target;
           if(px<0||py<0||px>w||py>h)continue;
           targets.push(target);
           if(leads.length && leads.some(pair=>pair[1]===name))continue;
-          if(!hot && !show)continue;
-          g.fillStyle = hot ? '#ffb04c' : '#55cce2';
-          g.beginPath();g.arc(px,py,hot?3:1.6,0,Math.PI*2);g.fill();
+          if(!hot && !show && !matched)continue;
+          g.fillStyle = matched ? '#ff5361' : hot ? '#ffb04c' : '#55cce2';
+          g.beginPath();g.arc(px,py,matched?4.5:hot?3:1.6,0,Math.PI*2);g.fill();
+          if (matched) {
+            g.strokeStyle='#ffffff';g.lineWidth=1.5;
+            g.beginPath();g.arc(px,py,7,0,Math.PI*2);g.stroke();
+          }
           const tx=clamp(px+side*26,18,w-18);
-          if(rects.some(([a,b])=> Math.abs(a-tx)<35 && Math.abs(b-py)<13))continue;
+          if(!matched && rects.some(([a,b])=> Math.abs(a-tx)<35 && Math.abs(b-py)<13))continue;
           rects.push([tx,py]); boxes.push({x:tx,y:py,target});
-          g.fillStyle=hot?'#854203':'#103549';g.fillRect(tx-16,py-6,32,12);
+          g.fillStyle=matched?'#b32634':hot?'#854203':'#103549';g.fillRect(tx-16,py-6,32,12);
           g.fillStyle='white';g.font='10px Menlo,monospace';g.textAlign='center';g.fillText(name,tx,py+3);
         }
         return drawLeads(dots,w,h);
@@ -177,6 +213,19 @@ enum BoardOverlay {
         if(camera !== next){camera=next;labels()}
       };
       new ResizeObserver(labels).observe(canvas);
+      window.studioBoardConfig = (jsonText) => {
+        try { boardCfg = jsonText ? JSON.parse(jsonText) : null; } catch { boardCfg = null; }
+        labels();
+      };
+      window.studioFocusPin = (pinName) => {
+        searchPin = (pinName || '').trim().toUpperCase();
+        labels();
+      };
+      window.studioResetBoardState = () => {
+        clearPin(); leads=[]; active=new Set(); picked=-1; searchPin=''; tag.textContent='';
+        if (window.boardIndicators) window.boardIndicators([false,false,false,false], false, false, true, false, false);
+        labels();
+      };
       window.studioPins = (dark, names, used, visible, wired, wires=[]) => {
         leads=wires;darkMode=dark;picked=-1;
         canvas.style.height=leads.length?'calc(100% - '+strip+'px)':'100%';

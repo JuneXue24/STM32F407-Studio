@@ -30,7 +30,9 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDSpectrum", "cs") != nil
               && Board.asset("XYDF103", "cs") != nil
               && Board.asset("XYDMultiBus", "cs") != nil
-              && Board.asset("MinimumF103", "repl") != nil, "虚拟平台配置和外设扩展资源")
+              && Board.asset("MinimumF103", "repl") != nil
+              && Board.asset("BoardViewer", "html") != nil
+              && Board.asset("BoardViewerF103", "html") != nil, "虚拟平台配置、外设扩展与双板三维查看器资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")
@@ -2258,4 +2260,45 @@ func checkCore(fixture: URL) throws {
               && mbFwS1.stackPointer == 0x2000_5000 && mbFwS2.stackPointer == 0x2000_5000
               && mbFwCF407.stackPointer == 0x2002_0000 && mbFwCF103.stackPointer == 0x2000_5000,
               "多 MCU 共享虚拟总线联调：2–4 节点 RS485/CAN1 拓扑校验、帧级快照解析、16 字遥测审计与 5 份跨板固件加载")
+
+    // 40. v0.37.2 F103 独立三维模型与多板型视图切换：板型资源描述、2×20 双排针与供电/地线核对、引脚搜索与切换零残留
+    let f407Desc = Board3DDescriptor.xyd407
+    let f103Desc = Board3DDescriptor.mini103
+    let f103J1 = f103Desc.headers.first { $0.id == "J1" }
+    let f103J2 = f103Desc.headers.first { $0.id == "J2" }
+    let f103SWD = f103Desc.headers.first { $0.id == "SWD" }
+    let f103PC13 = f103Desc.placement(forPin: "pc13")
+    let f103SearchPC13 = f103Desc.searchPins("PC13")
+    let f103Overlay = f103Desc.overlayConfigJSON()
+    var viewerState = Board3DViewerState(profile: .xyd407)
+    viewerState.savedCamera = "0.1,0.2,120"
+    viewerState.selectedPart = "L1"
+    viewerState.focusedPin = "PC4"
+    viewerState.ledStates = [true, false, true, false]
+    viewerState.buzzerActive = true
+    viewerState.uartRxActive = true
+    viewerState.uartTxActive = true
+    viewerState.checkedWires = "[{\"pin\":\"PC4\"}]"
+    viewerState.switchProfile(to: .mini103)
+    let switchedClean = viewerState.activeProfile == .mini103
+        && viewerState.savedCamera == nil
+        && viewerState.selectedPart == nil
+        && viewerState.focusedPin == nil
+        && viewerState.ledStates == [false]
+        && !viewerState.buzzerActive
+        && !viewerState.uartRxActive
+        && !viewerState.uartTxActive
+        && viewerState.checkedWires.isEmpty
+    try check(f407Desc.validate().isEmpty && f103Desc.validate().isEmpty
+              && f103Desc.dimensions.approximate && f103Desc.dimensions.referenceNote.contains("近似")
+              && f103J1?.pins.count == 20 && f103J2?.pins.count == 20 && f103SWD?.pins.count == 4
+              && abs(((f103J2?.originX ?? 0) - (f103J1?.originX ?? 0)) - 15.24) < 0.01
+              && f103J1?.pins.first?.label == "VBAT" && f103J1?.pins.last?.label == "GND"
+              && f103J2?.pins.first?.label == "PB12" && f103J2?.pins.last?.label == "3V3"
+              && f103PC13?.headerId == "J1" && f103PC13?.pinIndex == 2 && f103PC13?.gpio == Pin("PC13")
+              && f103SearchPC13 == [f103PC13!]
+              && f103Desc.placement(forPin: "PE2") == nil
+              && f103Overlay.contains("STM32F103C8T6-BluePill") && f103Overlay.contains("22.86")
+              && switchedClean,
+              "F103 独立三维模型：板型资源描述、2×20 双排针与供电/地线核对、引脚搜索与板型切换零残留")
 }
