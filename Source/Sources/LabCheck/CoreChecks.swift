@@ -2301,4 +2301,72 @@ func checkCore(fixture: URL) throws {
               && f103Overlay.contains("STM32F103C8T6-BluePill") && f103Overlay.contains("22.86")
               && switchedClean,
               "F103 独立三维模型：板型资源描述、2×20 双排针与供电/地线核对、引脚搜索与板型切换零残留")
+
+    // 41. v0.37.3 多 MCU 装载与调试：独立节点上下文、同 SRAM 地址隔离、单节点复位、统一虚拟时间协调接口与缺文件/交换固件/临时目录清理
+    let mdF103URL = fwDir.appendingPathComponent("mini103.elf")
+    let mdF407URL = fwDir.appendingPathComponent("link407.elf")
+    let mdNet = try MultiMCULoadValidator.validate(
+        specs: [
+            MultiMCUNodeSpec(profile: .mini103, name: "F103-Dbg", firmwareURL: mdF103URL),
+            MultiMCUNodeSpec(profile: .xyd407, name: "F407-Dbg", firmwareURL: mdF407URL)
+        ],
+        link: .uart1
+    )
+    var mdReg = try MultiMCUDebugRegistry(network: mdNet)
+    let mdID103 = mdNet.nodes[0].id
+    let mdID407 = mdNet.nodes[1].id
+    mdReg.updateMemorySample(boardID: mdID103, address: 0x2000_0000, value: 0x00F1_03C8)
+    mdReg.updateMemorySample(boardID: mdID407, address: 0x2000_0000, value: 0x00F4_0701)
+    let mdBp103Set = mdReg.setUserBreakpoint(boardID: mdID103, address: 0x0800_0010)
+    let mdBp407Set = mdReg.setUserBreakpoint(boardID: mdID407, address: 0x0800_0020)
+    let mdReset103 = mdReg.applySingleNodeReset(boardID: mdID103)
+    let mdPeer407 = mdReg.context(for: mdID407)
+
+    let mdInFlight = InFlightBusMessage(
+        sourceBoardID: mdID103, targetBoardID: mdID407, channel: "USART1",
+        enqueuedAtNS: 0, deliveryTimeNS: 500_000, payloadHex: "A5"
+    )
+    mdReg.coordinator.enqueueInFlightMessage(mdInFlight)
+    let mdStepDir = mdReg.coordinator.beginSingleNodeStep(boardID: mdID103)
+    mdReg.coordinator.finishSingleNodeStep(boardID: mdID103, instructionCount: 2, estimatedDeltaNS: 250)
+    let mdHeldAfterStep = mdReg.coordinator.pendingInFlightMessages.count
+    let mdDeliveredGlobal = mdReg.coordinator.advanceGlobal(byNS: 1_000_000, reason: "sync_1ms")
+    let mdObs = mdReg.coordinator.recordObservation(
+        boardID: mdID407, boardName: "F407-Dbg", resetGeneration: 0,
+        source: .firmwareExecution, payload: "sram0=0x00F40701", quality: .exact
+    )
+
+    var mdMissingOK = false
+    do {
+        _ = try MultiMCULoadValidator.validate(specs: [
+            MultiMCUNodeSpec(profile: .mini103, name: "F103", firmwareURL: mdF103URL),
+            MultiMCUNodeSpec(profile: .xyd407, name: "Missing", firmwareURL: fwDir.appendingPathComponent("missing-node.elf"))
+        ])
+    } catch let e as MultiMCULoadError {
+        mdMissingOK = (e.kind == .missingFirmwareFile && e.nodeIndex == 1 && e.nodeName == "Missing")
+    }
+    var mdSwapOK = false
+    do {
+        _ = try MultiMCULoadValidator.validate(specs: [
+            MultiMCUNodeSpec(profile: .mini103, name: "Swapped-F103", firmwareURL: mdF407URL),
+            MultiMCUNodeSpec(profile: .xyd407, name: "Swapped-F407", firmwareURL: mdF103URL)
+        ])
+    } catch let e as MultiMCULoadError {
+        mdSwapOK = (e.kind == .profileFirmwareMismatch && e.nodeIndex == 0 && e.detail.contains("交换固件"))
+    }
+    let mdGuard = try MultiMCUSessionLifecycleGuard(prefix: "selftest-md-")
+    let mdGuardExisted = mdGuard.exists
+    let mdGuardCleaned = mdGuard.cleanup()
+
+    try check(mdBp103Set && mdBp407Set
+              && mdReg.context(for: mdID103)?.firmwareSHA256 != mdPeer407?.firmwareSHA256
+              && mdReset103?.resetGeneration == 1 && mdReset103?.markerWord == nil
+              && mdPeer407?.resetGeneration == 0 && mdPeer407?.markerWord == 0x00F4_0701
+              && mdPeer407?.breakpoints.userAddresses == [0x0800_0020]
+              && mdStepDir.peersFrozen && mdStepDir.holdInFlightMessages
+              && mdHeldAfterStep == 1 && mdDeliveredGlobal.count == 1
+              && mdReg.coordinator.pauseState.isGloballyPaused
+              && mdObs.boardID == mdID407 && mdObs.runID == mdReg.coordinator.runID
+              && mdMissingOK && mdSwapOK && mdGuardExisted && mdGuardCleaned && !mdGuard.exists,
+              "多 MCU 装载与调试：独立上下文、同 SRAM 隔离、单节点复位、统一虚拟时间协调与缺文件/交换固件/临时目录清理")
 }

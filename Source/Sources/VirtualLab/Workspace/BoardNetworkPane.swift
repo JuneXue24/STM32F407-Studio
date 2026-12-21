@@ -5,6 +5,7 @@ import SwiftUI
 struct BoardNetworkPane: View {
     @ObservedObject var model: LabModel
     @StudioState private var profile = BoardProfile.xyd407
+    @StudioState private var stepPolicy = MultiMCUPeerStepPolicy.freezePeersAndHoldInFlight
 
     @StudioState private var duration = 25
 
@@ -20,9 +21,12 @@ struct BoardNetworkPane: View {
                 ForEach(model.boardNetwork.nodes) { node in
                     Divider()
                     HStack {
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(node.name).font(.headline)
                             Text(node.profile.name + " · " + node.filename).font(.caption)
+                            Text("SHA-256 \(String(node.digest.prefix(12))) · 独立断点/内存/复位代次")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("移除") {
@@ -36,6 +40,12 @@ struct BoardNetworkPane: View {
                     Picker("板间连线", selection: $model.boardNetwork.link) {
                         ForEach(availableLinks, id: \.self) { Text($0.title).tag($0) }
                     }
+                    Picker("单节点步进规则", selection: $stepPolicy) {
+                        ForEach(MultiMCUPeerStepPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    Text(stepPolicy.ruleSummary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
                 if model.boardNetwork.nodes.isEmpty {
                     Button("载入 F103 最小系统示例") { loadDemo(pair: false) }
@@ -48,7 +58,7 @@ struct BoardNetworkPane: View {
                         Button("从复位运行") { runTrial() }.buttonStyle(.borderedProminent)
                     }
                 }
-                Text("基础模型提供 GPIO、USART、NVIC 和固定 HSI 时钟。运行后读取两板各自的 SRAM 前两个字。完整信盈达外设请在主工作台使用。")
+                Text("多 MCU 会话默认全局暂停，每个节点维护独立固件摘要、断点、SRAM 与复位代次；装载失败时自动销毁临时会话。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("节点固件随工程保存。打开工程时不自动运行。").font(.caption).foregroundStyle(.secondary)
                 if !model.networkReport.isEmpty { Text(model.networkReport).font(.caption.monospaced()).textSelection(.enabled) }
