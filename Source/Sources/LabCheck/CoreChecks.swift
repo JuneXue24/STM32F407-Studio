@@ -2078,4 +2078,44 @@ func checkCore(fixture: URL) throws {
               && lwipAudit.udpPackets == 4 && lwipAudit.tcpPackets == 8 && lwipAudit.droppedPackets == 1
               && lwipFW.vectorAddress == 0x0800_0000 && lwipFW.stackPointer == 0x2002_0000 && lwipFW.loadBytes > 400,
               "LwIP 协议栈：隔离静态 IP 配置、32 字遥测解码、UDP/TCP/DROP 抓包审计与 lwip-stack.elf 固件加载")
+
+    // 36. v0.35.2 MQTT 与 Modbus TCP 字节流诊断、固件遥测解码、端到端交叉审计、无自行业务更新守卫与 mqtt-modbus-client.elf 加载
+    let mqttStreamDiag = try MQTTStreamDiagnostics.parse("12,240,180,9,2,1,2,3,1,2,1,1")
+    let mbStreamDiag = try ModbusTCPStreamDiagnostics.parse("10,132,120,7,1,1,1,1,1")
+    let mqmbWords: [UInt32] = [
+        MQTTModbusClientTelemetry.expectedMagic, 6, 6, 6,
+        1, 1, 2, 3, 2, 1, 2, 1, 1, 1, 2,
+        1, 5000, 250, 1000, 1, 1, 2, 1, 1, 5, 0,
+        1, 3, 20, 22, 120, 0
+    ]
+    let mqmbTel = try MQTTModbusClientTelemetry.decode(words: mqmbWords)
+    let mqmbMqttSnap = try MQTTSnapshot.parse("MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,connected,0,60,0,3000,2,1,1,5,3,2|stm32/cmd/#,1,3|stm32/status,1,7,6F66666C696E65|1,CONN,stm32f407-node-01,0,0,0,CONNACK_OK;2,LWT,stm32/status,1,1,7,6F66666C696E65")
+    let mqmbMqttMutated = try MQTTSnapshot.parse("MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,connected,0,60,0,3000,2,1,1,6,3,2|stm32/cmd/#,1,3|stm32/status,1,7,6F66666C696E65|1,CONN,stm32f407-node-01,0,0,0,CONNACK_OK")
+    let mqmbHR = (["1388", "00FA", "0613", "0001"] + Array(repeating: "0000", count: 28)).joined(separator: ",")
+    let mqmbMbSnap = try ModbusTCPSnapshot.parse("PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,7,5,2,0|\(mbtcpCoils)|\(mbtcpDI)|\(mqmbHR)|\(mbtcpIR)|1,1,192.168.1.101:42001,1,3,0,0,001100000006010300000003,001100000009010306138800FA03E8")
+    let mqmbMbMutated = try ModbusTCPSnapshot.parse("PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,8,6,2,0|\(mbtcpCoils)|\(mbtcpDI)|\(mqmbHR)|\(mbtcpIR)|1,1,192.168.1.101:42001,1,3,0,0,001100000006010300000003,001100000009010306138800FA03E8")
+    let mqmbAuditPass = MQTTModbusSessionAudit.verifyEndToEnd(
+        telemetry: mqmbTel, mqttSnap: mqmbMqttSnap, mqttStream: mqttStreamDiag,
+        modbusSnap: mqmbMbSnap, modbusStream: mbStreamDiag
+    )
+    let mqmbIdlePass = MQTTModbusSessionAudit.verifyNoAutonomousUpdates(
+        beforeMqtt: mqmbMqttSnap, afterMqtt: mqmbMqttSnap,
+        beforeModbus: mqmbMbSnap, afterModbus: mqmbMbSnap
+    )
+    let mqmbIdleFail = MQTTModbusSessionAudit.verifyNoAutonomousUpdates(
+        beforeMqtt: mqmbMqttSnap, afterMqtt: mqmbMqttMutated,
+        beforeModbus: mqmbMbSnap, afterModbus: mqmbMbMutated
+    )
+    let mqmbFW = try Firmware(url: fwDir.appendingPathComponent("mqtt-modbus-client.elf"))
+    try check(mqttStreamDiag.splitPacketReassemblies == 2 && mqttStreamDiag.coalescedPacketBatches == 1
+              && mqttStreamDiag.pubAckDroppedCount == 1 && mqttStreamDiag.qos1DupCount == 1
+              && (try? MQTTStreamDiagnostics.parse("BAD")) == nil
+              && mbStreamDiag.splitFrameReassemblies == 1 && mbStreamDiag.coalescedFrameBatches == 1
+              && mbStreamDiag.busyExceptions == 1 && mbStreamDiag.badProtocolResponses == 1
+              && (try? ModbusTCPStreamDiagnostics.parse("BAD")) == nil
+              && mqmbTel.isValid && mqmbTel.arpResolvedMask == 3 && mqmbTel.modbusTidMismatchCount == 0
+              && mqmbAuditPass.passed && mqmbIdlePass.passed
+              && !mqmbIdleFail.passed && mqmbIdleFail.issues.count == 2
+              && mqmbFW.vectorAddress == 0x0800_0000 && mqmbFW.stackPointer == 0x2002_0000 && mqmbFW.loadBytes > 400,
+              "MQTT 与 Modbus TCP：TCP 字节流诊断解析、32 字客户端遥测、端到端审计、关闭网络任务无自行更新守卫与 mqtt-modbus-client.elf 加载")
 }

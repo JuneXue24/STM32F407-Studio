@@ -73,4 +73,22 @@ final class ModbusTCPTests: XCTestCase {
         let roundTrip = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(mbtcp1))
         XCTAssertEqual(roundTrip.modbusTCP, mbtcp1.modbusTCP)
     }
+
+    func testStreamDiagnosticsAndNoAutonomousUpdates() throws {
+        let diag = try ModbusTCPStreamDiagnostics.parse("8,96,88,6,1,1,1,1,1")
+        XCTAssertEqual(diag.splitFrameReassemblies, 1)
+        XCTAssertEqual(diag.coalescedFrameBatches, 1)
+        XCTAssertEqual(diag.busyExceptions, 1)
+        XCTAssertEqual(diag.badProtocolResponses, 1)
+        XCTAssertThrowsError(try ModbusTCPStreamDiagnostics.parse("INVALID"))
+
+        let coils = "1" + String(repeating: "0", count: 31)
+        let hr = (["1388", "00FA", "0613", "0001"] + Array(repeating: "0000", count: 28)).joined(separator: ",")
+        let before = try ModbusTCPSnapshot.parse("PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,7,5,2,0|\(coils)|\(coils)|\(hr)|\(hr)|-")
+        let afterSame = before
+        let afterMutated = try ModbusTCPSnapshot.parse("PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,8,6,2,0|\(coils)|\(coils)|\(hr)|\(hr)|-")
+        let mqttSnap = try MQTTSnapshot.parse("MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,connected,0,60,0,3000,1,0,0,1,1,1|-|-|-")
+        XCTAssertTrue(MQTTModbusSessionAudit.verifyNoAutonomousUpdates(beforeMqtt: mqttSnap, afterMqtt: mqttSnap, beforeModbus: before, afterModbus: afterSame).passed)
+        XCTAssertFalse(MQTTModbusSessionAudit.verifyNoAutonomousUpdates(beforeMqtt: mqttSnap, afterMqtt: mqttSnap, beforeModbus: before, afterModbus: afterMutated).passed)
+    }
 }

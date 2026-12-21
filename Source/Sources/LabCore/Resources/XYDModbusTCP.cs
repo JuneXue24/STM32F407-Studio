@@ -14,6 +14,12 @@ namespace Antmicro.Renode.Peripherals.Lab
     // (none / busy / drop / bad_protocol), and a 64-entry ring transaction log.
     public class XYDModbusTCPServer : IPeripheral
     {
+        private sealed class StreamSession
+        {
+            public readonly List<byte> RxBuffer = new List<byte>();
+            public bool WaitingSplit;
+        }
+
         private readonly object sync = new object();
         private readonly bool[] coils = new bool[32];
         private readonly bool[] discreteInputs = new bool[32];
@@ -23,6 +29,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Dictionary<int, bool> initialCoils = new Dictionary<int, bool>();
         private readonly Dictionary<int, ushort> initialHolding = new Dictionary<int, ushort>();
         private readonly List<string> txLog = new List<string>();
+        private readonly Dictionary<string, StreamSession> streamSessions = new Dictionary<string, StreamSession>();
 
         private string serverName = "PLC-ModbusTCP-0";
         private string listenIP = "192.168.1.60";
@@ -37,6 +44,20 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long successCount = 0;
         private long exceptionCount = 0;
         private long droppedCount = 0;
+
+        // TCP byte-stream adapter diagnostics (v0.35.2)
+        private long tcpRxChunks = 0;
+        private long tcpRxBytes = 0;
+        private long tcpTxBytes = 0;
+        private long streamFramesDecoded = 0;
+        private long splitFrameReassemblies = 0;
+        private long coalescedFrameBatches = 0;
+        private long busyExceptions = 0;
+        private long badProtocolResponses = 0;
+
+        public string ServerName { get { lock(sync) { return serverName; } } }
+        public string ListenIP { get { lock(sync) { return listenIP; } } }
+        public int ListenPort { get { lock(sync) { return listenPort; } } }
 
         public XYDModbusTCPServer()
         {
@@ -74,11 +95,20 @@ namespace Antmicro.Renode.Peripherals.Lab
                 }
 
                 txLog.Clear();
+                streamSessions.Clear();
                 logSeq = 0;
                 requestCount = 0;
                 successCount = 0;
                 exceptionCount = 0;
                 droppedCount = 0;
+                tcpRxChunks = 0;
+                tcpRxBytes = 0;
+                tcpTxBytes = 0;
+                streamFramesDecoded = 0;
+                splitFrameReassemblies = 0;
+                coalescedFrameBatches = 0;
+                busyExceptions = 0;
+                badProtocolResponses = 0;
                 running = autoStart;
             }
         }
@@ -195,6 +225,110 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public string StreamDiagnostics()
+        {
+            lock(sync)
+            {
+                return "MBTCPSTREAM_" + string.Join(",",
+                    tcpRxChunks,
+                    tcpRxBytes,
+                    tcpTxBytes,
+                    streamFramesDecoded,
+                    splitFrameReassemblies,
+                    coalescedFrameBatches,
+                    busyExceptions,
+                    badProtocolResponses,
+                    streamSessions.Count
+                );
+            }
+        }
+
+        public byte[] HandleTcpStream(string clientEndpoint, byte[] chunk)
+        {
+            if(chunk == null || chunk.Length == 0) return Array.Empty<byte>();
+            string client = Sanitize(clientEndpoint, "192.168.1.101:50200");
+            var outBytes = new List<byte>();
+
+            lock(sync)
+            {
+                tcpRxChunks++;
+                tcpRxBytes += chunk.Length;
+                if(!streamSessions.TryGetValue(client, out var session))
+                {
+                    session = new StreamSession();
+                    streamSessions[client] = session;
+                }
+                session.RxBuffer.AddRange(chunk);
+                if(session.RxBuffer.Count > 4096)
+                {
+                    session.RxBuffer.Clear();
+                    session.WaitingSplit = false;
+                    return Array.Empty<byte>();
+                }
+
+                int decodedInChunk = 0;
+                while(session.RxBuffer.Count >= 7)
+                {
+                    int mbapLen = (session.RxBuffer[4] << 8) | session.RxBuffer[5];
+                    if(mbapLen < 2 || mbapLen > 254)
+                    {
+                        droppedCount++;
+                        session.RxBuffer.Clear();
+                        session.WaitingSplit = false;
+                        break;
+                    }
+                    int frameLen = 6 + mbapLen;
+                    if(session.RxBuffer.Count < frameLen)
+                    {
+                        session.WaitingSplit = true;
+                        break;
+                    }
+
+                    var req = new byte[frameLen];
+                    session.RxBuffer.CopyTo(0, req, 0, frameLen);
+                    session.RxBuffer.RemoveRange(0, frameLen);
+
+                    if(session.WaitingSplit)
+                    {
+                        splitFrameReassemblies++;
+                        session.WaitingSplit = false;
+                    }
+
+                    decodedInChunk++;
+                    streamFramesDecoded++;
+                    ProcessMbapFrameLocked(req, client, out byte[] respBytes);
+                    if(respBytes != null && respBytes.Length > 0)
+                    {
+                        outBytes.AddRange(respBytes);
+                    }
+                }
+
+                if(session.RxBuffer.Count > 0 && session.RxBuffer.Count < 7)
+                {
+                    session.WaitingSplit = true;
+                }
+
+                if(decodedInChunk >= 2)
+                {
+                    coalescedFrameBatches++;
+                }
+                if(outBytes.Count > 0)
+                {
+                    tcpTxBytes += outBytes.Count;
+                }
+                return outBytes.ToArray();
+            }
+        }
+
+        public void OnTcpClosed(string clientEndpoint)
+        {
+            string client = Sanitize(clientEndpoint, "192.168.1.101:50200");
+            lock(sync)
+            {
+                streamSessions.Remove(client);
+            }
+        }
+
         public string ExecuteMBAPHex(string requestHex, string clientEndpoint)
         {
             var req = ParseHex(requestHex);
@@ -206,75 +340,84 @@ namespace Antmicro.Renode.Peripherals.Lab
 
             lock(sync)
             {
-                requestCount++;
-                ushort tid = (ushort)((req[0] << 8) | req[1]);
-                ushort pid = (ushort)((req[2] << 8) | req[3]);
-                ushort len = (ushort)((req[4] << 8) | req[5]);
-                byte uid = req[6];
-                byte fc = req[7];
-
-                if(!running)
-                {
-                    droppedCount++;
-                    RecordLog(tid, client, uid, fc, true, 0xFF, req, Array.Empty<byte>());
-                    return "MBTCP_RES_STOPPED";
-                }
-
-                if(faultMode == "drop")
-                {
-                    droppedCount++;
-                    RecordLog(tid, client, uid, fc, true, 0xFE, req, Array.Empty<byte>());
-                    return "MBTCP_RES_DROPPED";
-                }
-
-                if(pid != 0x0000 || len != req.Length - 6)
-                {
-                    droppedCount++;
-                    RecordLog(tid, client, uid, fc, true, 0xFD, req, Array.Empty<byte>());
-                    return "MBTCP_RES_BAD_MBAP";
-                }
-
-                // Unit ID 0 (broadcast/gateway) or matching configured unitId
-                if(uid != 0 && uid != (byte)unitId)
-                {
-                    droppedCount++;
-                    RecordLog(tid, client, uid, fc, true, 0xFC, req, Array.Empty<byte>());
-                    return "MBTCP_RES_UNIT_MISMATCH";
-                }
-
-                byte[] pduResp;
-                bool isExc = false;
-                byte excCode = 0;
-
-                if(faultMode == "busy")
-                {
-                    isExc = true;
-                    excCode = 0x06; // Server Device Busy
-                    pduResp = new byte[] { (byte)(fc | 0x80), excCode };
-                }
-                else
-                {
-                    pduResp = HandlePduLocked(req, out isExc, out excCode);
-                }
-
-                ushort respPid = (faultMode == "bad_protocol") ? (ushort)0x0001 : (ushort)0x0000;
-                int mbapLen = 1 + pduResp.Length;
-                var resp = new byte[7 + pduResp.Length];
-                resp[0] = (byte)(tid >> 8);
-                resp[1] = (byte)(tid & 0xFF);
-                resp[2] = (byte)(respPid >> 8);
-                resp[3] = (byte)(respPid & 0xFF);
-                resp[4] = (byte)(mbapLen >> 8);
-                resp[5] = (byte)(mbapLen & 0xFF);
-                resp[6] = uid;
-                Buffer.BlockCopy(pduResp, 0, resp, 7, pduResp.Length);
-
-                if(isExc) exceptionCount++;
-                else successCount++;
-
-                RecordLog(tid, client, uid, fc, isExc, excCode, req, resp);
-                return "MBTCP_RES_" + BytesToHex(resp);
+                return ProcessMbapFrameLocked(req, client, out _);
             }
+        }
+
+        private string ProcessMbapFrameLocked(byte[] req, string client, out byte[] respBytes)
+        {
+            respBytes = Array.Empty<byte>();
+            requestCount++;
+            ushort tid = (ushort)((req[0] << 8) | req[1]);
+            ushort pid = (ushort)((req[2] << 8) | req[3]);
+            ushort len = (ushort)((req[4] << 8) | req[5]);
+            byte uid = req[6];
+            byte fc = req[7];
+
+            if(!running)
+            {
+                droppedCount++;
+                RecordLog(tid, client, uid, fc, true, 0xFF, req, Array.Empty<byte>());
+                return "MBTCP_RES_STOPPED";
+            }
+
+            if(faultMode == "drop")
+            {
+                droppedCount++;
+                RecordLog(tid, client, uid, fc, true, 0xFE, req, Array.Empty<byte>());
+                return "MBTCP_RES_DROPPED";
+            }
+
+            if(pid != 0x0000 || len != req.Length - 6)
+            {
+                droppedCount++;
+                RecordLog(tid, client, uid, fc, true, 0xFD, req, Array.Empty<byte>());
+                return "MBTCP_RES_BAD_MBAP";
+            }
+
+            // Unit ID 0 (broadcast/gateway) or matching configured unitId
+            if(uid != 0 && uid != (byte)unitId)
+            {
+                droppedCount++;
+                RecordLog(tid, client, uid, fc, true, 0xFC, req, Array.Empty<byte>());
+                return "MBTCP_RES_UNIT_MISMATCH";
+            }
+
+            byte[] pduResp;
+            bool isExc = false;
+            byte excCode = 0;
+
+            if(faultMode == "busy")
+            {
+                isExc = true;
+                excCode = 0x06; // Server Device Busy
+                busyExceptions++;
+                pduResp = new byte[] { (byte)(fc | 0x80), excCode };
+            }
+            else
+            {
+                pduResp = HandlePduLocked(req, out isExc, out excCode);
+            }
+
+            ushort respPid = (faultMode == "bad_protocol") ? (ushort)0x0001 : (ushort)0x0000;
+            if(respPid != 0x0000) badProtocolResponses++;
+            int mbapLen = 1 + pduResp.Length;
+            var resp = new byte[7 + pduResp.Length];
+            resp[0] = (byte)(tid >> 8);
+            resp[1] = (byte)(tid & 0xFF);
+            resp[2] = (byte)(respPid >> 8);
+            resp[3] = (byte)(respPid & 0xFF);
+            resp[4] = (byte)(mbapLen >> 8);
+            resp[5] = (byte)(mbapLen & 0xFF);
+            resp[6] = uid;
+            Buffer.BlockCopy(pduResp, 0, resp, 7, pduResp.Length);
+
+            if(isExc) exceptionCount++;
+            else successCount++;
+
+            respBytes = resp;
+            RecordLog(tid, client, uid, fc, isExc, excCode, req, resp);
+            return "MBTCP_RES_" + BytesToHex(resp);
         }
 
         private byte[] HandlePduLocked(byte[] req, out bool isException, out byte excCode)

@@ -34,6 +34,8 @@ namespace Antmicro.Renode.Peripherals.Lab
             public long TxFrames;
             public long DroppedFrames;
             public XYDSTM32EthMAC EthMac;
+            public XYDMQTTBroker MqttBroker;
+            public XYDModbusTCPServer ModbusServer;
             public Dictionary<string, TcpPeerConn> TcpPeers = new Dictionary<string, TcpPeerConn>();
         }
 
@@ -124,6 +126,24 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        public void AttachMqttBroker(XYDMQTTBroker broker, int portIndex, string name, string macStr, string ipStr)
+        {
+            lock(sync)
+            {
+                var p = EnsurePort(portIndex, name, "virtual_node", macStr, ipStr, true, true);
+                p.MqttBroker = broker;
+            }
+        }
+
+        public void AttachModbusTcpServer(XYDModbusTCPServer server, int portIndex, string name, string macStr, string ipStr)
+        {
+            lock(sync)
+            {
+                var p = EnsurePort(portIndex, name, "virtual_node", macStr, ipStr, true, true);
+                p.ModbusServer = server;
+            }
+        }
+
         public void ConfigurePort(int portIndex, string name, string kind, string macStr, string ipStr, bool linkUp, bool autoReply)
         {
             lock(sync)
@@ -141,6 +161,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     p.LinkUp = up;
                     if(!up)
                     {
+                        foreach(var kv in p.TcpPeers)
+                        {
+                            p.MqttBroker?.OnTcpClosed(kv.Key, true);
+                            p.ModbusServer?.OnTcpClosed(kv.Key);
+                        }
                         p.TcpPeers.Clear();
                         var stale = new List<string>();
                         foreach(var kv in macTable)
@@ -521,6 +546,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                         if(isRst)
                         {
                             node.TcpPeers.Remove(key);
+                            node.MqttBroker?.OnTcpClosed(key, true);
+                            node.ModbusServer?.OnTcpClosed(key);
                             return null;
                         }
                         if(isSyn && !isAck)
@@ -547,6 +574,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                             uint finSeq = active.PeerSeq;
                             active.PeerSeq += 1;
                             node.TcpPeers.Remove(key);
+                            node.MqttBroker?.OnTcpClosed(key, false);
+                            node.ModbusServer?.OnTcpClosed(key);
                             return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, finSeq, active.PeerAck, 0x11, null);
                         }
                         if(payloadLen > 0)
@@ -557,9 +586,31 @@ namespace Antmicro.Renode.Peripherals.Lab
                             if(seq == active.PeerAck)
                             {
                                 active.PeerAck += (uint)payloadLen;
-                                uint outSeq = active.PeerSeq;
+                                byte[] appReply = null;
+                                bool handledByService = false;
+                                if(node.MqttBroker != null && dstPort == (ushort)node.MqttBroker.BrokerPort)
+                                {
+                                    handledByService = true;
+                                    appReply = node.MqttBroker.HandleTcpStream(key, payload);
+                                }
+                                else if(node.ModbusServer != null && dstPort == (ushort)node.ModbusServer.ListenPort)
+                                {
+                                    handledByService = true;
+                                    appReply = node.ModbusServer.HandleTcpStream(key, payload);
+                                }
+                                if(handledByService)
+                                {
+                                    if(appReply != null && appReply.Length > 0)
+                                    {
+                                        uint outSeq = active.PeerSeq;
+                                        active.PeerSeq += (uint)appReply.Length;
+                                        return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, outSeq, active.PeerAck, 0x18, appReply);
+                                    }
+                                    return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, active.PeerSeq, active.PeerAck, 0x10, null);
+                                }
+                                uint echoSeq = active.PeerSeq;
                                 active.PeerSeq += (uint)payloadLen;
-                                return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, outSeq, active.PeerAck, 0x18, payload);
+                                return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, echoSeq, active.PeerAck, 0x18, payload);
                             }
                             return BuildTCP(node.Mac, srcMac, node.Ip, srcIp, dstPort, srcPort, active.PeerSeq, active.PeerAck, 0x10, null);
                         }

@@ -591,3 +591,187 @@ func checkModbusTCP(install: RenodeInstallation, firmware: Firmware) throws {
     try check(parsedBusy.isException && parsedBusy.exceptionCode == 0x06,
               "故障注入模式 busy 返回标准 Modbus 异常码 0x06 (Server Device Busy)")
 }
+
+func checkMQTTModbusTCP(install: RenodeInstallation, firmware: Firmware) throws {
+    let phyId = UUID()
+    let swId = UUID()
+    let mqttId = UUID()
+    let mbId = UUID()
+    var options = BoardOptions()
+    options.ethernetPHYs = [
+        EthernetPHYAttachment(
+            id: phyId,
+            name: "LAN8720A PHY",
+            config: EthernetPHYConfiguration(
+                chip: .lan8720a,
+                phyAddress: 0,
+                macAddress: "02:00:40:7E:01:01",
+                ipAddress: "192.168.1.101",
+                speed: .mbps100,
+                fullDuplex: true,
+                autoNegotiation: true,
+                linkUp: true,
+                loopbackEcho: false,
+                resetPin: ""
+            )
+        )
+    ]
+    options.virtualSwitches = [
+        VirtualSwitchAttachment(
+            id: swId,
+            name: "LAN-SW0",
+            config: VirtualSwitchConfiguration()
+        )
+    ]
+    options.mqttLabs = [
+        MQTTAttachment(
+            id: mqttId,
+            name: "MQTT Broker",
+            config: MQTTConfiguration(
+                brokerName: "MQTT-Lab-0",
+                brokerIP: "192.168.1.50",
+                brokerPort: 1883,
+                clientId: "stm32f407-node-01",
+                cleanSession: false,
+                keepAliveSeconds: 60,
+                autoReconnect: false,
+                reconnectIntervalMS: 3000,
+                autoConnect: false,
+                lwtTopic: "stm32/status",
+                lwtPayload: "offline",
+                lwtQos: .qos1,
+                lwtRetain: true,
+                subscriptions: []
+            )
+        )
+    ]
+    options.modbusTCPServers = [
+        ModbusTCPAttachment(
+            id: mbId,
+            name: "PLC-ModbusTCP-0",
+            config: ModbusTCPConfiguration()
+        )
+    ]
+    let lab = try LabSession(install: install, firmware: firmware, options: options)
+
+    let telemBase = MQTTModbusClientTelemetry.baseAddress
+    let cmdBase: UInt32 = 0x2000_0080
+    func readTelemetry() throws -> MQTTModbusClientTelemetry {
+        var words: [UInt32] = []
+        words.reserveCapacity(MQTTModbusClientTelemetry.wordCount)
+        for i in 0..<MQTTModbusClientTelemetry.wordCount {
+            words.append(try lab.readRAMWord(telemBase + UInt32(i * 4)))
+        }
+        return try MQTTModbusClientTelemetry.decode(words: words)
+    }
+    func runCommand(_ cmd: UInt32, seq: UInt32, maxSteps: Int = 45, stepMS: Int = 5) throws -> MQTTModbusClientTelemetry {
+        try lab.writeRAMWord(cmdBase, value: cmd)
+        try lab.writeRAMWord(cmdBase + 4, value: seq)
+        for _ in 0..<maxSteps {
+            try lab.advance(milliseconds: stepMS)
+            let snap = try readTelemetry()
+            if snap.cmdDone >= seq { return snap }
+        }
+        let last = try readTelemetry()
+        throw LabFailure("mqtt-modbus 固件命令 \(cmd) (seq=\(seq)) 超时未完成 (phase=\(last.phase), done=\(last.cmdDone), err=0x\(String(last.lastError, radix: 16)))")
+    }
+
+    // 0. 等待固件启动并完成 ETH/ARP 初始化
+    var boot = try readTelemetry()
+    for _ in 0..<25 {
+        try lab.advance(milliseconds: 5)
+        boot = try readTelemetry()
+        if boot.isValid && boot.phase >= 1 { break }
+    }
+    try checkCase("mqtt_modbus.boot", source: .firmware,
+                  boot.isValid && boot.phase >= 1 && boot.netTaskEnabled == 1,
+                  "真实客户端固件完成原生 ETH 初始化并进入命令待命状态")
+
+    // 1. MQTT 订阅发布、QoS 0/1 确认、拆包重组与粘包连续解码
+    let t1 = try runCommand(1, seq: 1)
+    let mqtt1 = try lab.mqttSnapshot(mqttId)
+    let mqttStream1 = try lab.mqttStreamDiagnostics(mqttId)
+    try checkCase("mqtt.stream.sub_pub_split_coalesced", source: .mixed,
+                  t1.arpResolvedMask == 3
+                  && t1.mqttConnected == 1 && t1.mqttSubAckCount >= 1
+                  && t1.mqttQos0TxCount >= 1 && t1.mqttQos1TxCount >= 1 && t1.mqttQos1AckCount >= 1
+                  && t1.mqttRxSubMatchCount >= 1
+                  && t1.mqttSplitTxCount >= 1 && mqttStream1.splitPacketReassemblies >= 1
+                  && t1.mqttCoalescedTxCount >= 1 && mqttStream1.coalescedPacketBatches >= 1
+                  && !mqtt1.subscriptions.isEmpty,
+                  "固件经真实 TCP 字节流完成 MQTT CONNECT/SUBSCRIBE/PUBLISH(QoS0/1)、拆包重组与粘包解码")
+
+    // 2. MQTT QoS 1 确认丢失 (PUBACK drop) -> 固件超时 DUP=1 重传 -> 恢复确认
+    try lab.mqttSetDropNextPubAck(mqttId, count: 1)
+    let t2 = try runCommand(2, seq: 2, maxSteps: 60, stepMS: 5)
+    let mqttStream2 = try lab.mqttStreamDiagnostics(mqttId)
+    try checkCase("mqtt.stream.puback_loss_dup_retransmit", source: .mixed,
+                  t2.mqttQos1RetxCount >= 1 && t2.mqttQos1AckCount >= 2
+                  && mqttStream2.pubAckDroppedCount >= 1 && mqttStream2.qos1DupCount >= 1,
+                  "注入 PUBACK 丢弃后固件触发 DUP=1 重传并由 Broker 去重确认")
+
+    // 3. MQTT 异常断线 (TCP RST) -> LWT 触发 -> 持久化会话重连与 PINGREQ/PINGRESP 保活
+    let t3 = try runCommand(3, seq: 3, maxSteps: 60, stepMS: 5)
+    let mqtt3 = try lab.mqttSnapshot(mqttId)
+    try checkCase("mqtt.stream.disconnect_lwt_reconnect_keepalive", source: .mixed,
+                  t3.mqttReconnectCount >= 1 && t3.mqttPingRespCount >= 1
+                  && mqtt3.reconnectAttempts >= 1 && mqtt3.pingCount >= 1
+                  && mqtt3.events.contains(where: { $0.eventType == .lwt }),
+                  "异常 RST 断线触发 LWT 遗嘱消息，固件持久会话重连并完成 KeepAlive PINGRESP")
+
+    // 4. Modbus TCP FC 0x03 读保持寄存器、FC 0x06 写 HR[2]=1555、拆包重组与粘包批量解码
+    let t4 = try runCommand(4, seq: 4, maxSteps: 60, stepMS: 5)
+    let mb4 = try lab.modbusTCPSnapshot(mbId)
+    let mbStream4 = try lab.modbusTCPStreamDiagnostics(mbId)
+    try checkCase("modbus_tcp.stream.rw_split_coalesced", source: .mixed,
+                  t4.modbusReadOkCount >= 1 && t4.modbusReadHr0 == 5000 && t4.modbusReadHr1 == 250 && t4.modbusReadHr2 == 1000
+                  && t4.modbusWriteOkCount >= 1 && mb4.holdingRegisters[2] == 1555
+                  && t4.modbusSplitOkCount >= 1 && mbStream4.splitFrameReassemblies >= 1
+                  && t4.modbusCoalescedOkCount >= 1 && mbStream4.coalescedFrameBatches >= 1
+                  && t4.modbusTidMatchCount >= 4 && t4.modbusTidMismatchCount == 0,
+                  "固件经真实 TCP 字节流完成 Modbus FC 0x03/0x06、事务号匹配、拆包重组与粘包批量解码")
+
+    // 5. Modbus TCP PLC 忙异常 (0x06)
+    try lab.modbusTCPSetFaultMode(mbId, mode: .busy)
+    let t5 = try runCommand(5, seq: 5)
+    let mbStream5 = try lab.modbusTCPStreamDiagnostics(mbId)
+    try checkCase("modbus_tcp.stream.plc_busy", source: .mixed,
+                  t5.modbusBusyExcCount >= 1 && mbStream5.busyExceptions >= 1,
+                  "注入 PLC 忙故障后固件收到并核实 Modbus 0x06 异常响应")
+
+    // 6. Modbus TCP 错误协议 ID (PID != 0x0000) 拒收 + 正常 FIN 断连
+    try lab.modbusTCPSetFaultMode(mbId, mode: .badProtocol)
+    let t6 = try runCommand(6, seq: 6)
+    try lab.modbusTCPSetFaultMode(mbId, mode: .none)
+    let mqttFinal = try lab.mqttSnapshot(mqttId)
+    let mqttStreamFinal = try lab.mqttStreamDiagnostics(mqttId)
+    let mbFinal = try lab.modbusTCPSnapshot(mbId)
+    let mbStreamFinal = try lab.modbusTCPStreamDiagnostics(mbId)
+    let e2eAudit = MQTTModbusSessionAudit.verifyEndToEnd(
+        telemetry: t6,
+        mqttSnap: mqttFinal,
+        mqttStream: mqttStreamFinal,
+        modbusSnap: mbFinal,
+        modbusStream: mbStreamFinal
+    )
+    try checkCase("mqtt_modbus.e2e_audit", source: .mixed,
+                  t6.modbusBadPidRejectCount >= 1 && mbStreamFinal.badProtocolResponses >= 1 && e2eAudit.passed,
+                  "错误协议 ID 拒收及 MQTT/Modbus TCP 全流程报文与固件业务结果交叉核对一致")
+
+    // 7. 关闭 MCU 网络任务后推进仿真 50 ms，确认对端不得自行生成任何业务更新
+    let t7 = try runCommand(7, seq: 7)
+    let mqttBeforeIdle = try lab.mqttSnapshot(mqttId)
+    let mbBeforeIdle = try lab.modbusTCPSnapshot(mbId)
+    try lab.advance(milliseconds: 50)
+    let mqttAfterIdle = try lab.mqttSnapshot(mqttId)
+    let mbAfterIdle = try lab.modbusTCPSnapshot(mbId)
+    let idleAudit = MQTTModbusSessionAudit.verifyNoAutonomousUpdates(
+        beforeMqtt: mqttBeforeIdle,
+        afterMqtt: mqttAfterIdle,
+        beforeModbus: mbBeforeIdle,
+        afterModbus: mbAfterIdle
+    )
+    try checkCase("mqtt_modbus.no_autonomous_updates", source: .mixed,
+                  t7.netTaskEnabled == 0 && idleAudit.passed,
+                  "关闭 MCU 网络任务后推进仿真 50 ms，MQTT Broker 与 Modbus TCP 服务器均零自行业务更新")
+}

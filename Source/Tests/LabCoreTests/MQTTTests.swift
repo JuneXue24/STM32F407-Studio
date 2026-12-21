@@ -87,4 +87,32 @@ final class MQTTTests: XCTestCase {
         let roundTrip = try JSONDecoder().decode(ModuleSpec.self, from: try JSONEncoder().encode(mqtt1))
         XCTAssertEqual(roundTrip.mqttLab, mqtt1.mqttLab)
     }
+
+    func testStreamDiagnosticsAndSessionAudit() throws {
+        let diag = try MQTTStreamDiagnostics.parse("12,240,180,9,2,1,2,3,1,2,1,1")
+        XCTAssertEqual(diag.splitPacketReassemblies, 2)
+        XCTAssertEqual(diag.coalescedPacketBatches, 1)
+        XCTAssertEqual(diag.pubAckDroppedCount, 1)
+        XCTAssertEqual(diag.qos1DupCount, 1)
+        XCTAssertThrowsError(try MQTTStreamDiagnostics.parse("BAD"))
+
+        let mbDiag = try ModbusTCPStreamDiagnostics.parse("10,132,120,7,1,1,1,1,1")
+        let words: [UInt32] = [
+            MQTTModbusClientTelemetry.expectedMagic, 6, 6, 6,
+            1, 1, 2, 3, 2, 1, 2, 1, 1, 1, 2,
+            1, 5000, 250, 1000, 1, 1, 2, 1, 1, 5, 0,
+            1, 3, 20, 22, 120, 0
+        ]
+        let tel = try MQTTModbusClientTelemetry.decode(words: words)
+        XCTAssertTrue(tel.isValid)
+        let mqttSnap = try MQTTSnapshot.parse("MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,connected,0,60,0,3000,2,1,1,5,3,2|stm32/cmd/#,1,3|stm32/status,1,7,6F66666C696E65|1,CONN,stm32f407-node-01,0,0,0,CONNACK_OK")
+        let mqttMutated = try MQTTSnapshot.parse("MQTT-Lab-0,192.168.1.50,1883,stm32f407-node-01,connected,0,60,0,3000,2,1,1,6,3,2|stm32/cmd/#,1,3|stm32/status,1,7,6F66666C696E65|1,CONN,stm32f407-node-01,0,0,0,CONNACK_OK")
+        let coils = "1" + String(repeating: "0", count: 31)
+        let hr = (["1388", "00FA", "0613", "0001"] + Array(repeating: "0000", count: 28)).joined(separator: ",")
+        let mbSnap = try ModbusTCPSnapshot.parse("PLC-ModbusTCP-0,192.168.1.60,502,1,1,none,7,5,2,0|\(coils)|\(coils)|\(hr)|\(hr)|-")
+        let e2e = MQTTModbusSessionAudit.verifyEndToEnd(telemetry: tel, mqttSnap: mqttSnap, mqttStream: diag, modbusSnap: mbSnap, modbusStream: mbDiag)
+        XCTAssertTrue(e2e.passed, e2e.issues.joined(separator: "; "))
+        XCTAssertTrue(MQTTModbusSessionAudit.verifyNoAutonomousUpdates(beforeMqtt: mqttSnap, afterMqtt: mqttSnap, beforeModbus: mbSnap, afterModbus: mbSnap).passed)
+        XCTAssertFalse(MQTTModbusSessionAudit.verifyNoAutonomousUpdates(beforeMqtt: mqttSnap, afterMqtt: mqttMutated, beforeModbus: mbSnap, afterModbus: mbSnap).passed)
+    }
 }

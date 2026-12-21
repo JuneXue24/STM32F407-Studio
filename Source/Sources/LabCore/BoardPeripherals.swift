@@ -1840,13 +1840,17 @@ public extension LabSession {
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("mqtt-lab.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @mqtt-lab.repl")
-        for lab in settings.mqttLabs {
+        for (idx, lab) in settings.mqttLabs.enumerated() {
             let cfg = try lab.config.checked()
             try command("sysbus.\(lab.device) ConfigureDefaults \"\(cfg.brokerName)\" \"\(cfg.brokerIP)\" \(cfg.brokerPort) \"\(cfg.clientId)\" \(cfg.cleanSession ? "true" : "false") \(cfg.keepAliveSeconds) \(cfg.autoReconnect ? "true" : "false") \(cfg.reconnectIntervalMS) \(cfg.autoConnect ? "true" : "false")")
             let lwtHex = cfg.lwtPayload.isEmpty ? "-" : Data(cfg.lwtPayload.utf8).map { String(format: "%02X", $0) }.joined()
             try command("sysbus.\(lab.device) ConfigureLWT \"\(cfg.lwtTopic)\" \"\(lwtHex)\" \(cfg.lwtQos.rawValue) \(cfg.lwtRetain ? "true" : "false")")
             for sub in cfg.subscriptions {
                 try command("sysbus.\(lab.device) ConfigureSubscription \"\(sub.topicFilter)\" \(sub.qos.rawValue)")
+            }
+            if let sw = settings.virtualSwitches.first {
+                let macTail = String(format: "%02X", 0x50 + (idx & 0x0F))
+                try command("sysbus.\(sw.device) AttachMqttBroker sysbus.\(lab.device) \(4 + idx) \"\(cfg.brokerName)\" \"02:00:5E:00:00:\(macTail)\" \"\(cfg.brokerIP)\"")
             }
         }
     }
@@ -1856,6 +1860,22 @@ public extension LabSession {
         }
         let raw = try tagged("sysbus.\(lab.device) Snapshot", "MQTT_")
         return try MQTTSnapshot.parse(raw)
+    }
+    func mqttStreamDiagnostics(_ id: UUID) throws -> MQTTStreamDiagnostics {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        let raw = try tagged("sysbus.\(lab.device) StreamDiagnostics", "MQTTSTREAM_")
+        return try MQTTStreamDiagnostics.parse(raw)
+    }
+    func mqttSetDropNextPubAck(_ id: UUID, count: Int) throws {
+        guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 MQTT 实验环境。")
+        }
+        guard (0...16).contains(count) else {
+            throw LabFailure("PUBACK 丢弃计数须在 0–16 之间。")
+        }
+        try command("sysbus.\(lab.device) SetDropNextPubAck \(count)")
     }
     func mqttConnect(_ id: UUID) throws {
         guard let lab = settings.mqttLabs.first(where: { $0.id == id }) else {
@@ -1951,7 +1971,7 @@ public extension LabSession {
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("modbus-tcp.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @modbus-tcp.repl")
-        for srv in settings.modbusTCPServers {
+        for (idx, srv) in settings.modbusTCPServers.enumerated() {
             let cfg = try srv.config.checked()
             try command("sysbus.\(srv.device) ConfigureDefaults \"\(cfg.serverName)\" \"\(cfg.listenIP)\" \(cfg.listenPort) \(cfg.unitId) \(cfg.autoStart ? "true" : "false") \"\(cfg.faultMode.rawValue)\"")
             for (addr, val) in cfg.initialCoils.sorted(by: { $0.key < $1.key }) {
@@ -1959,6 +1979,10 @@ public extension LabSession {
             }
             for (addr, val) in cfg.initialHoldingRegisters.sorted(by: { $0.key < $1.key }) {
                 try command("sysbus.\(srv.device) ConfigureInitialHoldingRegister \(addr) \(val)")
+            }
+            if let sw = settings.virtualSwitches.first {
+                let macTail = String(format: "%02X", 0x60 + (idx & 0x0F))
+                try command("sysbus.\(sw.device) AttachModbusTcpServer sysbus.\(srv.device) \(5 + idx) \"\(cfg.serverName)\" \"02:00:5E:00:00:\(macTail)\" \"\(cfg.listenIP)\"")
             }
         }
     }
@@ -1968,6 +1992,13 @@ public extension LabSession {
         }
         let raw = try tagged("sysbus.\(srv.device) Snapshot", "MBTCP_")
         return try ModbusTCPSnapshot.parse(raw)
+    }
+    func modbusTCPStreamDiagnostics(_ id: UUID) throws -> ModbusTCPStreamDiagnostics {
+        guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 Modbus TCP 工业联调服务器。")
+        }
+        let raw = try tagged("sysbus.\(srv.device) StreamDiagnostics", "MBTCPSTREAM_")
+        return try ModbusTCPStreamDiagnostics.parse(raw)
     }
     func modbusTCPStart(_ id: UUID) throws {
         guard let srv = settings.modbusTCPServers.first(where: { $0.id == id }) else {

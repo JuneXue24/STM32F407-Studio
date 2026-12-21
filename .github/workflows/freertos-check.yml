@@ -182,6 +182,8 @@ jobs:
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/eth-mac-dma.elf" --eth-mac-dma
           python3 Source/Scripts/build-lwip-demo.py "$RUNNER_TEMP/lwip-stack.elf" Source/Firmware/lwip-stack.c
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/lwip-stack.elf" --lwip-stack
+          python3 Source/Scripts/build-lwip-demo.py "$RUNNER_TEMP/mqtt-modbus-client.elf" Source/Firmware/mqtt-modbus-client.c
+          "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" "$RUNNER_TEMP/mqtt-modbus-client.elf" --mqtt-modbus
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-hardfault-demo.elf --hardfault
           "$RUNNER_TEMP/lab/.build/debug/LabCheck" "$RUNNER_TEMP/Renode.app" Source/Firmware/debug-memguard-demo.elf --mem-guard
           python3 Source/Scripts/build-fixture.py "$RUNNER_TEMP/tx-gate-demo.elf" Source/Firmware/tx-gate-demo.S
