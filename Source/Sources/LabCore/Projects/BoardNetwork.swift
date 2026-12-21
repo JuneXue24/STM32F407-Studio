@@ -72,15 +72,22 @@ public struct BoardNetwork: Codable, Equatable, Sendable {
     public var nodes: [BoardNode]
     public var link: BoardLink
     public var topology: WiringTopology?
+    public var uartTimingMode: UARTTimingMode
 
     private enum CodingKeys: String, CodingKey {
-        case nodes, link, topology
+        case nodes, link, topology, uartTimingMode
     }
 
-    public init(nodes: [BoardNode] = [], link: BoardLink = .isolated, topology: WiringTopology? = nil) {
+    public init(
+        nodes: [BoardNode] = [],
+        link: BoardLink = .isolated,
+        topology: WiringTopology? = nil,
+        uartTimingMode: UARTTimingMode = .byteStream
+    ) {
         self.nodes = nodes
         self.link = link
         self.topology = topology
+        self.uartTimingMode = uartTimingMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +95,7 @@ public struct BoardNetwork: Codable, Equatable, Sendable {
         nodes = try c.decode([BoardNode].self, forKey: .nodes)
         link = try c.decode(BoardLink.self, forKey: .link)
         topology = try c.decodeIfPresent(WiringTopology.self, forKey: .topology)
+        uartTimingMode = try c.decodeIfPresent(UARTTimingMode.self, forKey: .uartTimingMode) ?? .byteStream
     }
 
     public func resolvedTopology() -> WiringMigrationReport {

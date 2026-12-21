@@ -40,6 +40,14 @@ struct BoardNetworkPane: View {
                     Picker("板间连线", selection: $model.boardNetwork.link) {
                         ForEach(availableLinks, id: \.self) { Text($0.title).tag($0) }
                     }
+                    if model.boardNetwork.link == .uart1 || model.boardNetwork.link == .uart2 {
+                        Picker("UART 时序模式", selection: $model.boardNetwork.uartTimingMode) {
+                            ForEach(UARTTimingMode.allCases) { Text($0.title).tag($0) }
+                        }
+                        Text(model.boardNetwork.uartTimingMode.accuracyNote)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     Picker("单节点步进规则", selection: $stepPolicy) {
                         ForEach(MultiMCUPeerStepPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
                     }

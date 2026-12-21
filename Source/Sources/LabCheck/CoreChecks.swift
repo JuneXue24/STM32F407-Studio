@@ -2435,4 +2435,85 @@ func checkCore(fixture: URL) throws {
               && vwReopened.network.topology?.node(id: vwNodeB.id)?.id == vwNodeB.id
               && vwRejSelf && vwRejPP && vwRejMiss && vwRejVolt && vwRejRef && vwRejBus && vwUndoClean && vwRejDup,
               "可视化接线：双示例迁移、被动探针共享、撤销重做、保存重开保真及非法自连/推挽硬连/丢失节点/电气与重复端点拦截")
+
+    // 43. v0.38.1 多 MCU UART 时序：旧工程默认字节流兼容、寄存器帧解码、线级采样波特率/校验/字长/错接判据、连续帧排队与中途复位清理
+    let utDoc1Legacy = vwDoc1.network.uartTimingMode == .byteStream
+    let utDoc2Legacy = vwDoc2.network.uartTimingMode == .byteStream
+    var utRoundTripDoc = vwDoc1
+    utRoundTripDoc.network.uartTimingMode = .timedFrame
+    let utTmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-uarttiming-\(UUID().uuidString).stm32lab")
+    defer { try? FileManager.default.removeItem(at: utTmpURL) }
+    try utRoundTripDoc.write(to: utTmpURL, embed: true)
+    let utReopened = try ProjectDocument.read(utTmpURL)
+
+    let utF407Reg = UARTFrameFormat.fromRegisters(
+        profile: .xyd407, clockHz: 16_000_000, brr: (17 << 4) | 3,
+        cr1: (1 << 15) | (1 << 13) | (1 << 12) | (1 << 10) | (1 << 3) | (1 << 2),
+        cr2: (2 << 12)
+    )
+    let utF103Reg = UARTFrameFormat.fromRegisters(
+        profile: .mini103, clockHz: 8_000_000, brr: 0x0045,
+        cr1: (1 << 15) | (1 << 13) | (1 << 10) | (1 << 9) | (1 << 3) | (1 << 2),
+        cr2: (3 << 12)
+    )
+    let utTx115 = UARTFrameFormat.nominal(profile: .mini103, clockHz: 8_000_000, baudRate: 115_200)
+    let utRx115 = UARTFrameFormat.nominal(profile: .xyd407, clockHz: 16_000_000, baudRate: 115_200)
+    let utRxDriftOk = UARTFrameFormat.nominal(profile: .xyd407, clockHz: 16_000_000, baudRate: 117_000)
+    let utRxBadBaud = UARTFrameFormat.nominal(profile: .xyd407, clockHz: 16_000_000, baudRate: 9_600)
+    let utTxEven = UARTFrameFormat.nominal(profile: .mini103, clockHz: 8_000_000, baudRate: 115_200, wordLength9Bit: true, parity: .even)
+    let utRxOdd = UARTFrameFormat.nominal(profile: .xyd407, clockHz: 16_000_000, baudRate: 115_200, wordLength9Bit: true, parity: .odd)
+    let utRx9N1 = UARTFrameFormat.nominal(profile: .xyd407, clockHz: 16_000_000, baudRate: 115_200, wordLength9Bit: true, parity: .none)
+
+    let utOk = UARTFrameTimingModel.analyzeFrame(txValue: 0xA5, txFormat: utTx115, rxFormat: utRx115)
+    let utOkTol = UARTFrameTimingModel.analyzeFrame(txValue: 0x5A, txFormat: utTx115, rxFormat: utRxDriftOk)
+    let utBadBaud = UARTFrameTimingModel.analyzeFrame(txValue: 0xA5, txFormat: utTx115, rxFormat: utRxBadBaud)
+    let utBadParity = UARTFrameTimingModel.analyzeFrame(txValue: 0xA5, txFormat: utTxEven, rxFormat: utRxOdd)
+    let utBadWord = UARTFrameTimingModel.analyzeFrame(txValue: 0xA5, txFormat: utTx115, rxFormat: utRx9N1)
+
+    var utSim = UARTTimedLinkSimulator(wiringConnected: true)
+    let utBurst: [UInt16] = [0x41, 0x42, 0x43, 0x44]
+    var utPrevEnd: Int64 = 0
+    var utBackToBackSequential = true
+    for b in utBurst {
+        let f = utSim.enqueueTx(fromNode: 0, value: b, atNS: 1_000, txFormat: utTx115, rxFormat: utRx115)
+        if utPrevEnd > 0 && f.startNS != utPrevEnd { utBackToBackSequential = false }
+        utPrevEnd = f.endNS
+    }
+    _ = utSim.advance(toNS: utPrevEnd)
+    let utMid = utSim.enqueueTx(fromNode: 0, value: 0xEE, atNS: utPrevEnd + 5_000, txFormat: utTx115, rxFormat: utRx115)
+    let utAborts = utSim.resetNode(0, atNS: (utMid.startNS + utMid.endNS) / 2)
+    _ = utSim.advance(toNS: utMid.endNS + 100_000)
+    let utPeerClean = utSim.receivedByNode[1] == utBurst
+    let utPost = utSim.enqueueTx(fromNode: 0, value: 0x7F, atNS: utMid.endNS + 100_000, txFormat: utTx115, rxFormat: utRx115)
+    _ = utSim.advance(toNS: utPost.endNS)
+
+    let utMiswiredTopo = WiringTopology(
+        nodes: [vwTestA, vwTestB],
+        nets: [WiringNet(displayName: "TX_TX", busType: .uartTx, voltageDomain: .logic3V3, endpoints: [
+            .init(nodeID: vwIdA, portID: "PA9", role: .driver),
+            .init(nodeID: vwIdB, portID: "PA9", role: .driver)
+        ])]
+    )
+    let utWireTxTx = UARTWiringResolver.evaluate(networkLink: .uart1, topology: utMiswiredTopo, firmwarePeripheral: "usart1")
+    let utWirePortDiff = UARTWiringResolver.evaluate(networkLink: .uart2, topology: nil, firmwarePeripheral: "usart1")
+    let utSnap = try MultiMCUUartTimingSnapshot.parse(
+        "MULTIUART_TIMED 2 4 1 1 0 1 1 0|1 87000 F103 F407 A5 A5 115942 115108 86250 OK|2 174000 F407 F103 5A 5A 115108 115942 86875 OK"
+    )
+
+    try check(utDoc1Legacy && utDoc2Legacy && utReopened.network.uartTimingMode == .timedFrame
+              && UARTTimingMode.byteStream.accuracyNote.contains("按字节")
+              && UARTTimingMode.timedFrame.accuracyNote.contains("BRR/CR1/CR2")
+              && utF407Reg.over8 && utF407Reg.parity == .even && utF407Reg.stopBits == .two
+              && !utF103Reg.over8 && utF103Reg.parity == .odd && utF103Reg.stopBits == .oneAndHalf
+              && utOk.delivered && utOk.sampledValue == 0xA5 && utOkTol.delivered
+              && !utBadBaud.delivered && utBadBaud.mismatch == .baudRateDeviation && utBadBaud.framingError
+              && !utBadParity.delivered && utBadParity.mismatch == .parityError && utBadParity.parityError
+              && !utBadWord.delivered && utBadWord.mismatch == .wordLengthMismatch
+              && utBackToBackSequential && utAborts.count == 1 && utAborts[0].mismatch == .transmitterResetMidFrame
+              && utPeerClean && utSim.receivedByNode[1] == utBurst + [0x7F]
+              && utWireTxTx.isMiswired && utWireTxTx.firmwarePeripheral == "usart1"
+              && utWirePortDiff.isMiswired && utWirePortDiff.firmwarePeripheral == "usart1"
+              && utSnap.deliveredFrames == 4 && utSnap.baudErrors == 1 && utSnap.resetAborts == 1
+              && (try? MultiMCUUartTimingSnapshot.parse("BAD")) == nil,
+              "多 MCU UART 时序：默认字节流兼容、BRR/OVER8/校验/停止位帧建模、波特率与校验不匹配检出、错接隔离、连续帧排队与中途复位清理")
 }

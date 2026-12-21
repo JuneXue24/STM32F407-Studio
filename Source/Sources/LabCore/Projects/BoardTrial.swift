@@ -106,8 +106,47 @@ extension BoardNetwork {
         }
     }
 
+    private static func uartTimingOverlayRepl(
+        link: BoardLink,
+        profile: BoardProfile,
+        busName: String,
+        nodeIndex: Int,
+        nodeName: String
+    ) -> String? {
+        guard link == .uart1 || link == .uart2 else { return nil }
+        let label = sanitizedNodeLabel(nodeName, fallback: nodeIndex)
+        let port = link == .uart1 ? "usart1" : "usart2"
+        let baseAddr: UInt32
+        let clockHz: UInt32
+        let isF407: Bool
+        switch profile {
+        case .xyd407:
+            baseAddr = (link == .uart1) ? 0x4001_1000 : 0x4000_4400
+            clockHz = 16_000_000
+            isF407 = true
+        case .mini103:
+            baseAddr = (link == .uart1) ? 0x4001_3800 : 0x4000_4400
+            clockHz = 8_000_000
+            isF407 = false
+        }
+        return """
+        uarttiming: Lab.XYDMultiUARTTimingEndpoint @ sysbus
+            uart: \(port)
+            busName: "\(busName)"
+            nodeIndex: \(nodeIndex)
+            nodeName: "\(label)"
+            uartBaseAddress: \(hex(baseAddr))
+            clockHz: \(clockHz)
+            isF407: \(isF407 ? "true" : "false")
+            portName: "\(port)"
+        """
+    }
+
     /// 一次试验只创建一个 Renode 进程。所有节点就绪后才推进虚拟时间。
     public func run(install: RenodeInstallation, milliseconds: Int) throws -> [BoardReading] {
+        if (link == .uart1 || link == .uart2) && uartTimingMode == .timedFrame {
+            return try runMultiUartTimingTrial(install: install, milliseconds: milliseconds, miswired: false).readings
+        }
         try validate()
         guard !nodes.isEmpty, (1...10000).contains(milliseconds) else {
             throw LabFailure("请添加开发板，并选择 1–10000 ms 的实验时长。")
@@ -185,6 +224,105 @@ extension BoardNetwork {
                                     marker: word(node.profile.sram.lowerBound), reply: word(node.profile.sram.lowerBound + 4),
                                     led: output ? lit : nil, ledPin: node.profile == .mini103 ? "PC13" : "PC4")
         }
+    }
+
+    /// 运行可选帧时序模式（`.timedFrame`）的多 MCU UART 试验，返回板卡读数与 `MULTIUART_TIMED` 帧时序快照。
+    public func runMultiUartTimingTrial(
+        install: RenodeInstallation,
+        milliseconds: Int,
+        miswired: Bool = false
+    ) throws -> (readings: [BoardReading], snapshot: MultiMCUUartTimingSnapshot) {
+        try validate()
+        guard (link == .uart1 || link == .uart2), nodes.count == 2 else {
+            throw LabFailure("多 MCU UART 帧时序试验需要恰好两块板并选择 USART1 或 USART2。")
+        }
+        guard (1...10000).contains(milliseconds) else {
+            throw LabFailure("请选择 1–10000 ms 的实验时长。")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("uart-timing-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let monitor = try RenodeMonitor(install: install, directory: dir)
+        defer { monitor.stop() }
+
+        func send(_ command: String) throws -> String {
+            try monitor.command(command, timeout: 35)
+        }
+        func read(_ command: String) throws -> UInt32 {
+            let response = try send(command)
+            let words = response.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+                let text = line.trimmingCharacters(in: .whitespaces)
+                return text.hasPrefix("0x") ? UInt32(text.dropFirst(2), radix: 16) : nil
+            }
+            guard words.count == 1 else { throw LabFailure("未收到板卡寄存器读数。") }
+            return words[0]
+        }
+        func word(_ address: UInt32) throws -> UInt32 {
+            try read("sysbus ReadDoubleWord " + hex(address))
+        }
+        func readLine(_ command: String, prefix: String) throws -> String {
+            let response = try send(command)
+            for line in response.components(separatedBy: .newlines) {
+                let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix(prefix) { return text }
+            }
+            throw LabFailure("未收到预期 UART 时序快照前缀 \(prefix)。")
+        }
+
+        if nodes.contains(where: { $0.profile == .mini103 }) {
+            try Self.loadF103Extensions(into: dir) { _ = try send($0) }
+        }
+        try Self.loadMultiBusExtension(into: dir) { _ = try send($0) }
+
+        let busName = "uart_" + UUID().uuidString.prefix(8)
+        for (i, node) in nodes.enumerated() {
+            let platform = node.profile == .mini103 ? "MinimumF103" : "LinkedF407"
+            guard let resource = Board.asset(platform, "repl") else { throw LabFailure("缺少板卡模型。") }
+            let firmware = try node.firmware()
+            try fm.copyItem(at: resource, to: dir.appendingPathComponent("board\(i).repl"))
+            try firmware.data.write(to: dir.appendingPathComponent("node\(i).elf"))
+            _ = try send("mach create \"node\(i)\"")
+            _ = try send("machine LoadPlatformDescription @board\(i).repl")
+            if let overlay = Self.uartTimingOverlayRepl(link: link, profile: node.profile, busName: busName, nodeIndex: i, nodeName: node.name) {
+                let overlayFile = "uarttiming\(i).repl"
+                try overlay.write(to: dir.appendingPathComponent(overlayFile), atomically: true, encoding: .utf8)
+                _ = try send("machine LoadPlatformDescription @\(overlayFile)")
+            }
+            _ = try send("sysbus LoadELF @node\(i).elf")
+            let vector = firmware.vectorAddress
+            guard try word(vector) == firmware.stackPointer, try word(vector + 4) == firmware.resetVector else {
+                throw LabFailure("\(node.name) 启动向量与固件不一致。")
+            }
+            _ = try send("sysbus.cpu VectorTableOffset " + hex(vector))
+            _ = try send("sysbus.cpu SP " + hex(firmware.stackPointer))
+            _ = try send("sysbus.cpu PC " + hex(firmware.resetVector))
+        }
+        if miswired {
+            _ = try send("mach set \"node0\"")
+            _ = try send("sysbus.uarttiming SetMiswired true")
+        }
+        let period = String(format: "%d.%03d", milliseconds / 1000, milliseconds % 1000)
+        _ = try send("emulation RunFor \"\(period)\"")
+
+        let readings: [BoardReading] = try nodes.enumerated().map { i, node in
+            _ = try send("mach set \"node\(i)\"")
+            let output: Bool, lit: Bool
+            switch node.profile {
+            case .mini103:
+                output = try word(0x40011004) >> 20 & 3 != 0
+                lit = try word(0x4001100C) & (1 << 13) == 0
+            case .xyd407:
+                output = try word(0x40020800) >> 8 & 3 == 1
+                lit = try word(0x40020814) & (1 << 4) == 0
+            }
+            return try BoardReading(id: node.id, name: node.name, pc: read("sysbus.cpu PC"),
+                                    marker: word(node.profile.sram.lowerBound), reply: word(node.profile.sram.lowerBound + 4),
+                                    led: output ? lit : nil, ledPin: node.profile == .mini103 ? "PC13" : "PC4")
+        }
+        _ = try send("mach set \"node0\"")
+        let snap = try MultiMCUUartTimingSnapshot.parse(try readLine("sysbus.uarttiming Snapshot", prefix: "MULTIUART_TIMED "))
+        return (readings, snap)
     }
 
     /// 运行多 MCU 共享总线分阶段联调（支持正常通信、故障注入与恢复阶段），返回每阶段全部节点遥测与总线抓包快照。

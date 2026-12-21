@@ -710,4 +710,451 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate) { ResetLocked(); }
         }
     }
+
+    internal struct XYDUARTFrameSpec
+    {
+        public uint ClockHz;
+        public uint Brr;
+        public bool Over8;
+        public int WordBits;      // 8 or 9
+        public int ParityMode;    // 0=None, 1=Even, 2=Odd
+        public double StopBits;   // 1.0, 0.5, 2.0, 1.5
+        public bool UsartEnabled;
+        public bool TxEnabled;
+        public bool RxEnabled;
+
+        public int DataPayloadBits => WordBits - (ParityMode == 0 ? 0 : 1);
+        public double TotalBitTimes => 1.0 + WordBits + StopBits;
+
+        public double ActualBaudRate
+        {
+            get
+            {
+                if(ClockHz == 0) return 0;
+                if(Over8)
+                {
+                    uint mantissa = (Brr >> 4) & 0xFFFu;
+                    uint frac = Brr & 0x7u;
+                    double denom = mantissa * 8.0 + frac;
+                    return denom > 0 ? ClockHz / denom : 0;
+                }
+                uint raw = Brr & 0xFFFFu;
+                return raw > 0 ? ClockHz / (double)raw : 0;
+            }
+        }
+
+        public long FrameDurationNS
+        {
+            get
+            {
+                double baud = ActualBaudRate;
+                if(baud <= 0) return 86805; // fallback ~115200 8N1
+                return Math.Max(1000L, (long)Math.Round(TotalBitTimes * (1_000_000_000.0 / baud)));
+            }
+        }
+
+        public int ComputeParityBit(int payload)
+        {
+            if(ParityMode == 0) return -1;
+            int mask = (1 << DataPayloadBits) - 1;
+            int v = payload & mask;
+            int ones = 0;
+            while(v != 0) { ones += (v & 1); v >>= 1; }
+            return ParityMode == 1 ? (ones & 1) : ((ones & 1) == 0 ? 1 : 0);
+        }
+
+        public static XYDUARTFrameSpec FromRegisters(uint clockHz, uint brr, uint cr1, uint cr2, bool isF407)
+        {
+            bool over8 = isF407 && ((cr1 & (1u << 15)) != 0);
+            bool ue = (cr1 & (1u << 13)) != 0;
+            bool m9 = (cr1 & (1u << 12)) != 0;
+            bool pce = (cr1 & (1u << 10)) != 0;
+            bool psOdd = (cr1 & (1u << 9)) != 0;
+            bool te = (cr1 & (1u << 3)) != 0;
+            bool re = (cr1 & (1u << 2)) != 0;
+            double stop = 1.0;
+            switch((cr2 >> 12) & 0x3u)
+            {
+                case 1: stop = 0.5; break;
+                case 2: stop = 2.0; break;
+                case 3: stop = 1.5; break;
+                default: stop = 1.0; break;
+            }
+            return new XYDUARTFrameSpec
+            {
+                ClockHz = clockHz,
+                Brr = brr,
+                Over8 = over8,
+                WordBits = m9 ? 9 : 8,
+                ParityMode = pce ? (psOdd ? 2 : 1) : 0,
+                StopBits = stop,
+                UsartEnabled = ue,
+                TxEnabled = te,
+                RxEnabled = re
+            };
+        }
+    }
+
+    // Optional frame-timing UART hub bridging 2 Renode IMachines with per-frame baud/parity/stop-bit
+    // scheduling, line-level bit-center sampling validation, miswiring detection, and mid-frame reset abort.
+    internal sealed class XYDMultiUARTTimingHub
+    {
+        private static readonly object RegistryGate = new object();
+        private static readonly Dictionary<string, XYDMultiUARTTimingHub> Hubs =
+            new Dictionary<string, XYDMultiUARTTimingHub>(StringComparer.Ordinal);
+
+        public static XYDMultiUARTTimingHub GetOrCreate(string busName)
+        {
+            string key = string.IsNullOrWhiteSpace(busName) ? "multiuart0" : busName.Trim();
+            lock(RegistryGate)
+            {
+                if(!Hubs.TryGetValue(key, out var hub))
+                {
+                    hub = new XYDMultiUARTTimingHub(key);
+                    Hubs[key] = hub;
+                }
+                return hub;
+            }
+        }
+
+        private XYDMultiUARTTimingHub(string busName) { BusName = busName; }
+        public string BusName { get; }
+
+        private readonly object gate = new object();
+        private readonly List<XYDMultiUARTTimingEndpoint> nodes = new List<XYDMultiUARTTimingEndpoint>();
+        private readonly Queue<string> eventLog = new Queue<string>();
+
+        private uint disconnectedMask;
+        private bool miswired;
+        private long deliveredFrames;
+        private long baudErrors;
+        private long parityErrors;
+        private long framingErrors;
+        private long miswiredDrops;
+        private long resetAborts;
+        private long sequence;
+
+        public void Register(XYDMultiUARTTimingEndpoint node)
+        {
+            lock(gate)
+            {
+                nodes.RemoveAll(n => n.NodeIndex == node.NodeIndex);
+                nodes.Add(node);
+            }
+        }
+
+        public void SetNodeConnected(int nodeIndex, bool connected)
+        {
+            if(nodeIndex < 0 || nodeIndex >= 16) return;
+            lock(gate)
+            {
+                if(connected) disconnectedMask &= ~(1u << nodeIndex);
+                else disconnectedMask |= (1u << nodeIndex);
+            }
+        }
+
+        public void SetMiswired(bool value)
+        {
+            lock(gate) { miswired = value; }
+        }
+
+        public void InjectNodeReset(int nodeIndex)
+        {
+            XYDMultiUARTTimingEndpoint target = null;
+            lock(gate)
+            {
+                target = nodes.FirstOrDefault(n => n.NodeIndex == nodeIndex);
+            }
+            target?.Reset();
+        }
+
+        private void RecordLocked(long timeNS, string src, string dst, int txVal, int rxVal,
+            int txBaud, int rxBaud, long frameNS, string status)
+        {
+            if(eventLog.Count == 64) eventLog.Dequeue();
+            string safeSrc = string.IsNullOrWhiteSpace(src) ? "NODE" : src.Replace(' ', '_').Replace('|', '_');
+            string safeDst = string.IsNullOrWhiteSpace(dst) ? "NONE" : dst.Replace(' ', '_').Replace('|', '_');
+            string txHex = txVal >= 0 ? FormattableString.Invariant($"{txVal:X2}") : "-";
+            string rxHex = rxVal >= 0 ? FormattableString.Invariant($"{rxVal:X2}") : "-";
+            eventLog.Enqueue(FormattableString.Invariant(
+                $"{++sequence} {timeNS} {safeSrc} {safeDst} {txHex} {rxHex} {txBaud} {rxBaud} {frameNS} {status}"));
+        }
+
+        public void NotifyResetAbort(XYDMultiUARTTimingEndpoint node, int abortedCount, long timeNS, bool asTransmitter)
+        {
+            if(abortedCount <= 0) return;
+            lock(gate)
+            {
+                resetAborts += abortedCount;
+                RecordLocked(timeNS, node.NodeName, "-", -1, -1, 0, 0, 0, asTransmitter ? "TX_RESET" : "RX_RESET");
+            }
+        }
+
+        public void DeliverTimedFrame(XYDMultiUARTTimingEndpoint sender, byte txByte, XYDUARTFrameSpec txSpec, long timeNS)
+        {
+            XYDMultiUARTTimingEndpoint peer = null;
+            bool blockedByWiring = false;
+            lock(gate)
+            {
+                peer = nodes.FirstOrDefault(n => n.NodeIndex != sender.NodeIndex);
+                if(miswired || peer == null
+                    || (disconnectedMask & (1u << sender.NodeIndex)) != 0
+                    || (disconnectedMask & (1u << peer.NodeIndex)) != 0)
+                {
+                    blockedByWiring = true;
+                    miswiredDrops++;
+                    RecordLocked(timeNS, sender.NodeName, peer?.NodeName ?? "NONE", txByte, -1,
+                        (int)Math.Round(txSpec.ActualBaudRate), 0, txSpec.FrameDurationNS, "MISWIRED");
+                }
+            }
+            if(blockedByWiring || peer == null) return;
+
+            var rxSpec = peer.ReadCurrentFrameSpec();
+            double txBaud = txSpec.ActualBaudRate;
+            double rxBaud = rxSpec.ActualBaudRate;
+            long frameNS = txSpec.FrameDurationNS;
+
+            if(!rxSpec.UsartEnabled || !rxSpec.RxEnabled || rxBaud <= 0)
+            {
+                lock(gate)
+                {
+                    framingErrors++;
+                    RecordLocked(timeNS, sender.NodeName, peer.NodeName, txByte, -1,
+                        (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "FRAME_ERR");
+                }
+                return;
+            }
+
+            double devPct = Math.Abs(txBaud - rxBaud) / rxBaud * 100.0;
+            double txBitNS = 1_000_000_000.0 / Math.Max(1.0, txBaud);
+            double rxBitNS = 1_000_000_000.0 / Math.Max(1.0, rxBaud);
+
+            int txDataBits = txSpec.DataPayloadBits;
+            int txMask = (1 << txDataBits) - 1;
+            int maskedTx = txByte & txMask;
+            var txBits = new List<int>(12) { 0 };
+            for(int i = 0; i < txDataBits; i++) txBits.Add((maskedTx >> i) & 1);
+            int txP = txSpec.ComputeParityBit(maskedTx);
+            if(txP >= 0) txBits.Add(txP);
+
+            Func<double, int> sampleLine = (double tNS) =>
+            {
+                if(tNS < 0) return 1;
+                int idx = (int)Math.Floor(tNS / txBitNS);
+                return idx < txBits.Count ? txBits[idx] : 1;
+            };
+
+            int rxDataBits = rxSpec.DataPayloadBits;
+            int sampled = 0;
+            for(int i = 0; i < rxDataBits; i++)
+            {
+                if(sampleLine((i + 1.5) * rxBitNS) != 0) sampled |= (1 << i);
+            }
+
+            bool parityErr = false;
+            if(rxSpec.ParityMode != 0)
+            {
+                int sampledParity = sampleLine((rxDataBits + 1.5) * rxBitNS);
+                if(sampledParity != rxSpec.ComputeParityBit(sampled)) parityErr = true;
+            }
+            double stopOffset = rxSpec.StopBits == 0.5 ? 1.25 : 1.5;
+            bool framingErr = sampleLine((rxSpec.WordBits + stopOffset) * rxBitNS) == 0;
+
+            if(devPct > 4.5)
+            {
+                lock(gate)
+                {
+                    baudErrors++;
+                    RecordLocked(timeNS, sender.NodeName, peer.NodeName, maskedTx, sampled,
+                        (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "BAUD_ERR");
+                }
+                return;
+            }
+            if(txSpec.WordBits != rxSpec.WordBits || framingErr)
+            {
+                lock(gate)
+                {
+                    framingErrors++;
+                    RecordLocked(timeNS, sender.NodeName, peer.NodeName, maskedTx, sampled,
+                        (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "FRAME_ERR");
+                }
+                return;
+            }
+            if(parityErr || txSpec.ParityMode != rxSpec.ParityMode)
+            {
+                lock(gate)
+                {
+                    parityErrors++;
+                    RecordLocked(timeNS, sender.NodeName, peer.NodeName, maskedTx, sampled,
+                        (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "PARITY_ERR");
+                }
+                return;
+            }
+            if(sampled != maskedTx)
+            {
+                lock(gate)
+                {
+                    baudErrors++;
+                    RecordLocked(timeNS, sender.NodeName, peer.NodeName, maskedTx, sampled,
+                        (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "BAUD_ERR");
+                }
+                return;
+            }
+
+            lock(gate)
+            {
+                deliveredFrames++;
+                RecordLocked(timeNS, sender.NodeName, peer.NodeName, maskedTx, sampled,
+                    (int)Math.Round(txBaud), (int)Math.Round(rxBaud), frameNS, "OK");
+            }
+            peer.DeliverByte((byte)(sampled & 0xFF));
+        }
+
+        public string Snapshot()
+        {
+            lock(gate)
+            {
+                int inFlight = nodes.Sum(n => n.InFlightCount);
+                string header = FormattableString.Invariant(
+                    $"MULTIUART_TIMED {nodes.Count} {deliveredFrames} {baudErrors} {parityErrors} {framingErrors} {miswiredDrops} {resetAborts} {inFlight}");
+                return eventLog.Count == 0 ? header : header + "|" + string.Join("|", eventLog);
+            }
+        }
+    }
+
+    // Optional frame-timing UART endpoint for multi-MCU trials.
+    // Queues back-to-back TX bytes, schedules each frame according to node USART BRR/CR1/CR2,
+    // validates baud/parity/stop-bit match on delivery, and aborts in-flight frames on Reset().
+    public sealed class XYDMultiUARTTimingEndpoint : IPeripheral
+    {
+        private struct PendingTxFrame
+        {
+            public byte Value;
+            public XYDUARTFrameSpec Spec;
+        }
+
+        public XYDMultiUARTTimingEndpoint(IMachine machine, STM32_UART uart, string busName,
+            int nodeIndex, string nodeName, uint uartBaseAddress, uint clockHz, bool isF407, string portName)
+        {
+            this.machine = machine;
+            this.uart = uart;
+            this.NodeIndex = nodeIndex;
+            this.NodeName = string.IsNullOrWhiteSpace(nodeName) ? $"NODE{nodeIndex}" : nodeName.Trim();
+            this.uartBaseAddress = uartBaseAddress;
+            this.clockHz = clockHz;
+            this.isF407 = isF407;
+            this.PortName = string.IsNullOrWhiteSpace(portName) ? "usart1" : portName.Trim();
+            this.hub = XYDMultiUARTTimingHub.GetOrCreate(busName);
+            this.txTimer = new LimitTimer(machine.ClockSource, 1000000, this, $"multiUartFrame{nodeIndex}",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            this.txTimer.LimitReached += OnFrameComplete;
+            this.uart.CharReceived += OnUartTx;
+            this.hub.Register(this);
+        }
+
+        public int NodeIndex { get; }
+        public string NodeName { get; }
+        public string PortName { get; }
+
+        private readonly IMachine machine;
+        private readonly STM32_UART uart;
+        private readonly XYDMultiUARTTimingHub hub;
+        private readonly LimitTimer txTimer;
+        private readonly uint uartBaseAddress;
+        private readonly uint clockHz;
+        private readonly bool isF407;
+        private readonly object gate = new object();
+        private readonly Queue<PendingTxFrame> txQueue = new Queue<PendingTxFrame>();
+        private bool transmitting;
+        private PendingTxFrame activeFrame;
+
+        internal int InFlightCount
+        {
+            get { lock(gate) { return (transmitting ? 1 : 0) + txQueue.Count; } }
+        }
+
+        private long NowNS()
+        {
+            if(machine.SystemBus.TryGetCurrentCPU(out ICPU cpu)) cpu.SyncTime();
+            return (long)Math.Round(machine.ClockSource.CurrentValue.TotalMicroseconds * 1000.0);
+        }
+
+        internal XYDUARTFrameSpec ReadCurrentFrameSpec()
+        {
+            uint brr = machine.SystemBus.ReadDoubleWord(uartBaseAddress + 0x08u);
+            uint cr1 = machine.SystemBus.ReadDoubleWord(uartBaseAddress + 0x0Cu);
+            uint cr2 = machine.SystemBus.ReadDoubleWord(uartBaseAddress + 0x10u);
+            return XYDUARTFrameSpec.FromRegisters(clockHz, brr, cr1, cr2, isF407);
+        }
+
+        private void StartNextFrameLocked()
+        {
+            if(txQueue.Count == 0)
+            {
+                transmitting = false;
+                txTimer.Enabled = false;
+                return;
+            }
+            activeFrame = txQueue.Dequeue();
+            transmitting = true;
+            ulong delayUS = (ulong)Math.Max(1L, (activeFrame.Spec.FrameDurationNS + 500L) / 1000L);
+            txTimer.Enabled = false;
+            txTimer.Limit = delayUS;
+            txTimer.ResetValue();
+            txTimer.Enabled = true;
+        }
+
+        private void OnUartTx(byte value)
+        {
+            var spec = ReadCurrentFrameSpec();
+            lock(gate)
+            {
+                if(txQueue.Count < 256)
+                {
+                    txQueue.Enqueue(new PendingTxFrame { Value = value, Spec = spec });
+                }
+                if(!transmitting)
+                {
+                    StartNextFrameLocked();
+                }
+            }
+        }
+
+        private void OnFrameComplete()
+        {
+            PendingTxFrame completed;
+            long now = NowNS();
+            lock(gate)
+            {
+                if(!transmitting) return;
+                completed = activeFrame;
+                StartNextFrameLocked();
+            }
+            hub.DeliverTimedFrame(this, completed.Value, completed.Spec, now);
+        }
+
+        internal void DeliverByte(byte value)
+        {
+            uart.WriteChar(value);
+        }
+
+        public void SetNodeConnected(int nodeIndex, bool connected) => hub.SetNodeConnected(nodeIndex, connected);
+        public void SetMiswired(bool value) => hub.SetMiswired(value);
+        public void InjectNodeReset(int nodeIndex) => hub.InjectNodeReset(nodeIndex);
+        public string Snapshot() => hub.Snapshot();
+
+        public void Reset()
+        {
+            int aborted;
+            long now = NowNS();
+            lock(gate)
+            {
+                aborted = (transmitting ? 1 : 0) + txQueue.Count;
+                transmitting = false;
+                txTimer.Enabled = false;
+                txQueue.Clear();
+            }
+            if(aborted > 0) hub.NotifyResetAbort(this, aborted, now, true);
+        }
+    }
 }
