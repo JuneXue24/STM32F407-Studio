@@ -53,4 +53,54 @@ final class CANTests: XCTestCase {
         XCTAssertEqual(decoded.version, 1)
         XCTAssertEqual(decoded.modules.first?.kind, .canTransceiver)
     }
+
+    func testExtendedControllerAndBusSnapshotParsing() throws {
+        // 22 字段控制器快照（含 TEC/REC/ESR/仲裁失利/重传/ACK 错误/Bus-Off 次数）
+        let errPassiveRaw = "1 TJA1050 normal NORMAL 0 0 500 2 1 0 0 0 0 0 0 128 0 00800033 0 16 17 0"
+        let errPassive = try CANControllerSnapshot.parse(errPassiveRaw)
+        XCTAssertEqual(errPassive.tec, 128)
+        XCTAssertEqual(errPassive.rec, 0)
+        XCTAssertEqual(errPassive.esr, 0x00800033)
+        XCTAssertTrue(errPassive.isErrorWarning)
+        XCTAssertTrue(errPassive.isErrorPassive)
+        XCTAssertFalse(errPassive.isBusOff)
+        XCTAssertEqual(errPassive.lastErrorCode, 3)
+        XCTAssertEqual(errPassive.retryCount, 16)
+        XCTAssertEqual(errPassive.ackErrors, 17)
+        XCTAssertEqual(errPassive.busOffCount, 0)
+
+        let busOffRaw = "1 TJA1050 normal BUS_OFF 0 0 500 5 3 0 1 0 0 0 0 255 0 00FF0057 4 3 17 1"
+        let busOff = try CANControllerSnapshot.parse(busOffRaw)
+        XCTAssertTrue(busOff.isBusOff)
+        XCTAssertEqual(busOff.stateTitle, "总线关闭 (BUS_OFF)")
+        XCTAssertEqual(busOff.lastErrorCode, 5)
+        XCTAssertEqual(busOff.arbLost, 4)
+        XCTAssertEqual(busOff.busOffCount, 1)
+
+        // 8 字段总线快照与 6 字段旧格式兼容
+        let busRaw8 = "CAN-Bus-1 2 9 0 11 49 17 1|1 120000 CAN1 123 0 0 4 A1000000|2 380000 CAN2 321 0 0 4 A2000000"
+        let busSnap = try CANBusSnapshot.parse(busRaw8)
+        XCTAssertEqual(busSnap.busName, "CAN-Bus-1")
+        XCTAssertEqual(busSnap.controllerCount, 2)
+        XCTAssertEqual(busSnap.totalFrames, 9)
+        XCTAssertEqual(busSnap.arbitrationRounds, 11)
+        XCTAssertEqual(busSnap.totalErrors, 49)
+        XCTAssertEqual(busSnap.ackErrors, 17)
+        XCTAssertTrue(busSnap.timedArbitration)
+        XCTAssertEqual(busSnap.frames.count, 2)
+        XCTAssertEqual(busSnap.frames[0].source, "CAN1")
+        XCTAssertEqual(busSnap.frames[1].identifier, 0x321)
+
+        let busRaw6 = "CAN-Bus-1 2 3 0 0 0"
+        let legacyBus = try CANBusSnapshot.parse(busRaw6)
+        XCTAssertEqual(legacyBus.totalFrames, 3)
+        XCTAssertFalse(legacyBus.timedArbitration)
+        XCTAssertEqual(legacyBus.ackErrors, 0)
+
+        // BoardOptions 默认关闭定时仲裁与顺序反转，保持旧测试 100% 同步行为兼容
+        let defaults = BoardOptions()
+        XCTAssertFalse(defaults.canTimedArbitration)
+        XCTAssertEqual(defaults.canArbitrationWindowUS, 20)
+        XCTAssertFalse(defaults.canReverseControllerOrder)
+    }
 }

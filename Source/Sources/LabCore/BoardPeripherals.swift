@@ -28,6 +28,9 @@ public struct BoardOptions: Sendable {
     public var canTransceivers: [CANAttachment] = []
     public var usbCANAdapters: [USBCANAttachment] = []
     public var virtualCANNodes: [VirtualCANNodeAttachment] = []
+    public var canTimedArbitration = false
+    public var canArbitrationWindowUS = 20
+    public var canReverseControllerOrder = false
     public var tmp102Sensors: [TMP102Attachment] = []
     public var ina180Sensors: [INA180Attachment] = []
     public var ina219Sensors: [INA219Attachment] = []
@@ -440,6 +443,16 @@ public extension LabSession {
         }
         try definitions.joined(separator: "\n").write(to: directory.appendingPathComponent("can.repl"), atomically: true, encoding: .utf8)
         try command("machine LoadPlatformDescription @can.repl")
+        if settings.canTimedArbitration || settings.canReverseControllerOrder {
+            for busDev in busDeclared.sorted() {
+                if settings.canTimedArbitration {
+                    try command("sysbus.\(busDev) SetTimedArbitration true \(max(1, min(5000, settings.canArbitrationWindowUS)))")
+                }
+                if settings.canReverseControllerOrder {
+                    try command("sysbus.\(busDev) ReverseControllerOrder")
+                }
+            }
+        }
         for adapter in settings.usbCANAdapters {
             let cfg = try adapter.config.checked()
             if cfg.filterEnabled || !cfg.filters.isEmpty {
@@ -2516,6 +2529,44 @@ public extension LabSession {
             throw LabFailure("未找到已接入的 CAN 收发器。")
         }
         try command("sysbus.\(mod.controllerDevice) Reset")
+    }
+    func canBusSnapshot(_ id: UUID) throws -> CANBusSnapshot {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        let raw = try tagged("sysbus.\(mod.busDevice) Snapshot", "CANBUS_")
+        return try CANBusSnapshot.parse(raw)
+    }
+    func canBusSetTimedArbitration(_ id: UUID, enabled: Bool, windowUS: Int = 20) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        guard (1...5000).contains(windowUS) else { throw LabFailure("CAN 仲裁收集窗口须在 1–5000 µs 之间。") }
+        try command("sysbus.\(mod.busDevice) SetTimedArbitration \(enabled ? "true" : "false") \(windowUS)")
+    }
+    func canBusReverseControllerOrder(_ id: UUID) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        try command("sysbus.\(mod.busDevice) ReverseControllerOrder")
+    }
+    func canBusInjectFault(_ id: UUID, errorType: CANErrorType, repeatCount: Int = 1, targetController: Int = 0) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        guard errorType != .none && errorType != .ack else {
+            throw LabFailure("总线错误注入须指定非 ACK 帧错误（stuff/form/bitRecessive/bitDominant/crc）。")
+        }
+        guard (0...100).contains(repeatCount), (0...2).contains(targetController) else {
+            throw LabFailure("总线错误注入次数须在 0–100（0 表示持续），目标控制器须为 0/1/2。")
+        }
+        try command("sysbus.\(mod.busDevice) InjectBusFault \"\(errorType.rawValue)\" \(repeatCount) \(targetController)")
+    }
+    func canBusClearFault(_ id: UUID) throws {
+        guard let mod = settings.canTransceivers.first(where: { $0.id == id }) else {
+            throw LabFailure("未找到已接入的 CAN 收发器。")
+        }
+        try command("sysbus.\(mod.busDevice) ClearBusFault")
     }
     func modbusSlaveSnapshot(_ id: UUID) throws -> ModbusSlaveSnapshot {
         guard let mod = settings.modbusSlaves.first(where: { $0.id == id }) else {

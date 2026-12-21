@@ -25,20 +25,54 @@ namespace Antmicro.Renode.Peripherals.Lab
     // Implements ISO 11898-1 bitwise arbitration ordering and bus-wide error frame propagation.
     public sealed class XYDCANBus : IPeripheral
     {
+        private enum BusPhase
+        {
+            Idle,
+            Collecting,
+            Transmitting
+        }
+
+        private sealed class PendingTxRequest
+        {
+            public XYDBxCAN Sender;
+            public int Mailbox;
+            public XYDCANFrame Frame;
+            public bool Nart;
+            public long SubmitTimeNS;
+        }
+
         public XYDCANBus(IMachine machine, string busName)
         {
             this.machine = machine;
             this.busName = string.IsNullOrWhiteSpace(busName) ? "CAN-Bus-1" : busName;
+            this.busTimer = new LimitTimer(machine.ClockSource, 1000000, this, "CANBusArbTimer",
+                workMode: WorkMode.OneShot, eventEnabled: true);
+            this.busTimer.LimitReached += OnBusTimerElapsed;
         }
 
         private readonly IMachine machine;
         private readonly string busName;
+        private readonly LimitTimer busTimer;
         private readonly object gate = new object();
         private readonly List<XYDBxCAN> controllers = new List<XYDBxCAN>();
         private readonly List<XYDUSBCAN> hostAdapters = new List<XYDUSBCAN>();
         private readonly List<XYDVirtualCANNode> virtualNodes = new List<XYDVirtualCANNode>();
+        private readonly List<PendingTxRequest> pendingRequests = new List<PendingTxRequest>();
         private readonly Queue<string> frameLog = new Queue<string>();
-        private long totalFrames, totalErrors, arbitrationRounds, sequence;
+
+        private BusPhase busPhase = BusPhase.Idle;
+        private PendingTxRequest activeTx;
+        private bool timedArbitration;
+        private int arbitrationWindowUS = 20;
+        private int busFaultLec;
+        private int busFaultRemaining;
+        private int busFaultTargetController;
+        private long totalFrames, totalErrors, ackErrorCount, arbitrationRounds, sequence;
+
+        internal bool TimedArbitration
+        {
+            get { lock(gate) { return timedArbitration; } }
+        }
 
         internal long TotalFrames
         {
@@ -49,6 +83,69 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             if(machine.SystemBus.TryGetCurrentCPU(out ICPU cpu)) cpu.SyncTime();
             return (long)Math.Round(machine.ClockSource.CurrentValue.TotalMicroseconds * 1000.0);
+        }
+
+        public void SetTimedArbitration(bool enabled, int windowUS = 20)
+        {
+            lock(gate)
+            {
+                timedArbitration = enabled;
+                arbitrationWindowUS = Math.Max(1, Math.Min(5000, windowUS));
+            }
+        }
+
+        public void ReverseControllerOrder()
+        {
+            lock(gate)
+            {
+                controllers.Reverse();
+            }
+        }
+
+        public void InjectBusFault(string errorType, int repeatCount = 1, int targetController = 0)
+        {
+            int lec = ParseBusFaultCode(errorType);
+            if(lec == 0) return;
+            lock(gate)
+            {
+                busFaultLec = lec;
+                busFaultRemaining = repeatCount <= 0 ? -1 : Math.Min(100, repeatCount);
+                busFaultTargetController = (targetController == 1 || targetController == 2) ? targetController : 0;
+            }
+        }
+
+        public void ClearBusFault()
+        {
+            lock(gate)
+            {
+                busFaultLec = 0;
+                busFaultRemaining = 0;
+                busFaultTargetController = 0;
+            }
+        }
+
+        private static int ParseBusFaultCode(string errorType)
+        {
+            string key = (errorType ?? "none").Trim().ToLowerInvariant();
+            switch(key)
+            {
+                case "stuff": return 1;
+                case "form": return 2;
+                case "bitrecessive":
+                case "bit_recessive": return 4;
+                case "bitdominant":
+                case "bit_dominant": return 5;
+                case "crc": return 6;
+                default: return 0;
+            }
+        }
+
+        private void ArmBusTimerLocked(ulong delayUS)
+        {
+            busTimer.Enabled = false;
+            busTimer.Limit = Math.Max(1UL, delayUS);
+            busTimer.ResetValue();
+            busTimer.Enabled = true;
         }
 
         internal void RegisterController(XYDBxCAN controller)
@@ -96,6 +193,223 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(a.Remote != b.Remote) return !a.Remote ? -1 : 1;
             }
             return 0;
+        }
+
+        internal void ScheduleControllerTransmit(XYDBxCAN sender, int mailbox, XYDCANFrame frame, bool nart)
+        {
+            lock(gate)
+            {
+                pendingRequests.RemoveAll(r => ReferenceEquals(r.Sender, sender) && r.Mailbox == mailbox);
+                pendingRequests.Add(new PendingTxRequest
+                {
+                    Sender = sender,
+                    Mailbox = mailbox,
+                    Frame = frame,
+                    Nart = nart,
+                    SubmitTimeNS = NowNS()
+                });
+                if(busPhase == BusPhase.Idle)
+                {
+                    busPhase = BusPhase.Collecting;
+                    ArmBusTimerLocked((ulong)arbitrationWindowUS);
+                }
+            }
+        }
+
+        internal void CancelControllerTransmit(XYDBxCAN sender, int mailbox)
+        {
+            lock(gate)
+            {
+                pendingRequests.RemoveAll(r => ReferenceEquals(r.Sender, sender) && r.Mailbox == mailbox);
+            }
+        }
+
+        private bool HasActiveAckResponderLocked(XYDBxCAN sender)
+        {
+            for(int i = 0; i < controllers.Count; i++)
+            {
+                var ctrl = controllers[i];
+                if(ReferenceEquals(ctrl, sender)) continue;
+                if(ctrl.CanProvideAck()) return true;
+            }
+            for(int i = 0; i < virtualNodes.Count; i++)
+            {
+                if(virtualNodes[i].CanProvideAck()) return true;
+            }
+            for(int i = 0; i < hostAdapters.Count; i++)
+            {
+                if(hostAdapters[i].CanProvideAck()) return true;
+            }
+            return false;
+        }
+
+        private void OnBusTimerElapsed()
+        {
+            BusPhase phase;
+            lock(gate)
+            {
+                phase = busPhase;
+            }
+
+            if(phase == BusPhase.Collecting)
+            {
+                List<PendingTxRequest> losers = null;
+                lock(gate)
+                {
+                    if(busPhase != BusPhase.Collecting) return;
+                    pendingRequests.RemoveAll(r => !r.Sender.CanTransmitFromBus());
+                    if(pendingRequests.Count == 0)
+                    {
+                        busPhase = BusPhase.Idle;
+                        return;
+                    }
+
+                    // Order-independent ISO 11898-1 arbitration winner selection.
+                    int winnerIdx = 0;
+                    for(int i = 1; i < pendingRequests.Count; i++)
+                    {
+                        int cmp = CompareArbitrationPriority(pendingRequests[i].Frame, pendingRequests[winnerIdx].Frame);
+                        if(cmp < 0 || (cmp == 0 && (pendingRequests[i].SubmitTimeNS < pendingRequests[winnerIdx].SubmitTimeNS
+                            || (pendingRequests[i].SubmitTimeNS == pendingRequests[winnerIdx].SubmitTimeNS
+                                && pendingRequests[i].Sender.ControllerIndex < pendingRequests[winnerIdx].Sender.ControllerIndex))))
+                        {
+                            winnerIdx = i;
+                        }
+                    }
+
+                    var winner = pendingRequests[winnerIdx];
+                    pendingRequests.RemoveAt(winnerIdx);
+                    if(pendingRequests.Count > 0)
+                    {
+                        arbitrationRounds++;
+                        losers = new List<PendingTxRequest>(pendingRequests);
+                        pendingRequests.RemoveAll(r => r.Nart);
+                    }
+
+                    activeTx = winner;
+                    busPhase = BusPhase.Transmitting;
+                    int bits = (winner.Frame.Extended ? 67 : 47) + (winner.Frame.Remote ? 0 : winner.Frame.Dlc * 8) + 3;
+                    ulong kbps = Math.Max(50UL, (ulong)winner.Sender.NominalBitrateKbps());
+                    ulong frameDurationUS = Math.Max(20UL, (ulong)Math.Ceiling((double)bits * 1000.0 / (double)kbps));
+                    ArmBusTimerLocked(frameDurationUS);
+                }
+
+                if(losers != null)
+                {
+                    for(int i = 0; i < losers.Count; i++)
+                    {
+                        losers[i].Sender.OnArbitrationLost(losers[i].Mailbox, losers[i].Nart);
+                    }
+                }
+                return;
+            }
+
+            if(phase == BusPhase.Transmitting)
+            {
+                PendingTxRequest tx;
+                int faultLec = 0;
+                bool hasAck = false;
+                XYDBxCAN[] ctrlTargets = null;
+                XYDUSBCAN[] hostTargets = null;
+                XYDVirtualCANNode[] nodeTargets = null;
+
+                lock(gate)
+                {
+                    if(busPhase != BusPhase.Transmitting || activeTx == null)
+                    {
+                        busPhase = BusPhase.Idle;
+                        return;
+                    }
+                    tx = activeTx;
+                    activeTx = null;
+                    ctrlTargets = controllers.ToArray();
+                    hostTargets = hostAdapters.ToArray();
+                    nodeTargets = virtualNodes.ToArray();
+
+                    if(busFaultLec != 0 && (busFaultRemaining < 0 || busFaultRemaining > 0)
+                        && (busFaultTargetController == 0 || busFaultTargetController == tx.Sender.ControllerIndex))
+                    {
+                        faultLec = busFaultLec;
+                        if(busFaultRemaining > 0)
+                        {
+                            busFaultRemaining--;
+                            if(busFaultRemaining == 0) busFaultLec = 0;
+                        }
+                        totalErrors++;
+                    }
+                    else
+                    {
+                        hasAck = HasActiveAckResponderLocked(tx.Sender);
+                        if(hasAck)
+                        {
+                            tx.Frame.TimeNS = NowNS();
+                            totalFrames++;
+                            RecordLocked(tx.Frame);
+                        }
+                        else
+                        {
+                            totalErrors++;
+                            ackErrorCount++;
+                        }
+                    }
+                }
+
+                bool requeue = false;
+                if(faultLec != 0)
+                {
+                    requeue = tx.Sender.OnTransmitError(tx.Mailbox, faultLec, isAckError: false, nart: tx.Nart);
+                    foreach(var ctrl in ctrlTargets)
+                    {
+                        if(ReferenceEquals(ctrl, tx.Sender)) continue;
+                        ctrl.OnPeerBusError(faultLec);
+                    }
+                }
+                else if(!hasAck)
+                {
+                    requeue = tx.Sender.OnTransmitError(tx.Mailbox, lec: 3, isAckError: true, nart: tx.Nart);
+                }
+                else
+                {
+                    tx.Sender.OnTransmitSuccess(tx.Mailbox, tx.Frame);
+                    foreach(var ctrl in ctrlTargets)
+                    {
+                        if(ReferenceEquals(ctrl, tx.Sender)) continue;
+                        ctrl.ReceiveFromBus(tx.Frame);
+                    }
+                    foreach(var host in hostTargets)
+                    {
+                        host.ReceiveFromBus(tx.Frame);
+                    }
+                    foreach(var node in nodeTargets)
+                    {
+                        node.ReceiveFromBus(tx.Frame);
+                    }
+                }
+
+                lock(gate)
+                {
+                    if(requeue && tx.Sender.CanTransmitFromBus())
+                    {
+                        pendingRequests.Add(new PendingTxRequest
+                        {
+                            Sender = tx.Sender,
+                            Mailbox = tx.Mailbox,
+                            Frame = tx.Frame,
+                            Nart = tx.Nart,
+                            SubmitTimeNS = NowNS()
+                        });
+                    }
+                    if(pendingRequests.Count > 0)
+                    {
+                        busPhase = BusPhase.Collecting;
+                        ArmBusTimerLocked((ulong)arbitrationWindowUS);
+                    }
+                    else
+                    {
+                        busPhase = BusPhase.Idle;
+                    }
+                }
+            }
         }
 
         internal void Broadcast(XYDCANFrame frame, XYDBxCAN sender, XYDUSBCAN hostSender = null, XYDVirtualCANNode nodeSender = null)
@@ -206,7 +520,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             lock(gate)
             {
                 string header = FormattableString.Invariant(
-                    $"CANBUS_{busName} {controllers.Count} {totalFrames} {virtualNodes.Count} {arbitrationRounds} {totalErrors}");
+                    $"CANBUS_{busName} {controllers.Count} {totalFrames} {virtualNodes.Count} {arbitrationRounds} {totalErrors} {ackErrorCount} {(timedArbitration ? 1 : 0)}");
                 return frameLog.Count == 0 ? header : header + "|" + string.Join("|", frameLog);
             }
         }
@@ -215,8 +529,16 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
+                busTimer.Enabled = false;
+                busPhase = BusPhase.Idle;
+                activeTx = null;
+                pendingRequests.Clear();
+                busFaultLec = 0;
+                busFaultRemaining = 0;
+                busFaultTargetController = 0;
                 totalFrames = 0;
                 totalErrors = 0;
+                ackErrorCount = 0;
                 arbitrationRounds = 0;
                 sequence = 0;
                 frameLog.Clear();
@@ -285,6 +607,14 @@ namespace Antmicro.Renode.Peripherals.Lab
             var trimmed = new byte[8];
             Buffer.BlockCopy(raw, 0, trimmed, 0, 8);
             return trimmed;
+        }
+
+        internal bool CanProvideAck()
+        {
+            lock(gate)
+            {
+                return online && tec < 256;
+            }
         }
 
         private string ErrorStateLocked()
@@ -589,6 +919,14 @@ namespace Antmicro.Renode.Peripherals.Lab
         private long txCount, rxCount, filteredOut, blockedTx, sequence;
         private long totalBitsObserved, firstFrameNS = -1, lastFrameNS = -1;
 
+        internal bool CanProvideAck()
+        {
+            lock(gate)
+            {
+                return !listenOnly;
+            }
+        }
+
         public void SetListenOnly(bool enabled)
         {
             lock(gate)
@@ -789,6 +1127,9 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.controllerIndex = controllerIndex == 2 ? 2 : 1;
             this.chip = string.IsNullOrWhiteSpace(chip) ? "TJA1050" : chip;
             this.masterController = masterController;
+            this.busOffRecoveryTimer = new LimitTimer(machine.ClockSource, 1000000, this,
+                $"CAN{this.controllerIndex}BusOffRecovery", workMode: WorkMode.OneShot, eventEnabled: true);
+            this.busOffRecoveryTimer.LimitReached += OnBusOffRecoveryComplete;
             TxIRQ = new GPIO();
             Rx0IRQ = new GPIO();
             Rx1IRQ = new GPIO();
@@ -803,12 +1144,14 @@ namespace Antmicro.Renode.Peripherals.Lab
         public GPIO Rx0IRQ { get; }
         public GPIO Rx1IRQ { get; }
         public GPIO SceIRQ { get; }
+        internal int ControllerIndex => controllerIndex;
 
         private readonly IMachine machine;
         private readonly XYDCANBus bus;
         private readonly int controllerIndex;
         private readonly string chip;
         private readonly XYDBxCAN masterController;
+        private readonly LimitTimer busOffRecoveryTimer;
         private readonly object gate = new object();
 
         // Core control/status registers
@@ -820,6 +1163,13 @@ namespace Antmicro.Renode.Peripherals.Lab
         private uint ier;
         private uint esr;
         private uint btr = 0x01230000u;
+
+        // ISO 11898-1 error counters & Bus-Off state
+        private int tecInternal;
+        private int recInternal;
+        private int lastErrorCode;
+        private bool busOff;
+        private bool busOffInrqSeen;
 
         // 3 TX mailboxes (4 words each: TIR, TDTR, TDLR, TDHR)
         private readonly uint[,] txMailbox = new uint[3, 4];
@@ -839,8 +1189,33 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private string transceiverMode = "normal";
         private long txCount, rxCount, filteredOut, droppedTx, droppedRx, overrunCount, sequence;
+        private long arbLostCount, retryCount, ackErrorCount, busOffCount;
 
         private XYDBxCAN FilterOwner => masterController ?? this;
+
+        internal bool CanProvideAck()
+        {
+            lock(gate)
+            {
+                return (msr & 3u) == 0 && !busOff && (btr & (1u << 31)) == 0 && transceiverMode == "normal";
+            }
+        }
+
+        internal bool CanTransmitFromBus()
+        {
+            lock(gate)
+            {
+                return (msr & 3u) == 0 && !busOff && (btr & (1u << 31)) == 0 && transceiverMode == "normal";
+            }
+        }
+
+        internal uint NominalBitrateKbps()
+        {
+            lock(gate)
+            {
+                return NominalBitrateKbpsLocked();
+            }
+        }
 
         public void SetTransceiverMode(string mode)
         {
@@ -849,6 +1224,47 @@ namespace Antmicro.Renode.Peripherals.Lab
                 string m = (mode ?? "normal").Trim().ToLowerInvariant();
                 if(m != "normal" && m != "silent" && m != "standby") m = "normal";
                 transceiverMode = m;
+            }
+        }
+
+        private void SyncEsrLocked()
+        {
+            uint recField = (uint)Math.Min(255, Math.Max(0, recInternal));
+            uint tecField = (uint)Math.Min(255, Math.Max(0, tecInternal));
+            uint flags = 0;
+            if(tecInternal >= 96 || recInternal >= 96) flags |= 1u;   // EWGF
+            if(tecInternal >= 128 || recInternal >= 128) flags |= 2u; // EPVF
+            if(busOff) flags |= 4u;                                   // BOFF
+            esr = (recField << 24) | (tecField << 16) | (((uint)lastErrorCode & 0x7u) << 4) | flags;
+        }
+
+        private ulong BusOffRecoveryDelayUSLocked()
+        {
+            // ISO 11898-1: 128 occurrences of 11 consecutive recessive bits = 1408 bit times.
+            ulong kbps = Math.Max(50UL, (ulong)NominalBitrateKbpsLocked());
+            return Math.Max(100UL, (1408UL * 1000UL) / kbps);
+        }
+
+        private void ArmBusOffRecoveryLocked()
+        {
+            busOffRecoveryTimer.Enabled = false;
+            busOffRecoveryTimer.Limit = BusOffRecoveryDelayUSLocked();
+            busOffRecoveryTimer.ResetValue();
+            busOffRecoveryTimer.Enabled = true;
+        }
+
+        private void OnBusOffRecoveryComplete()
+        {
+            lock(gate)
+            {
+                if(!busOff || (msr & 3u) != 0) return;
+                busOff = false;
+                busOffInrqSeen = false;
+                tecInternal = 0;
+                recInternal = 0;
+                lastErrorCode = 0;
+                SyncEsrLocked();
+                UpdateIrqsLocked();
             }
         }
 
@@ -897,17 +1313,104 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
-                if((msr & 3u) != 0 || transceiverMode == "standby") return;
-                uint recVal = (esr >> 24) & 0xFFu;
-                uint tecVal = (esr >> 16) & 0xFFu;
-                recVal = Math.Min(255u, recVal + 8u);
-                uint flags = 0;
-                if(recVal >= 96u || tecVal >= 96u) flags |= 1u;   // EWGF
-                if(recVal >= 128u || tecVal >= 128u) flags |= 2u; // EPVF
-                if(tecVal >= 255u) flags |= 4u;                   // BOFF
-                esr = (recVal << 24) | (tecVal << 16) | (((uint)lecCode & 0x7u) << 4) | flags;
+                if((msr & 3u) != 0 || busOff || transceiverMode == "standby") return;
+                recInternal = Math.Min(255, recInternal + 8);
+                lastErrorCode = lecCode & 0x7;
+                SyncEsrLocked();
                 msr |= (1u << 2); // ERRI
                 UpdateIrqsLocked();
+            }
+        }
+
+        internal void OnPeerBusError(int lecCode)
+        {
+            lock(gate)
+            {
+                if((msr & 3u) != 0 || busOff || transceiverMode == "standby") return;
+                recInternal = Math.Min(255, recInternal + 1);
+                lastErrorCode = lecCode & 0x7;
+                SyncEsrLocked();
+                msr |= (1u << 2); // ERRI
+                UpdateIrqsLocked();
+            }
+        }
+
+        internal void OnArbitrationLost(int mb, bool nart)
+        {
+            lock(gate)
+            {
+                // ISO 11898-1: normal arbitration loss is NOT an error and MUST NOT change TEC/REC.
+                arbLostCount++;
+                int shift = mb * 8;
+                if(nart)
+                {
+                    txMailbox[mb, 0] &= ~1u;
+                    tsr = (tsr & ~(0xFu << shift)) | (1u << shift) | (1u << (shift + 2)) | (1u << (26 + mb));
+                }
+                else
+                {
+                    retryCount++;
+                }
+                UpdateIrqsLocked();
+            }
+        }
+
+        internal void OnTransmitSuccess(int mb, XYDCANFrame frame)
+        {
+            lock(gate)
+            {
+                if(tecInternal > 0) tecInternal--;
+                lastErrorCode = 0;
+                SyncEsrLocked();
+                txMailbox[mb, 0] &= ~1u;
+                int shift = mb * 8;
+                tsr = (tsr & ~(0xFu << shift)) | (1u << shift) | (1u << (shift + 1)) | (1u << (26 + mb));
+                txCount++;
+                RecordFrameLocked("TX", frame);
+                UpdateIrqsLocked();
+            }
+        }
+
+        internal bool OnTransmitError(int mb, int lec, bool isAckError, bool nart)
+        {
+            lock(gate)
+            {
+                lastErrorCode = lec & 0x7;
+                if(isAckError)
+                {
+                    ackErrorCount++;
+                    // ISO 11898-1 Rule 3 Exception 1: Error Passive transmitter does NOT increment TEC on ACK error.
+                    if(tecInternal < 128) tecInternal = Math.Min(128, tecInternal + 8);
+                }
+                else
+                {
+                    tecInternal = Math.Min(256, tecInternal + 8);
+                    if(tecInternal >= 256 && !busOff)
+                    {
+                        busOff = true;
+                        busOffCount++;
+                        busOffInrqSeen = false;
+                        if((mcr & (1u << 6)) != 0) // ABOM
+                        {
+                            ArmBusOffRecoveryLocked();
+                        }
+                    }
+                }
+                SyncEsrLocked();
+                msr |= (1u << 2); // ERRI
+
+                int shift = mb * 8;
+                if(nart || busOff)
+                {
+                    txMailbox[mb, 0] &= ~1u;
+                    tsr = (tsr & ~(0xFu << shift)) | (1u << shift) | (1u << (shift + 3)) | (1u << (26 + mb));
+                    droppedTx++;
+                    UpdateIrqsLocked();
+                    return false;
+                }
+                retryCount++;
+                UpdateIrqsLocked();
+                return true;
             }
         }
 
@@ -980,6 +1483,11 @@ namespace Antmicro.Renode.Peripherals.Lab
         public void WriteDoubleWord(long offset, uint value)
         {
             XYDCANFrame broadcastFrame = null;
+            XYDCANFrame scheduledFrame = null;
+            int scheduledMb = -1;
+            bool scheduledNart = false;
+            List<int> abortedMailboxes = null;
+
             lock(gate)
             {
                 switch(offset)
@@ -995,20 +1503,39 @@ namespace Antmicro.Renode.Peripherals.Lab
                         bool sleep = (mcr & 2u) != 0;
                         if(inrq) msr |= 1u; else msr &= ~1u;
                         if(sleep && !inrq) msr |= 2u; else msr &= ~2u;
+                        if(busOff)
+                        {
+                            if(inrq)
+                            {
+                                busOffInrqSeen = true;
+                                busOffRecoveryTimer.Enabled = false;
+                            }
+                            else if(!sleep && (busOffInrqSeen || (mcr & (1u << 6)) != 0))
+                            {
+                                ArmBusOffRecoveryLocked();
+                            }
+                        }
                         UpdateIrqsLocked();
                         return;
                     case 0x004: // MSR (W1C on ERRI/WKUI/SLAKI bits 2,3,4)
                         msr &= ~(value & 0x1Cu);
                         UpdateIrqsLocked();
                         return;
-                    case 0x008: // 每个 RQCPx 只清除本邮箱的完成与结果位，保留其他邮箱。
+                    case 0x008: // 每个 RQCPx 只清除本邮箱的完成与结果位，ABRQ 取消挂起发送。
                         for(int slot = 0; slot < 3; slot++)
                         {
                             int shift = 8 * slot;
                             if((value & (1u << shift)) != 0) tsr &= ~(0xFu << shift);
+                            if((value & (1u << (shift + 7))) != 0)
+                            {
+                                txMailbox[slot, 0] &= ~1u;
+                                tsr = (tsr & ~(0xFu << shift)) | (1u << shift) | (1u << (26 + slot));
+                                if(abortedMailboxes == null) abortedMailboxes = new List<int>();
+                                abortedMailboxes.Add(slot);
+                            }
                         }
                         UpdateIrqsLocked();
-                        return;
+                        break;
                     case 0x00C: // RF0R
                         if((value & (1u << 5)) != 0 && fifo0.Count > 0) fifo0.Dequeue();
                         rf0r &= ~(value & 0x18u); // clear FULL / FOVR if written 1
@@ -1026,7 +1553,8 @@ namespace Antmicro.Renode.Peripherals.Lab
                         UpdateIrqsLocked();
                         return;
                     case 0x018:
-                        esr = (esr & ~0x70u) | (value & 0x70u);
+                        lastErrorCode = (int)((value >> 4) & 0x7u);
+                        SyncEsrLocked();
                         return;
                     case 0x01C:
                         if((msr & 1u) != 0) btr = value; // writable only in Init mode
@@ -1046,8 +1574,9 @@ namespace Antmicro.Renode.Peripherals.Lab
                     txMailbox[mb, reg] = value;
                     if(reg == 0 && (value & 1u) != 0)
                     {
-                        // 离开控制器锁后再投递，允许从节点立即应答。
-                        broadcastFrame = HandleTransmitLocked(mb);
+                        // 离开控制器锁后再投递或调度仲裁。
+                        broadcastFrame = HandleTransmitLocked(mb, out scheduledFrame, out scheduledNart);
+                        if(scheduledFrame != null) scheduledMb = mb;
                     }
                 }
                 if(offset >= 0x240 && offset < 0x320)
@@ -1058,19 +1587,32 @@ namespace Antmicro.Renode.Peripherals.Lab
                     return;
                 }
             }
-            if(broadcastFrame != null)
+            if(abortedMailboxes != null)
+            {
+                for(int i = 0; i < abortedMailboxes.Count; i++)
+                {
+                    bus.CancelControllerTransmit(this, abortedMailboxes[i]);
+                }
+            }
+            if(scheduledFrame != null && scheduledMb >= 0)
+            {
+                bus.ScheduleControllerTransmit(this, scheduledMb, scheduledFrame, scheduledNart);
+            }
+            else if(broadcastFrame != null)
             {
                 bus.Broadcast(broadcastFrame, this, null, null);
             }
         }
 
-        private XYDCANFrame HandleTransmitLocked(int mb)
+        private XYDCANFrame HandleTransmitLocked(int mb, out XYDCANFrame scheduledFrame, out bool nart)
         {
+            scheduledFrame = null;
+            nart = (mcr & (1u << 4)) != 0;
+
             uint tir = txMailbox[mb, 0];
             uint tdtr = txMailbox[mb, 1];
             uint tdlr = txMailbox[mb, 2];
             uint tdhr = txMailbox[mb, 3];
-            txMailbox[mb, 0] &= ~1u; // clear TXRQ
 
             bool extended = (tir & 4u) != 0;
             bool remote = (tir & 2u) != 0;
@@ -1097,9 +1639,38 @@ namespace Antmicro.Renode.Peripherals.Lab
 
             bool loopback = (btr & (1u << 30)) != 0;
             bool silent = (btr & (1u << 31)) != 0;
-
-            // Mark mailbox completed (RQCPx | TXOKx | TMEx)
             int shift = mb * 8;
+
+            // Timed idle-bus arbitration path (enabled per-session for Build 142+ arbitration/error verification).
+            if(bus.TimedArbitration && !loopback)
+            {
+                if(busOff)
+                {
+                    // Bus-Off: controller disconnected from bus; mailbox stays pending (TXOK=0, TME=0) until recovery or ABRQ.
+                    tsr &= ~((0xFu << shift) | (1u << (26 + mb)));
+                    droppedTx++;
+                    RecordFrameLocked("TX_BOFF", frame);
+                    UpdateIrqsLocked();
+                    return null;
+                }
+                if((msr & 3u) != 0 || silent || transceiverMode != "normal")
+                {
+                    txMailbox[mb, 0] &= ~1u;
+                    tsr = (tsr & ~(0xFu << shift)) | (1u << shift) | (1u << (26 + mb));
+                    droppedTx++;
+                    RecordFrameLocked("TX_BLK", frame);
+                    UpdateIrqsLocked();
+                    return null;
+                }
+                // Mark mailbox busy until arbitration & frame transmission complete.
+                tsr &= ~((0xFu << shift) | (1u << (26 + mb)));
+                scheduledFrame = frame;
+                UpdateIrqsLocked();
+                return null;
+            }
+
+            // Legacy synchronous path (preserves Build 141 can-filters.S and existing check suites).
+            txMailbox[mb, 0] &= ~1u; // clear TXRQ
             tsr |= (1u << shift) | (1u << (shift + 1)) | (1u << (26 + mb));
 
             if(loopback)
@@ -1133,10 +1704,15 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
-                if((msr & 3u) != 0 || transceiverMode == "standby")
+                if((msr & 3u) != 0 || busOff || transceiverMode == "standby")
                 {
                     droppedRx++;
                     return;
+                }
+                if(recInternal > 0)
+                {
+                    recInternal = recInternal > 127 ? 127 : recInternal - 1;
+                    SyncEsrLocked();
                 }
                 EnqueueIfMatchedLocked(frame);
                 UpdateIrqsLocked();
@@ -1234,18 +1810,21 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             lock(gate)
             {
-                string ctrlState = (msr & 1u) != 0 ? "INIT" : ((msr & 2u) != 0 ? "SLEEP" : "NORMAL");
+                string ctrlState = (msr & 1u) != 0 ? "INIT" : ((msr & 2u) != 0 ? "SLEEP" : (busOff ? "BUS_OFF" : "NORMAL"));
                 bool lb = (btr & (1u << 30)) != 0;
                 bool sil = (btr & (1u << 31)) != 0;
                 uint kbps = NominalBitrateKbpsLocked();
+                uint tecField = (esr >> 16) & 0xFFu;
+                uint recField = (esr >> 24) & 0xFFu;
                 string header = FormattableString.Invariant(
-                    $"CAN_{controllerIndex} {chip} {transceiverMode} {ctrlState} {(lb ? 1 : 0)} {(sil ? 1 : 0)} {kbps} {txCount} {rxCount} {filteredOut} {droppedTx} {droppedRx} {overrunCount} {fifo0.Count} {fifo1.Count}");
+                    $"CAN_{controllerIndex} {chip} {transceiverMode} {ctrlState} {(lb ? 1 : 0)} {(sil ? 1 : 0)} {kbps} {txCount} {rxCount} {filteredOut} {droppedTx} {droppedRx} {overrunCount} {fifo0.Count} {fifo1.Count} {tecField} {recField} {esr:X8} {arbLostCount} {retryCount} {ackErrorCount} {busOffCount}");
                 return recentFrames.Count == 0 ? header : header + "|" + string.Join("|", recentFrames);
             }
         }
 
         private void ResetInternalLocked()
         {
+            busOffRecoveryTimer.Enabled = false;
             mcr = 0x00010002u;
             msr = 0x00000C02u;
             tsr = 0x1C000000u;
@@ -1254,6 +1833,11 @@ namespace Antmicro.Renode.Peripherals.Lab
             ier = 0;
             esr = 0;
             btr = 0x01230000u;
+            tecInternal = 0;
+            recInternal = 0;
+            lastErrorCode = 0;
+            busOff = false;
+            busOffInrqSeen = false;
             Array.Clear(txMailbox, 0, txMailbox.Length);
             fifo0.Clear();
             fifo1.Clear();
@@ -1262,6 +1846,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             fm1r = fs1r = ffa1r = fa1r = 0;
             Array.Clear(filterBank, 0, filterBank.Length);
             txCount = rxCount = filteredOut = droppedTx = droppedRx = overrunCount = sequence = 0;
+            arbLostCount = retryCount = ackErrorCount = busOffCount = 0;
             UpdateIrqsLocked();
         }
 

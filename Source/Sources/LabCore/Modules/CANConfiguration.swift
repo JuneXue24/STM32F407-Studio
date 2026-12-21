@@ -177,12 +177,25 @@ public struct CANControllerSnapshot: Equatable, Sendable {
     public let overruns: Int
     public let fifo0Count: Int
     public let fifo1Count: Int
+    public let tec: Int
+    public let rec: Int
+    public let esr: UInt32
+    public let arbLost: Int
+    public let retryCount: Int
+    public let ackErrors: Int
+    public let busOffCount: Int
     public let frames: [CANFrame]
+
+    public var isErrorWarning: Bool { (esr & 0x1) != 0 }
+    public var isErrorPassive: Bool { (esr & 0x2) != 0 }
+    public var isBusOff: Bool { (esr & 0x4) != 0 || controllerState == "BUS_OFF" }
+    public var lastErrorCode: Int { Int((esr >> 4) & 0x7) }
 
     public var stateTitle: String {
         switch controllerState {
         case "INIT": return "初始化 (INIT)"
         case "SLEEP": return "休眠 (SLEEP)"
+        case "BUS_OFF": return "总线关闭 (BUS_OFF)"
         case "NORMAL":
             if loopback && silent { return "静默回环" }
             if loopback { return "回环 (LBKM)" }
@@ -192,11 +205,43 @@ public struct CANControllerSnapshot: Equatable, Sendable {
         }
     }
 
+    public init(controller: Int, chip: String, transceiverMode: CANTransceiverMode,
+                controllerState: String, loopback: Bool, silent: Bool, nominalKbps: Int,
+                txCount: Int, rxCount: Int, filteredOut: Int, droppedTx: Int, droppedRx: Int,
+                overruns: Int, fifo0Count: Int, fifo1Count: Int,
+                tec: Int = 0, rec: Int = 0, esr: UInt32 = 0, arbLost: Int = 0,
+                retryCount: Int = 0, ackErrors: Int = 0, busOffCount: Int = 0,
+                frames: [CANFrame]) {
+        self.controller = controller
+        self.chip = chip
+        self.transceiverMode = transceiverMode
+        self.controllerState = controllerState
+        self.loopback = loopback
+        self.silent = silent
+        self.nominalKbps = nominalKbps
+        self.txCount = txCount
+        self.rxCount = rxCount
+        self.filteredOut = filteredOut
+        self.droppedTx = droppedTx
+        self.droppedRx = droppedRx
+        self.overruns = overruns
+        self.fifo0Count = fifo0Count
+        self.fifo1Count = fifo1Count
+        self.tec = tec
+        self.rec = rec
+        self.esr = esr
+        self.arbLost = arbLost
+        self.retryCount = retryCount
+        self.ackErrors = ackErrors
+        self.busOffCount = busOffCount
+        self.frames = frames
+    }
+
     public static func parse(_ raw: String) throws -> Self {
         let sections = raw.split(separator: "|", omittingEmptySubsequences: false)
         guard let head = sections.first else { throw LabFailure("CAN 快照为空。") }
         let fields = head.split(separator: " ")
-        guard fields.count == 15,
+        guard (fields.count == 15 || fields.count == 22),
               let ctrl = Int(fields[0]), (1...2).contains(ctrl),
               let mode = CANTransceiverMode(rawValue: String(fields[2])),
               let lb = Int(fields[4]), let sil = Int(fields[5]),
@@ -206,6 +251,34 @@ public struct CANControllerSnapshot: Equatable, Sendable {
               let dRx = Int(fields[11]), let ovr = Int(fields[12]),
               let f0 = Int(fields[13]), let f1 = Int(fields[14]) else {
             throw LabFailure("CAN 状态快照格式无效。")
+        }
+        let tecVal: Int
+        let recVal: Int
+        let esrVal: UInt32
+        let arbLostVal: Int
+        let retryVal: Int
+        let ackErrVal: Int
+        let busOffVal: Int
+        if fields.count == 22 {
+            guard let t = Int(fields[15]),
+                  let r = Int(fields[16]),
+                  let e = UInt32(fields[17], radix: 16),
+                  let al = Int(fields[18]),
+                  let rt = Int(fields[19]),
+                  let ae = Int(fields[20]),
+                  let bo = Int(fields[21]) else {
+                throw LabFailure("CAN 扩展诊断快照格式无效。")
+            }
+            tecVal = t
+            recVal = r
+            esrVal = e
+            arbLostVal = al
+            retryVal = rt
+            ackErrVal = ae
+            busOffVal = bo
+        } else {
+            tecVal = 0; recVal = 0; esrVal = 0
+            arbLostVal = 0; retryVal = 0; ackErrVal = 0; busOffVal = 0
         }
         let frames: [CANFrame] = sections.dropFirst().compactMap { entry in
             let parts = entry.split(separator: " ")
@@ -248,6 +321,100 @@ public struct CANControllerSnapshot: Equatable, Sendable {
             overruns: ovr,
             fifo0Count: f0,
             fifo1Count: f1,
+            tec: tecVal,
+            rec: recVal,
+            esr: esrVal,
+            arbLost: arbLostVal,
+            retryCount: retryVal,
+            ackErrors: ackErrVal,
+            busOffCount: busOffVal,
+            frames: frames
+        )
+    }
+}
+
+/// 虚拟 CAN 总线帧记录（带全局时间戳与发送来源）。
+public struct CANBusFrame: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let timeNS: Int64
+    public let source: String
+    public let identifier: UInt32
+    public let isExtended: Bool
+    public let isRemote: Bool
+    public let dlc: Int
+    public let data: Data
+}
+
+/// 虚拟 CAN 总线全局快照（用于核对总线时序、仲裁轮次与错误计数）。
+public struct CANBusSnapshot: Equatable, Sendable {
+    public let busName: String
+    public let controllerCount: Int
+    public let totalFrames: Int
+    public let virtualNodeCount: Int
+    public let arbitrationRounds: Int
+    public let totalErrors: Int
+    public let ackErrors: Int
+    public let timedArbitration: Bool
+    public let frames: [CANBusFrame]
+
+    public static func parse(_ raw: String) throws -> Self {
+        let sections = raw.split(separator: "|", omittingEmptySubsequences: false)
+        guard let head = sections.first else { throw LabFailure("CAN 总线快照为空。") }
+        let fields = head.split(separator: " ")
+        guard (fields.count == 6 || fields.count == 8),
+              let ctrls = Int(fields[1]),
+              let framesCount = Int(fields[2]),
+              let nodes = Int(fields[3]),
+              let arbRounds = Int(fields[4]),
+              let errs = Int(fields[5]) else {
+            throw LabFailure("CAN 总线快照格式无效。")
+        }
+        let ackErrs: Int
+        let timed: Bool
+        if fields.count == 8 {
+            guard let ae = Int(fields[6]), let t = Int(fields[7]) else {
+                throw LabFailure("CAN 总线扩展快照格式无效。")
+            }
+            ackErrs = ae
+            timed = t == 1
+        } else {
+            ackErrs = 0
+            timed = false
+        }
+        let frames: [CANBusFrame] = sections.dropFirst().compactMap { entry in
+            let parts = entry.split(separator: " ")
+            guard parts.count == 8,
+                  let seq = Int(parts[0]),
+                  let stamp = Int64(parts[1]),
+                  let idVal = UInt32(parts[3], radix: 16),
+                  let ext = Int(parts[4]),
+                  let rtr = Int(parts[5]),
+                  let dlc = Int(parts[6]) else { return nil }
+            let hex = String(parts[7])
+            let payload: Data
+            if hex == "-" { payload = Data() }
+            else if let decoded = try? LineEnding.none.decodeHex(hex, maximum: 8) { payload = decoded }
+            else { return nil }
+            return CANBusFrame(
+                id: seq,
+                timeNS: stamp,
+                source: String(parts[2]),
+                identifier: idVal,
+                isExtended: ext == 1,
+                isRemote: rtr == 1,
+                dlc: dlc,
+                data: payload
+            )
+        }
+        return CANBusSnapshot(
+            busName: String(fields[0]),
+            controllerCount: ctrls,
+            totalFrames: framesCount,
+            virtualNodeCount: nodes,
+            arbitrationRounds: arbRounds,
+            totalErrors: errs,
+            ackErrors: ackErrs,
+            timedArbitration: timed,
             frames: frames
         )
     }

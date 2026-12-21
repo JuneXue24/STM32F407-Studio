@@ -72,7 +72,16 @@ func checkCore(fixture: URL) throws {
     var can2Mod = ModuleSpec.template(.canTransceiver); can2Mod.name = "CAN2"; can2Mod.can = CANConfiguration(controller: 2, chip: .sn65hvd230, busName: "CAN-Bus-1", txPin: "PB13", rxPin: "PB12")
     try check((try? WiringValidator.validate([can1Mod, can2Mod]))?.count == 2, "允许 CAN1 与 CAN2 接入同一虚拟 CAN 总线")
     let canSnap = try CANControllerSnapshot.parse("1 TJA1050 normal NORMAL 0 0 500 2 1 0 0 0 0 1 0|1 250000 TX 123 0 0 4 DEADBEEF|2 400000 RX 18FF50E5 1 0 2 AABB")
-    try check(canSnap.nominalKbps == 500 && canSnap.frames.count == 2 && canSnap.frames[1].isExtended, "CAN1/CAN2 控制器状态与标准/扩展帧快照解析")
+    let canSnap22 = try CANControllerSnapshot.parse("1 TJA1050 normal BUS_OFF 0 0 500 5 3 0 1 0 0 0 0 255 0 00FF0057 4 3 17 1")
+    let canErrPassive = try CANControllerSnapshot.parse("1 TJA1050 normal NORMAL 0 0 500 2 1 0 0 0 0 0 0 128 0 00800033 0 16 17 0")
+    let canBusSnap = try CANBusSnapshot.parse("CAN-Bus-1 2 9 0 11 49 17 1|1 120000 CAN1 123 0 0 4 A1000000|2 380000 CAN2 321 0 0 4 A2000000")
+    let canDefaults = BoardOptions()
+    try check(canSnap.nominalKbps == 500 && canSnap.frames.count == 2 && canSnap.frames[1].isExtended
+              && canSnap22.isBusOff && canSnap22.lastErrorCode == 5 && canSnap22.arbLost == 4 && canSnap22.busOffCount == 1
+              && canErrPassive.isErrorPassive && !canErrPassive.isBusOff && canErrPassive.tec == 128 && canErrPassive.lastErrorCode == 3
+              && canBusSnap.timedArbitration && canBusSnap.totalFrames == 9 && canBusSnap.ackErrors == 17 && canBusSnap.frames.count == 2
+              && !canDefaults.canTimedArbitration && !canDefaults.canReverseControllerOrder,
+              "CAN1/CAN2 控制器状态、22 字段错误/仲裁诊断与 8 字段总线时序快照解析")
 
     let stdRule = try USBCANFilterRule(enabled: true, filterId: 0x120, mask: 0x7F0, idType: .standard).checked()
     let extRule = try USBCANFilterRule(enabled: true, filterId: 0x18FF5000, mask: 0x1FFFFF00, idType: .extended).checked()

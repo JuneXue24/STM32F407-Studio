@@ -169,3 +169,177 @@ func checkCANFilters(install: RenodeInstallation, firmware: Firmware) throws {
                   monitor.rxCount == 17 && monitor.frames.contains { $0.isRemote && $0.dlc == 4 && $0.data.isEmpty },
                   "USB-CAN 独立观察全部 17 帧，包括控制器拒收的帧和无载荷的远程帧")
 }
+
+private struct CANArbitrationRunResult {
+    let words: [UInt32]
+    let midCan1: CANControllerSnapshot
+    let midCan2: CANControllerSnapshot
+    let boffCan1: CANControllerSnapshot
+    let boffCan2: CANControllerSnapshot
+    let finalCan1: CANControllerSnapshot
+    let finalCan2: CANControllerSnapshot
+    let finalBus: CANBusSnapshot
+    let finalUSB: USBCANSnapshot
+}
+
+private func runCANArbitrationPass(
+    install: RenodeInstallation,
+    firmware: Firmware,
+    reverseOrder: Bool
+) throws -> CANArbitrationRunResult {
+    let can1ID = UUID(), can2ID = UUID(), usbID = UUID()
+    let attach1 = CANAttachment(id: can1ID, config: CANConfiguration(controller: 1, chip: .tja1050, busName: "CAN-Bus-1", txPin: "PA12", rxPin: "PA11", bitrateKbps: 500))
+    let attach2 = CANAttachment(id: can2ID, config: CANConfiguration(controller: 2, chip: .sn65hvd230, busName: "CAN-Bus-1", txPin: "PB13", rxPin: "PB12", bitrateKbps: 500))
+    var options = BoardOptions()
+    options.canTransceivers = reverseOrder ? [attach2, attach1] : [attach1, attach2]
+    options.usbCANAdapters = [
+        USBCANAttachment(id: usbID, config: USBCANConfiguration(busName: "CAN-Bus-1", bitrateKbps: 500, listenOnly: true, filterEnabled: false, filters: []))
+    ]
+    options.canTimedArbitration = true
+    options.canArbitrationWindowUS = 20
+    options.canReverseControllerOrder = reverseOrder
+
+    let session = try LabSession(install: install, firmware: firmware, options: options)
+    try session.writeRAMWord(0x2000008C, value: reverseOrder ? 1 : 0)
+
+    func waitHandshake(_ expected: UInt32, maxSteps: Int = 50, stepMS: Int = 5) throws {
+        for _ in 0..<maxSteps {
+            if try session.readRAMWord(0x20000070) == expected { return }
+            try session.advance(milliseconds: stepMS)
+        }
+        let actual = try session.readRAMWord(0x20000070)
+        throw LabFailure("can-arbitration 握手超时：期望状态 \(expected)，实际 \(actual)")
+    }
+
+    // 阶段 1–3：仲裁竞争、NART=1 失利无错、无 ACK 停在 Error Passive、接收节点重新接入恢复
+    try waitHandshake(1)
+    let midCan1 = try session.canSnapshot(can1ID)
+    let midCan2 = try session.canSnapshot(can2ID)
+
+    // 阶段 4A：独立注入非 ACK 位错误，推动 CAN1 进入 Bus-Off
+    try session.canBusInjectFault(can1ID, errorType: .bitDominant, repeatCount: 40, targetController: 1)
+    try session.writeRAMWord(0x20000074, value: 1)
+    try waitHandshake(2)
+    let boffCan1 = try session.canSnapshot(can1ID)
+    let boffCan2 = try session.canSnapshot(can2ID)
+
+    // 阶段 4B：清除故障，由固件执行 INRQ 1->0 手动恢复并等待 128×11 隐性位时间
+    try session.canBusClearFault(can1ID)
+    try session.writeRAMWord(0x20000074, value: 2)
+    try waitHandshake(3)
+
+    let words = try (0..<36).map { index in
+        try session.readRAMWord(0x20000000 + UInt32(index * 4))
+    }
+    let finalCan1 = try session.canSnapshot(can1ID)
+    let finalCan2 = try session.canSnapshot(can2ID)
+    let finalBus = try session.canBusSnapshot(can1ID)
+    let finalUSB = try session.usbCANSnapshot(usbID)
+    return CANArbitrationRunResult(
+        words: words,
+        midCan1: midCan1,
+        midCan2: midCan2,
+        boffCan1: boffCan1,
+        boffCan2: boffCan2,
+        finalCan1: finalCan1,
+        finalCan2: finalCan2,
+        finalBus: finalBus,
+        finalUSB: finalUSB
+    )
+}
+
+func checkCANArbitration(install: RenodeInstallation, firmware: Firmware) throws {
+    let runA = try runCANArbitrationPass(install: install, firmware: firmware, reverseOrder: false)
+    let runB = try runCANArbitrationPass(install: install, firmware: firmware, reverseOrder: true)
+
+    func frameTuple(_ f: CANBusFrame) -> String {
+        "\(f.source):\(String(f.identifier, radix: 16)):\(f.isExtended ? 1 : 0):\(f.isRemote ? 1 : 0)"
+    }
+    func usbTuple(_ f: USBCANMonitorFrame) -> String {
+        "\(f.source):\(String(f.identifier, radix: 16)):\(f.isExtended ? 1 : 0):\(f.isRemote ? 1 : 0)"
+    }
+    let expectedOrder = [
+        "CAN1:123:0:0",
+        "CAN2:321:0:0",
+        "CAN1:123:0:0",
+        "CAN2:123:0:1",
+        "CAN1:123:0:0",
+        "CAN2:48c0015:1:0",
+        "CAN1:123:0:0",
+        "CAN1:202:0:0",
+        "CAN1:206:0:0"
+    ]
+    let busOrderA = runA.finalBus.frames.map(frameTuple)
+    let busOrderB = runB.finalBus.frames.map(frameTuple)
+    let usbOrderA = runA.finalUSB.frames.map(usbTuple)
+    let usbOrderB = runB.finalUSB.frames.map(usbTuple)
+    let monotonicA = zip(runA.finalBus.frames, runA.finalBus.frames.dropFirst()).allSatisfy { $0.timeNS < $1.timeNS }
+    let monotonicB = zip(runB.finalBus.frames, runB.finalBus.frames.dropFirst()).allSatisfy { $0.timeNS < $1.timeNS }
+
+    print("CANARB_A magic=\(runA.words[33]) bus=\(runA.finalBus.totalFrames) arbRounds=\(runA.finalBus.arbitrationRounds) ackErr=\(runA.midCan1.ackErrors) boff=\(runA.boffCan1.controllerState)")
+    print("CANARB_B magic=\(runB.words[33]) bus=\(runB.finalBus.totalFrames) arbRounds=\(runB.finalBus.arbitrationRounds) ackErr=\(runB.midCan1.ackErrors) boff=\(runB.boffCan1.controllerState)")
+
+    // 1. 交换节点创建/注册与提交顺序，总线与 USB-CAN 胜出顺序完全一致（低 ID、数据帧、标准帧优先）
+    let orderOK = runA.words[33] == 142 && runB.words[33] == 142
+        && runA.words[35] == 0 && runB.words[35] == 1
+        && runA.finalBus.timedArbitration && runB.finalBus.timedArbitration
+        && busOrderA == expectedOrder && busOrderB == expectedOrder
+        && usbOrderA == expectedOrder && usbOrderB == expectedOrder
+        && monotonicA && monotonicB
+        && runA.words[3] == 0x64200000 && runA.words[4] == 0x24600000
+        && runA.words[6] == 0x24600002 && runA.words[7] == 0x24600000
+        && runA.words[9] == 0x246000AC && runA.words[10] == 0x24600000
+        && runB.words[3] == 0x64200000 && runB.words[4] == 0x24600000
+        && runB.words[6] == 0x24600002 && runB.words[7] == 0x24600000
+        && runB.words[9] == 0x246000AC && runB.words[10] == 0x24600000
+    try checkCase("can.arb.order_independent", source: .mixed, orderOK,
+                  "交换控制器注册与请求顺序后，0x123 胜于 0x321、数据帧胜于远程帧、标准帧胜于扩展帧，总线与 USB-CAN 时序一致")
+
+    // 2. 仲裁失败不增加错误计数（NART=0 重传成功 / NART=1 置 ALST0=1 且不重传，TEC 均为 0）
+    let arbLossOK = runA.words[2] == 0 && runA.words[5] == 0 && runA.words[8] == 0
+        && (runA.words[11] & 0x3) == 0x3
+        && (runA.words[12] & 0xF) == 0x5     // RQCP0=1, ALST0=1, TXOK0=0, TERR0=0
+        && runA.words[13] == 0               // CAN2 ESR == 0 (TEC=0)
+        && (runA.words[14] & 0x3) == 0       // CAN1 RF0R FMP0 == 0（CAN2 NART=1 未发 0x321）
+        && runA.words[15] == 0x24600000      // CAN2 收到胜出的 0x123
+        && runA.midCan2.arbLost == 4 && runA.midCan2.retryCount == 3 && runA.midCan2.tec == 0
+        && (runB.words[12] & 0xF) == 0x5 && runB.words[13] == 0 && runB.midCan2.arbLost == 4
+    try checkCase("can.arb.loss_no_error", source: .mixed, arbLossOK,
+                  "正常仲裁失利不增加 TEC（NART=0 自动重传 3 次，NART=1 置 ALST0 且放弃发送，ESR 保持 0）")
+
+    // 3. 无 ACK 对比（只听 USB-CAN 不提供 ACK；NART=1 置 TERR0/TEC=8；NART=0 重传至 Error Passive TEC=128 且不进入 Bus-Off）
+    let noAckOK = runA.finalUSB.listenOnly
+        && (runA.words[16] & 0xF) == 0x9     // 3A NART=1: RQCP0=1, TERR0=1, TXOK0=0
+        && runA.words[17] == 0x00080030      // 3A ESR: TEC=8, LEC=3 (ACK), EPVF=0, BOFF=0
+        && runA.words[18] == 0x00800033      // 3B NART=0 额外重传后: TEC=128, EPVF=1, EWGF=1, BOFF=0, LEC=3
+        && (runA.words[19] & 0x3) == 0       // 3B 邮箱仍在等待重传 (RQCP0=0, TXOK0=0)
+        && runA.midCan1.ackErrors >= 17 && runA.midCan1.retryCount >= 16 && runA.midCan1.busOffCount == 0
+        && runB.words[17] == 0x00080030 && runB.words[18] == 0x00800033
+    try checkCase("can.err.no_ack_and_listen_only", source: .mixed, noAckOK,
+                  "只听 USB-CAN 不提供 ACK；NART=1 记录 TERR0/TEC=8，NART=0 重传停在 Error Passive (TEC=128, BOFF=0) 不误判 Bus-Off")
+
+    // 4. 接收节点重新接入恢复通信
+    let reattachOK = (runA.words[20] & 0x3) == 0x3
+        && runA.words[21] == 0x007F0001      // TEC=127, EPVF=0, EWGF=1, BOFF=0, LEC=0
+        && runA.words[22] == 0x40400000      // CAN2 收到挂起帧 0x202
+        && runB.words[21] == 0x007F0001 && runB.words[22] == 0x40400000
+    try checkCase("can.err.receiver_reattach", source: .mixed, reattachOK,
+                  "CAN2 重新接入总线提供 ACK 后，挂起帧 0x202 自动重传成功，CAN1 TEC 降至 127 并退出 Error Passive")
+
+    // 5. 独立非 ACK 错误序列进入 Bus-Off 及手动恢复
+    let busOffOK = runA.words[23] == 0x00FF0057      // BOFF=1, EPVF=1, EWGF=1, TEC=255, LEC=5 (Bit Dominant)
+        && ((runA.words[24] >> 24) & 0xFF) > 0       // CAN2 REC > 0
+        && ((runA.words[24] >> 4) & 0x7) == 5        // CAN2 LEC = 5
+        && (runA.words[25] & 0xF) == 0x9             // Bus-Off 触发时邮箱报 TERR0=1
+        && (runA.words[26] & 0x04000002) == 0        // Bus-Off 期间禁止发帧 (TXOK0=0, TME0=0)
+        && runA.boffCan1.isBusOff && runA.boffCan1.controllerState == "BUS_OFF"
+        && runA.boffCan1.busOffCount == 1 && runA.boffCan2.rec > 0
+        && runA.words[27] == 0                       // 恢复后 ESR == 0 (TEC=0, REC=0, BOFF=0)
+        && (runA.words[30] & 0x3) == 0x3             // 恢复后发送 0x206 成功
+        && runA.words[31] == 0x40C00000 && runA.words[32] == 0x0142CAFE
+        && !runA.finalCan1.isBusOff && runA.finalCan1.controllerState == "NORMAL"
+        && runA.finalCan1.tec == 0 && runA.finalCan1.busOffCount == 1
+        && runB.words[23] == 0x00FF0057 && runB.words[27] == 0 && runB.words[32] == 0x0142CAFE
+    try checkCase("can.err.bus_off_and_recovery", source: .mixed, busOffOK,
+                  "独立非 ACK 位错误序列触发 Bus-Off (ESR=0x00FF0057, 对端 REC 递增)，经 INRQ 1->0 与 128×11 隐性位恢复并成功发送 0x206")
+}
