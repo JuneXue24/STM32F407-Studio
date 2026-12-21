@@ -90,7 +90,7 @@ struct BoardNetworkPane: View {
                         Button("从复位运行") { runTrial() }.buttonStyle(.borderedProminent)
                     }
                 }
-                Text("多 MCU 会话默认全局暂停，每个节点维护独立固件摘要、断点、SRAM 与复位代次；装载失败时自动销毁临时会话。")
+                Text("多 MCU 会话默认全局暂停，统一虚拟时间同步（串行执行 · 500 µs 全局量子 · 固定随机种子 · 零延迟循环守卫），暂停/继续/单步/停止绝不提前投递在途消息；每个节点维护独立固件摘要、断点、SRAM 与复位代次，装载失败时自动销毁临时会话。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("节点固件随工程保存。打开工程时不自动运行。").font(.caption).foregroundStyle(.secondary)
                 if !model.networkReport.isEmpty { Text(model.networkReport).font(.caption.monospaced()).textSelection(.enabled) }

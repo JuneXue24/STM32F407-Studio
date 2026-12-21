@@ -682,16 +682,18 @@ public struct MultiMCUDebugRegistry: Equatable, Sendable {
 public final class MultiMCUDebugSession {
     public private(set) var registry: MultiMCUDebugRegistry
     public let tempDirectoryURL: URL
+    public let syncConfig: RenodeSyncConfiguration
     private let network: BoardNetwork
     private let monitor: RenodeMonitor
     private var stopped = false
 
-    /// 创建多节点调试会话：所有节点装载并校验向量后保持默认全局暂停。
+    /// 创建多节点调试会话：所有节点装载并校验向量后保持默认全局暂停，并按 `syncConfig` 应用 Renode 同实例确定性时间同步。
     /// 若任一节点装载或启动失败（包括模拟的第二节点启动失败），立即停止 Renode 并删除临时目录。
     public init(
         install: RenodeInstallation,
         network: BoardNetwork,
         singleStepPolicy: MultiMCUPeerStepPolicy = .freezePeersAndHoldInFlight,
+        syncConfig: RenodeSyncConfiguration = RenodeSyncConfiguration(),
         failNodeIndexForTest: Int? = nil
     ) throws {
         try network.validate()
@@ -702,6 +704,7 @@ public final class MultiMCUDebugSession {
         let fm = FileManager.default
         let dir = guardDir.directory
         self.tempDirectoryURL = dir
+        self.syncConfig = syncConfig
         self.network = network
 
         let monitor: RenodeMonitor
@@ -742,6 +745,10 @@ public final class MultiMCUDebugSession {
 
         var currentNodeIndex = 0
         do {
+            // 应用 Renode 同一仿真实例时间同步命令（串行执行、全局量子、固定随机种子）
+            for syncCmd in syncConfig.renodeSyncCommands() {
+                _ = try send(syncCmd)
+            }
             if network.nodes.contains(where: { $0.profile == .mini103 }) {
                 for name in ["XYDTrace", "XYDTimer", "XYDF103"] {
                     guard let res = Board.asset(name, "cs") else {

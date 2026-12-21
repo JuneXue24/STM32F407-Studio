@@ -2774,4 +2774,86 @@ func checkCore(fixture: URL) throws {
               && i2cNodeRT.i2cAddress == 0x21 && i2cNodeRT.i2cClockStretchUS == 40
               && spiNodeRT.spiMode == .mode0 && spiNodeRT.spiCSChannel == 0,
               "多 MCU I²C 和 SPI：从机能力确认与启动前拦截、递增数据缓冲与抓包核对、Repeated START/时钟拉伸/开漏线、重复地址/NACK/错误片选/模式不匹配/双从机竞争与快照解析")
+
+    // 47. v0.39.0 统一虚拟时间与同步调试：Renode 同步命令固化、下一次可见事件推进与仲裁、暂停/继续/单步/停止零提前投递、零延迟事件循环守卫、10 次冷启动重放对比与首个差异定位、4 节点联合样例引脚复用/收发器/隔离网络前检与重放
+    let syncCfg = RenodeSyncConfiguration(globalQuantumUS: 500, serialExecution: true, randomSeed: 42, maxZeroDelayEventsPerTimestamp: 12)
+    let syncCmds = syncCfg.renodeSyncCommands()
+    var syncEng = MultiMCUSyncTimeEngine(nodeNames: ["F407-M", "F103-1", "F103-2"], syncConfig: syncCfg)
+    syncEng.scheduleMessage(sourceNodeIndex: 2, targetNodeIndex: 0, channel: "CAN1", payloadHex: "0201", propagationDelayNS: 300_000, priorityKey: 0x201)
+    syncEng.scheduleMessage(sourceNodeIndex: 1, targetNodeIndex: 0, channel: "CAN1", payloadHex: "0101", propagationDelayNS: 300_000, priorityKey: 0x101)
+    // 暂停、继续、单节点步进与提前检查：绝不提前投递未到期消息
+    syncEng.pause(reason: .userPause)
+    syncEng.resume()
+    let stepFreezeDelivered = try syncEng.stepSingleNode(nodeIndex: 0, instructions: 3, policy: .freezePeersAndHoldInFlight)
+    let noPrematureBeforeSync = (syncEng.deliveredByNode[0]?.isEmpty ?? true) && syncEng.currentVirtualTimeNS == 0
+    let syncDelivered = try syncEng.advanceToNextVisibleEvent()
+    let syncArb = syncEng.trace.first(where: { $0.kind == .arbitrationResolved })?.arbitration
+    syncEng.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 1, channel: "RS485", payloadHex: "AA55", propagationDelayNS: 1_000_000, priorityKey: 1)
+    syncEng.stop()
+    let noPrematureAfterStop = (syncEng.deliveredByNode[1]?.isEmpty ?? true) && syncEng.prematureDeliveryCount == 0
+
+    // 零延迟事件循环守卫
+    var syncLoopEng = MultiMCUSyncTimeEngine(nodeNames: ["A", "B"], syncConfig: syncCfg)
+    syncLoopEng.scheduleMessage(sourceNodeIndex: 0, targetNodeIndex: 1, channel: "ZERO_LOOP", payloadHex: "FF", propagationDelayNS: 0, triggersZeroDelayCascade: true)
+    var syncLoopCaught = false
+    do {
+        _ = try syncLoopEng.advanceToNextVisibleEvent()
+    } catch let err as ZeroDelayLoopGuardError {
+        syncLoopCaught = (err.limit == 12 && err.countAtTimestamp == 13 && syncLoopEng.zeroDelayLoopTriggered && syncLoopEng.lastPauseReason == .zeroDelayLoopGuard)
+    }
+
+    // 4 节点联合样例（F407 主站 + RS485 双 F103 + CAN 第四 F407 + 隔离虚拟交换机 MQTT/Modbus TCP）前检与 10 次冷启动重放
+    let jointValidIssues = JointCoSimPinTransceiverValidator.validate(.standardFourNode)
+    var jointConflictNodes = JointCoSimTopologySpec.standardFourNode.nodes
+    jointConflictNodes[0] = JointCoSimNodeBlueprint(
+        nodeIndex: 0, name: "F407-冲突", profile: .xyd407, role: .f407MasterGateway,
+        rs485StationAddress: 0, canNodeID: 0x101,
+        pinBindings: [
+            JointCoSimPinBinding(peripheral: "RS485_USART2", signal: "TX", pin: "PA2", alternateFunction: 7),
+            JointCoSimPinBinding(peripheral: "ETH_RMII", signal: "MDIO", pin: "PA2", alternateFunction: 11)
+        ],
+        transceivers: ["RS485-SP3485", "RS485-SP3485"]
+    )
+    let jointBadIssues = JointCoSimPinTransceiverValidator.validate(
+        JointCoSimTopologySpec(
+            name: "BadJoint",
+            nodes: jointConflictNodes,
+            virtualNetwork: JointCoSimVirtualNetworkConfig(isolatedLocalOnly: false)
+        )
+    )
+    let jointBadKinds = Set(jointBadIssues.map(\.kind))
+    let (jointRuns, jointReplayRep) = try JointCoSimScenarioRunner.runColdReplaySuite(count: 10, syncConfig: syncCfg)
+
+    // 故意篡改 Run #6 事件载荷验证精准输出首个差异
+    var tamperedJoint = jointRuns
+    var badEvs = tamperedJoint[6].events
+    badEvs[3] = NormalizedSyncEvent(
+        sequence: badEvs[3].sequence, virtualTimeNS: badEvs[3].virtualTimeNS,
+        nodeIndex: badEvs[3].nodeIndex, nodeName: badEvs[3].nodeName,
+        kind: badEvs[3].kind, channel: badEvs[3].channel, payloadHex: "BADC0FFE"
+    )
+    tamperedJoint[6] = SyncReplayRunTrace(
+        runIndex: 6, randomSeed: tamperedJoint[6].randomSeed, globalQuantumUS: tamperedJoint[6].globalQuantumUS,
+        events: badEvs, sramDigests: tamperedJoint[6].sramDigests
+    )
+    let tamperedDiff = SyncReplayComparator.compare(runs: tamperedJoint)
+
+    try check(syncCmds == ["emulation SetGlobalSerialExecution true", "emulation SetGlobalQuantum \"0.000500\"", "emulation SetSeed 42"]
+              && stepFreezeDelivered.isEmpty && noPrematureBeforeSync && noPrematureAfterStop
+              && syncEng.currentVirtualTimeNS == 300_000
+              && syncDelivered.map(\.payloadHex) == ["0101", "0201"]
+              && syncArb?.winnerNodeIndex == 1 && syncArb?.loserNodeIndices == [2]
+              && syncLoopCaught
+              && jointValidIssues.isEmpty
+              && jointBadKinds.contains(.pinMultiplexConflict)
+              && jointBadKinds.contains(.duplicateTransceiver)
+              && jointBadKinds.contains(.hostNetworkForbidden)
+              && jointReplayRep.totalRuns == 10 && jointReplayRep.matchedRuns == 10
+              && jointReplayRep.isDeterministic && jointReplayRep.firstDivergence == nil
+              && jointReplayRep.baselineSRAMDigests.count == 4
+              && !tamperedDiff.isDeterministic
+              && tamperedDiff.firstDivergence?.runIndex == 6
+              && tamperedDiff.firstDivergence?.kind == .messagePayloadMismatch
+              && tamperedDiff.firstDivergence?.eventIndex == 3,
+              "统一虚拟时间与同步调试：Renode 同步命令固化、可见事件推进与仲裁、暂停/单步零提前投递、零延迟循环守卫、10 次冷启动重放与首个差异定位及 4 节点联合样例前检")
 }
