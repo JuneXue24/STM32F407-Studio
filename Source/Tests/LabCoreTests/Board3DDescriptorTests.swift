@@ -51,7 +51,11 @@ final class Board3DDescriptorTests: XCTestCase {
         let placements = f103.allPinPlacements()
         let gpios = placements.compactMap(\.gpio)
         XCTAssertEqual(gpios.count, Set(gpios).count)
-        XCTAssertEqual(gpios.count, 35)
+        // J1、J2 和 SWD 合计引出 34 个 GPIO。PB2 不在这三组接口上。
+        let portA = (0...15).map { "PA\($0)" }
+        let portB = (0...15).filter { $0 != 2 }.map { "PB\($0)" }
+        let expected = Set(portA + portB + ["PC13", "PC14", "PC15"])
+        XCTAssertEqual(Set(gpios.map(\.description)), expected)
         XCTAssertGreaterThanOrEqual(placements.filter { $0.kind == .power }.count, 4)
         XCTAssertGreaterThanOrEqual(placements.filter { $0.kind == .ground }.count, 4)
     }
