@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.3 · Build 173](docs/releases/v0.42.3.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **电机闭环控制（复用 v0.33.1 编码器路由与固定负载曲线、共享时间基准三任务联动、堵转锁存/释放保锁/人工复位重启次序与固件暂停零 PID 更新）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMotorControl.swift`，将控制/采集/报警周期、PID 参数、堵转保护阈值、复位策略与 `50 -> 150 mN·m` 固定负载曲线统一纳入测试配置 `IndustrialEdgeMotorControlConfig` 并复用 `MotorEncoderTimerRoute`/`MotorPIDSample`/`MotorPIDAnalyzer`；保证采集、控制与报警任务共享同一单调虚拟时间基准，验证正常启动（150 RPM）与阶跃（200 RPM）收敛、堵转过流立即锁存切输出（`duty=0`）、未解除堵转拒收复位、释放堵转不自动消警、人工复位按序重启，以及固件暂停后软件 PID 更新次数严格冻结；新增 `IndustrialEdgeMotorControlTests.swift` 与 `IndustrialEdgeMotorControlChecks.swift` 离线自检第 60 项（60 项 / 231 `PASS`）。
+
 ## [v0.42.2 · Build 172](docs/releases/v0.42.2.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **多传感器周期采集（固定虚拟时刻输入、样本/总线/队列关联、多速率时间窗对齐与防伪零值故障保护）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMultiSensor.swift`，支持 `TMP102`（50 ms）、`ADXL345`（20 ms）、`INA219`（40 ms）与分压采样通道（100 ms）四路多速率传感器按固定虚拟时刻注入输入变化，记录样本序号、时间、原始值、换算值、有效/离线标志并一对一关联总线事件与业务队列消息；采用 `20 ms` 时间窗对齐多速率数据并保留未更新通道的原始采集时间，超期自动标记 `isStale`；实现 `IndustrialEdgeMultiSensorMonitor` 核对周期、缺样、过期、离线及拦截伪零值泄露（离线/故障严格保持 `rawValue/convertedValue == nil`），并在单设备离线与恢复场景下保证其余传感器按计划运行；新增 `IndustrialEdgeMultiSensorTests.swift` 与 `IndustrialEdgeMultiSensorChecks.swift` 离线自检第 59 项（59 项 / 230 `PASS`）。
