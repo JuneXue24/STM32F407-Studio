@@ -3245,4 +3245,129 @@ func checkCore(fixture: URL) throws {
 
     try check(dmmVOk && dmmIOk && dmmROk && dmmRmsOk && dmmDiagOk,
               "虚拟数字万用表：已知电源/分压节点与探头交换、INA219 双向电流支路、无源电阻求解与带电拦截、采样窗口 RMS、四类异常独立显示及无可解电路不显示 0 Ω/0 A 守卫")
+
+    // 52. v0.40.4 虚拟可调电源：逐步加载与电机模型联动、斜坡/欠压/过流日志、三种上电恢复策略、网络供电域支路隔离保持久态与未接入供电模型 MCU 不声称欠压复位
+    let vpsuLegacyJSON = #"{"setVoltageMV":12000,"currentLimitMA":2000,"outputEnabled":true,"ocpEnabled":false,"benchLoadMA":100}"#
+    let vpsuLegacyCfg = try JSONDecoder().decode(DCPowerSupplyConfiguration.self, from: Data(vpsuLegacyJSON.utf8))
+    let vpsuLegacyOk = vpsuLegacyCfg.rampRateMVPerMS == 0
+        && vpsuLegacyCfg.underVoltageThresholdMV == 9_000
+        && vpsuLegacyCfg.recoveryPolicy == .softRamp
+        && vpsuLegacyCfg.boundNetName == "VM_RAIL"
+
+    let vpsuEngine = VirtualPowerSupplyEngine(config: DCPowerSupplyConfiguration(
+        setVoltageMV: 12_000, currentLimitMA: 1_200, outputEnabled: true,
+        ocpEnabled: false, benchLoadMA: 0, rampRateMVPerMS: 0,
+        underVoltageThresholdMV: 9_000, recoveryPolicy: .softRamp, boundNetName: "VM_RAIL"
+    ))
+    let vpsuMotorCfg = DCMotorPreset.ga25_370.makeConfiguration(channel: .channelA)
+    vpsuEngine.attachBranch(PowerDomainBranch(
+        id: "motor-a", name: "GA25-370 电机", netName: "VM_RAIL", kind: .motorDriver,
+        connected: true, affectedByPowerLoss: true,
+        motorConfig: vpsuMotorCfg, motorDriverMode: .cw, motorDutyPermille: 1_000,
+        persistentState: ["trim": "cal-a"], volatileState: ["pwm": "100%"]
+    ))
+    vpsuEngine.attachBranch(PowerDomainBranch(
+        id: "flash-nv", name: "W25Q64 NOR Flash", netName: "VM_RAIL", kind: .nonVolatileStorage,
+        connected: true, affectedByPowerLoss: true, staticLoadMA: 40,
+        persistentState: ["sector0_sha": "abc123", "records": "42"], volatileState: ["cache": "warm"]
+    ))
+    for _ in 0..<15 { vpsuEngine.advance(byMS: 50) }
+    let vpsuCV = vpsuEngine.state()
+    let vpsuSteadyRPM = vpsuCV.branches.first(where: { $0.id == "motor-a" })?.motorRPM ?? 0
+
+    try vpsuEngine.setBenchLoad(milliamps: 1_800)
+    for _ in 0..<10 { vpsuEngine.advance(byMS: 50) }
+    let vpsuCC = vpsuEngine.state()
+    let vpsuCCRPM = vpsuCC.branches.first(where: { $0.id == "motor-a" })?.motorRPM ?? 999
+
+    vpsuEngine.setOCPEnabled(true)
+    for _ in 0..<15 { vpsuEngine.advance(byMS: 50) }
+    let vpsuOCP = vpsuEngine.state()
+    let vpsuCoastRPM = vpsuOCP.branches.first(where: { $0.id == "motor-a" })?.motorRPM ?? 999
+
+    let vpsuLoadOk = vpsuCV.mode == .cv && vpsuCV.actualVoltageMV == 12_000 && vpsuSteadyRPM > 250.0
+        && vpsuCC.mode == .cc && vpsuCC.actualCurrentMA == 1_200 && vpsuCC.underVoltageActive && vpsuCCRPM < vpsuSteadyRPM
+        && vpsuCC.recentLogs.contains(where: { $0.kind == .overCurrentCCEntered })
+        && vpsuCC.recentLogs.contains(where: { $0.kind == .underVoltageEntered })
+        && vpsuOCP.mode == .ocp && vpsuOCP.ocpTripped && vpsuOCP.actualVoltageMV == 0 && vpsuCoastRPM < 5.0
+        && vpsuOCP.recentLogs.contains(where: { $0.kind == .overCurrentOCPTripped })
+
+    // 斜坡软启动 + 欠压解除 + 斜坡完成日志
+    let vpsuRampEng = VirtualPowerSupplyEngine(config: DCPowerSupplyConfiguration(
+        setVoltageMV: 12_000, currentLimitMA: 2_000, outputEnabled: true,
+        ocpEnabled: false, benchLoadMA: 200, rampRateMVPerMS: 100,
+        underVoltageThresholdMV: 9_000, recoveryPolicy: .softRamp, boundNetName: "VM_RAIL"
+    ))
+    let vpsuR0 = vpsuRampEng.state()
+    vpsuRampEng.advance(byMS: 50)
+    let vpsuR50 = vpsuRampEng.state()
+    vpsuRampEng.advance(byMS: 50)
+    let vpsuR100 = vpsuRampEng.state()
+    vpsuRampEng.advance(byMS: 20)
+    let vpsuR120 = vpsuRampEng.state()
+    let vpsuRampOk = vpsuR0.isRamping && vpsuR0.actualVoltageMV == 0 && vpsuR0.underVoltageActive
+        && vpsuR50.actualVoltageMV == 5_000 && vpsuR50.underVoltageActive
+        && vpsuR100.actualVoltageMV == 10_000 && !vpsuR100.underVoltageActive
+        && vpsuR100.recentLogs.contains(where: { $0.kind == .underVoltageCleared })
+        && vpsuR120.actualVoltageMV == 12_000 && !vpsuR120.isRamping
+        && vpsuR120.recentLogs.contains(where: { $0.kind == .rampCompleted })
+
+    // 三种上电恢复策略：immediate / softRamp / manualResetRequired
+    let vpsuImm = VirtualPowerSupplyEngine(config: DCPowerSupplyConfiguration(
+        setVoltageMV: 12_000, currentLimitMA: 2_000, outputEnabled: true, recoveryPolicy: .immediate
+    ))
+    vpsuImm.setOutputEnabled(false)
+    vpsuImm.setOutputEnabled(true)
+    let vpsuMan = VirtualPowerSupplyEngine(config: DCPowerSupplyConfiguration(
+        setVoltageMV: 12_000, currentLimitMA: 500, outputEnabled: true, ocpEnabled: true,
+        benchLoadMA: 800, recoveryPolicy: .manualResetRequired
+    ))
+    try vpsuMan.setBenchLoad(milliamps: 100)
+    vpsuMan.clearOCPAndRecover()
+    let vpsuManDeferred = !vpsuMan.state().ocpTripped && !vpsuMan.state().outputEnabled && vpsuMan.state().pendingManualRecovery
+    vpsuMan.confirmManualPowerOn()
+    let vpsuPolicyOk = vpsuImm.state().actualVoltageMV == 12_000 && !vpsuImm.state().isRamping
+        && vpsuManDeferred && vpsuMan.state().outputEnabled && vpsuMan.state().actualVoltageMV == 12_000
+
+    // 断开单支路不得清空其他设备（或本设备）持久状态 + 未接入供电模型的 MCU 不声称欠压复位
+    let vpsuIso = VirtualPowerSupplyEngine(config: DCPowerSupplyConfiguration(
+        setVoltageMV: 5_000, currentLimitMA: 1_000, outputEnabled: true,
+        underVoltageThresholdMV: 4_200, boundNetName: "VDD_SYS"
+    ))
+    vpsuIso.attachBranch(PowerDomainBranch(
+        id: "br-motor", name: "电机支路", netName: "VDD_SYS", kind: .motorDriver,
+        connected: true, affectedByPowerLoss: true, staticLoadMA: 200,
+        persistentState: ["trim": "cal-1"], volatileState: ["pwm": "on"]
+    ))
+    vpsuIso.attachBranch(PowerDomainBranch(
+        id: "br-nv", name: "外部 Flash", netName: "VDD_SYS", kind: .nonVolatileStorage,
+        connected: true, affectedByPowerLoss: true, staticLoadMA: 30,
+        persistentState: ["cfg": "v2"], volatileState: ["cache": "warm"]
+    ))
+    vpsuIso.attachBranch(PowerDomainBranch(
+        id: "mcu-unmodeled", name: "未建模 MCU", netName: "VDD_SYS", kind: .mcuCore,
+        connected: true, affectedByPowerLoss: false, powerModelAttached: false, brownOutThresholdMV: 2_700
+    ))
+    vpsuIso.attachBranch(PowerDomainBranch(
+        id: "mcu-modeled", name: "已建模 MCU", netName: "VDD_SYS", kind: .mcuCore,
+        connected: true, affectedByPowerLoss: true, powerModelAttached: true, brownOutThresholdMV: 2_700
+    ))
+    vpsuIso.setBranchConnected(id: "br-motor", connected: false)
+    let vpsuAfterDisc = vpsuIso.state()
+    let brMotor = vpsuAfterDisc.branches.first(where: { $0.id == "br-motor" })
+    let brNV = vpsuAfterDisc.branches.first(where: { $0.id == "br-nv" })
+    try vpsuIso.setVoltage(millivolts: 2_000)
+    let vpsuLow = vpsuIso.state()
+    let mcuUnm = vpsuLow.branches.first(where: { $0.id == "mcu-unmodeled" })
+    let mcuMod = vpsuLow.branches.first(where: { $0.id == "mcu-modeled" })
+    let vpsuDomainOk = brMotor?.connected == false && brMotor?.volatileState.isEmpty == true
+        && brMotor?.persistentState["trim"] == "cal-1"
+        && brNV?.powered == true && brNV?.persistentState["cfg"] == "v2" && brNV?.volatileState["cache"] == "warm"
+        && mcuUnm?.mcuResetClaim == .notClaimedUnmodeledMCU
+        && mcuMod?.mcuResetClaim == .brownOutReset
+        && vpsuLow.recentLogs.contains(where: { $0.kind == .mcuBrownOutNotClaimed })
+        && vpsuLow.recentLogs.contains(where: { $0.kind == .mcuBrownOutReset })
+
+    try check(vpsuLegacyOk && vpsuLoadOk && vpsuRampOk && vpsuPolicyOk && vpsuDomainOk,
+              "虚拟可调电源：逐步加载与电机联动、斜坡/欠压/过流日志、三种上电策略、支路断开保持久态及未建模 MCU 不声称欠压复位")
 }

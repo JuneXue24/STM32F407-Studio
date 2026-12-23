@@ -102,6 +102,23 @@ public enum DCPowerSupplyModel {
     }
 }
 
+/// 虚拟可调电源从关闭或保护态恢复时的上电策略。
+public enum PowerSupplyRecoveryPolicy: String, CaseIterable, Codable, Identifiable, Sendable {
+    case immediate
+    case softRamp
+    case manualResetRequired
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .immediate: return "立即上电"
+        case .softRamp: return "斜坡软启动"
+        case .manualResetRequired: return "需手动确认后上电"
+        }
+    }
+}
+
 /// 可调直流电源配置（零额外 GPIO 占用，可独立运行或自动联动 TB6612FNG 与直流减速电机供电）。
 public struct DCPowerSupplyConfiguration: Codable, Equatable, Sendable {
     /// 设定输出电压（mV，0–30,000 mV，默认 12,000 mV）。
@@ -114,17 +131,33 @@ public struct DCPowerSupplyConfiguration: Codable, Equatable, Sendable {
     public var ocpEnabled: Bool = false
     /// 额外实验台虚拟负载电流（mA，0–10,000 mA，默认 0 mA）。
     public var benchLoadMA: Int = 0
+    /// 电压斜坡速率（mV/ms，0 表示立即阶跃，范围 0–50,000 mV/ms）。
+    public var rampRateMVPerMS: Int = 0
+    /// 欠压告警阈值（mV，0–30,000 mV，0 表示关闭欠压检测，默认 9,000 mV）。
+    public var underVoltageThresholdMV: Int = 9_000
+    /// 恢复供电时的上电策略（默认斜坡软启动）。
+    public var recoveryPolicy: PowerSupplyRecoveryPolicy = .softRamp
+    /// 按网络绑定的供电域名称（默认 "VM_RAIL"）。
+    public var boundNetName: String = "VM_RAIL"
 
     public init(setVoltageMV: Int = 12_000,
                 currentLimitMA: Int = 2_000,
                 outputEnabled: Bool = true,
                 ocpEnabled: Bool = false,
-                benchLoadMA: Int = 0) {
+                benchLoadMA: Int = 0,
+                rampRateMVPerMS: Int = 0,
+                underVoltageThresholdMV: Int = 9_000,
+                recoveryPolicy: PowerSupplyRecoveryPolicy = .softRamp,
+                boundNetName: String = "VM_RAIL") {
         self.setVoltageMV = setVoltageMV
         self.currentLimitMA = currentLimitMA
         self.outputEnabled = outputEnabled
         self.ocpEnabled = ocpEnabled
         self.benchLoadMA = benchLoadMA
+        self.rampRateMVPerMS = rampRateMVPerMS
+        self.underVoltageThresholdMV = underVoltageThresholdMV
+        self.recoveryPolicy = recoveryPolicy
+        self.boundNetName = boundNetName
     }
 
     public func checked() throws -> Self {
@@ -137,11 +170,21 @@ public struct DCPowerSupplyConfiguration: Codable, Equatable, Sendable {
         guard (0...10_000).contains(benchLoadMA) else {
             throw LabFailure("额外实验台负载电流须在 0–10,000 mA 之间。")
         }
+        guard (0...50_000).contains(rampRateMVPerMS) else {
+            throw LabFailure("可调直流电源斜坡速率须在 0–50,000 mV/ms 之间。")
+        }
+        guard (0...30_000).contains(underVoltageThresholdMV) else {
+            throw LabFailure("可调直流电源欠压阈值须在 0–30.0 V (0–30000 mV) 之间。")
+        }
+        guard !boundNetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LabFailure("可调直流电源绑定的供电域网络名不能为空。")
+        }
         return self
     }
 
     private enum CodingKeys: String, CodingKey {
         case setVoltageMV, currentLimitMA, outputEnabled, ocpEnabled, benchLoadMA
+        case rampRateMVPerMS, underVoltageThresholdMV, recoveryPolicy, boundNetName
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,6 +194,10 @@ public struct DCPowerSupplyConfiguration: Codable, Equatable, Sendable {
         outputEnabled = try c.decodeIfPresent(Bool.self, forKey: .outputEnabled) ?? true
         ocpEnabled = try c.decodeIfPresent(Bool.self, forKey: .ocpEnabled) ?? false
         benchLoadMA = try c.decodeIfPresent(Int.self, forKey: .benchLoadMA) ?? 0
+        rampRateMVPerMS = try c.decodeIfPresent(Int.self, forKey: .rampRateMVPerMS) ?? 0
+        underVoltageThresholdMV = try c.decodeIfPresent(Int.self, forKey: .underVoltageThresholdMV) ?? 9_000
+        recoveryPolicy = try c.decodeIfPresent(PowerSupplyRecoveryPolicy.self, forKey: .recoveryPolicy) ?? .softRamp
+        boundNetName = try c.decodeIfPresent(String.self, forKey: .boundNetName) ?? "VM_RAIL"
     }
 }
 

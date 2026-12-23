@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.40.4 · Build 165](docs/releases/v0.40.4.md) · 开发中
+
+推进 Phase 13「高级仪器、测量与数据流」，完成 **虚拟可调电源（设定电压斜坡、限流/欠压/过流日志、上电恢复策略、网络供电域与支路隔离）**：扩展 `Source/Sources/LabCore/Modules/DCPowerSupplyConfiguration.swift` 新增 `PowerSupplyRecoveryPolicy`（`immediate` / `softRamp` / `manualResetRequired`）及向后兼容的 `rampRateMVPerMS`、`underVoltageThresholdMV`、`recoveryPolicy`、`boundNetName` 配置与校验，100% 保留原有 `DCPowerSupplyModel` 与 14 字段 `DCPowerSupplySnapshot`；新增 `Source/Sources/LabCore/VirtualPowerSupply.swift`（`PowerDomainDeviceKind`、`PowerDomainMCUResetClaim`、`PowerDomainBranch`、`PowerDomainBranchRuntime`、`PowerSupplyEventKind`、`PowerSupplyLogEntry`、`VirtualPowerSupplyState` 与 `VirtualPowerSupplyEngine`），复用 `DCPowerSupplyModel` 与 `DCMotorModel` 实现逐步加载联动电机降速/滑行、斜坡/欠压/CC/OCP 虚拟时间戳日志、三种上电恢复策略、按网络绑定的供电域与支路断开不清空其他设备持久状态，并明确未接入供电模型的 MCU 绝不自动声称发生欠压复位（BOR）；复用并升级 `Source/Sources/VirtualLab/DCPowerSupplyCard.swift` 接入斜坡/欠压/网络/恢复策略配置、状态徽章、手动确认上电横幅及供电域支路与电源日志面板；新增 `VirtualPowerSupplyTests.swift` 5 项单元测试及离线自检第 52 项（52 项 / 223 `PASS`）。
+
 ## [v0.40.3 · Build 164](docs/releases/v0.40.3.md) · 开发中
 
 推进 Phase 13「高级仪器、测量与数据流」，完成 **虚拟数字万用表（直流电压、明确支路直流电流、已知采样窗口 RMS、无源网络等效电阻与独立诊断状态）**：新增 `Source/Sources/LabCore/DigitalMultimeter.swift`，提供 `DMMMeasurementMode`/`DMMRMSCoupling`/`DMMRange`/`DMMProbePair`（支持探头交换与符号翻转）、`DMMReadingStatus`（明确区分 `valid`、`floating` 悬空、`overRange` 超量程、`missingReference` 缺参考点、`unsupported` 不支持与 `noSolvableCircuit` 无解电路，非合法状态恒不输出 `0 Ω` 或 `0 A`）、`DMMPassiveNetwork`（连通分量高斯消元节点电导求解并拦截带电网络）、`DMMCircuitContext`（适配电源、分压、INA219/INA180 快照与节点）、`DigitalMultimeter`（复用 `TraceFrame.measureScope` 计算采样窗口总 RMS 与交流 RMS）与 `DMMFormatter`/`DMMVerificationComparison`；新增独立窗口 `Source/Sources/VirtualLab/MultimeterWindow.swift`，并在 `VirtualLabApp.swift` 与 `InstrumentsView.swift` 接入窗口注册与「万用表」入口；新增 `DigitalMultimeterTests.swift` 5 项单元测试及离线自检第 51 项（51 项 / 222 `PASS`）。
