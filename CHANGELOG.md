@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.40.3 · Build 164](docs/releases/v0.40.3.md) · 开发中
+
+推进 Phase 13「高级仪器、测量与数据流」，完成 **虚拟数字万用表（直流电压、明确支路直流电流、已知采样窗口 RMS、无源网络等效电阻与独立诊断状态）**：新增 `Source/Sources/LabCore/DigitalMultimeter.swift`，提供 `DMMMeasurementMode`/`DMMRMSCoupling`/`DMMRange`/`DMMProbePair`（支持探头交换与符号翻转）、`DMMReadingStatus`（明确区分 `valid`、`floating` 悬空、`overRange` 超量程、`missingReference` 缺参考点、`unsupported` 不支持与 `noSolvableCircuit` 无解电路，非合法状态恒不输出 `0 Ω` 或 `0 A`）、`DMMPassiveNetwork`（连通分量高斯消元节点电导求解并拦截带电网络）、`DMMCircuitContext`（适配电源、分压、INA219/INA180 快照与节点）、`DigitalMultimeter`（复用 `TraceFrame.measureScope` 计算采样窗口总 RMS 与交流 RMS）与 `DMMFormatter`/`DMMVerificationComparison`；新增独立窗口 `Source/Sources/VirtualLab/MultimeterWindow.swift`，并在 `VirtualLabApp.swift` 与 `InstrumentsView.swift` 接入窗口注册与「万用表」入口；新增 `DigitalMultimeterTests.swift` 5 项单元测试及离线自检第 51 项（51 项 / 222 `PASS`）。
+
 ## [v0.40.2 · Build 163](docs/releases/v0.40.2.md) · 开发中
 
 推进 Phase 13「高级仪器、测量与数据流」，完成 **信号发生器 2.0（扫频、相位、偏置、突发序列、CSV 导入、双域电气约束与停止恢复）**：扩展 `Source/Sources/LabCore/SignalGenerator.swift`，在 100% 保留 `WaveSettings`、`LabSession.configureWave` 与 `LabSession.captureBurst` 兼容的基础上新增 `GeneratorAnalogSpec`、`GeneratorSweepSpec`（线性/对数连续相位积分）、`GeneratorAnalogBurstSpec`/`GeneratorDigitalBurstSpec`、`GeneratorCSVParser`/`GeneratorCSVWaveform`、`VirtualSignalGeneratorEngine`（虚拟时间推进、0–3300 mV 模拟范围与推挽/开漏争用拦截、停止或取消原子恢复接入前状态且零遗留事件）、`GeneratorVerificationComparison`（ADC 12-bit 与 TIM 捕获周期对照）及 `LabSession.configureExtendedAnalogGenerator`/`runDigitalGeneratorBurst`；升级 `XYDTrace.cs` 中 `XYDWave` 新增 `ConfigureExtended`/`ConfigureSweep`/`LoadCustomSamples` 并保持旧 `Configure` 兼容；升级 `WaveControls.swift` 与 `GeneratorWindow.swift` 接入相位、偏置/峰峰值、扫频、突发、CSV 导入与扩展波形预览；新增 `SignalGeneratorTests.swift` 5 项单元测试及离线自检第 50 项（50 项 / 221 `PASS`）。

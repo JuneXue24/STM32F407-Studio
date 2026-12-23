@@ -90,6 +90,9 @@ struct VirtualLabApp: App {
         Window("信号发生器 · STM32F407", id: "generator-window") {
             GeneratorWindow(model: model, instrument: model.instruments).preferredColorScheme(scheme)
         }.defaultSize(width: 500, height: 720)
+        Window("数字万用表 · STM32F407", id: "multimeter-window") {
+            MultimeterWindow(model: model, instrument: model.instruments).preferredColorScheme(scheme)
+        }.defaultSize(width: 540, height: 480)
         Settings { StudioSettings(model: model).preferredColorScheme(scheme) }
     }
 }

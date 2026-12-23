@@ -98,6 +98,8 @@ struct InstrumentsView: View {
                 Spacer(minLength: 2)
                 Button("信号源") { openWindow(id: "generator-window") }
                     .buttonStyle(.glass).help("打开独立信号发生器")
+                Button("万用表") { openWindow(id: "multimeter-window") }
+                    .buttonStyle(.glass).help("打开虚拟数字万用表")
                 Picker("波形外观", selection: appearance) {
                     ForEach(WaveTheme.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
                 }.labelsHidden().fixedSize().help("波形背景和线色，同时用于 PNG")

@@ -3150,4 +3150,99 @@ func checkCore(fixture: URL) throws {
               && sgEngine.channels["sg-pb7"]?.status == .stopped
               && sgTrailing.isEmpty,
               "信号发生器 2.0：扫频/相位/偏置/突发/CSV、模拟与数字驱动约束、ADC/TIM 换算对照、越界/高频/非法数据/推挽争用拦截及停止取消恢复无遗留事件")
+
+    // 51. v0.40.3 虚拟数字万用表：已知电源与分压节点、INA219 双向电流支路、无源网络电阻求解、已知采样窗口 RMS、探头交换极性、悬空/超量程/参考点缺失/不支持独立状态与无可解电路不显示 0 Ω/0 A 守卫
+    var dmmCtx = DMMCircuitContext()
+    let dmmPsuSnap = try DCPowerSupplySnapshot.parse("12000 12000 2000 650 0 650 7800 650 7800 0 cv 1 0 1")
+    dmmCtx.addDCPowerSupply(snapshot: dmmPsuSnap)
+    let dmmDivSnap = try VoltageDividerSnapshot.parse("12000 30000 7500 3300 2400 2978 320 6000 0 1")
+    dmmCtx.addVoltageDivider(snapshot: dmmDivSnap, powered: true)
+    let dmmInaFwd = try INA219Snapshot.parse("12000 500 100 399F 1000 5000 5DC2 5000 3000 0 1 0")
+    dmmCtx.addINA219(snapshot: dmmInaFwd, powered: true)
+    let dmmInaNeg = try INA219Snapshot.parse("12000 -800 100 399F 1000 -8000 5DC2 -8000 4800 0 2 0")
+    dmmCtx.addINA219(prefix: "INA_NEG", snapshot: dmmInaNeg, powered: true)
+    dmmCtx.addReferenceNode(id: "ISO_5V", label: "隔离 5V", voltageVolts: 5.0, referenceDomain: "ISO_GND")
+    dmmCtx.addFloatingNode(id: "FLOAT_PT", label: "悬空节点")
+
+    // (1) 直流电压：电源 12 V、分压节点 2.4 V、R1 压降 9.6 V 与交换探头符号取反
+    let dmmPsuP = DMMProbePair(redNodeID: "PSU:VOUT", blackNodeID: "PSU:GND")
+    let dmmDivP = DMMProbePair(redNodeID: "VDIV:VOUT", blackNodeID: "VDIV:GND")
+    let dmmR1P = DMMProbePair(redNodeID: "VDIV:VIN", blackNodeID: "VDIV:VOUT")
+    let dmmVOk = DMMVerificationComparison.compare(label: "PSU", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmPsuP), expected: 12.0, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "PSU_S", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmPsuP.swapped()), expected: -12.0, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "DIV", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmDivP), expected: 2.4, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "DIV_S", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmDivP.swapped()), expected: -2.4, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "R1", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmR1P), expected: 9.6, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "R1_S", reading: DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmR1P.swapped()), expected: -9.6, tolerance: 1e-6).passed
+
+    // (2) 直流电流：INA219 正反向支路与探头交换，及无支路绝不显示 0 A
+    let dmmInaP = DMMProbePair(redNodeID: "INA219:IN+", blackNodeID: "INA219:IN-")
+    let dmmInaNegP = DMMProbePair(redNodeID: "INA_NEG:IN+", blackNodeID: "INA_NEG:IN-")
+    let dmmNoBranch = DigitalMultimeter.measureDCCurrent(in: dmmCtx, probes: DMMProbePair(redNodeID: "INA219:IN+", blackNodeID: "INA219:GND"))
+    var dmmNoBranchOk = false
+    if case .noSolvableCircuit = dmmNoBranch.status {
+        dmmNoBranchOk = (dmmNoBranch.value == nil && !dmmNoBranch.formattedValue.contains("0.000 A"))
+    }
+    let dmmIOk = DMMVerificationComparison.compare(label: "I+", reading: DigitalMultimeter.measureDCCurrent(in: dmmCtx, probes: dmmInaP), expected: 0.5, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "I+_S", reading: DigitalMultimeter.measureDCCurrent(in: dmmCtx, probes: dmmInaP.swapped()), expected: -0.5, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "I-", reading: DigitalMultimeter.measureDCCurrent(in: dmmCtx, probes: dmmInaNegP), expected: -0.8, tolerance: 1e-6).passed
+        && DMMVerificationComparison.compare(label: "I-_S", reading: DigitalMultimeter.measureDCCurrent(in: dmmCtx, probes: dmmInaNegP.swapped()), expected: 0.8, tolerance: 1e-6).passed
+        && dmmNoBranchOk
+
+    // (3) 电阻：带电拒绝 (.unsupported)、断电无源串/并联精确求解且交换表笔不变、空电路拒绝 (.noSolvableCircuit 且不显示 0 Ω)
+    let dmmPoweredR = DigitalMultimeter.measureResistance(in: dmmCtx, probes: DMMProbePair(redNodeID: "VDIV:VIN", blackNodeID: "VDIV:GND"))
+    var dmmPoweredRej = false
+    if case .unsupported = dmmPoweredR.status { dmmPoweredRej = (dmmPoweredR.value == nil) }
+    var dmmPassiveCtx = DMMCircuitContext()
+    dmmPassiveCtx.addVoltageDivider(snapshot: dmmDivSnap, powered: false)
+    dmmPassiveCtx.addPassiveNetwork(DMMPassiveNetwork(
+        id: "PAR",
+        label: "并联网络",
+        resistors: [
+            DMMPassiveResistor(id: "RA", label: "RA", nodeA: "N1", nodeB: "N2", resistanceOhm: 30_000),
+            DMMPassiveResistor(id: "RB", label: "RB", nodeA: "N1", nodeB: "N2", resistanceOhm: 7_500)
+        ],
+        isPowered: false
+    ))
+    let dmmRSerP = DMMProbePair(redNodeID: "VDIV:VIN", blackNodeID: "VDIV:GND")
+    let dmmEmptyR = DigitalMultimeter.measureResistance(in: DMMCircuitContext(), probes: DMMProbePair(redNodeID: "X", blackNodeID: "Y"))
+    var dmmEmptyROk = false
+    if case .noSolvableCircuit = dmmEmptyR.status {
+        dmmEmptyROk = (dmmEmptyR.value == nil && !dmmEmptyR.formattedValue.contains("0"))
+    }
+    let dmmROk = dmmPoweredRej && dmmEmptyROk
+        && DMMVerificationComparison.compare(label: "R_ser", reading: DigitalMultimeter.measureResistance(in: dmmPassiveCtx, probes: dmmRSerP), expected: 37_500.0, tolerance: 1e-3).passed
+        && DMMVerificationComparison.compare(label: "R_ser_S", reading: DigitalMultimeter.measureResistance(in: dmmPassiveCtx, probes: dmmRSerP.swapped()), expected: 37_500.0, tolerance: 1e-3).passed
+        && DMMVerificationComparison.compare(label: "R2", reading: DigitalMultimeter.measureResistance(in: dmmPassiveCtx, probes: DMMProbePair(redNodeID: "VDIV:VOUT", blackNodeID: "VDIV:GND")), expected: 7_500.0, tolerance: 1e-3).passed
+        && DMMVerificationComparison.compare(label: "R_par", reading: DigitalMultimeter.measureResistance(in: dmmPassiveCtx, probes: DMMProbePair(redNodeID: "N1", blackNodeID: "N2")), expected: 6_000.0, tolerance: 1e-3).passed
+
+    // (4) 已知采样窗口 RMS：AC+DC 总 RMS、AC 交流 RMS 与极性反转
+    let dmmRmsFrame = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                                 overwritten: 0, availableFrom: 0, omitted: 0,
+                                 initial: s20ConstInit, events: s20SineEv)
+    let dmmRmsTot = DigitalMultimeter.measureRMSVoltage(source: s20Analog, frame: dmmRmsFrame, window: 0...4_000_000, coupling: .totalACDC)
+    let dmmRmsAC = DigitalMultimeter.measureRMSVoltage(source: s20Analog, frame: dmmRmsFrame, window: 0...4_000_000, coupling: .acOnly)
+    let dmmRmsInv = DigitalMultimeter.measureRMSVoltage(source: s20Analog, frame: dmmRmsFrame, window: 0...4_000_000, coupling: .totalACDC, invertedPolarity: true)
+    let dmmRmsOk = DMMVerificationComparison.compare(label: "RMS_tot", reading: dmmRmsTot, expected: sqrt(1.65 * 1.65 + 0.5), tolerance: 0.005).passed
+        && DMMVerificationComparison.compare(label: "RMS_ac", reading: dmmRmsAC, expected: 1.0 / sqrt(2.0), tolerance: 0.005).passed
+        && abs((dmmRmsTot.signedMeanVolts ?? 0) - 1.65) < 0.005
+        && abs((dmmRmsInv.signedMeanVolts ?? 0) + 1.65) < 0.005
+
+    // (5) 四类独立异常状态：悬空、超量程、参考点缺失（隔离域 + 未接黑表笔）、不支持（总线通道 RMS）
+    let dmmFloat = DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: DMMProbePair(redNodeID: "FLOAT_PT", blackNodeID: "PSU:GND"))
+    let dmmOver = DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: dmmPsuP, range: .manual(maxMagnitude: 2.0))
+    let dmmIso = DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: DMMProbePair(redNodeID: "ISO_5V", blackNodeID: "PSU:GND"))
+    let dmmNoBlk = DigitalMultimeter.measureDCVoltage(in: dmmCtx, probes: DMMProbePair(redNodeID: "PSU:VOUT", blackNodeID: nil))
+    let dmmBusRms = DigitalMultimeter.measureRMSVoltage(source: TraceSource.buses[0], frame: nil)
+    var dmmDiagOk = false
+    if case .floating = dmmFloat.status,
+       case .overRange = dmmOver.status,
+       case .missingReference = dmmIso.status,
+       case .missingReference = dmmNoBlk.status,
+       case .unsupported = dmmBusRms.status {
+        dmmDiagOk = (dmmFloat.value == nil && dmmOver.value == nil && dmmIso.value == nil && dmmNoBlk.value == nil && dmmBusRms.value == nil)
+    }
+
+    try check(dmmVOk && dmmIOk && dmmROk && dmmRmsOk && dmmDiagOk,
+              "虚拟数字万用表：已知电源/分压节点与探头交换、INA219 双向电流支路、无源电阻求解与带电拦截、采样窗口 RMS、四类异常独立显示及无可解电路不显示 0 Ω/0 A 守卫")
 }
