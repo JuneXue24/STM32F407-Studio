@@ -27,7 +27,9 @@ final class InstrumentModel: ObservableObject {
                 oldValue.decoderPins != settings.decoderPins || oldValue.spiMode != settings.spiMode ||
                 oldValue.msb != settings.msb || oldValue.csHigh != settings.csHigh ||
                 oldValue.baud != settings.baud || oldValue.bits != settings.bits ||
-                oldValue.stops != settings.stops || oldValue.parity != settings.parity {
+                oldValue.stops != settings.stops || oldValue.parity != settings.parity ||
+                oldValue.canBitrate != settings.canBitrate || oldValue.i2sWordBits != settings.i2sWordBits ||
+                oldValue.i2sPhilipsDelay != settings.i2sPhilipsDelay || oldValue.i2sSwapChannels != settings.i2sSwapChannels {
                 inspected = nil
             }
         }

@@ -67,6 +67,11 @@ public struct InstrumentSettings: Codable {
     public var scopeEnvelopeDecimation = true
     /// 逻辑分析仪 2.0 通道分组配置（并行总线显示与导出，向后兼容旧工程默认为空）。
     public var logicGroups: [LogicChannelGroup] = []
+    /// v0.41.0 协议解码扩展参数（CAN 比特率与 I²S 字长/Philips 延迟/声道极性，向后兼容旧工程）。
+    public var canBitrate = 500_000
+    public var i2sWordBits = 16
+    public var i2sPhilipsDelay = true
+    public var i2sSwapChannels = false
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +97,10 @@ public struct InstrumentSettings: Codable {
         logicZoom = try c.decodeIfPresent(Int.self, forKey: .logicZoom) ?? 0
         scopeEnvelopeDecimation = try c.decodeIfPresent(Bool.self, forKey: .scopeEnvelopeDecimation) ?? true
         logicGroups = try c.decodeIfPresent([LogicChannelGroup].self, forKey: .logicGroups) ?? []
+        canBitrate = try c.decodeIfPresent(Int.self, forKey: .canBitrate) ?? 500_000
+        i2sWordBits = try c.decodeIfPresent(Int.self, forKey: .i2sWordBits) ?? 16
+        i2sPhilipsDelay = try c.decodeIfPresent(Bool.self, forKey: .i2sPhilipsDelay) ?? true
+        i2sSwapChannels = try c.decodeIfPresent(Bool.self, forKey: .i2sSwapChannels) ?? false
     }
 
     func check() throws {
@@ -100,7 +109,9 @@ public struct InstrumentSettings: Codable {
                   (10_000...50_000_000_000).contains(config.windowNS), [32, 64, 128].contains(config.bufferMiB),
                   (10...90).contains(config.pretrigger) else { throw LabFailure("仪器配置无效。") }
         }
-        guard ["UART", "I²C", "SPI"].contains(decoder), (300...2_000_000).contains(baud),
+        guard ["UART", "I²C", "SPI", "CAN", "Modbus RTU", "Modbus TCP", "I²S"].contains(decoder),
+              (300...2_000_000).contains(baud),
+              (10_000...1_000_000).contains(canBitrate), [16, 24, 32].contains(i2sWordBits),
               (5...8).contains(bits), (1...2).contains(stops), (0...3).contains(spiMode),
               decoderPins.count == 4, scopeConfig.sources.count <= 4, !scopeConfig.sources.contains(where: \.isBus),
               !logicConfig.sources.contains(where: \.isAnalog),

@@ -45,6 +45,7 @@ struct InstrumentsView: View {
 
     private enum Decoder: String, CaseIterable, Identifiable {
         case uart = "UART", i2c = "I²C", spi = "SPI"
+        case can = "CAN", modbusRTU = "Modbus RTU", modbusTCP = "Modbus TCP", i2s = "I²S"
         var id: Self { self }
     }
 
@@ -515,8 +516,18 @@ struct InstrumentsView: View {
                     ScrollView(.horizontal) {
                         HStack {
                             ForEach(Array(annotations.suffix(24).enumerated()), id: \.offset) { item in
-                                Text("\(timeLabel(item.element.time))  \(item.element.text)").padding(4)
-                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                                Button {
+                                    instrument.inspectFrame(item.element)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(item.element.provenance.shortBadge)
+                                            .padding(.horizontal, 4).padding(.vertical, 1)
+                                            .background(item.element.provenance == .lineSignal ? Color.blue.opacity(0.18) : Color.purple.opacity(0.18), in: Capsule())
+                                        Text("\(timeLabel(item.element.time))  \(item.element.text)")
+                                    }.padding(4)
+                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                                }.buttonStyle(.plain)
+                                    .help(item.element.detail ?? "点击定位到原始区间")
                             }
                         }.font(.caption.monospaced())
                     }
@@ -626,16 +637,48 @@ struct InstrumentsView: View {
                     .font(.caption)
                 Toggle("MSB first", isOn: $instrument.settings.msb)
                 Toggle("CS 高有效", isOn: $instrument.settings.csHigh)
+            case .can:
+                decoderPicker("CAN RX/TX", 0, fallback: "PA11")
+                Picker("比特率", selection: $instrument.settings.canBitrate) {
+                    ForEach([50_000, 100_000, 125_000, 250_000, 500_000, 1_000_000], id: \.self) {
+                        Text("\($0 / 1000) kbps").tag($0)
+                    }
+                }
+                Text("线级位流验证 CRC-15 与位填充；数字单线不宣称验证差分物理层时序。").font(.caption).foregroundStyle(.secondary)
+            case .modbusRTU:
+                decoderPicker("UART 线或事务", 0, fallback: "PA3", includeBus: true)
+                Picker("波特率", selection: $instrument.settings.baud) {
+                    ForEach([9600, 19200, 38400, 57600, 115200, 230400], id: \.self) { Text("\($0)").tag($0) }
+                }
+                Picker("奇偶校验", selection: $instrument.settings.parity) {
+                    ForEach(TraceParity.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Stepper("停止位 \(instrument.settings.stops)", value: $instrument.settings.stops, in: 1...2)
+                Text("GPIO 探针标注为线级信号，USART 事务探针标注为模型事务。").font(.caption).foregroundStyle(.secondary)
+            case .modbusTCP:
+                decoderPicker("字节流探针", 0, fallback: "USART1 TX", includeBus: true)
+                Text("按 7 字节 MBAP 头解析 TID/PID/LEN/UID 与 PDU，标注为模型事务，不宣称验证 RTU CRC 或物理时序。").font(.caption).foregroundStyle(.secondary)
+            case .i2s:
+                decoderPicker("BCK (位时钟)", 0, fallback: "PB10")
+                decoderPicker("WS (声道选择)", 1, fallback: "PB12")
+                decoderPicker("SD (数据线)", 2, fallback: "PC3")
+                Picker("采样字长", selection: $instrument.settings.i2sWordBits) {
+                    ForEach([16, 24, 32], id: \.self) { Text("\($0)-bit").tag($0) }
+                }
+                Toggle("Philips 标准 1-BCK 延迟", isOn: $instrument.settings.i2sPhilipsDelay)
+                Toggle("左右声道极性互换 (WS=0 为右)", isOn: $instrument.settings.i2sSwapChannels)
             }
-            Text("GPIO 解码使用探针边沿。硬件 UART、I²C1 EEPROM 与 SPI1 NOR 的事务可通过专用探针查看。")
+            Text("逐条标注“线级信号”或“模型事务”。点击帧列表或下方解码条目可定位原始区间。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
-    private func decoderPicker(_ label: String, _ index: Int, fallback: String) -> some View {
+    private func decoderPicker(_ label: String, _ index: Int, fallback: String, includeBus: Bool = false) -> some View {
         Picker(label, selection: $instrument.settings.decoderPins[index]) {
             Text(fallback + " · 默认").tag(nil as TraceSource?)
-            ForEach(instrument.shownSources.filter(\.isDigital)) { Text($0.name).tag(Optional($0)) }
+            ForEach(instrument.shownSources.filter { includeBus ? ($0.isDigital || $0.isBus) : $0.isDigital }) {
+                Text($0.name).tag(Optional($0))
+            }
         }
     }
 
@@ -645,16 +688,22 @@ struct InstrumentsView: View {
         let transactions = Dictionary(uniqueKeysWithValues: active.filter(\.isBus).map { ($0.id, $0) })
         var result = frame.events.compactMap { event -> TraceAnnotation? in
             guard let source = transactions[event.source] else { return nil }
-            return TraceAnnotation(time: event.time, end: event.time, text: source.name + " " + source.busLabel(event.value))
+            return TraceAnnotation(time: event.time, end: event.time, text: source.name + " " + source.busLabel(event.value), provenance: .modelTransaction)
         }
         func pin(_ index: Int, _ fallback: String) -> TraceSource? {
-            let selection = instrument.settings.decoderPins[index] ?? .gpio(Pin(fallback)!)
-            return active.contains(selection) ? selection : nil
+            if let selection = instrument.settings.decoderPins[index] {
+                return active.contains(selection) ? selection : nil
+            }
+            if let gpioPin = Pin(fallback) {
+                let candidate = TraceSource.gpio(gpioPin)
+                return active.contains(candidate) ? candidate : nil
+            }
+            return active.first(where: { $0.name == fallback })
         }
         guard frame.omitted == 0 else { return result }
         switch Decoder(rawValue: instrument.settings.decoder) ?? .uart {
         case .uart:
-            if let signal = pin(0, "PA9") {
+            if let signal = pin(0, "PA9"), signal.isDigital {
                 result += TraceDecoder.uart(frame.series(signal), baud: instrument.settings.baud, bits: instrument.settings.bits, parity: instrument.settings.parity, stops: instrument.settings.stops)
             }
         case .i2c:
@@ -662,6 +711,31 @@ struct InstrumentsView: View {
         case .spi:
             if let sck = pin(0, "PA5"), let mosi = pin(1, "PA7"), let miso = pin(2, "PA6"), let cs = pin(3, "PB14") {
                 result += TraceDecoder.spi(frame, sck: sck, mosi: mosi, miso: miso, cs: cs, mode: instrument.settings.spiMode, msbFirst: instrument.settings.msb, activeHigh: instrument.settings.csHigh)
+            }
+        case .can:
+            if let signal = pin(0, "PA11"), signal.isDigital {
+                result += TraceDecoder.canFromLine(frame.series(signal), bitrate: instrument.settings.canBitrate).map(\.annotation)
+            }
+        case .modbusRTU:
+            if let signal = pin(0, "PA3") {
+                if signal.isBus {
+                    result += TraceDecoder.modbusRTUFromBus(frame, source: signal).map(\.annotation)
+                } else {
+                    result += TraceDecoder.modbusRTUFromUART(frame.series(signal), baud: instrument.settings.baud, bits: 8, parity: instrument.settings.parity, stops: instrument.settings.stops).map(\.annotation)
+                }
+            }
+        case .modbusTCP:
+            if let source = pin(0, "USART1 TX"), source.isBus {
+                result += TraceDecoder.modbusTCPFromBus(frame, source: source).map(\.annotation)
+            }
+        case .i2s:
+            if let bck = pin(0, "PB10"), let ws = pin(1, "PB12"), let sd = pin(2, "PC3") {
+                let cfg = I2SDecodeConfig(
+                    wordBits: instrument.settings.i2sWordBits,
+                    philipsDelay: instrument.settings.i2sPhilipsDelay,
+                    leftChannelWhenWSLow: !instrument.settings.i2sSwapChannels
+                )
+                result += TraceDecoder.i2sFromLine(frame, bck: bck, ws: ws, sd: sd, config: cfg).map(\.annotation)
             }
         }
         return result.sorted { $0.time < $1.time }

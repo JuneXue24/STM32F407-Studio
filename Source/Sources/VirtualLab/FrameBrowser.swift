@@ -9,37 +9,55 @@ struct FrameBrowser: View {
     @StudioState private var query = ""
 
     var body: some View {
-        let matches = items.indices.filter { query.isEmpty || items[$0].text.localizedCaseInsensitiveContains(query) }
+        let matches = items.indices.filter { index in
+            guard !query.isEmpty else { return true }
+            let item = items[index]
+            return item.text.localizedCaseInsensitiveContains(query)
+                || item.provenance.rawValue.localizedCaseInsensitiveContains(query)
+                || (item.detail?.localizedCaseInsensitiveContains(query) ?? false)
+        }
         VStack(alignment: .leading, spacing: 9) {
             Text("帧列表 · \(matches.count) / \(items.count)").font(.headline)
-            TextField("搜索地址、字节或 NACK", text: $query)
+            TextField("搜索 ID、站号、异常、线级/模型或 CRC", text: $query)
             if omitted > 0 {
                 Text("预览省略了边沿，已停用逐位解码。请缩短采集窗口再试。").foregroundStyle(.orange)
             }
-            Text("相对采集起点 · 点击定位波形。硬件事务仅标记事件时间。")
+            Text("相对采集起点 · 点击定位原始区间。逐条区分“线级信号”与“模型事务”。")
                 .font(.caption).foregroundStyle(.secondary)
             if matches.isEmpty {
-                Text(items.isEmpty ? "没有可解码数据，请检查协议、GPIO 探针与片选设置。" : "没有匹配的记录。")
+                Text(items.isEmpty ? "没有可解码数据，请检查协议、GPIO 探针与通道设置。" : "没有匹配的记录。")
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(matches, id: \.self) { index in
                             let item = items[index]
                             Button { select(item) } label: {
-                                HStack {
-                                    Text(String(format: "+%.3f µs", Double(item.time - start) / 1000))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text(item.text)
-                                    Image(systemName: "scope")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(String(format: "+%.3f µs", Double(item.time - start) / 1000))
+                                            .foregroundStyle(.secondary)
+                                        Text(item.provenance.rawValue)
+                                            .font(.caption2)
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .background(item.provenance == .lineSignal ? Color.blue.opacity(0.16) : Color.purple.opacity(0.16), in: Capsule())
+                                        Spacer()
+                                        Text(item.text).lineLimit(1)
+                                        Image(systemName: "scope")
+                                    }
+                                    if let detail = item.detail {
+                                        Text(detail)
+                                            .font(.caption2)
+                                            .foregroundStyle(item.verification?.hasFailure == true ? Color.red : Color.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }.padding(6).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             Divider()
                         }
                     }.font(.caption.monospaced())
-                }.frame(height: 260)
+                }.frame(height: 280)
             }
-        }.padding().frame(width: 420)
+        }.padding().frame(width: 480)
     }
 }
 
@@ -51,9 +69,17 @@ struct SampleStrip: View {
         HStack {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
-                    Button(item.text) { instrument.inspectFrame(item) }.help("重新定位这一帧")
+                    Text(item.provenance.rawValue)
+                        .font(.caption2)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(item.provenance == .lineSignal ? Color.blue.opacity(0.16) : Color.purple.opacity(0.16), in: Capsule())
+                    Button(item.text) { instrument.inspectFrame(item) }.help("重新定位到原始区间")
+                    if let detail = item.detail {
+                        Text(detail)
+                            .foregroundStyle(item.verification?.hasFailure == true ? Color.red : Color.secondary)
+                    }
                     if !item.samples.isEmpty {
-                        Text(item.samples.first?.second == nil ? "SDA" : "MOSI/MISO")
+                        Text(item.samples.first?.second == nil ? "BIT" : "MOSI/MISO")
                         ForEach(item.samples.indices, id: \.self) { index in
                             let sample = item.samples[index]
                             Button {

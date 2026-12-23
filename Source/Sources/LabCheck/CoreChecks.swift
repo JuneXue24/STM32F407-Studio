@@ -3370,4 +3370,6 @@ func checkCore(fixture: URL) throws {
 
     try check(vpsuLegacyOk && vpsuLoadOk && vpsuRampOk && vpsuPolicyOk && vpsuDomainOk,
               "虚拟可调电源：逐步加载与电机联动、斜坡/欠压/过流日志、三种上电策略、支路断开保持久态及未建模 MCU 不声称欠压复位")
+
+    try checkProtocolDecode()
 }
