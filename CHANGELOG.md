@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.95.0 · Build 185](docs/releases/v0.95.0.md) · Beta（未公开发布）
+
+推进 Phase 15「产品化与正式版」，进入 **Beta 阶段（功能冻结、独立候选包 SHA-256 清单治理、四类反馈隐私脱敏与安装/升级/回退/重开旧工程闭环验收）**：新增 `Source/Sources/LabCore/ReleaseBetaGovernance.swift`，实现 `CandidatePackageManifest`（SHA-256 清单与未授权/误标正式版阻断门禁）、`BetaFeedbackSanitizer`（按崩溃/数据损坏/仿真错误/界面问题分类，默认排除用户固件、源码、完整内存与绝对路径）、`BetaBlockerIssue`（阻断问题复现用例与复测证据强校验）及 `BetaUpgradeLifecycleVerifier`（全新安装、升级、撤回升级与重开旧工程闭环验证）；新增 `docs/releases/beta-feedback-template.md`、`ReleaseBetaGovernanceTests.swift` 与 `ReleaseBetaGovernanceChecks.swift` 离线自检第 72 项（72 项 / 243 `PASS`）。
+
 ## [v0.90.0 · Build 184](docs/releases/v0.90.0.md) · 开发中
 
 推进 Phase 15「产品化与正式版」，完成 **全功能兼容测试（六维四层兼容矩阵、缺环境/失败防自动降通过门禁及七项专项复查）**：新增 `Source/Sources/LabCore/FullCompatibilityMatrix.swift`，按系统版本、架构、Renode、固件工具链、板型和工程版本建立核心全测与风险覆盖矩阵，严格区分 Linux 可移植检查、macOS 无界面测试、完整应用打包及有图形会话窗口验收四类层级；确保失败与缺环境绝不自动降为通过，并对旧工程迁移、上下电恢复、断点、副作用寄存器、丢包、跨板重放与长稳数据执行七项专项复查；新增 `FullCompatibilityMatrixTests.swift` 与 `FullCompatibilityMatrixChecks.swift` 离线自检第 71 项（71 项 / 242 `PASS`）。
