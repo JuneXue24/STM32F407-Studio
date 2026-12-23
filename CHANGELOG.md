@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.43.2 · Build 178](docs/releases/v0.43.2.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **故障注入与自动恢复（复用六类故障、可保存方案与双故障按序叠加、独立临时机架六步生命周期与锁存故障防自清守卫）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeFaultRecovery.swift`，复用 `IndustrialTrial.swift` 的机械偏心、电机堵转、MQTT 异常断线、PLC 忙、PLC 丢包和 PLC 响应协议 ID 错误六类故障；支持可保存 JSON 的注入时刻、持续时间、恢复条件与预期反应（`IndustrialEdgeFaultRecoveryPlan`）及指定顺序叠加两种故障；每次从独立临时机架（`IndustrialEdgeTemporaryRack`）开始并完整经历基线、注入、检测、处置、撤销和恢复六步，逐项核对告警、重试间隔、控制状态与数据完整性，严格拦截需要人工复位的锁存故障在撤销注入时自动清除；新增 `IndustrialEdgeFaultRecoveryTests.swift` 与 `IndustrialEdgeFaultRecoveryChecks.swift` 离线自检第 65 项（65 项 / 236 `PASS`）。
+
 ## [v0.43.1 · Build 177](docs/releases/v0.43.1.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **断网、重连和掉电补传（持久队列、先落盘后入待发、提交游标、重启扫描有效尾部、跨重启唯一业务键与 T0–T4 固定输入验收）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeBackfillQueue.swift`，升级断网缓存为带 CRC-32 校验的持久队列（`IndustrialEdgeBackfillMedia`），严格遵守先落盘后纳入待发、收到确认后推进提交游标、重启扫描有效尾部恢复未确认队列且绝不复用序号，消费端账本 `IndustrialEdgeBackfillReceiverLedger` 按跨重启唯一业务键去重；`IndustrialEdgeBackfillScenarioRunner.runCanonicalT0ToT4()` 逐步骤保存介质快照、固件日志与接收端账本并覆盖重复重启，完整验证 T0–T4（A 确认、断网落盘 B/C/D、重载恢复不复用序号、B 丢失确认重传去重、补传及产生 E 后 A–E 全量对账待发归零）；新增 `IndustrialEdgeBackfillTests.swift` 与 `IndustrialEdgeBackfillChecks.swift` 离线自检第 64 项（64 项 / 235 `PASS`）。
