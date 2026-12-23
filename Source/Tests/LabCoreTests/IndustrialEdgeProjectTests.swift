@@ -7,6 +7,7 @@ final class IndustrialEdgeProjectTests: XCTestCase {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // LabCoreTests
             .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // Source 或隔离测试包 lab
     }
 
     private var repoRoot: URL {
