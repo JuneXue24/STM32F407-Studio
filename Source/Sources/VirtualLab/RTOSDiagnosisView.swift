@@ -129,7 +129,7 @@ struct RTOSDiagnosisView: View {
 struct RTOSHeapStrip: View {
     let heap: RTOSHeap
     var probes: UInt32? = nil
-    @State private var request = "7168"
+    @StudioState private var request = "7168"
 
     private func probe(_ bytes: Int, result: UInt32, mask: UInt32) -> some View {
         HStack {
