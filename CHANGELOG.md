@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.80.0 · Build 183](docs/releases/v0.80.0.md) · 开发中
+
+推进 Phase 15「产品化与正式版」，完成 **教学实验与中文手册（9 大分类离线课程目录、独立故障判断与恢复练习、版本绑定及三类干净配置演练校验）**：新增 `Source/Sources/LabCore/TeachingCurriculum.swift`，按 GPIO、串口、定时器、ADC、DMA、存储、FreeRTOS、工业总线与综合项目组织 9 门课程，每课均完整包含目标、原理图定位、接线、源码与离线固件路径、编译方法、操作步骤、观察点、独立故障练习（含独立判断依据与恢复步骤）及答辩问题并绑定 `v0.80.0 · Build 183`；新增 `docs/teaching/README.md` 并在 `使用说明.md` 顶部补充入口；新增 `TeachingCurriculumTests.swift` 与 `TeachingCurriculumChecks.swift` 离线自检第 70 项（70 项 / 241 `PASS`）。
+
 ## [v0.70.0 · Build 182](docs/releases/v0.70.0.md) · 开发中
 
 推进 Phase 15「产品化与正式版」，完成 **工程管理与实验模板中心（统一工程元数据、只读内置模板复制、原子版本迁移及异常完整恢复）**：扩展 `Source/Sources/LabCore/Projects/ProjectDocument.swift`，统一板型、固件引用、拓扑、同名介质隔离引用（`ProjectMediaRef`）、仪器预设、模板依赖（`TemplateDependency`）与新版本未知 JSON 字段保留（`ProjectUnknownJSONValue`）；新增 `Source/Sources/LabCore/Projects/ProjectTemplateCenter.swift`，实现 `ExperimentTemplateCenter`（5 套内置只读模板，完整性校验后复制到用户工程）与 `ProjectMigrationEngine`（同级临时目录、结构校验、原子替换，保留未知附加文件并在取消迁移、磁盘空间不足或模板损坏时保证原工程及介质字节级可恢复）；在 `ProjectStore.swift` 接入模板中心创建入口；新增 `ProjectTemplateCenterTests.swift` 与 `ProjectTemplateCenterChecks.swift` 离线自检第 69 项（69 项 / 240 `PASS`）。

@@ -3388,4 +3388,5 @@ func checkCore(fixture: URL) throws {
     try checkWorkbenchUIContract()
     try checkPerformanceBenchmark()
     try checkProjectTemplateCenter()
+    try checkTeachingCurriculum()
 }
