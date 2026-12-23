@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.4 · Build 174](docs/releases/v0.42.4.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **SD 卡数据记录（含版本/设备/启动代次/序号/时间/载荷/CRC-32 的分段提交记录、四类独立丢失统计、跨扇区/跨文件/写满/拔卡重挂载逐条对账与控制任务零阻塞）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeSDLogging.swift`，支持分段非阻塞写盘并追踪 `lastCommittedPosition`（文件/偏移/扇区/序号/启动代次），独立统计 `bufferFull`、`writeFailure`、`outOfSpace` 与 `uncommittedTailDiscarded` 四类丢失及逐条原因；通过 `IndustrialEdgeSDLogReconciler` 与 `IndustrialEdgeSDLoggingScenarioRunner` 验收跨 512 B 扇区与多文件轮转、写满与背压、拔卡丢弃未提交尾部并重挂载后已确认记录 100% 完好、且记录失败不阻塞控制任务；新增 `IndustrialEdgeSDLoggingTests.swift` 与 `IndustrialEdgeSDLoggingChecks.swift` 离线自检第 61 项（61 项 / 232 `PASS`）。
+
 ## [v0.42.3 · Build 173](docs/releases/v0.42.3.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **电机闭环控制（复用 v0.33.1 编码器路由与固定负载曲线、共享时间基准三任务联动、堵转锁存/释放保锁/人工复位重启次序与固件暂停零 PID 更新）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMotorControl.swift`，将控制/采集/报警周期、PID 参数、堵转保护阈值、复位策略与 `50 -> 150 mN·m` 固定负载曲线统一纳入测试配置 `IndustrialEdgeMotorControlConfig` 并复用 `MotorEncoderTimerRoute`/`MotorPIDSample`/`MotorPIDAnalyzer`；保证采集、控制与报警任务共享同一单调虚拟时间基准，验证正常启动（150 RPM）与阶跃（200 RPM）收敛、堵转过流立即锁存切输出（`duty=0`）、未解除堵转拒收复位、释放堵转不自动消警、人工复位按序重启，以及固件暂停后软件 PID 更新次数严格冻结；新增 `IndustrialEdgeMotorControlTests.swift` 与 `IndustrialEdgeMotorControlChecks.swift` 离线自检第 60 项（60 项 / 231 `PASS`）。
