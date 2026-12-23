@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.60.0 · Build 181](docs/releases/v0.60.0.md) · 开发中
+
+推进 Phase 15「产品化与正式版」，完成 **性能与资源（五类工作负载基准协议、10% 退化与负载排查策略、采样一致性守卫及三项核心优化原语）**：新增 `Source/Sources/LabCore/PerformanceBenchmark.swift`，固化 `BenchmarkEnvironment`（Mac 型号/系统/架构/构建选项/负载）、五类标准工作负载（空载、单板、四板、16 路采集、综合台）与预热后至少 5 轮的中位数/P95 统计；实现 `BenchmarkRegressionPolicy`（退化超过 10% 触发调查并优先提示排查机器负载）、`BenchmarkFidelityGuard`（固件结果、协议序列与原始采样 SHA-256 一致性校验，严禁漏采提速），以及 `BoundedHistoryBuffer`（有界历史）、`SerializationCache`（版本号序列化缓存）和 `DirtyRegionTracker`（增量脏区重绘）三项优化原语；新增 `PerformanceBenchmarkTests.swift` 与 `PerformanceBenchmarkChecks.swift` 离线自检第 68 项（68 项 / 239 `PASS`）。
+
 ## [v0.50.0 · Build 180](docs/releases/v0.50.0.md) · 开发中
 
 启动 Phase 15「产品化与正式版」，完成 **Liquid Glass 工作台（统一导航/告警/空状态、玻璃控制区与高对比数据实底策略、多窗口共享仿真采集不中断与偏好隔离）**：新增 `Source/Sources/LabCore/WorkbenchUIContract.swift`，建立 `WorkbenchMaterialPolicy`（导航/工具栏/检查器启用 Liquid Glass 并支持降低透明度、增强对比度实底回退与减少动态效果停用过渡；波形、寄存器、串口日志始终保持高对比实底）、`WorkbenchAlert` / `WorkbenchEmptyStateSpec` 统一模型、`WorkbenchKeyboardNavigation`、`WorkbenchResponsiveLayout`、`WorkbenchWindowCoordinator`（主窗口与独立仪器窗口复用同一仿真会话，开关重连不中断采集）及 `WorkbenchPreferenceGuard`（校验测试脚本不改写用户主题与快捷键）；升级 `DesignSystem/StudioTheme.swift`（新增 `.studioDataSurface()`、`StudioAlertBanner`、`StudioEmptyState`）、`VirtualLabApp.swift`、`WorkspaceView.swift` 与 `WorkspaceCheck.swift`；新增 `WorkbenchUIContractTests.swift` 与 `WorkbenchUIChecks.swift` 离线自检第 67 项（67 项 / 238 `PASS`）。
