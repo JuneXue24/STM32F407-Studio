@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.41.2 · Build 168](docs/releases/v0.41.2.md) · 开发中
+
+推进 Phase 13「高级仪器、测量与数据流」，完成 **录制与离线回放（v2 分块捕获包原子写盘、尾部截断恢复、旧格式 v1 兼容与只读离线回放）**：新增 `Source/Sources/LabCore/CaptureBundle.swift`，设计带格式版本的 `.stm32cap`（v2）分块捕获包，包含通道表（`CaptureChannelEntry`）、时间单位（`CaptureTimeUnit`）、分块索引（`CaptureChunkIndexEntry`）、数据来源（`CaptureDataOrigin`）、事件、缺口（`CaptureGapRecord`）与双层校验（逐块 CRC-32 + 整包事件流 SHA-256）；`CaptureBundleWriter` 流式分块写入隐藏临时文件后原子提交，`TraceArchive.saveCaptureBundle` 衔接既有采集归档；`CaptureBundleReader` 自动识别 v2 捕获包与旧版 v1 `trace.bin`（100% 保留旧格式读取能力），并在文件尾部截断或末块损坏时仅恢复校验通过的完整块、追加 `.tailTruncated` 缺口与明确告警提示；新增 `OfflineReplaySession` 与 `ReplayExecutionMode` 严格区分「离线波形回放（只读 · 不执行固件 / 无需 Renode）」与「实时固件执行」，支持时间/触发点/分块跳转、倍速推进与只读示波器测量和协议解码；更新 `InstrumentModel.swift` 与 `InstrumentsView.swift` 接入捕获包保存、打开离线录制与顶部离线只读回放控制条；新增 `CaptureBundleTests.swift` 4 项单元测试及 `CaptureBundleChecks.swift` 离线自检第 55 项（55 项 / 226 `PASS`）。
+
 ## [v0.41.1 · Build 167](docs/releases/v0.41.1.md) · 开发中
 
 推进 Phase 13「高级仪器、测量与数据流」，完成 **多仪器同步触发（统一时间窗冻结、主触发事件 ID、采样偏移与跨源分辨率预算守卫）**：新增 `Source/Sources/LabCore/SyncTriggerCoordinator.swift`，基于 v0.39 `RenodeSyncConfiguration` 统一虚拟时间定义触发源（`SyncTriggerSource`：模拟阈值/数字边沿/协议帧/电源事件/总线事件）、触发条件（`SyncTriggerCondition`）、预触发长度、抑止时间、超时与结束策略（`SyncTriggerEndPolicy`：单次冻结/自动重装/手动停止）；通过单一采集协调对象 `SyncCaptureCoordinator` 维护带偏移补偿的跨仪器统一时间线缓冲，原子冻结示波器、逻辑分析仪、协议解码、虚拟电源与总线事件流的相同时间窗（`SyncTriggerFrozenCapture`），持久化保存 `masterTriggerEventID`、各路 `channelOffsets`、报告时间分辨率预算 `timeResolutionBudgetNS` 与实测最大对齐误差，并提供 `sliceTraceFrame` 同窗裁剪；支持未触发超时、自动重装重复触发（含 `holdoffNS` 抑止）与手动取消后的清洁恢复；内置端到端电机堵转验收场景 `SyncMotorStallScenario`（真实复用 `VirtualPowerSupplyEngine`、`DCMotorPreset.ga25_370`、`TraceProtocolSampleGenerator`、`TraceDecoder.canFromLine` 与 `MultiMCUSyncTimeEngine`），验证「堵转电流变化 < TB6612 控制动作 < CAN 0x180 报警」多视图相对顺序且跨采样源对齐误差不超过分辨率预算；向后兼容扩展 `ProjectDocument.swift`（`syncTriggerEnabled`/`syncPreTriggerPercent`/`syncEndPolicy`）及 `InstrumentModel.swift`/`InstrumentsView.swift`（「同步触发」弹窗）；新增 `SyncTriggerTests.swift` 6 项单元测试及 `SyncTriggerChecks.swift` 离线自检第 54 项（54 项 / 225 `PASS`）。

@@ -43,6 +43,28 @@ public final class TraceArchive: @unchecked Sendable {
         try TraceRecording(url: file).count
     }
 
+    /// 将当前归档的完整原始记录以 v2 分块捕获包格式（.stm32cap）原子落盘，供关闭 Renode 后离线回放。
+    @discardableResult
+    public func saveCaptureBundle(
+        sources: [TraceSource],
+        origin: CaptureDataOrigin = CaptureDataOrigin(),
+        eventsPerChunk: Int = CaptureBundleWriter.defaultEventsPerChunk,
+        probeAttenuations: [Int: Double] = [:],
+        syncCapture: SyncTriggerFrozenCapture? = nil,
+        to url: URL
+    ) throws -> LoadedCaptureBundle {
+        let frame = try fullFrame()
+        return try CaptureBundleWriter.write(
+            frame: frame,
+            sources: sources,
+            origin: origin,
+            eventsPerChunk: eventsPerChunk,
+            probeAttenuations: probeAttenuations,
+            syncCapture: syncCapture,
+            to: url
+        )
+    }
+
     fileprivate static func write(_ recording: TraceRecording, format: TraceExportFormat, sources: [TraceSource], to url: URL) throws {
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".trace-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temporary) }

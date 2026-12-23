@@ -64,6 +64,9 @@ struct InstrumentsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             toolbar
+            if let replay = instrument.offlineReplay {
+                offlineReplayBar(replay)
+            }
             if let error = instrument.error {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
@@ -165,7 +168,9 @@ struct InstrumentsView: View {
                 Button("PNG 图片") { exportPNG() }.disabled(instrument.frame == nil)
                 Button("CSV 数据") { instrument.export(.csv) }.disabled(instrument.collecting || instrument.frozen == nil)
                 Button("VCD 波形") { instrument.export(.vcd) }.disabled(instrument.collecting || instrument.frozen == nil)
+                Button("录制捕获包 (.stm32cap)") { instrument.saveCaptureBundle() }.disabled(instrument.collecting || instrument.frozen == nil)
             }
+            Button("打开离线录制…") { instrument.openCaptureBundle() }.disabled(configLocked)
             Menu("参考波形与历史") {
                 Button("保存参考波形") { instrument.reference = instrument.frame }.disabled(instrument.frame == nil)
                 Button("取消参考波形") { instrument.reference = nil }.disabled(instrument.reference == nil)
@@ -743,6 +748,36 @@ struct InstrumentsView: View {
             }
         }
         return result.sorted { $0.time < $1.time }
+    }
+
+    private func offlineReplayBar(_ replay: OfflineReplaySession) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Label(replay.executionMode.title, systemImage: "waveform.path.ecg.rectangle")
+                    .font(.caption.bold())
+                Text(replay.bundle.formatVersion.title)
+                    .font(.caption2.monospaced())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                Text("游标 " + timeLabel(instrument.replayPlayheadNS))
+                    .font(.caption.monospacedDigit())
+                Spacer(minLength: 4)
+                Picker("倍速", selection: $instrument.replayRate) {
+                    ForEach(OfflineReplaySession.presetRates, id: \.self) { rate in
+                        Text(String(format: "%gx", rate)).tag(rate)
+                    }
+                }.labelsHidden().fixedSize()
+                Button("触发点") { instrument.jumpReplayToTrigger() }
+                Button("步进") { instrument.stepOfflineReplay(realDeltaMS: 1.0) }
+                Button("退出回放") { instrument.exitOfflineReplay() }
+            }
+            .controlSize(.small)
+            if let warning = replay.bundle.warningMessage {
+                Text(warning).font(.caption2).foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var syncTriggerPopover: some View {

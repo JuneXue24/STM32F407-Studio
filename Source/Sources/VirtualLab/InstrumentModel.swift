@@ -62,6 +62,98 @@ final class InstrumentModel: ObservableObject {
     )
     @Published private(set) var syncState: SyncCoordinatorState = .idle
     @Published private(set) var latestSyncCapture: SyncTriggerFrozenCapture?
+    /// v0.41.2 离线只读波形回放状态（显式区分「离线波形回放」与「固件重新执行」）。
+    @Published private(set) var executionMode: ReplayExecutionMode = .liveFirmwareExecution
+    @Published private(set) var offlineReplay: OfflineReplaySession?
+    @Published private(set) var replayPlayheadNS: Int64 = 0
+    @Published var replayRate: Double = 1.0 {
+        didSet { offlineReplay?.setPlaybackRate(replayRate) }
+    }
+
+    func saveCaptureBundle() {
+        guard let capture = frozen, !collecting, !busy else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "stm32cap") ?? .data]
+        panel.nameFieldStringValue = "STM32F407-capture.stm32cap"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let sources = capture.config.sources
+        let origin = CaptureDataOrigin(
+            sourceKind: latestSyncCapture != nil ? .syncTriggerCapture : .liveCapture,
+            boardName: "STM32F407VET6",
+            firmwareHash: capture.firmwareHash
+        )
+        let attens = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, probeAttenuation(for: $0)) })
+        let syncCap = latestSyncCapture
+        run {
+            try await Task.detached(priority: .utility) {
+                _ = try capture.archive.saveCaptureBundle(
+                    sources: sources,
+                    origin: origin,
+                    probeAttenuations: attens,
+                    syncCapture: syncCap,
+                    to: url
+                )
+            }.value
+        }
+    }
+
+    func openCaptureBundle() {
+        guard !collecting, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "stm32cap") ?? .data,
+            UTType(filenameExtension: "bin") ?? .data
+        ]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let session = try OfflineReplaySession(url: url)
+            session.setPlaybackRate(replayRate)
+            offlineReplay = session
+            executionMode = .offlineWaveformReplay
+            replayPlayheadNS = session.playheadNS
+            clearTrails()
+            captureBatchID = UUID()
+            var loadedConfig = TraceConfig(sources: session.bundle.sources.isEmpty ? config.sources : session.bundle.sources)
+            loadedConfig.windowNS = max(10_000, session.bundle.frame.end - session.bundle.frame.start)
+            activeConfig = loadedConfig
+            frame = session.bundle.frame
+            fullRawReady = true
+            recomputingRaw = false
+            focus = loadedConfig.sources.first
+            scale = 0
+            offset = 0
+            error = nil
+        } catch {
+            report(error)
+        }
+    }
+
+    func exitOfflineReplay() {
+        offlineReplay = nil
+        executionMode = .liveFirmwareExecution
+        replayPlayheadNS = 0
+    }
+
+    func seekReplay(to timeNS: Int64) {
+        guard let session = offlineReplay else { return }
+        replayPlayheadNS = session.seek(toTimeNS: timeNS)
+        jumpToTime(replayPlayheadNS)
+    }
+
+    func jumpReplayToTrigger() {
+        guard let session = offlineReplay else { return }
+        replayPlayheadNS = session.jumpToTrigger()
+        jumpToTime(replayPlayheadNS)
+    }
+
+    func stepOfflineReplay(realDeltaMS: Double = 1.0) {
+        guard let session = offlineReplay else { return }
+        session.setPlaybackRate(replayRate)
+        replayPlayheadNS = session.stepPlayback(realDeltaMS: realDeltaMS)
+        jumpToTime(replayPlayheadNS)
+    }
 
     func armSyncTrigger() {
         let winNS = UInt64(max(10_000, config.windowNS))
