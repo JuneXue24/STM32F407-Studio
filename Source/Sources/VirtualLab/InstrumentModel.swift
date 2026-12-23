@@ -50,6 +50,50 @@ final class InstrumentModel: ObservableObject {
     @Published private(set) var trails: [TraceFrame] = []
     @Published var comparisons: Set<UUID> = []
     @Published var alignTriggers = true
+    /// v0.41.1 多仪器同步触发协调对象与最新冻结快照。
+    let syncCoordinator = SyncCaptureCoordinator(
+        configuration: SyncTriggerConfiguration(
+            source: .analogThreshold(sourceID: SyncMotorStallScenario.scopeCurrentSourceID, instrument: .oscilloscope),
+            condition: .risingThreshold(1_200),
+            windowDurationNS: 10_000_000,
+            preTriggerNS: 3_000_000,
+            endPolicy: .freezeSingle
+        )
+    )
+    @Published private(set) var syncState: SyncCoordinatorState = .idle
+    @Published private(set) var latestSyncCapture: SyncTriggerFrozenCapture?
+
+    func armSyncTrigger() {
+        let winNS = UInt64(max(10_000, config.windowNS))
+        let preNS = (winNS * UInt64(settings.syncPreTriggerPercent)) / 100
+        var nextCfg = syncCoordinator.configuration
+        nextCfg.windowDurationNS = winNS
+        nextCfg.preTriggerNS = preNS
+        nextCfg.endPolicy = settings.syncEndPolicy
+        do {
+            try syncCoordinator.arm(configuration: nextCfg)
+            syncState = syncCoordinator.state
+            error = nil
+        } catch {
+            report(error)
+        }
+    }
+
+    func cancelSyncTrigger() {
+        syncCoordinator.cancel()
+        syncState = syncCoordinator.state
+    }
+
+    func runMotorStallSyncDemo() {
+        do {
+            let result = try SyncMotorStallScenario.run()
+            latestSyncCapture = result.capture
+            syncState = .frozen
+            error = nil
+        } catch {
+            report(error)
+        }
+    }
 
     func clearTrails() { trails.removeAll() }
 

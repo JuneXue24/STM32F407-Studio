@@ -34,6 +34,7 @@ struct InstrumentsView: View {
     private var theme: WaveTheme { instrument.face == .scope ? scopeTheme : logicTheme }
     private var appearance: Binding<WaveTheme> { instrument.face == .scope ? $scopeTheme : $logicTheme }
     @StudioState private var showSettings = false
+    @StudioState private var showSyncTrigger = false
     @StudioState private var showPulses = false
     @StudioState private var showFrames = false
     @StudioState private var showDecode = false
@@ -101,6 +102,9 @@ struct InstrumentsView: View {
                     .buttonStyle(.glass).help("打开独立信号发生器")
                 Button("万用表") { openWindow(id: "multimeter-window") }
                     .buttonStyle(.glass).help("打开虚拟数字万用表")
+                Button("同步触发") { showSyncTrigger.toggle() }
+                    .buttonStyle(.glass).help("多仪器同步触发与同窗冻结状态")
+                    .popover(isPresented: $showSyncTrigger) { syncTriggerPopover.padding(14).frame(width: 380) }
                 Picker("波形外观", selection: appearance) {
                     ForEach(WaveTheme.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
                 }.labelsHidden().fixedSize().help("波形背景和线色，同时用于 PNG")
@@ -739,6 +743,60 @@ struct InstrumentsView: View {
             }
         }
         return result.sorted { $0.time < $1.time }
+    }
+
+    private var syncTriggerPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("多仪器同步触发").font(.headline)
+                Spacer()
+                Text(instrument.syncState.title)
+                    .font(.caption.monospaced())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+            }
+            Form {
+                Toggle("启用跨仪器统一时间触发", isOn: $instrument.settings.syncTriggerEnabled)
+                Stepper("预触发长度 \(instrument.settings.syncPreTriggerPercent)%",
+                        value: $instrument.settings.syncPreTriggerPercent, in: 0...100, step: 5)
+                Picker("结束策略", selection: $instrument.settings.syncEndPolicy) {
+                    ForEach(SyncTriggerEndPolicy.allCases) { Text($0.title).tag($0) }
+                }
+            }
+            HStack(spacing: 8) {
+                Button("武装同步触发") { instrument.armSyncTrigger() }
+                    .buttonStyle(.borderedProminent)
+                Button("手动取消") { instrument.cancelSyncTrigger() }
+                    .disabled(instrument.syncState != .armed && instrument.syncState != .triggered)
+                Spacer()
+                Button("电机堵转验收演示") { instrument.runMotorStallSyncDemo() }
+            }
+            .controlSize(.small)
+            if let cap = instrument.latestSyncCapture {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("主触发事件 #\(cap.masterTriggerEventID) · \(timeLabel(Int64(cap.masterTriggerTimeNS)))")
+                        .font(.caption.monospacedDigit().bold())
+                    Text("共享冻结窗 \(timeLabel(Int64(cap.windowStartNS))) – \(timeLabel(Int64(cap.windowEndNS))) · 策略 \(cap.endPolicy.title)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("对齐误差 \(timeLabel(Int64(cap.maxCrossSourceAlignmentErrorNS))) / 分辨率预算 \(timeLabel(Int64(cap.timeResolutionBudgetNS))) · \(cap.alignmentWithinBudget ? "预算内" : "超预算")")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(cap.alignmentWithinBudget ? Color.green : Color.red)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(cap.channels) { ch in
+                                Text("\(ch.instrument.title) · \(ch.label) · 偏移 \(ch.samplingOffsetNS) ns · \(ch.sampleCount) 条")
+                                    .font(.caption2.monospacedDigit())
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 110)
+                }
+            } else {
+                Text("基于 v0.39 统一虚拟时间冻结示波器、逻辑分析仪、协议解码与虚拟电源的相同时间窗。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func exportPNG() {

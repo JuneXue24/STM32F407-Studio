@@ -72,6 +72,10 @@ public struct InstrumentSettings: Codable {
     public var i2sWordBits = 16
     public var i2sPhilipsDelay = true
     public var i2sSwapChannels = false
+    /// v0.41.1 多仪器同步触发设置（向后兼容旧工程，默认关闭单次冻结）。
+    public var syncTriggerEnabled = false
+    public var syncPreTriggerPercent = 25
+    public var syncEndPolicy: SyncTriggerEndPolicy = .freezeSingle
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -101,6 +105,9 @@ public struct InstrumentSettings: Codable {
         i2sWordBits = try c.decodeIfPresent(Int.self, forKey: .i2sWordBits) ?? 16
         i2sPhilipsDelay = try c.decodeIfPresent(Bool.self, forKey: .i2sPhilipsDelay) ?? true
         i2sSwapChannels = try c.decodeIfPresent(Bool.self, forKey: .i2sSwapChannels) ?? false
+        syncTriggerEnabled = try c.decodeIfPresent(Bool.self, forKey: .syncTriggerEnabled) ?? false
+        syncPreTriggerPercent = try c.decodeIfPresent(Int.self, forKey: .syncPreTriggerPercent) ?? 25
+        syncEndPolicy = try c.decodeIfPresent(SyncTriggerEndPolicy.self, forKey: .syncEndPolicy) ?? .freezeSingle
     }
 
     func check() throws {
@@ -112,6 +119,7 @@ public struct InstrumentSettings: Codable {
         guard ["UART", "I²C", "SPI", "CAN", "Modbus RTU", "Modbus TCP", "I²S"].contains(decoder),
               (300...2_000_000).contains(baud),
               (10_000...1_000_000).contains(canBitrate), [16, 24, 32].contains(i2sWordBits),
+              (10...90).contains(syncPreTriggerPercent),
               (5...8).contains(bits), (1...2).contains(stops), (0...3).contains(spiMode),
               decoderPins.count == 4, scopeConfig.sources.count <= 4, !scopeConfig.sources.contains(where: \.isBus),
               !logicConfig.sources.contains(where: \.isAnalog),
