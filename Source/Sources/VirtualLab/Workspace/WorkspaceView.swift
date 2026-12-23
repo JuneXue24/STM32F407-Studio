@@ -58,7 +58,10 @@ struct StudioSidebar: View {
                         .background(model.page == tab ? Studio.accent.opacity(0.18) : .clear,
                                     in: Capsule())
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(model.page == tab ? .isSelected : [])
             }
         }
     }
@@ -80,13 +83,22 @@ struct StudioInspector: View {
                 LabeledContent("TIM · APB1 / 2", value: "\(model.lessonClock.lowMHz) / \(model.lessonClock.highMHz) MHz")
                 Divider()
                 Text("已接入模块").font(.headline)
-                ForEach(model.modules.filter(\.enabled)) { item in
-                    Button { model.selectedModule = item.id; model.moduleFocus += 1 } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label(item.name, systemImage: item.kind.icon)
-                            Text(item.wiring).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                    }.buttonStyle(.plain)
+                let activeModules = model.modules.filter(\.enabled)
+                if activeModules.isEmpty {
+                    StudioEmptyState(
+                        icon: "puzzlepiece.extension",
+                        title: "暂无已接入模块",
+                        subtitle: "可在“模块”页按模板添加外设。"
+                    )
+                } else {
+                    ForEach(activeModules) { item in
+                        Button { model.selectedModule = item.id; model.moduleFocus += 1 } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label(item.name, systemImage: item.kind.icon)
+                                Text(item.wiring).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain)
+                    }
                 }
                 Button("查看引脚资源") { model.select(.pins) }
                 Divider()

@@ -208,7 +208,13 @@ private struct Workbench: View {
         switch model.page {
         case .board:
             if model.detached {
-                Button("显示独立开发板") { openWindow(id: "board-window") }
+                StudioEmptyState(
+                    icon: "cpu",
+                    title: "开发板已在独立窗口显示",
+                    subtitle: "主窗口与独立窗口共享同一仿真会话，无需额外启动。",
+                    actionTitle: "显示独立开发板",
+                    action: { openWindow(id: "board-window") }
+                )
             } else { BoardDock(model: model) }
         case .circuits: CircuitsPane(model: model)
         case .modules: ModuleRack(model: model)
@@ -221,15 +227,7 @@ private struct Workbench: View {
     }
 
     private func errorBar(_ error: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            Text(error).font(.caption).lineLimit(4).textSelection(.enabled)
-            Spacer(minLength: 8)
-            Button(action: model.dismissError) { Image(systemName: "xmark") }
-                .buttonStyle(.plain).help("关闭提示")
-        }
-        .padding(11)
-        .background(Color.orange.opacity(0.09))
+        StudioAlertBanner(message: error, dismiss: model.dismissError)
     }
 
     private var detailPicker: some View {
@@ -273,7 +271,13 @@ private struct Workbench: View {
                     Divider()
                     item("Flash", "1 MiB")
                     item("SRAM / CCM", "128 KiB / 64 KiB")
-                } else { Text("选择 Keil 工程 Objects 目录中的 AXF 文件。").foregroundStyle(.secondary) }
+                } else {
+                    StudioEmptyState(
+                        icon: "doc.badge.gearshape",
+                        title: "尚未加载固件",
+                        subtitle: "选择 Keil 工程 Objects 目录中的 AXF 或 ELF 文件。"
+                    )
+                }
                 Divider()
                 Text("Renode").font(.headline)
                 if let install = model.install {

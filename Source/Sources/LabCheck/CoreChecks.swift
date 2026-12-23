@@ -3385,4 +3385,5 @@ func checkCore(fixture: URL) throws {
     try checkIndustrialEdgeBackfill()
     try checkIndustrialEdgeFaultRecovery()
     try checkIndustrialEdgeEndurance()
+    try checkWorkbenchUIContract()
 }

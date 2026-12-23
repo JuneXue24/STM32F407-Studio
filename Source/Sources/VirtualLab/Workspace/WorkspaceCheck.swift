@@ -5,6 +5,7 @@ import LabCore
 @MainActor
 func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     guard let theme = ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] else { return }
+    let savedAppearance = UserDefaults.standard.string(forKey: "appearance")
     print("UI_CHECK_START " + theme)
     NSApp.activate()
     try? await Task.sleep(for: .milliseconds(500))
@@ -215,6 +216,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(ImageRenderer(content: inspection.frame(width: 710,height: 490)).cgImage != nil,
               "FreeRTOS 固件符号与调试类型检查")
     } else { check(false,"诊断固件不可读") }
+    check(WorkbenchAcceptanceEvaluator.runFullMatrix().allPassed, "Liquid Glass 工作台契约验收")
+    check(UserDefaults.standard.string(forKey: "appearance") == savedAppearance, "界面测试不改写用户主题偏好")
     print("UI_CHECK_OK")
     exit(0)
 }

@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.50.0 · Build 180](docs/releases/v0.50.0.md) · 开发中
+
+启动 Phase 15「产品化与正式版」，完成 **Liquid Glass 工作台（统一导航/告警/空状态、玻璃控制区与高对比数据实底策略、多窗口共享仿真采集不中断与偏好隔离）**：新增 `Source/Sources/LabCore/WorkbenchUIContract.swift`，建立 `WorkbenchMaterialPolicy`（导航/工具栏/检查器启用 Liquid Glass 并支持降低透明度、增强对比度实底回退与减少动态效果停用过渡；波形、寄存器、串口日志始终保持高对比实底）、`WorkbenchAlert` / `WorkbenchEmptyStateSpec` 统一模型、`WorkbenchKeyboardNavigation`、`WorkbenchResponsiveLayout`、`WorkbenchWindowCoordinator`（主窗口与独立仪器窗口复用同一仿真会话，开关重连不中断采集）及 `WorkbenchPreferenceGuard`（校验测试脚本不改写用户主题与快捷键）；升级 `DesignSystem/StudioTheme.swift`（新增 `.studioDataSurface()`、`StudioAlertBanner`、`StudioEmptyState`）、`VirtualLabApp.swift`、`WorkspaceView.swift` 与 `WorkspaceCheck.swift`；新增 `WorkbenchUIContractTests.swift` 与 `WorkbenchUIChecks.swift` 离线自检第 67 项（67 项 / 238 `PASS`）。
+
 ## [v0.43.3 · Build 179](docs/releases/v0.43.3.md) · 开发中
 
 完成 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」收官，实现 **长稳测试（30 分钟基线冻结阈值、8 小时/24 小时虚拟耐久与宿主窗口稳定性、固定随机种子分段轮转日志及失败复现包）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeEndurance.swift`，支持 30 分钟虚拟检查、8 小时与 24 小时虚拟耐久及宿主真实时间内存与窗口稳定性测试；采用 SplitMix64 固定随机种子（`IndustrialEdgeSeededRNG`）与 `ENDURANCE_XXXX.LOG` 分段轮转日志，周期采集内存、句柄、队列深度、控制超期与断线恢复次数；由 30 分钟短测基线自动冻结内存与时延阈值（`IndustrialEdgeEnduranceThresholds.freeze(from:)`），分别记录虚拟时长、墙钟耗时与加速比并验收无崩溃、无无法解释数据缺口与无非预期复位；失败复现包 `IndustrialEdgeEnduranceFailureBundle` 完整保留输入种子、首个差异、前后事件与固件 SHA-256 摘要；新增 `IndustrialEdgeEnduranceTests.swift` 与 `IndustrialEdgeEnduranceChecks.swift` 离线自检第 66 项（66 项 / 237 `PASS`）。
