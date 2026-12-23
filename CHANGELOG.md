@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.40.2 · Build 163](docs/releases/v0.40.2.md) · 开发中
+
+推进 Phase 13「高级仪器、测量与数据流」，完成 **信号发生器 2.0（扫频、相位、偏置、突发序列、CSV 导入、双域电气约束与停止恢复）**：扩展 `Source/Sources/LabCore/SignalGenerator.swift`，在 100% 保留 `WaveSettings`、`LabSession.configureWave` 与 `LabSession.captureBurst` 兼容的基础上新增 `GeneratorAnalogSpec`、`GeneratorSweepSpec`（线性/对数连续相位积分）、`GeneratorAnalogBurstSpec`/`GeneratorDigitalBurstSpec`、`GeneratorCSVParser`/`GeneratorCSVWaveform`、`VirtualSignalGeneratorEngine`（虚拟时间推进、0–3300 mV 模拟范围与推挽/开漏争用拦截、停止或取消原子恢复接入前状态且零遗留事件）、`GeneratorVerificationComparison`（ADC 12-bit 与 TIM 捕获周期对照）及 `LabSession.configureExtendedAnalogGenerator`/`runDigitalGeneratorBurst`；升级 `XYDTrace.cs` 中 `XYDWave` 新增 `ConfigureExtended`/`ConfigureSweep`/`LoadCustomSamples` 并保持旧 `Configure` 兼容；升级 `WaveControls.swift` 与 `GeneratorWindow.swift` 接入相位、偏置/峰峰值、扫频、突发、CSV 导入与扩展波形预览；新增 `SignalGeneratorTests.swift` 5 项单元测试及离线自检第 50 项（50 项 / 221 `PASS`）。
+
 ## [v0.40.1 · Build 162](docs/releases/v0.40.1.md) · 开发中
 
 推进 Phase 13「高级仪器、测量与数据流」，完成 **逻辑分析仪 2.0（16 路时间戳+变化位掩码存储、时间块索引加速、通道分组与总线数值、边沿搜索、脉宽筛选、多条件触发与防跨缺口合成脉冲）**：新增 `Source/Sources/LabCore/LogicAnalyzer.swift`（`LogicMaskTransition`、`LogicTimeBlock`、`LogicLostRange`、`LogicChannelGroup`/`LogicBusSegment`、`LogicEdgeHit`、`LogicPulseFilter`/`LogicFilteredPulse`、`LogicMultiTriggerCondition`/`LogicTriggerMatch` 及缺口感知 IEEE 1364 `exportVCD(groups:)`），同一时间戳多路翻转自动合并、时间块预聚合加速长时定位并显式报告缓冲溢出与采集丢失区间（严禁跨缺口合成脉冲）；`ProjectDocument` 新增向后兼容的 `InstrumentSettings.logicGroups`（最多 8 组）；`InstrumentModel` 接入 `logicStore` 与 `jumpToTime`，`PulseBrowser` 升级支持脉宽范围/极性筛选、丢失区间告警与跨块标识，新增 `LogicAnalysisPopover.swift` 并接入 `InstrumentsView` 逻辑导航栏；新增 `LogicAnalyzerTests.swift` 5 项单元测试及离线自检第 49 项（49 项 / 220 `PASS`）。

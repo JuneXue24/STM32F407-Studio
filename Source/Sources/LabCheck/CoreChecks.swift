@@ -3064,4 +3064,90 @@ func checkCore(fixture: URL) throws {
               && laGapVCD.contains("#4500\nxc0")
               && s20LegacySettings.logicGroups.isEmpty,
               "逻辑分析仪 2.0：16 路时间戳+变化位掩码存储、同时翻转、连续短脉冲与跨块事件、通道分组总线数值、多条件触发、丢失区间不跨缺口合成脉冲与 VCD 核对")
+
+    // 50. v0.40.2 信号发生器 2.0：扫频/相位/偏置/突发/CSV、模拟量与数字线驱动约束、ADC/TIM 固件换算对照、超量程/过高频率/非法数据/推挽争用拦截及停止取消恢复无遗留事件
+    let sgPhaseSpec = GeneratorAnalogSpec(
+        shape: .sine, offsetMillivolts: 1650, amplitudePeakToPeakMillivolts: 2000,
+        frequencyHz: 1000, phaseDegrees: 90
+    )
+    try sgPhaseSpec.validate()
+    let sgMv0 = sgPhaseSpec.evaluateMillivolts(atNS: 0) ?? -1
+    let sgAdcExpected = UInt32((sgMv0 * 4095 + 1650) / 3300)
+    let sgAdcOk = GeneratorVerificationComparison.compareADC(targetMillivolts: sgMv0, observedRaw12Bit: sgAdcExpected)
+    let sgAdcBad = GeneratorVerificationComparison.compareADC(targetMillivolts: sgMv0, observedRaw12Bit: sgAdcExpected + 15)
+
+    let sgLinSweep = GeneratorSweepSpec(startHz: 100, endHz: 1000, durationNS: 100_000_000, mode: .linear, repeatSweep: false)
+    let sgLogSweep = GeneratorSweepSpec(startHz: 100, endHz: 1000, durationNS: 100_000_000, mode: .logarithmic, repeatSweep: false)
+    try sgLinSweep.validate(maxFrequencyHz: 50_000)
+    try sgLogSweep.validate(maxFrequencyHz: 50_000)
+
+    let sgDigBurst = GeneratorDigitalBurstSpec(idleHigh: false, widthNS: 25_000, gapNS: 75_000, pulseCount: 4, driveMode: .pushPull)
+    var sgEngine = VirtualSignalGeneratorEngine()
+    try sgEngine.startDigitalBurst(
+        channelID: "sg-pa0", pin: "PA0", burst: sgDigBurst,
+        preAttachState: .digital(pin: "PA0", high: false, driveMode: .pushPull, previousOwner: nil)
+    )
+    let sgDigOut = sgEngine.advance(toVirtualTimeNS: 500_000)
+    let sgDigEdges = sgDigOut.filter { !$0.isRestoreEvent }
+    let sgPinSrc = TraceSource.gpio(Pin("PA0")!)
+    let sgDigTrace = TraceFrame(
+        state: .complete, start: 0, end: 500_000, trigger: nil,
+        overwritten: 0, availableFrom: 0, omitted: 0,
+        initial: Array(repeating: 0, count: 262),
+        events: sgDigEdges.map { TraceEvent(time: $0.timeNS, source: sgPinSrc.id, value: ($0.digitalHigh ?? false) ? 1 : 0) }
+    )
+    let sgObserved = sgDigTrace.measureScope(sgPinSrc)
+    let sgTimOk = GeneratorVerificationComparison.compareTIMCapture(expectedPeriodNS: sgDigBurst.periodNS, observedPeriodNS: sgObserved.periodNS ?? 0)
+    let sgTimBad = GeneratorVerificationComparison.compareTIMCapture(expectedPeriodNS: sgDigBurst.periodNS, observedPeriodNS: 120_000)
+
+    let sgCsvAnalog = try GeneratorCSVParser.parse("time_ms,voltage_v\n0,0.5\n1,1.5\n2,2.5", domain: .analog)
+    let sgCsvDigital = try GeneratorCSVParser.parse("time_us,logic\n0,0\n10,1\n35,0", domain: .digital)
+    let sgRejOverVolt = (try? GeneratorAnalogSpec(shape: .sine, offsetMillivolts: 2500, amplitudePeakToPeakMillivolts: 2000, frequencyHz: 100).validate()) == nil
+    let sgRejHighFreq = (try? GeneratorAnalogSpec(shape: .sine, offsetMillivolts: 1650, amplitudePeakToPeakMillivolts: 1000, frequencyHz: 80_000).validate()) == nil
+    let sgRejBadCsv = (try? GeneratorCSVParser.parse("0,1000\n10,1500\n10,2000", domain: .analog)) == nil
+        && (try? GeneratorCSVParser.parse("0,3500", domain: .analog)) == nil
+        && (try? GeneratorCSVParser.parse("0,0\n10,2", domain: .digital)) == nil
+        && (try? GeneratorCSVParser.parse("time_ns,logic\n0,0\n500,1", domain: .digital)) == nil
+
+    sgEngine.registerExternalDriver(pin: "PA1", owner: "TIM2_CH2", driveMode: .pushPull)
+    var sgRejContention = false
+    do {
+        try sgEngine.startDigitalBurst(
+            channelID: "sg-pa1", pin: "PA1", burst: sgDigBurst,
+            preAttachState: .digital(pin: "PA1", high: false, driveMode: .pushPull, previousOwner: "TIM2_CH2")
+        )
+    } catch GeneratorValidationError.pushPullContention(pin: "PA1", existingOwner: "TIM2_CH2") {
+        sgRejContention = true
+    }
+    sgEngine.registerExternalDriver(pin: "PB7", owner: "I2C1_SDA", driveMode: .openDrain)
+    let sgOdBurst = GeneratorDigitalBurstSpec(widthNS: 10_000, gapNS: 10_000, pulseCount: 25, driveMode: .openDrain)
+    try sgEngine.startDigitalBurst(
+        channelID: "sg-pb7", pin: "PB7", burst: sgOdBurst,
+        preAttachState: .digital(pin: "PB7", high: true, driveMode: .openDrain, previousOwner: "I2C1_SDA")
+    )
+    _ = try sgEngine.startAnalog(
+        channelID: "sg-pc0", pin: "PC0", spec: sgPhaseSpec,
+        preAttachState: .analog(restoreLevel: 65, millivolts: 2145, wasWaveActive: false),
+        sampleStepNS: 100_000
+    )
+    _ = sgEngine.advance(toVirtualTimeNS: 700_000)
+    let sgCancelEv = sgEngine.cancel(channelID: "sg-pc0", atVirtualTimeNS: 750_000)
+    let sgStopEv = sgEngine.stop(channelID: "sg-pb7", atVirtualTimeNS: 750_000)
+    let sgTrailing = sgEngine.advance(toVirtualTimeNS: 3_000_000)
+
+    try check(sgMv0 == 2650 && sgAdcOk.passed && !sgAdcBad.passed
+              && abs(sgLinSweep.instantaneousFrequencyHz(atNS: 50_000_000) - 550.0) < 0.1
+              && abs(sgLogSweep.instantaneousFrequencyHz(atNS: 50_000_000) - sqrt(100.0 * 1000.0)) < 0.1
+              && sgDigEdges.count == 8 && sgDigOut.last?.isRestoreEvent == true
+              && sgObserved.periodNS == 100_000 && sgObserved.highPulseNS == 25_000
+              && sgTimOk.passed && !sgTimBad.passed
+              && sgCsvAnalog.evaluateMillivolts(atNS: 500_000) == 1000
+              && sgCsvDigital.evaluateDigital(atNS: 15_000) && !sgCsvDigital.evaluateDigital(atNS: 40_000)
+              && sgRejOverVolt && sgRejHighFreq && sgRejBadCsv && sgRejContention
+              && sgCancelEv?.isRestoreEvent == true && sgCancelEv?.millivolts == 2145
+              && sgStopEv?.isRestoreEvent == true && sgStopEv?.digitalHigh == true
+              && sgEngine.channels["sg-pc0"]?.status == .cancelled
+              && sgEngine.channels["sg-pb7"]?.status == .stopped
+              && sgTrailing.isEmpty,
+              "信号发生器 2.0：扫频/相位/偏置/突发/CSV、模拟与数字驱动约束、ADC/TIM 换算对照、越界/高频/非法数据/推挽争用拦截及停止取消恢复无遗留事件")
 }

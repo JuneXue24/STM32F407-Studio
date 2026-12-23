@@ -659,8 +659,11 @@ namespace Antmicro.Renode.Peripherals.Lab
     // One generator per AO. Both the ADC input and the scope use the same sample.
     public sealed class XYDWave : IPeripheral
     {
+        private enum Mode { Legacy = 0, Extended = 1, Sweep = 2, CustomCSV = 3 }
+
         public XYDWave(IMachine machine, STM32_ADC adc, XYDTrace trace, int channel, int pin)
         {
+            this.machine = machine;
             this.adc = adc;
             this.trace = trace;
             this.channel = (uint)channel;
@@ -671,7 +674,16 @@ namespace Antmicro.Renode.Peripherals.Lab
             timer.LimitReached += Tick;
         }
 
-        public void Reset() { timer.Enabled = false; phase = 0; }
+        public void Reset()
+        {
+            timer.Enabled = false;
+            phase = 0;
+            mode = Mode.Legacy;
+            burstCycles = 0;
+            customTimesNS = Array.Empty<long>();
+            customMillivolts = Array.Empty<int>();
+            customLoop = false;
+        }
 
         // Called with the machine paused. 100 phase steps for duty control, 32 for the other shapes.
         public void Configure(int shape, int low, int high, int frequency, int duty)
@@ -681,6 +693,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                frequency < 1 || frequency > 1000 || 3200000 % (steps * frequency) != 0)
                 throw new ArgumentException("Invalid waveform");
             Reset();
+            this.mode = Mode.Legacy;
             this.shape = shape;
             minimum = low;
             span = high - low;
@@ -692,23 +705,220 @@ namespace Antmicro.Renode.Peripherals.Lab
             timer.Enabled = shape != 0;
         }
 
-        private void Tick()
+        // Extended virtual-time mode: phase offset, arbitrary frequency (up to 50 kHz), and finite burst cycles.
+        public void ConfigureExtended(int shape, int low, int high, int frequency, int duty, double phaseDegrees, int burstCycles)
         {
-            double t = phase / 32.0;
-            double fraction = shape == 1 ? 0.5 + 0.5 * Math.Sin(2 * Math.PI * t)
-                : shape == 2 ? 1 - Math.Abs(2 * t - 1)
-                : shape == 4 ? phase / 31.0 : shape == 3 && phase < duty ? 1 : 0;
-            int mv = minimum + (int)Math.Round(span * fraction, MidpointRounding.AwayFromZero);
-            adc.FeedSample((uint)((mv * 4095 + 1650) / 3300), channel, -1);
-            trace.Record(128 + pin, mv, false);
-            phase = (phase + 1) % steps;
+            if(shape < 0 || shape > 4 || low < 0 || high > 3300 || high < low ||
+               duty < 1 || duty > 99 || frequency < 1 || frequency > 50000 ||
+               double.IsNaN(phaseDegrees) || double.IsInfinity(phaseDegrees) || burstCycles < 0)
+                throw new ArgumentException("Invalid extended waveform");
+            Reset();
+            this.mode = Mode.Extended;
+            this.shape = shape;
+            minimum = low;
+            span = high - low;
+            this.duty = duty;
+            this.extFrequencyHz = frequency;
+            this.phaseOffsetCycles = phaseDegrees / 360.0;
+            this.burstCycles = burstCycles;
+            this.startTimeNS = (long)machine.ClockSource.CurrentValue.TotalNanoseconds;
+            double sampleRate = Math.Min(100000.0, Math.Max(640.0, frequency * 32.0));
+            timer.Limit = (ulong)Math.Max(32L, (long)Math.Round(3200000.0 / sampleRate));
+            timer.ResetValue();
+            Tick();
+            timer.Enabled = shape != 0;
         }
 
+        // Virtual-time continuous-phase linear/logarithmic frequency sweep.
+        public void ConfigureSweep(int shape, int low, int high, double startHz, double endHz,
+            long durationUS, int logMode, double phaseDegrees, int repeatSweep)
+        {
+            if(shape < 1 || shape > 4 || low < 0 || high > 3300 || high < low ||
+               double.IsNaN(startHz) || double.IsInfinity(startHz) || startHz <= 0 || startHz > 50000 ||
+               double.IsNaN(endHz) || double.IsInfinity(endHz) || endHz <= 0 || endHz > 50000 ||
+               durationUS <= 0 || double.IsNaN(phaseDegrees) || double.IsInfinity(phaseDegrees))
+                throw new ArgumentException("Invalid sweep waveform");
+            Reset();
+            this.mode = Mode.Sweep;
+            this.shape = shape;
+            minimum = low;
+            span = high - low;
+            this.duty = 50;
+            this.sweepStartHz = startHz;
+            this.sweepEndHz = endHz;
+            this.sweepDurationNS = durationUS * 1000L;
+            this.sweepLogarithmic = logMode != 0;
+            this.sweepRepeat = repeatSweep != 0;
+            this.phaseOffsetCycles = phaseDegrees / 360.0;
+            this.startTimeNS = (long)machine.ClockSource.CurrentValue.TotalNanoseconds;
+            double peakHz = Math.Max(startHz, endHz);
+            double sampleRate = Math.Min(100000.0, Math.Max(640.0, peakHz * 32.0));
+            timer.Limit = (ulong)Math.Max(32L, (long)Math.Round(3200000.0 / sampleRate));
+            timer.ResetValue();
+            Tick();
+            timer.Enabled = true;
+        }
+
+        // Virtual-time CSV arbitrary waveform playback (nanosecond timestamps + millivolt samples).
+        public void LoadCustomSamples(string filePath, int loop)
+        {
+            if(string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                throw new ArgumentException("CSV sample file not found");
+            var lines = File.ReadAllLines(filePath);
+            var times = new System.Collections.Generic.List<long>();
+            var values = new System.Collections.Generic.List<int>();
+            long prevTime = -1;
+            foreach(var raw in lines)
+            {
+                var trimmed = raw.Trim();
+                if(trimmed.Length == 0) continue;
+                var parts = trimmed.Split(',');
+                if(parts.Length < 2 ||
+                   !long.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long tNS) ||
+                   !int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int mv))
+                    throw new ArgumentException("Malformed custom CSV row");
+                if(tNS < 0 || (prevTime >= 0 && tNS <= prevTime) || mv < 0 || mv > 3300)
+                    throw new ArgumentException("Invalid custom CSV timestamp or voltage");
+                times.Add(tNS);
+                values.Add(mv);
+                prevTime = tNS;
+                if(times.Count > 65536) throw new ArgumentException("Custom CSV point limit exceeded");
+            }
+            if(times.Count == 0) throw new ArgumentException("Custom CSV is empty");
+            Reset();
+            this.mode = Mode.CustomCSV;
+            this.customTimesNS = times.ToArray();
+            this.customMillivolts = values.ToArray();
+            this.customLoop = loop != 0;
+            this.startTimeNS = (long)machine.ClockSource.CurrentValue.TotalNanoseconds;
+            timer.Limit = 64; // 50 kHz virtual-time playback grid (20 us step)
+            timer.ResetValue();
+            Tick();
+            timer.Enabled = times.Count > 1;
+        }
+
+        private void EmitMillivolts(int mv)
+        {
+            int clamped = Math.Max(0, Math.Min(3300, mv));
+            adc.FeedSample((uint)((clamped * 4095 + 1650) / 3300), channel, -1);
+            trace.Record(128 + pin, clamped, false);
+        }
+
+        private double EvaluateUnitWave(double cycles)
+        {
+            double frac = cycles - Math.Floor(cycles);
+            if(frac < 0) frac += 1.0;
+            switch(shape)
+            {
+                case 1: return 0.5 + 0.5 * Math.Sin(2.0 * Math.PI * frac);
+                case 2: return 1.0 - Math.Abs(2.0 * frac - 1.0);
+                case 3: return frac < (duty / 100.0) ? 1.0 : 0.0;
+                case 4: return frac;
+                default: return 0.0;
+            }
+        }
+
+        private void Tick()
+        {
+            if(mode == Mode.Legacy)
+            {
+                double t = phase / 32.0;
+                double fraction = shape == 1 ? 0.5 + 0.5 * Math.Sin(2 * Math.PI * t)
+                    : shape == 2 ? 1 - Math.Abs(2 * t - 1)
+                    : shape == 4 ? phase / 31.0 : shape == 3 && phase < duty ? 1 : 0;
+                int mv = minimum + (int)Math.Round(span * fraction, MidpointRounding.AwayFromZero);
+                EmitMillivolts(mv);
+                phase = (phase + 1) % steps;
+                return;
+            }
+
+            long elapsedNS = Math.Max(0L, (long)machine.ClockSource.CurrentValue.TotalNanoseconds - startTimeNS);
+            if(mode == Mode.Extended)
+            {
+                if(shape == 0) { EmitMillivolts(minimum); return; }
+                double elapsedCycles = (elapsedNS / 1_000_000_000.0) * extFrequencyHz;
+                if(burstCycles > 0 && elapsedCycles >= burstCycles)
+                {
+                    timer.Enabled = false;
+                    return;
+                }
+                double frac = EvaluateUnitWave(elapsedCycles + phaseOffsetCycles);
+                EmitMillivolts(minimum + (int)Math.Round(span * frac, MidpointRounding.AwayFromZero));
+                return;
+            }
+
+            if(mode == Mode.Sweep)
+            {
+                if(!sweepRepeat && elapsedNS > sweepDurationNS)
+                {
+                    timer.Enabled = false;
+                    return;
+                }
+                long clampedNS = sweepRepeat && sweepDurationNS > 0 ? (elapsedNS % sweepDurationNS) : Math.Min(elapsedNS, sweepDurationNS);
+                double t = clampedNS / 1_000_000_000.0;
+                double T = sweepDurationNS / 1_000_000_000.0;
+                double cycles;
+                if(!sweepLogarithmic || Math.Abs(sweepEndHz - sweepStartHz) < 1e-9)
+                {
+                    double slope = (sweepEndHz - sweepStartHz) / T;
+                    cycles = sweepStartHz * t + 0.5 * slope * t * t;
+                }
+                else
+                {
+                    double ratio = sweepEndHz / sweepStartHz;
+                    cycles = sweepStartHz * T * (Math.Pow(ratio, t / T) - 1.0) / Math.Log(ratio);
+                }
+                double frac = EvaluateUnitWave(cycles + phaseOffsetCycles);
+                EmitMillivolts(minimum + (int)Math.Round(span * frac, MidpointRounding.AwayFromZero));
+                return;
+            }
+
+            if(mode == Mode.CustomCSV && customTimesNS.Length > 0)
+            {
+                long firstT = customTimesNS[0];
+                long lastT = customTimesNS[customTimesNS.Length - 1];
+                long spanT = lastT - firstT;
+                long queryNS = firstT + elapsedNS;
+                if(!customLoop && queryNS > lastT)
+                {
+                    EmitMillivolts(customMillivolts[customMillivolts.Length - 1]);
+                    timer.Enabled = false;
+                    return;
+                }
+                if(customLoop && spanT > 0) queryNS = firstT + (elapsedNS % spanT);
+                int lo = 0, hi = customTimesNS.Length - 1;
+                while(lo < hi)
+                {
+                    int mid = (lo + hi + 1) / 2;
+                    if(customTimesNS[mid] <= queryNS) lo = mid; else hi = mid - 1;
+                }
+                int mv = customMillivolts[lo];
+                if(lo + 1 < customTimesNS.Length)
+                {
+                    long dt = customTimesNS[lo + 1] - customTimesNS[lo];
+                    if(dt > 0)
+                    {
+                        double alpha = (double)(queryNS - customTimesNS[lo]) / dt;
+                        mv = (int)Math.Round(customMillivolts[lo] + (customMillivolts[lo + 1] - customMillivolts[lo]) * alpha, MidpointRounding.AwayFromZero);
+                    }
+                }
+                EmitMillivolts(mv);
+            }
+        }
+
+        private readonly IMachine machine;
         private readonly LimitTimer timer;
         private readonly STM32_ADC adc;
         private readonly XYDTrace trace;
         private readonly uint channel;
         private readonly int pin;
+        private Mode mode = Mode.Legacy;
         private int phase, shape, minimum, span, steps, duty;
+        private double extFrequencyHz, phaseOffsetCycles, sweepStartHz, sweepEndHz;
+        private int burstCycles;
+        private long startTimeNS, sweepDurationNS;
+        private bool sweepLogarithmic, sweepRepeat, customLoop;
+        private long[] customTimesNS = Array.Empty<long>();
+        private int[] customMillivolts = Array.Empty<int>();
     }
 }
