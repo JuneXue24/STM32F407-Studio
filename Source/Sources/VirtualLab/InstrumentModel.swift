@@ -146,6 +146,14 @@ final class InstrumentModel: ObservableObject {
         )
     }
 
+    /// 逻辑分析仪 2.0 16 路位掩码与时间块索引视图。
+    var logicStore: LogicCaptureStore? {
+        guard let current = analysisFrame else { return nil }
+        let digital = shownSources.filter(\.isDigital)
+        guard !digital.isEmpty else { return nil }
+        return LogicCaptureStore(frame: current, sources: digital)
+    }
+
     var shownWindow: ClosedRange<Int64> {
         let current = analysisFrame
         let start = current?.start ?? 0
@@ -156,9 +164,24 @@ final class InstrumentModel: ObservableObject {
         return left...(left + width)
     }
 
+    /// 定位到指定虚拟时间戳（用于边沿搜索、多条件触发与总线切换快速跳转）。
+    func jumpToTime(_ timeNS: Int64, spanNS: Int64? = nil) {
+        guard !collecting, let current = analysisFrame, timeNS >= current.start, timeNS <= current.end else { return }
+        let full = max(1, current.end - current.start)
+        let target = spanNS.map { max(1, $0) } ?? max(1, full / 16)
+        var zoom = 0
+        while zoom < 12 && full >> (zoom + 1) >= target { zoom += 1 }
+        scale = zoom
+        let width = max(1, full >> zoom)
+        let travel = full - width
+        let left = min(travel, max(0, timeNS - current.start - width / 2))
+        offset = Double(left) / Double(max(1, travel))
+        cursorA = cursorPosition(timeNS)
+    }
+
     func inspectFrame(_ item: TraceAnnotation) {
-        guard !collecting, face == .logic, let frame, item.time >= frame.start, item.end <= frame.end else { return }
-        let full = max(1, frame.end - frame.start)
+        guard !collecting, face == .logic, let current = analysisFrame, item.time >= current.start, item.end <= current.end else { return }
+        let full = max(1, current.end - current.start)
         let duration = max(0, item.end - item.time)
         let target = duration > 0 ? duration + max(2, duration / 2) : max(1, full / 16)
         var zoom = 0
@@ -166,7 +189,7 @@ final class InstrumentModel: ObservableObject {
         scale = zoom
         let width = max(1, full >> zoom)
         let travel = full - width
-        let left = min(travel, max(0, item.time - frame.start - (width - duration) / 2))
+        let left = min(travel, max(0, item.time - current.start - (width - duration) / 2))
         offset = Double(left) / Double(max(1, travel))
         cursorA = cursorPosition(item.time)
         cursorB = cursorPosition(item.end)

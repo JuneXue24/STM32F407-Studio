@@ -2967,4 +2967,101 @@ func checkCore(fixture: URL) throws {
               && s20GapDec.segments.count == 2 && !s20GapDec.gapRanges.isEmpty
               && s20LegacySettings.styles[0]?.probeAttenuation == 1.0 && s20LegacySettings.scopeEnvelopeDecimation,
               "示波器 2.0：恒定直流/方波/正弦/2 µs 窄脉冲验收矩阵、320/960/1920 px 极值包络降采样、预览省略同批重算、前段覆盖与缺口不补零及旧工程兼容")
+
+    // 49. v0.40.1 逻辑分析仪 2.0：16 路时间戳+变化位掩码存储、同时翻转、连续短脉冲与跨块事件、通道分组总线数值、多条件触发、丢失区间不跨缺口合成脉冲与 VCD 核对
+    let laSources = Array(TraceSource.pins.prefix(16))
+    let laBlank = Array(repeating: Int32(0), count: 262)
+
+    // (1) 16 路同时翻转聚合 + 时间块索引随机点查 + VCD 核对
+    var laSimEvents: [TraceEvent] = []
+    for src in laSources { laSimEvents.append(TraceEvent(time: 1_000, source: src.id, value: 1)) }
+    for (idx, src) in laSources.enumerated() where idx % 2 == 0 {
+        laSimEvents.append(TraceEvent(time: 2_500, source: src.id, value: 0))
+    }
+    let laSimStore = LogicCaptureStore(
+        frame: TraceFrame(state: .complete, start: 0, end: 10_000, trigger: 1_000,
+                          overwritten: 0, availableFrom: 0, omitted: 0, initial: laBlank, events: laSimEvents),
+        sources: laSources, blockDurationNS: 2_000
+    )
+    let laSimVCD = laSimStore.exportVCD()
+
+    // (2) 连续短脉冲（20×50 ns）+ 跨采集块长脉冲（[4_500, 7_500) = 3_000 ns）
+    var laPulseEvents: [TraceEvent] = []
+    var laT: Int64 = 900
+    for _ in 0..<20 {
+        laPulseEvents.append(TraceEvent(time: laT, source: laSources[0].id, value: 1))
+        laPulseEvents.append(TraceEvent(time: laT + 50, source: laSources[0].id, value: 0))
+        laT += 100
+    }
+    laPulseEvents.append(TraceEvent(time: 4_500, source: laSources[0].id, value: 1))
+    laPulseEvents.append(TraceEvent(time: 7_500, source: laSources[0].id, value: 0))
+    let laPulseStore = LogicCaptureStore(
+        frame: TraceFrame(state: .complete, start: 0, end: 10_000, trigger: nil,
+                          overwritten: 0, availableFrom: 0, omitted: 0, initial: laBlank, events: laPulseEvents),
+        sources: Array(laSources.prefix(2)), blockDurationNS: 1_000
+    )
+    let laShortHigh = laPulseStore.filterPulses(channelIndex: 0, filter: LogicPulseFilter(high: true, minWidthNS: 40, maxWidthNS: 60))
+    let laLongHigh = laPulseStore.filterPulses(channelIndex: 0, filter: LogicPulseFilter(high: true, minWidthNS: 2_000))
+
+    // (3) 通道分组总线数值 + 多条件触发（AND + minHoldNS / OR）
+    let laBusEvents: [TraceEvent] = [
+        TraceEvent(time: 1_000, source: laSources[0].id, value: 1),
+        TraceEvent(time: 1_000, source: laSources[2].id, value: 1),
+        TraceEvent(time: 2_000, source: laSources[1].id, value: 1),
+        TraceEvent(time: 2_000, source: laSources[3].id, value: 1),
+        TraceEvent(time: 2_200, source: laSources[3].id, value: 0),
+        TraceEvent(time: 4_000, source: laSources[3].id, value: 1)
+    ]
+    let laBusStore = LogicCaptureStore(
+        frame: TraceFrame(state: .complete, start: 0, end: 8_000, trigger: nil,
+                          overwritten: 0, availableFrom: 0, omitted: 0, initial: laBlank, events: laBusEvents),
+        sources: Array(laSources.prefix(4)), blockDurationNS: 1_500
+    )
+    let laGroupHex = LogicChannelGroup(name: "DATA4", sourceIDs: laSources.prefix(4).map(\.id), msbFirst: false, radix: .hex)
+    let laGroupSigned = LogicChannelGroup(name: "S4", sourceIDs: laSources.prefix(4).map(\.id), msbFirst: false, radix: .signedDecimal)
+    let laBusHex = laBusStore.busSegments(for: laGroupHex).map(\.formattedValue)
+    let laBusSigned = laBusStore.busSegments(for: laGroupSigned).map(\.formattedValue)
+    let laTrigHold = laBusStore.evaluateTrigger(LogicMultiTriggerCondition(channelConditions: [0: .high, 2: .high, 3: .rising], requireAll: true, minHoldNS: 1_000))
+    let laTrigOr = laBusStore.evaluateTrigger(LogicMultiTriggerCondition(channelConditions: [0: .rising, 3: .falling], requireAll: false))
+
+    // (4) 缓冲溢出前段覆盖 + 中途未知缺口：报告丢失区间、绝不跨缺口合成脉冲、VCD 输出 x 与 lost_ranges
+    let laGapEvents: [TraceEvent] = [
+        TraceEvent(time: 2_500, source: laSources[0].id, value: 1),
+        TraceEvent(time: 3_000, source: laSources[0].id, value: 0),
+        TraceEvent(time: 4_000, source: laSources[0].id, value: 1),
+        TraceEvent(time: 4_500, source: laSources[0].id, value: Int32.min),
+        TraceEvent(time: 6_000, source: laSources[0].id, value: 0),
+        TraceEvent(time: 7_000, source: laSources[0].id, value: 1),
+        TraceEvent(time: 7_400, source: laSources[0].id, value: 0)
+    ]
+    let laGapStore = LogicCaptureStore(
+        frame: TraceFrame(state: .complete, start: 0, end: 10_000, trigger: nil,
+                          overwritten: 128, availableFrom: 2_000, omitted: 0, initial: laBlank, events: laGapEvents),
+        sources: Array(laSources.prefix(2)), blockDurationNS: 2_000
+    )
+    let laGapPulses = laGapStore.filterPulses(channelIndex: 0, filter: LogicPulseFilter(high: true))
+    let laGapVCD = laGapStore.exportVCD(groups: [laGroupHex])
+
+    try check(laSimStore.transitions.count == 2
+              && laSimStore.transitions[0].changedMask == 0xFFFF && laSimStore.transitions[0].valueMask == 0xFFFF
+              && laSimStore.transitions[1].changedMask == 0x5555 && laSimStore.transitions[1].valueMask == 0xAAAA
+              && laSimStore.state(at: 2_500)?.valueMask == 0xAAAA
+              && laSimVCD.contains("$var wire 1 c15 \(laSources[15].name) $end") && laSimVCD.contains("#1000\n1c0\n")
+              && laPulseStore.blocks.count == 10
+              && laPulseStore.edgeCount(channelIndex: 0, direction: .either) == 42
+              && laShortHigh.count == 20 && laShortHigh.allSatisfy { $0.widthNS == 50 }
+              && laLongHigh.count == 1 && laLongHigh[0].widthNS == 3_000 && laLongHigh[0].crossesBlockBoundary
+              && laBusHex == ["0x0", "0x5", "0xF", "0x7", "0xF"] && laBusSigned[2] == "-1"
+              && laTrigHold.map(\.timeNS) == [4_000] && laTrigOr.map(\.timeNS) == [1_000, 2_200]
+              && laGapStore.hasLostData && laGapStore.lostRanges.count == 2
+              && laGapStore.lostRanges[0].reason == .bufferOverwritten && laGapStore.lostRanges[0].endNS == 2_000
+              && laGapStore.lostRanges[1].reason == .unknownSignalGap && laGapStore.lostRanges[1].startNS == 4_500 && laGapStore.lostRanges[1].endNS == 6_000
+              && laGapStore.state(at: 1_000) == nil
+              && laGapPulses.map(\.widthNS) == [500, 400]
+              && laGapStore.edgeCount(channelIndex: 0, direction: .either) == 5
+              && laGapVCD.contains("overwritten=128 available_from_ns=2000")
+              && laGapVCD.contains("#0\n$dumpvars\nxc0\nxc1\n$end")
+              && laGapVCD.contains("#4500\nxc0")
+              && s20LegacySettings.logicGroups.isEmpty,
+              "逻辑分析仪 2.0：16 路时间戳+变化位掩码存储、同时翻转、连续短脉冲与跨块事件、通道分组总线数值、多条件触发、丢失区间不跨缺口合成脉冲与 VCD 核对")
 }

@@ -37,6 +37,7 @@ struct InstrumentsView: View {
     @StudioState private var showPulses = false
     @StudioState private var showFrames = false
     @StudioState private var showDecode = false
+    @StudioState private var showLogicAnalysis = false
     @StudioState private var cursor = 0
     @StudioState private var channelSettings = false
     @StudioState private var showStatistics = true
@@ -408,10 +409,19 @@ struct InstrumentsView: View {
                     ForEach([0.2, 0.5, 1, 2, 5], id: \.self) { Text("\($0, specifier: "%g") V/div").tag($0) }
                 }.labelsHidden().fixedSize()
             } else {
+                Button("逻辑分析") { showLogicAnalysis = true }
+                    .disabled(instrument.analysisFrame == nil || instrument.collecting || instrument.busy)
+                    .popover(isPresented: $showLogicAnalysis) {
+                        if let store = instrument.logicStore {
+                            LogicAnalysisPopover(instrument: instrument, store: store) {
+                                showLogicAnalysis = false
+                            }
+                        }
+                    }
                 Button("脉宽") { showPulses = true }
-                    .disabled(instrument.frame == nil || instrument.collecting || instrument.busy)
+                    .disabled(instrument.analysisFrame == nil || instrument.collecting || instrument.busy)
                     .popover(isPresented: $showPulses) {
-                        if let frame = instrument.frame {
+                        if let frame = instrument.analysisFrame {
                             PulseBrowser(frame: frame, sources: instrument.shownSources.filter(\.isDigital)) { source, item in
                                 instrument.focus = source
                                 instrument.inspectFrame(item)
@@ -420,11 +430,11 @@ struct InstrumentsView: View {
                         }
                     }
                 Button("帧列表") { showFrames = true }
-                    .disabled(instrument.frame == nil || instrument.collecting || instrument.busy)
+                    .disabled(instrument.analysisFrame == nil || instrument.collecting || instrument.busy)
                     .help("停止采集后可搜索和定位字节")
                     .popover(isPresented: $showFrames) {
-                        FrameBrowser(items: annotations, start: instrument.frame?.start ?? 0,
-                                     omitted: instrument.frame?.omitted ?? 0) { item in
+                        FrameBrowser(items: annotations, start: instrument.analysisFrame?.start ?? 0,
+                                     omitted: instrument.analysisFrame?.omitted ?? 0) { item in
                             instrument.inspectFrame(item)
                             showFrames = false
                         }
@@ -628,7 +638,7 @@ struct InstrumentsView: View {
     }
 
     private var annotations: [TraceAnnotation] {
-        guard instrument.face == .logic, let frame = instrument.frame else { return [] }
+        guard instrument.face == .logic, let frame = instrument.analysisFrame else { return [] }
         let active = instrument.shownSources
         let transactions = Dictionary(uniqueKeysWithValues: active.filter(\.isBus).map { ($0.id, $0) })
         var result = frame.events.compactMap { event -> TraceAnnotation? in

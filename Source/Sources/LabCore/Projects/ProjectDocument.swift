@@ -65,6 +65,8 @@ public struct InstrumentSettings: Codable {
     public var scopeZoom = 0, logicZoom = 0
     /// 示波器 2.0 按像素分桶极值包络降采样开关（默认开启，可回退到旧逐点折线绘制）。
     public var scopeEnvelopeDecimation = true
+    /// 逻辑分析仪 2.0 通道分组配置（并行总线显示与导出，向后兼容旧工程默认为空）。
+    public var logicGroups: [LogicChannelGroup] = []
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -89,6 +91,7 @@ public struct InstrumentSettings: Codable {
         scopeZoom = try c.decodeIfPresent(Int.self, forKey: .scopeZoom) ?? 0
         logicZoom = try c.decodeIfPresent(Int.self, forKey: .logicZoom) ?? 0
         scopeEnvelopeDecimation = try c.decodeIfPresent(Bool.self, forKey: .scopeEnvelopeDecimation) ?? true
+        logicGroups = try c.decodeIfPresent([LogicChannelGroup].self, forKey: .logicGroups) ?? []
     }
 
     func check() throws {
@@ -103,6 +106,7 @@ public struct InstrumentSettings: Codable {
               !logicConfig.sources.contains(where: \.isAnalog),
               [scopeZoom, logicZoom].allSatisfy({ (0...12).contains($0) }),
               [scopeCursors, logicCursors].allSatisfy({ $0.count == 2 && $0.allSatisfy { (0...1).contains($0) } }),
+              logicGroups.count <= 8, logicGroups.allSatisfy({ $0.isValid() }),
               styles.values.allSatisfy({
                   (0.1...10).contains($0.volts) && (-8...8).contains($0.shift) && (0...7).contains($0.color ?? 0) &&
                   $0.probeAttenuation.isFinite && (0.01...1000).contains($0.probeAttenuation)

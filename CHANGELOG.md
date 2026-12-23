@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.40.1 · Build 162](docs/releases/v0.40.1.md) · 开发中
+
+推进 Phase 13「高级仪器、测量与数据流」，完成 **逻辑分析仪 2.0（16 路时间戳+变化位掩码存储、时间块索引加速、通道分组与总线数值、边沿搜索、脉宽筛选、多条件触发与防跨缺口合成脉冲）**：新增 `Source/Sources/LabCore/LogicAnalyzer.swift`（`LogicMaskTransition`、`LogicTimeBlock`、`LogicLostRange`、`LogicChannelGroup`/`LogicBusSegment`、`LogicEdgeHit`、`LogicPulseFilter`/`LogicFilteredPulse`、`LogicMultiTriggerCondition`/`LogicTriggerMatch` 及缺口感知 IEEE 1364 `exportVCD(groups:)`），同一时间戳多路翻转自动合并、时间块预聚合加速长时定位并显式报告缓冲溢出与采集丢失区间（严禁跨缺口合成脉冲）；`ProjectDocument` 新增向后兼容的 `InstrumentSettings.logicGroups`（最多 8 组）；`InstrumentModel` 接入 `logicStore` 与 `jumpToTime`，`PulseBrowser` 升级支持脉宽范围/极性筛选、丢失区间告警与跨块标识，新增 `LogicAnalysisPopover.swift` 并接入 `InstrumentsView` 逻辑导航栏；新增 `LogicAnalyzerTests.swift` 5 项单元测试及离线自检第 49 项（49 项 / 220 `PASS`）。
+
 ## [v0.40.0 · Build 161](docs/releases/v0.40.0.md) · 开发中
 
 开启 Phase 13「高级仪器、测量与数据流」，完成 **示波器 2.0（固定采集批次与同批次全量重算、显式缺口/覆盖诊断、按像素包络降采样与统一时间区间加权测量）**：`TraceArchive`/`LabSession` 新增 `fullFrame()`/`fullTraceFrame()`，`InstrumentModel` 引入 `captureBatchID`、锁定测量窗口与过期异步结果丢弃机制；`ScopeAnalysis.swift` 新增 `ScopeDataGapReason`/`ScopeWindowIntegrity`（严禁对缺失区间补零或桥接）、`ScopeDisplayDecimator`（按像素时间桶保留 `first`/`min`/`max`/`last` 与窄脉冲标注，确保 1 s 窗口内 2 µs 脉冲在 `320/960/1920` px 下可见）、`ScopeSignalOriginKind`（区分模拟电压与 GPIO 逻辑位）及 `ScopeMeasurement`（统一时间区间加权，区分总 RMS AC+DC 与交流 RMS，支持 `probeAttenuation` 且平移仅影响绘图，单脉冲/直流禁用周期类测量而不显示伪造 `0 Hz`）；`ProjectDocument` 新增向后兼容的 `probeAttenuation` 与 `scopeEnvelopeDecimation`，`TracePlot`/`InstrumentsView` 接入包络降采样、缺口阴影、旧折线切换、衰减倍率选择与覆盖起点提示；新增 `ScopeAnalysisTests` 5 项测试、`--instrument-benchmark` 全量重算与多宽度降采样校验及离线自检第 48 项（48 项 / 219 `PASS`）。
