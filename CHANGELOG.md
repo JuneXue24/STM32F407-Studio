@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.5 · Build 175](docs/releases/v0.42.5.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **CAN 与 RS485 并行通信（统一信号缩放/字节序/版本表、Modbus RTU 与 TCP 帧封装区分、序号与受控单样本窗对齐及单路断连隔离）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeParallelComms.swift`，为转速、电流、温度、振动和故障位建立统一单位、符号、缩放、字节序及版本表（`IndustrialEdgeSignalSchema` v1）；保留示例 CAN `0x321` 与 PLC `HR16–19` 对照并定义实际固件 CAN `0x322` 与 RS485 `HR0–HR5` 寄存器表，严格区分 Modbus RTU（无 MBAP + 尾部 CRC-16）与 Modbus TCP（7B MBAP + 无尾部 CRC-16）帧封装；支持按采样序号及受控单样本窗口跨通道比对（含负值），断开 CAN 或 RS485 任意一路时另一路保持正常并报告故障来源；新增 `IndustrialEdgeParallelCommsTests.swift` 与 `IndustrialEdgeParallelCommsChecks.swift` 离线自检第 62 项（62 项 / 233 `PASS`）。
+
 ## [v0.42.4 · Build 174](docs/releases/v0.42.4.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **SD 卡数据记录（含版本/设备/启动代次/序号/时间/载荷/CRC-32 的分段提交记录、四类独立丢失统计、跨扇区/跨文件/写满/拔卡重挂载逐条对账与控制任务零阻塞）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeSDLogging.swift`，支持分段非阻塞写盘并追踪 `lastCommittedPosition`（文件/偏移/扇区/序号/启动代次），独立统计 `bufferFull`、`writeFailure`、`outOfSpace` 与 `uncommittedTailDiscarded` 四类丢失及逐条原因；通过 `IndustrialEdgeSDLogReconciler` 与 `IndustrialEdgeSDLoggingScenarioRunner` 验收跨 512 B 扇区与多文件轮转、写满与背压、拔卡丢弃未提交尾部并重挂载后已确认记录 100% 完好、且记录失败不阻塞控制任务；新增 `IndustrialEdgeSDLoggingTests.swift` 与 `IndustrialEdgeSDLoggingChecks.swift` 离线自检第 61 项（61 项 / 232 `PASS`）。

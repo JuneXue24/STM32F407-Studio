@@ -3380,4 +3380,5 @@ func checkCore(fixture: URL) throws {
     try checkIndustrialEdgeMultiSensor()
     try checkIndustrialEdgeMotorControl()
     try checkIndustrialEdgeSDLogging()
+    try checkIndustrialEdgeParallelComms()
 }
