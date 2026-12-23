@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.2 · Build 172](docs/releases/v0.42.2.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **多传感器周期采集（固定虚拟时刻输入、样本/总线/队列关联、多速率时间窗对齐与防伪零值故障保护）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMultiSensor.swift`，支持 `TMP102`（50 ms）、`ADXL345`（20 ms）、`INA219`（40 ms）与分压采样通道（100 ms）四路多速率传感器按固定虚拟时刻注入输入变化，记录样本序号、时间、原始值、换算值、有效/离线标志并一对一关联总线事件与业务队列消息；采用 `20 ms` 时间窗对齐多速率数据并保留未更新通道的原始采集时间，超期自动标记 `isStale`；实现 `IndustrialEdgeMultiSensorMonitor` 核对周期、缺样、过期、离线及拦截伪零值泄露（离线/故障严格保持 `rawValue/convertedValue == nil`），并在单设备离线与恢复场景下保证其余传感器按计划运行；新增 `IndustrialEdgeMultiSensorTests.swift` 与 `IndustrialEdgeMultiSensorChecks.swift` 离线自检第 59 项（59 项 / 230 `PASS`）。
+
 ## [v0.42.1 · Build 171](docs/releases/v0.42.1.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **FreeRTOS 多任务（职责映射、队列绑定、稳态/慢消费者/超时场景与防空转拦截）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeRTOS.swift`，映射采集、控制、存储、通信和监控五类任务职责（`IndustrialEdgeRTOSTopology` 5 任务 / 3 队列）并记录创建、执行、心跳、等待、唤醒、超期与队列峰值事件；实现 `IndustrialEdgeRTOSMonitor` 严格拦截任务存在但从未运行（`.taskNeverRan`），检测沉默超时（`.taskTimeout`）、截止时间超期（`.deadlineMissed`）、队列积压（`.queueBacklog`）、关键任务受阻（`.criticalTaskBlocked`）与缺失队列绑定（`.missingQueueBinding`）；内置确定性场景运行器 `IndustrialEdgeRTOSScenarioRunner` 覆盖稳定负载、冻结慢消费者与任务超时三类场景，并平衡 `Task_Comm`/`Task_Storage` 至 `20 ms` 周期消除稳态积压；新增 `IndustrialEdgeRTOSTests.swift` 与 `IndustrialEdgeRTOSChecks.swift` 离线自检第 58 项（58 项 / 229 `PASS`）。
