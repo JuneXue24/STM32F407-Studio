@@ -16,6 +16,7 @@ public enum ReleaseSigningMode: String, Codable, Equatable, Sendable {
 
 public enum ReleaseDistributionChannel: String, Codable, Equatable, Sendable {
     case internalLocalTest = "内部测试分发"
+    case publicAdHocDownload = "公开 Ad-Hoc 下载（未公证）"
     case publicDirectDownload = "公开直接下载分发"
 }
 
@@ -152,6 +153,10 @@ public enum ReleaseCandidateGate {
         case .internalLocalTest:
             if lockfile.signingMode == .unsigned {
                 violations.append("内部测试分发至少需要本地 Ad-Hoc 或 Developer ID 签名")
+            }
+        case .publicAdHocDownload:
+            if lockfile.signingMode != .adHocLocal {
+                violations.append("未公证下载渠道要求 Ad-Hoc 签名")
             }
         case .publicDirectDownload:
             if !lockfile.signingMode.isActuallyNotarized {

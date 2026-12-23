@@ -22,7 +22,7 @@ public enum WorkflowTriggerAuditor {
         // 只认可完整复核过的工作流。避免注释、无关任务或被跳过的步骤误命中。
         // 工作流变更后，须重新检查触发、依赖、打包和发布的完整顺序，再登记摘要。
         let reviewed = try ReleaseCandidateGate.sha256(ofFile: url) ==
-            "8f91e237464c6fe2d64ec72843787a0de4213990f4e3e98f6339ee7204446a41"
+            "1f4e050d4f5d35af703b58a10140f4bce138f7f40fc1b29fb153850ab3ec908f"
         return WorkflowAuditResult(
             hasNeedsMacBeforeRelease: reviewed,
             checksSHA256BeforePublish: reviewed,

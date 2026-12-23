@@ -3,11 +3,14 @@ import XCTest
 @testable import LabCore
 
 final class IndustrialEdgeProjectTests: XCTestCase {
-    private var repoRoot: URL {
+    private var packageRoot: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // LabCoreTests
             .deletingLastPathComponent() // Tests
-            .deletingLastPathComponent() // Source
+    }
+
+    private var repoRoot: URL {
+        packageRoot
             .deletingLastPathComponent() // repo root
     }
 
@@ -20,7 +23,7 @@ final class IndustrialEdgeProjectTests: XCTestCase {
 
     func testMinimalSubprojectPreflightPassesWithFullRack() throws {
         let options = try fullRackOptions()
-        let fwURL = repoRoot.appendingPathComponent("Source/Firmware/industrialedge-project-min.elf")
+        let fwURL = packageRoot.appendingPathComponent("Firmware/industrialedge-project-min.elf")
         let manifest = IndustrialEdgeBoardAdaptationManifest.defaultF407Pro
 
         let (fw, result) = try IndustrialEdgeProjectPreflight.validate(
@@ -52,7 +55,7 @@ final class IndustrialEdgeProjectTests: XCTestCase {
         }
 
         // 2. 禁止用 board-fixture.elf 冒充项目固件
-        let fixtureURL = repoRoot.appendingPathComponent("Source/Firmware/board-fixture.elf")
+        let fixtureURL = packageRoot.appendingPathComponent("Firmware/board-fixture.elf")
         XCTAssertThrowsError(try IndustrialEdgeProjectPreflight.validate(
             firmwareURL: fixtureURL, manifest: manifest, options: options
         )) { error in
@@ -62,7 +65,7 @@ final class IndustrialEdgeProjectTests: XCTestCase {
         }
 
         // 3. 错板型（选中 F103 或传入 F103 固件）
-        let minURL = repoRoot.appendingPathComponent("Source/Firmware/industrialedge-project-min.elf")
+        let minURL = packageRoot.appendingPathComponent("Firmware/industrialedge-project-min.elf")
         XCTAssertThrowsError(try IndustrialEdgeProjectPreflight.validate(
             firmwareURL: minURL, manifest: manifest, options: options, selectedProfile: .mini103
         )) { error in
@@ -71,7 +74,7 @@ final class IndustrialEdgeProjectTests: XCTestCase {
             }
         }
 
-        let f103URL = repoRoot.appendingPathComponent("Source/Firmware/f103-peripherals.elf")
+        let f103URL = packageRoot.appendingPathComponent("Firmware/f103-peripherals.elf")
         if FileManager.default.fileExists(atPath: f103URL.path) {
             XCTAssertThrowsError(try IndustrialEdgeProjectPreflight.validate(
                 firmwareURL: f103URL, manifest: manifest, options: options, selectedProfile: .xyd407

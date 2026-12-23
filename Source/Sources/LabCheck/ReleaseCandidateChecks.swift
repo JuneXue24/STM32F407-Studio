@@ -57,6 +57,25 @@ func checkReleaseCandidateGovernance() throws {
         throw LabFailure("合法内部 RC 门禁误报：\(internalGate.violations.joined(separator: "；"))")
     }
 
+    for (mode, claim, expected) in [(ReleaseSigningMode.adHocLocal, false, true), (.unsigned, false, false), (.adHocLocal, true, false)] {
+        let download = ReleaseCandidateLockfile(
+            candidateID: "rc1",
+            version: "0.99.0",
+            buildNumber: 186,
+            gitCommit: "locked-commit-rc1",
+            packageSwiftSHA256: pkgSwiftHash,
+            packagingScriptPath: "Source/Scripts/package-app.sh",
+            packagingScriptSHA256: pkgScriptHash,
+            signingMode: mode,
+            distributionChannel: .publicAdHocDownload,
+            claimedNotarized: claim,
+            artifactSHA256: rc1Hash
+        )
+        guard ReleaseCandidateGate.evaluate(lockfile: download, report: rc1Report).passed == expected else {
+            throw LabFailure("公开 Ad-Hoc 下载渠道未正确检查签名或公证声明")
+        }
+    }
+
     // 2. Claiming local ad-hoc signature as notarized MUST be blocked.
     let dishonestLock = ReleaseCandidateLockfile(
         candidateID: "rc1",

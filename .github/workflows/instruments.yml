@@ -147,12 +147,9 @@ jobs:
           done
           shasum -a 256 "$name.zip" | tee "$name.sha256"
           echo "digest=$(cut -d ' ' -f1 "$name.sha256")" >> "$GITHUB_OUTPUT"
-          # main 仅生成内部测试包。公开下载须通过 Developer ID 和公证检查。
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            app="verified/studio/STM32F407 Studio.app"
-            codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
-            spctl --assess --type execute --verbose=4 "$app" 2>&1 | grep 'source=Notarized Developer ID'
-          fi
+          app="verified/studio/STM32F407 Studio.app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+          grep -F 'Ad-Hoc' "verified/studio/docs/releases/v$version.md" | grep -F '未公证'
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.name }}
