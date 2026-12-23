@@ -3392,4 +3392,5 @@ func checkCore(fixture: URL) throws {
     try checkFullCompatibilityMatrix()
     try checkReleaseBetaGovernance()
     try checkReleaseCandidateGovernance()
+    try checkOfficialReleaseGovernance()
 }

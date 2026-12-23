@@ -4,7 +4,7 @@
 
 # STM32F407 Studio
 
-**[main](https://github.com/JuneXue24/STM32F407-Studio/tree/main) · [v0.99.0 · Build 186 (RC)](docs/releases/v0.99.0.md)** · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**[main](https://github.com/JuneXue24/STM32F407-Studio/tree/main) · [v1.0.0 · Build 187](docs/releases/v1.0.0.md)** · [中文教学实验手册](docs/teaching/README.md) · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
 源码与自动化回归统一使用 `main`。上方版本号表示源码进度，已发布的安装包见 [GitHub Releases](https://github.com/JuneXue24/STM32F407-Studio/releases)。
 

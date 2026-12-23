@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v1.0.0 · Build 187](docs/releases/v1.0.0.md) · 正式发布准备就绪（待授权推标签与 CI 打包）
+
+完成 Phase 15「产品化与正式版」全部里程碑与 **v1.0.0 正式发布治理**：新增 `Source/Sources/LabCore/OfficialReleaseGovernance.swift`，实现 `.github/workflows/instruments.yml` 触发与不可变附件审计器（`WorkflowTriggerAuditor`，核查 `needs: mac`、`sha256sum --check`、`if ! gh release view` 防覆盖保护及发布后重新下载校验）、同提交同摘要守卫、发布页复测清单（`PostDownloadSmokeAudit`：摘要/签名/版本/启动/基本板卡/双板/综合台）及阻断应急策略（`BlockingIncidentPolicy`：标明受影响版本、提供前一稳定版与工程备份恢复方式、新版本修复且不覆盖旧附件）；新增 `OfficialReleaseGovernanceTests.swift` 与 `OfficialReleaseChecks.swift` 离线自检第 74 项（74 项 / 245 `PASS`）。
+
 ## [v0.99.0 · Build 186](docs/releases/v0.99.0.md) · Release Candidate（未公开发布）
 
 推进 Phase 15「产品化与正式版」，进入 **Release Candidate 阶段（源码/依赖/打包脚本锁定、签名与公证真实性守卫、字节变更强制重验及零关键阻断门禁）**：新增 `Source/Sources/LabCore/ReleaseCandidateGovernance.swift`，实现 `ReleaseCandidateLockfile`（锁定提交、`Package.swift` 与 `Source/Scripts/package-app.sh` SHA-256、版本号、签名方式与候选包唯一摘要）、`CleanUnpackAudit`（全新目录解压校验签名/资源/样例固件/帮助文档/实际启动）及 `ReleaseCandidateGate`（严禁把本地签名写成已公证、零未关闭崩溃/数据损坏/关键仿真假通过、候选包字节变化自动使旧报告失效并要求生成新候选重验）；新增 `ReleaseCandidateGovernanceTests.swift` 与 `ReleaseCandidateChecks.swift` 离线自检第 73 项（73 项 / 244 `PASS`）。
