@@ -522,7 +522,7 @@ final class InstrumentModel: ObservableObject {
         let sources = activeConfig?.sources ?? config.sources
         let effectiveFirmwareName = firmwareName.isEmpty ? "firmware.elf" : firmwareName
         let effectiveHash = firmwareHash.isEmpty ? (frozen?.firmwareHash ?? offlineReplay?.bundle.origin.firmwareHash ?? "") : firmwareHash
-        let truncated = offlineReplay?.bundle.truncated ?? false
+        let truncated = offlineReplay?.bundle.isTruncated ?? false
         let currentConfig = activeConfig ?? config
         let triggerSummary = ExperimentTriggerSummary(
             mode: currentConfig.mode.label,

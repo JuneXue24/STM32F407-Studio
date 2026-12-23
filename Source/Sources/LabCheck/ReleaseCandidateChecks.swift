@@ -8,7 +8,7 @@ import LabCore
 /// 3) 存在未关闭崩溃、数据损坏或关键仿真假通过时严格拦截；
 /// 4) 修复代码/资源或重新签名导致候选包字节变化时，旧报告自动失效并强制生成新候选重验。
 func checkReleaseCandidateGovernance() throws {
-    let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let repoRoot = checkRepositoryRoot
     let pkgSwiftURL = repoRoot.appendingPathComponent("Source/Package.swift")
     let pkgScriptURL = repoRoot.appendingPathComponent("Source/Scripts/package-app.sh")
     guard FileManager.default.fileExists(atPath: pkgSwiftURL.path),

@@ -98,7 +98,7 @@ func checkReleaseBetaGovernance() throws {
     }
 
     // 4. Verify feedback template doc exists.
-    let templateDoc = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let templateDoc = checkRepositoryRoot
         .appendingPathComponent("docs/releases/beta-feedback-template.md")
     guard FileManager.default.fileExists(atPath: templateDoc.path) else {
         throw LabFailure("缺少 Beta 反馈模板 docs/releases/beta-feedback-template.md")

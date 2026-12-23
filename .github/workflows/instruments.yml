@@ -9,7 +9,10 @@ permissions:
 jobs:
   mac:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
+    outputs:
+      package: ${{ steps.version.outputs.name }}
+      digest: ${{ steps.archive.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - name: Check SDK and project version
@@ -103,6 +106,7 @@ jobs:
       - name: Check native workspace, WebKit and windows in both appearances
         run: bash Source/Scripts/smoke-ui.sh "$RUNNER_TEMP/studio/STM32F407 Studio.app"
       - name: Assemble and verify distribution
+        id: archive
         shell: bash
         run: |
           set -euo pipefail
@@ -141,7 +145,14 @@ jobs:
           for file in Source/VERSION README.md CHANGELOG.md 使用说明.md "docs/releases/v$version.md"; do
             cmp "$GITHUB_WORKSPACE/$file" "verified/studio/$file"
           done
-          shasum -a 256 $name.zip | tee $name.sha256
+          shasum -a 256 "$name.zip" | tee "$name.sha256"
+          echo "digest=$(cut -d ' ' -f1 "$name.sha256")" >> "$GITHUB_OUTPUT"
+          # main 仅生成内部测试包。公开下载须通过 Developer ID 和公证检查。
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            app="verified/studio/STM32F407 Studio.app"
+            codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
+            spctl --assess --type execute --verbose=4 "$app" 2>&1 | grep 'source=Notarized Developer ID'
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.version.outputs.name }}
@@ -158,27 +169,34 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: ${{ needs.mac.outputs.package }}
       - name: Publish verified immutable package
         env:
+          VERIFIED_DIGEST: ${{ needs.mac.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version=$(cat Source/VERSION)
           test "$GITHUB_REF_NAME" = "v$version"
           name="STM32F407-Studio-$version-Mac"
+          test "$GITHUB_REF_TYPE" = tag
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          # 轻量标签与带注释标签均解析到最终提交，缺失标签时停止。
+          git fetch --no-tags origin "refs/tags/v$version"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
+          test "$VERIFIED_DIGEST" = "$(sha256sum "$name.zip" | cut -d ' ' -f1)"
+          printf '%s  %s.zip\n' "$VERIFIED_DIGEST" "$name" | cmp - "$name.sha256"
           sha256sum --check "$name.sha256"
           notes="docs/releases/v$version.md"
           test -s "$notes"
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > tag.txt; then
-            test "$GITHUB_REF_TYPE" = tag || test "$(cut -f1 tag.txt)" = "$GITHUB_SHA"
-          fi
           if ! gh release view "v$version" >/dev/null 2>&1; then
-            gh release create "v$version" --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
+            gh release create "v$version" --verify-tag --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
               --notes-file "$notes" "$name.zip" "$name.sha256"
           fi
           gh release view "v$version" --json url,assets,tagName,isDraft,isPrerelease
-          test "$(git ls-remote --tags origin "refs/tags/v$version" | cut -f1)" = "$GITHUB_SHA"
+          git fetch --no-tags origin "refs/tags/v$version"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
           gh release download "v$version" --dir "$RUNNER_TEMP/published" --pattern "$name.zip" --pattern "$name.sha256"
           cmp "$name.sha256" "$RUNNER_TEMP/published/$name.sha256"
           cd "$RUNNER_TEMP/published"

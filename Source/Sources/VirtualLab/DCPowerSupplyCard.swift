@@ -90,7 +90,7 @@ struct DCPowerSupplyCard: View {
         if let existing = domainEngine { return existing }
         let engine = VirtualPowerSupplyEngine(config: config)
         let net = config.boundNetName
-        for item in model.project.modules where item.enabled {
+        for item in model.modules where item.enabled {
             if item.kind == .dcGearedMotor, let motor = item.dcMotor {
                 engine.attachBranch(PowerDomainBranch(
                     id: "motor-\(item.id.uuidString.prefix(8))",

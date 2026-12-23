@@ -137,7 +137,7 @@ func checkProjectTemplateCenter() throws {
     }
 
     // 5. Dual-board v2 project migration.
-    let examplesDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let examplesDir = checkRepositoryRoot
         .appendingPathComponent("Source/Examples")
     let dualSrc = examplesDir.appendingPathComponent("F103-F407-USART1.stm32lab")
     if fm.fileExists(atPath: dualSrc.path) {

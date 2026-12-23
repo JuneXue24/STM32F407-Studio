@@ -9,7 +9,7 @@ import LabCore
 /// 4) 初始化里程碑与 SRAM/串口身份核验能通过合法项目遥测并拒绝示例回显冒充。
 func checkIndustrialEdgeProject() throws {
     let manifest = IndustrialEdgeBoardAdaptationManifest.defaultF407Pro
-    let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let cwd = checkRepositoryRoot
     let templateURL = cwd.appendingPathComponent("Modules/industrialedge-f407-pro.json")
     let minFwURL = cwd.appendingPathComponent("Source/Firmware/industrialedge-project-min.elf")
     let fixtureURL = cwd.appendingPathComponent("Source/Firmware/board-fixture.elf")
