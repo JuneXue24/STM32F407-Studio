@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.99.0 · Build 186](docs/releases/v0.99.0.md) · Release Candidate（未公开发布）
+
+推进 Phase 15「产品化与正式版」，进入 **Release Candidate 阶段（源码/依赖/打包脚本锁定、签名与公证真实性守卫、字节变更强制重验及零关键阻断门禁）**：新增 `Source/Sources/LabCore/ReleaseCandidateGovernance.swift`，实现 `ReleaseCandidateLockfile`（锁定提交、`Package.swift` 与 `Source/Scripts/package-app.sh` SHA-256、版本号、签名方式与候选包唯一摘要）、`CleanUnpackAudit`（全新目录解压校验签名/资源/样例固件/帮助文档/实际启动）及 `ReleaseCandidateGate`（严禁把本地签名写成已公证、零未关闭崩溃/数据损坏/关键仿真假通过、候选包字节变化自动使旧报告失效并要求生成新候选重验）；新增 `ReleaseCandidateGovernanceTests.swift` 与 `ReleaseCandidateChecks.swift` 离线自检第 73 项（73 项 / 244 `PASS`）。
+
 ## [v0.95.0 · Build 185](docs/releases/v0.95.0.md) · Beta（未公开发布）
 
 推进 Phase 15「产品化与正式版」，进入 **Beta 阶段（功能冻结、独立候选包 SHA-256 清单治理、四类反馈隐私脱敏与安装/升级/回退/重开旧工程闭环验收）**：新增 `Source/Sources/LabCore/ReleaseBetaGovernance.swift`，实现 `CandidatePackageManifest`（SHA-256 清单与未授权/误标正式版阻断门禁）、`BetaFeedbackSanitizer`（按崩溃/数据损坏/仿真错误/界面问题分类，默认排除用户固件、源码、完整内存与绝对路径）、`BetaBlockerIssue`（阻断问题复现用例与复测证据强校验）及 `BetaUpgradeLifecycleVerifier`（全新安装、升级、撤回升级与重开旧工程闭环验证）；新增 `docs/releases/beta-feedback-template.md`、`ReleaseBetaGovernanceTests.swift` 与 `ReleaseBetaGovernanceChecks.swift` 离线自检第 72 项（72 项 / 243 `PASS`）。
