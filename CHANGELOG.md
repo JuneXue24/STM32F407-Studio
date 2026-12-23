@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.0 · Build 170](docs/releases/v0.42.0.md) · 开发中
+
+开启 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **真实项目固件接入（模式分离、引脚与外设映射差异表、装载前门禁、最小可验证子工程与初始化里程碑身份核验）**：保留原有 `IndustrialEdge.swift` 示例回显与工作台模型联动为教学模式（`IndustrialEdgeRunMode.teachingDemo`），新增 `Source/Sources/LabCore/Projects/IndustrialEdgeProject.swift` 建立项目固件模式（`projectFirmware`）、完整构建记录（`IndustrialEdgeBuildRecord`：项目版本、芯片、启动文件、链接布局、时钟、驱动库、编译命令与上游完整固件阻塞原因）、IndustrialEdge-F407-Pro 对照信盈达 F407 的引脚/外设映射差异表与 15 项必需设备清单（`IndustrialEdgeBoardAdaptationManifest`）；实现 `IndustrialEdgeProjectPreflight` 装载前全检（严格拦截缺固件、禁止 `board-fixture.elf` 冒充替代、错板型 F103、向量/内存越界与缺设备）与 `IndustrialEdgeIdentityVerifier`（核验 SRAM `0x20000000` 身份遥测与 USART2 项目横幅）；新增并编译真实 Cortex-M4 最小可验证子工程 `Source/Firmware/industrialedge-project-min.c/.elf`；扩展 `IndustrialEdge.swift`（`IndustrialEdgeProjectRunner.runProjectFirmwareEntry`）与 `IndustrialPane.swift` 独立项目固件入口及板级差异表弹窗；新增 `IndustrialEdgeProjectTests.swift` 单元测试与 `IndustrialEdgeProjectChecks.swift` 离线自检第 57 项（57 项 / 228 `PASS`）。
+
 ## [v0.41.3 · Build 169](docs/releases/v0.41.3.md) · 开发中
 
 完成 Phase 13「高级仪器、测量与数据流」收官，实现 **自动测量和实验报告（只读导出、确定性一致、四类异常分呈与本机私有路径脱敏）**：新增 `Source/Sources/LabCore/ExperimentReport.swift`，涵盖 10 项带显式公式与单位的自动测量指标（`MeasurementMetricKind`）、固件摘要、接线、输入、触发条件、期望区间与实测值表、按四类状态独立呈现的异常汇总（`missingChannel` 缺少通道、`signalTruncated` 信号截断、`outOfTolerance` 超出容差、`notComputable` 无法计算）及带 SHA-256 摘要的 CSV/VCD/PNG 证据链接；通过分离 `ExperimentReportMetadata`（生成时间等元数据）与 `ExperimentReportBody` 确保同一捕获连续导出除元数据外逐字节一致；`ReportPathSanitizer` 默认去除 macOS/Linux/Windows 本机私有路径；`TraceExport.swift` 新增只读 `TraceArchive.exportFrame(_:format:sources:to:)` 供实验报告与离线回放复用 CSV/VCD 导出，绝不推进 MCU 或修改原捕获；`InstrumentModel.swift` 与 `InstrumentsView.swift` 在「导出」菜单接入「实验报告 (.md + .json)」；新增 `ExperimentReportTests.swift` 单元测试与 `ExperimentReportChecks.swift` 离线自检第 56 项（56 项 / 227 `PASS`）。
