@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.43.0 · Build 176](docs/releases/v0.43.0.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **MQTT 数据上报（固件连接/发布/确认/重试关联、项目主题与兼容主题、独立对端到达账本及“已发送不等于已接收”守卫）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMQTTReporting.swift`，完整记录设备 ID、业务序号、会话 ID 与消息 ID 对应关系，默认按项目配置主题上报并保留 `stm32/telemetry/motor` 兼容测试；严格区分本地入队、传输层 `PUBACK` 确认与独立对端账本 `IndustrialEdgeMQTTPeerLedger` 的业务处理，验证首次连接与持续上报、断线重连新会话续传、确认延后触发 `DUP=1` 重复投递与业务键去重，以及面板显示“已发送”但缺少对端到达证据时强制拦截（`.panelSentWithoutPeerEvidence`）；新增 `IndustrialEdgeMQTTReportingTests.swift` 与 `IndustrialEdgeMQTTReportingChecks.swift` 离线自检第 63 项（63 项 / 234 `PASS`）。
+
 ## [v0.42.5 · Build 175](docs/releases/v0.42.5.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **CAN 与 RS485 并行通信（统一信号缩放/字节序/版本表、Modbus RTU 与 TCP 帧封装区分、序号与受控单样本窗对齐及单路断连隔离）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeParallelComms.swift`，为转速、电流、温度、振动和故障位建立统一单位、符号、缩放、字节序及版本表（`IndustrialEdgeSignalSchema` v1）；保留示例 CAN `0x321` 与 PLC `HR16–19` 对照并定义实际固件 CAN `0x322` 与 RS485 `HR0–HR5` 寄存器表，严格区分 Modbus RTU（无 MBAP + 尾部 CRC-16）与 Modbus TCP（7B MBAP + 无尾部 CRC-16）帧封装；支持按采样序号及受控单样本窗口跨通道比对（含负值），断开 CAN 或 RS485 任意一路时另一路保持正常并报告故障来源；新增 `IndustrialEdgeParallelCommsTests.swift` 与 `IndustrialEdgeParallelCommsChecks.swift` 离线自检第 62 项（62 项 / 233 `PASS`）。
