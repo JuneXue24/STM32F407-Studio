@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.70.0 · Build 182](docs/releases/v0.70.0.md) · 开发中
+
+推进 Phase 15「产品化与正式版」，完成 **工程管理与实验模板中心（统一工程元数据、只读内置模板复制、原子版本迁移及异常完整恢复）**：扩展 `Source/Sources/LabCore/Projects/ProjectDocument.swift`，统一板型、固件引用、拓扑、同名介质隔离引用（`ProjectMediaRef`）、仪器预设、模板依赖（`TemplateDependency`）与新版本未知 JSON 字段保留（`ProjectUnknownJSONValue`）；新增 `Source/Sources/LabCore/Projects/ProjectTemplateCenter.swift`，实现 `ExperimentTemplateCenter`（5 套内置只读模板，完整性校验后复制到用户工程）与 `ProjectMigrationEngine`（同级临时目录、结构校验、原子替换，保留未知附加文件并在取消迁移、磁盘空间不足或模板损坏时保证原工程及介质字节级可恢复）；在 `ProjectStore.swift` 接入模板中心创建入口；新增 `ProjectTemplateCenterTests.swift` 与 `ProjectTemplateCenterChecks.swift` 离线自检第 69 项（69 项 / 240 `PASS`）。
+
 ## [v0.60.0 · Build 181](docs/releases/v0.60.0.md) · 开发中
 
 推进 Phase 15「产品化与正式版」，完成 **性能与资源（五类工作负载基准协议、10% 退化与负载排查策略、采样一致性守卫及三项核心优化原语）**：新增 `Source/Sources/LabCore/PerformanceBenchmark.swift`，固化 `BenchmarkEnvironment`（Mac 型号/系统/架构/构建选项/负载）、五类标准工作负载（空载、单板、四板、16 路采集、综合台）与预热后至少 5 轮的中位数/P95 统计；实现 `BenchmarkRegressionPolicy`（退化超过 10% 触发调查并优先提示排查机器负载）、`BenchmarkFidelityGuard`（固件结果、协议序列与原始采样 SHA-256 一致性校验，严禁漏采提速），以及 `BoundedHistoryBuffer`（有界历史）、`SerializationCache`（版本号序列化缓存）和 `DirtyRegionTracker`（增量脏区重绘）三项优化原语；新增 `PerformanceBenchmarkTests.swift` 与 `PerformanceBenchmarkChecks.swift` 离线自检第 68 项（68 项 / 239 `PASS`）。

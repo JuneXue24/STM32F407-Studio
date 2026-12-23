@@ -3387,4 +3387,5 @@ func checkCore(fixture: URL) throws {
     try checkIndustrialEdgeEndurance()
     try checkWorkbenchUIContract()
     try checkPerformanceBenchmark()
+    try checkProjectTemplateCenter()
 }

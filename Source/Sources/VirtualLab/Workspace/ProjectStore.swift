@@ -132,6 +132,16 @@ extension LabModel {
         }
     }
 
+    func createFromTemplate(_ template: ExperimentTemplate) {
+        guard canSwitch() else { return }
+        guard let url = destination() else { return }
+        do {
+            let doc = try ExperimentTemplateCenter.instantiate(template: template, to: url)
+            apply(doc, at: url)
+            remember(url)
+        } catch { report(error) }
+    }
+
     func localWorkspace() {
         guard canSwitch() else { return }
         do {
@@ -328,6 +338,10 @@ struct ProjectPane: View {
                 Text("仅保存配置和备注。每个工程使用同目录下独立的 .media 文件夹，另存时从空白介质开始。").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $model.notes).frame(height: 120)
                 Button("回到本机模块") { model.localWorkspace() }
+                Text("实验模板中心（只读模板 · 复制到用户工程）").font(.headline)
+                ForEach(ExperimentTemplateCenter.builtInTemplates, id: \.id) { tpl in
+                    Button(tpl.title) { model.createFromTemplate(tpl) }
+                }
                 Text("内置实验").font(.headline)
                 ForEach(Example.allCases, id: \.self) { example in
                     Button(example.rawValue) { model.example(example) }

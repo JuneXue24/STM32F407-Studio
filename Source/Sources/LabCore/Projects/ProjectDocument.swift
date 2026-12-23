@@ -1,7 +1,96 @@
 import Foundation
 
+public enum ProjectMediaKind: String, Codable, Equatable, Sendable { case eeprom, norFlash, microSD, custom }
+
+/// 工程内统一存储介质引用（支持同名文件按独立 ID 隔离存储，避免冲突）。
+public struct ProjectMediaRef: Codable, Equatable, Sendable {
+    public var id: String
+    public var kind: ProjectMediaKind
+    public var displayName: String
+    public var relativePath: String
+    public var sha256: String
+    public var byteCount: Int
+
+    public init(id: String, kind: ProjectMediaKind, displayName: String, relativePath: String, sha256: String, byteCount: Int) {
+        self.id = id
+        self.kind = kind
+        self.displayName = displayName
+        self.relativePath = relativePath
+        self.sha256 = sha256
+        self.byteCount = byteCount
+    }
+}
+
+/// 工程所依赖的内置只读实验模板元数据。
+public struct TemplateDependency: Codable, Equatable, Sendable {
+    public var templateID: String
+    public var templateVersion: String
+    public var templateSHA256: String
+    public var copiedAtISO8601: String
+
+    public init(templateID: String, templateVersion: String, templateSHA256: String, copiedAtISO8601: String) {
+        self.templateID = templateID
+        self.templateVersion = templateVersion
+        self.templateSHA256 = templateSHA256
+        self.copiedAtISO8601 = copiedAtISO8601
+    }
+}
+
+/// 保留新版本 manifest.json 中的未知扩展字段，避免旧版本读写时丢失。
+public enum ProjectUnknownJSONValue: Codable, Equatable, Sendable {
+    case string(String)
+    case int(Int)
+    case double(Double)
+    case bool(Bool)
+    case array([ProjectUnknownJSONValue])
+    case object([String: ProjectUnknownJSONValue])
+    case null
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let b = try? container.decode(Bool.self) {
+            self = .bool(b)
+        } else if let i = try? container.decode(Int.self) {
+            self = .int(i)
+        } else if let d = try? container.decode(Double.self) {
+            self = .double(d)
+        } else if let s = try? container.decode(String.self) {
+            self = .string(s)
+        } else if let arr = try? container.decode([ProjectUnknownJSONValue].self) {
+            self = .array(arr)
+        } else if let obj = try? container.decode([String: ProjectUnknownJSONValue].self) {
+            self = .object(obj)
+        } else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported unknown JSON value")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try container.encode(s)
+        case .int(let i): try container.encode(i)
+        case .double(let d): try container.encode(d)
+        case .bool(let b): try container.encode(b)
+        case .array(let arr): try container.encode(arr)
+        case .object(let obj): try container.encode(obj)
+        case .null: try container.encodeNil()
+        }
+    }
+}
+
+private struct ProjectDynamicKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
 public struct ProjectManifest: Codable {
     public var version = 1
+    public var boardFamily = BoardProfile.xyd407.rawValue
     public var firmwareHash: String?
     public var externalPath: String?
     public var clock = LessonClock.course.rawValue
@@ -11,11 +100,23 @@ public struct ProjectManifest: Codable {
     public var sdCapacity: MicroSDCapacity = .mb32
     public var bridgeTX = true, bridgeRX = true, powered = true
     public var shortcuts = ["LED1 ON", "LED1 OFF", "BEEP OFF"]
+    public var mediaRefs: [ProjectMediaRef] = []
+    public var instrumentPresetID: String?
+    public var templateDependency: TemplateDependency?
+    public var unknownFields: [String: ProjectUnknownJSONValue] = [:]
     public init() {}
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case version, boardFamily, firmwareHash, externalPath, clock, boot
+        case battery, cardInserted, cardSPI, norModel, sdCapacity
+        case bridgeTX, bridgeRX, powered, shortcuts
+        case mediaRefs, instrumentPresetID, templateDependency
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        boardFamily = try c.decodeIfPresent(String.self, forKey: .boardFamily) ?? BoardProfile.xyd407.rawValue
         firmwareHash = try c.decodeIfPresent(String.self, forKey: .firmwareHash)
         externalPath = try c.decodeIfPresent(String.self, forKey: .externalPath)
         clock = try c.decodeIfPresent(String.self, forKey: .clock) ?? LessonClock.course.rawValue
@@ -29,6 +130,49 @@ public struct ProjectManifest: Codable {
         bridgeRX = try c.decodeIfPresent(Bool.self, forKey: .bridgeRX) ?? true
         powered = try c.decodeIfPresent(Bool.self, forKey: .powered) ?? true
         shortcuts = try c.decodeIfPresent([String].self, forKey: .shortcuts) ?? ["LED1 ON", "LED1 OFF", "BEEP OFF"]
+        mediaRefs = try c.decodeIfPresent([ProjectMediaRef].self, forKey: .mediaRefs) ?? []
+        instrumentPresetID = try c.decodeIfPresent(String.self, forKey: .instrumentPresetID)
+        templateDependency = try c.decodeIfPresent(TemplateDependency.self, forKey: .templateDependency)
+
+        let known = Set(CodingKeys.allCases.map(\.rawValue))
+        let dynamic = try decoder.container(keyedBy: ProjectDynamicKey.self)
+        var extras: [String: ProjectUnknownJSONValue] = [:]
+        for key in dynamic.allKeys where !known.contains(key.stringValue) {
+            if let val = try? dynamic.decode(ProjectUnknownJSONValue.self, forKey: key) {
+                extras[key.stringValue] = val
+            }
+        }
+        unknownFields = extras
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(boardFamily, forKey: .boardFamily)
+        try c.encodeIfPresent(firmwareHash, forKey: .firmwareHash)
+        try c.encodeIfPresent(externalPath, forKey: .externalPath)
+        try c.encode(clock, forKey: .clock)
+        try c.encode(boot, forKey: .boot)
+        try c.encode(battery, forKey: .battery)
+        try c.encode(cardInserted, forKey: .cardInserted)
+        try c.encode(cardSPI, forKey: .cardSPI)
+        try c.encode(norModel, forKey: .norModel)
+        try c.encode(sdCapacity, forKey: .sdCapacity)
+        try c.encode(bridgeTX, forKey: .bridgeTX)
+        try c.encode(bridgeRX, forKey: .bridgeRX)
+        try c.encode(powered, forKey: .powered)
+        try c.encode(shortcuts, forKey: .shortcuts)
+        if !mediaRefs.isEmpty { try c.encode(mediaRefs, forKey: .mediaRefs) }
+        try c.encodeIfPresent(instrumentPresetID, forKey: .instrumentPresetID)
+        try c.encodeIfPresent(templateDependency, forKey: .templateDependency)
+        if !unknownFields.isEmpty {
+            var dynamic = encoder.container(keyedBy: ProjectDynamicKey.self)
+            for (k, v) in unknownFields.sorted(by: { $0.key < $1.key }) {
+                if let key = ProjectDynamicKey(stringValue: k) {
+                    try dynamic.encode(v, forKey: key)
+                }
+            }
+        }
     }
 }
 
@@ -211,15 +355,19 @@ public struct ProjectDocument {
         let decoder = JSONDecoder()
         var result = Self()
         let info = try readInfo(url)
-        guard (1...2).contains(info.version), LessonClock(rawValue: info.clock) != nil else { throw LabFailure("不支持该实验工程版本或时钟。") }
-        if info.version == 2 {
-            let file = url.appendingPathComponent("boards.json")
-            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+        guard (1...3).contains(info.version), LessonClock(rawValue: info.clock) != nil else { throw LabFailure("不支持该实验工程版本或时钟。") }
+        let boardsFile = url.appendingPathComponent("boards.json")
+        if info.version == 2 || (info.version == 3 && FileManager.default.fileExists(atPath: boardsFile.path)) {
+            let values = try boardsFile.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true,
                   let size = values.fileSize, size <= 190_000_000 else { throw LabFailure("多板配置文件无效。") }
-            result.network = try decoder.decode(BoardNetwork.self, from: Data(contentsOf: file))
-            guard !result.network.nodes.isEmpty else { throw LabFailure("多板工程没有节点。") }
-            try result.network.validate()
+            result.network = try decoder.decode(BoardNetwork.self, from: Data(contentsOf: boardsFile))
+            if info.version == 2 {
+                guard !result.network.nodes.isEmpty else { throw LabFailure("多板工程没有节点。") }
+            }
+            if !result.network.nodes.isEmpty {
+                try result.network.validate()
+            }
         }
         result.manifest = info
         result.modules = try ModuleMigration.decode(Data(contentsOf: url.appendingPathComponent("modules.json")))
