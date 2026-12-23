@@ -165,6 +165,19 @@ public struct TraceFrame: Sendable {
     public let initial: [Int32]
     public let events: [TraceEvent]
 
+    public init(state: TraceState, start: Int64, end: Int64, trigger: Int64?, overwritten: Int64,
+                availableFrom: Int64, omitted: Int, initial: [Int32], events: [TraceEvent]) {
+        self.state = state
+        self.start = start
+        self.end = end
+        self.trigger = trigger
+        self.overwritten = overwritten
+        self.availableFrom = availableFrom
+        self.omitted = omitted
+        self.initial = initial
+        self.events = events
+    }
+
     public func series(_ source: TraceSource) -> TraceSeries {
         let origin = max(start, availableFrom)
         return TraceSeries(start: origin, end: end, initial: initial[source.id], events: events.filter { $0.source == source.id })
@@ -318,6 +331,11 @@ extension LabSession {
 
     public func traceFrame() throws -> TraceFrame? {
         try traceRecording(limit: 16_384)?.frame
+    }
+
+    /// 获取同批次无预览省略的完整原始 TraceFrame，供示波器 2.0 精确重算使用。
+    public func fullTraceFrame() throws -> TraceFrame? {
+        try traceRecording(limit: 0)?.frame
     }
 
     func traceRecording(limit: Int) throws -> TraceRecording? {

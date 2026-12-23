@@ -32,12 +32,23 @@ public struct ProjectManifest: Codable {
     }
 }
 
-public struct ChannelStyle: Codable {
+public struct ChannelStyle: Codable, Equatable, Sendable {
     public var name = ""
     public var color: Int?
     public var volts = 1.0
     public var shift = 0.0
+    /// 探头衰减倍率（例如 0.1 / 1 / 10 / 100），用于换算真实物理电压量纲；垂直偏移 shift 仅影响显示。
+    public var probeAttenuation = 1.0
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        color = try c.decodeIfPresent(Int.self, forKey: .color)
+        volts = try c.decodeIfPresent(Double.self, forKey: .volts) ?? 1.0
+        shift = try c.decodeIfPresent(Double.self, forKey: .shift) ?? 0.0
+        probeAttenuation = try c.decodeIfPresent(Double.self, forKey: .probeAttenuation) ?? 1.0
+    }
 }
 
 public struct InstrumentSettings: Codable {
@@ -52,7 +63,33 @@ public struct InstrumentSettings: Codable {
     public var styles: [Int: ChannelStyle] = [:]
     public var scopeCursors = [0.3, 0.7], logicCursors = [0.3, 0.7]
     public var scopeZoom = 0, logicZoom = 0
+    /// 示波器 2.0 按像素分桶极值包络降采样开关（默认开启，可回退到旧逐点折线绘制）。
+    public var scopeEnvelopeDecimation = true
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        logic = try c.decodeIfPresent(Bool.self, forKey: .logic) ?? false
+        self.decoder = try c.decodeIfPresent(String.self, forKey: .decoder) ?? "UART"
+        decoderPins = try c.decodeIfPresent([TraceSource?].self, forKey: .decoderPins) ?? [nil, nil, nil, nil]
+        baud = try c.decodeIfPresent(Int.self, forKey: .baud) ?? 115200
+        bits = try c.decodeIfPresent(Int.self, forKey: .bits) ?? 8
+        stops = try c.decodeIfPresent(Int.self, forKey: .stops) ?? 1
+        spiMode = try c.decodeIfPresent(Int.self, forKey: .spiMode) ?? 0
+        parity = try c.decodeIfPresent(TraceParity.self, forKey: .parity) ?? .none
+        msb = try c.decodeIfPresent(Bool.self, forKey: .msb) ?? true
+        csHigh = try c.decodeIfPresent(Bool.self, forKey: .csHigh) ?? false
+        scopeConfig = try c.decodeIfPresent(TraceConfig.self, forKey: .scopeConfig)
+            ?? TraceConfig(sources: [.gpio(Board.leds[0].pin), .gpio(Board.keys[0].pin)])
+        logicConfig = try c.decodeIfPresent(TraceConfig.self, forKey: .logicConfig)
+            ?? TraceConfig(sources: [.gpio(Board.keys[0].pin), .gpio(Board.leds[0].pin)])
+        styles = try c.decodeIfPresent([Int: ChannelStyle].self, forKey: .styles) ?? [:]
+        scopeCursors = try c.decodeIfPresent([Double].self, forKey: .scopeCursors) ?? [0.3, 0.7]
+        logicCursors = try c.decodeIfPresent([Double].self, forKey: .logicCursors) ?? [0.3, 0.7]
+        scopeZoom = try c.decodeIfPresent(Int.self, forKey: .scopeZoom) ?? 0
+        logicZoom = try c.decodeIfPresent(Int.self, forKey: .logicZoom) ?? 0
+        scopeEnvelopeDecimation = try c.decodeIfPresent(Bool.self, forKey: .scopeEnvelopeDecimation) ?? true
+    }
 
     func check() throws {
         for config in [scopeConfig, logicConfig] {
@@ -66,7 +103,10 @@ public struct InstrumentSettings: Codable {
               !logicConfig.sources.contains(where: \.isAnalog),
               [scopeZoom, logicZoom].allSatisfy({ (0...12).contains($0) }),
               [scopeCursors, logicCursors].allSatisfy({ $0.count == 2 && $0.allSatisfy { (0...1).contains($0) } }),
-              styles.values.allSatisfy({ (0.1...10).contains($0.volts) && (-8...8).contains($0.shift) && (0...7).contains($0.color ?? 0) })
+              styles.values.allSatisfy({
+                  (0.1...10).contains($0.volts) && (-8...8).contains($0.shift) && (0...7).contains($0.color ?? 0) &&
+                  $0.probeAttenuation.isFinite && (0.01...1000).contains($0.probeAttenuation)
+              })
         else { throw LabFailure("仪器显示参数无效。") }
     }
 }

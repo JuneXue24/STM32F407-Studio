@@ -121,8 +121,16 @@ struct InstrumentsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         if let trigger = frame.trigger { Text("触发 \(timeLabel(trigger))") }
-                        if frame.overwritten > 0 { Text("覆盖 \(frame.overwritten) 条").foregroundStyle(.orange) }
-                        if frame.omitted > 0 { Text("显示省略 \(frame.omitted) 条").foregroundStyle(.orange) }
+                        if frame.overwritten > 0 { Text("前段覆盖 \(frame.overwritten) 条 · 可用起点 \(timeLabel(frame.availableFrom))").foregroundStyle(.orange) }
+                        if frame.omitted > 0 {
+                            if instrument.fullRawReady {
+                                Text("已基于完整原始记录重算").foregroundStyle(.secondary)
+                            } else if instrument.recomputingRaw {
+                                Text("预览省略 \(frame.omitted) 条 · 正在重算原始记录…").foregroundStyle(.orange)
+                            } else {
+                                Text("预览省略 \(frame.omitted) 条").foregroundStyle(.orange)
+                            }
+                        }
                     }
                     .font(.caption.monospacedDigit())
                 } else {
@@ -162,6 +170,9 @@ struct InstrumentsView: View {
             }
             Toggle("游标吸附边沿", isOn: $instrument.snap)
             Toggle("自动测量", isOn: $showStatistics)
+            if instrument.face == .scope {
+                Toggle("极值包络降采样（示波器 2.0）", isOn: $instrument.settings.scopeEnvelopeDecimation)
+            }
             if !standalone {
                 Divider()
                 Button("独立仪器窗口") { openWindow(id: "instrument-window") }
@@ -333,7 +344,7 @@ struct InstrumentsView: View {
         if analysing {
             let source = resolvedFocus
             let index = source.flatMap { instrument.shownSources.firstIndex(of: $0) } ?? 0
-            ScopeAnalysisView(frame: instrument.frame, window: window, mode: scopeMode, x: source, y: resolvedY,
+            ScopeAnalysisView(frame: instrument.analysisFrame, window: window, mode: scopeMode, x: source, y: resolvedY,
                               theme: theme, ink: theme.line(instrument.settings.styles[source?.id ?? 0]?.color, index: index),
                               fullBand: fullBand)
         } else {
@@ -346,8 +357,8 @@ struct InstrumentsView: View {
             let window = instrument.shownWindow
             let span = window.upperBound - window.lowerBound
             let movement = Int64(-Double(drag / max(1, proxy.size.width)) * Double(span))
-            let fullStart = instrument.frame?.start ?? 0
-            let fullEnd = max(fullStart + 1, instrument.frame?.end ?? instrument.config.windowNS)
+            let fullStart = instrument.analysisFrame?.start ?? 0
+            let fullEnd = max(fullStart + 1, instrument.analysisFrame?.end ?? instrument.config.windowNS)
             let left = max(fullStart, min(fullEnd - span, window.lowerBound + movement))
             displayPlot(window: left...(left + span))
                 .contentShape(Rectangle())
@@ -371,10 +382,11 @@ struct InstrumentsView: View {
     }
 
     private func makePlot(window: ClosedRange<Int64>) -> TracePlot {
-        TracePlot(frame: instrument.frame, sources: instrument.shownSources, window: window,
+        TracePlot(frame: instrument.analysisFrame, sources: instrument.shownSources, window: window,
                   scope: instrument.face == .scope, styles: instrument.settings.styles, reference: instrument.reference,
                   cursors: [instrument.cursorA, instrument.cursorB], annotations: annotations, theme: theme, inspected: instrument.inspected,
-                  overlays: instrument.overlays, alignTriggers: instrument.alignTriggers)
+                  overlays: instrument.overlays, alignTriggers: instrument.alignTriggers,
+                  useEnvelopeDecimation: instrument.settings.scopeEnvelopeDecimation)
     }
 
     private var navigation: some View {
@@ -434,7 +446,12 @@ struct InstrumentsView: View {
                             Menu("线条颜色") { colorOptions(source) }
                         }
                         if instrument.face == .scope {
-                            Slider(value: $instrument.style.shift, in: -4...4, step: 0.25) { Text("垂直偏移") }
+                            Picker("探头倍率", selection: $instrument.style.probeAttenuation) {
+                                ForEach([0.1, 1.0, 10.0, 100.0], id: \.self) { ratio in
+                                    Text("×\(ratio, specifier: "%g")").tag(ratio)
+                                }
+                            }
+                            Slider(value: $instrument.style.shift, in: -4...4, step: 0.25) { Text("垂直偏移（仅显示）") }
                             Button("自动量程与时基") { instrument.autoScale() }.disabled(instrument.frame == nil)
                         }
                     }.frame(width: 280).padding()
@@ -502,31 +519,35 @@ struct InstrumentsView: View {
     }
 
     private func measurements(_ frame: TraceFrame, source: TraceSource, a: Int64, b: Int64) -> some View {
-        let series = frame.series(source)
-        let stats = series.statistics(digital: source.isDigital)
-        let factor = source.isDigital ? 3.3 : 0.001
-        func volts(_ value: Double?) -> String { value.map { String(format: "%.3g V", $0) } ?? "—" }
+        let active = instrument.analysisFrame ?? frame
+        let series = active.series(source)
+        let attenuation = instrument.probeAttenuation(for: source)
+        let measurement = instrument.scopeMeasurement(for: source) ?? active.measureScope(source, probeAttenuation: attenuation)
+        let factor = (source.isDigital ? 3.3 : 0.001) * attenuation
+        func volts(_ value: Double?) -> String { value.map { String(format: "%.4g V", $0) } ?? "—" }
         let cursorValues = [a, b].map { volts(series.value(at: $0).map { Double($0) * factor }) }
         let delta = series.value(at: a).flatMap { first in series.value(at: b).map { Double($0 - first) * factor } }
         return VStack(alignment: .leading, spacing: 3) {
             if instrument.face == .scope {
+                Text("来源：\(measurement.signalOrigin.rawValue) · 探头 ×\(attenuation, specifier: "%g")")
                 Text("A \(cursorValues[0])  B \(cursorValues[1])  ΔV \(volts(delta))")
-                Text("最小 \(volts(stats.min))  最大 \(volts(stats.max))  峰峰 \(volts(stats.peakToPeak))")
-                Text("平均 \(volts(stats.average))  RMS \(volts(stats.rms))")
+                Text("最小 \(volts(measurement.minVolts))  最大 \(volts(measurement.maxVolts))  峰峰 \(volts(measurement.peakToPeakVolts))")
+                Text("平均 \(volts(measurement.meanVolts))  总 RMS(AC+DC) \(volts(measurement.totalRMSVolts))  交流 RMS \(volts(measurement.acRMSVolts))")
             }
-            if frame.omitted > 0 {
-                Text("预览有省略，暂不计算周期与脉宽。").foregroundStyle(.orange)
-            } else if source.isAnalog {
-                if let period = stats.periodNS, let hz = stats.frequency {
-                    Text("估计周期 \(timeLabel(period)) · \(hz, specifier: "%.5g") Hz · 中点上穿")
+            if !measurement.integrity.isComplete {
+                Text(measurement.integrity.summary).foregroundStyle(.orange)
+            }
+            if let width = measurement.highPulseNS {
+                Text("高脉宽 \(timeLabel(width))")
+            }
+            if let period = measurement.periodNS, let hz = measurement.frequencyHz {
+                if let duty = measurement.dutyCycle {
+                    Text("周期 \(timeLabel(period))  \(hz, specifier: "%.5g") Hz  占空比 \(duty * 100, specifier: "%.3g")%")
                 } else {
-                    Text("测频需要至少两次中点上穿，且峰峰值 ≥ 10 mV。")
+                    Text("估计周期 \(timeLabel(period)) · \(hz, specifier: "%.5g") Hz · 中点上穿")
                 }
-            } else {
-                if let width = stats.highNS { Text("高脉宽 \(timeLabel(width))") }
-                if let period = stats.periodNS, let frequency = stats.frequency, let duty = stats.duty {
-                    Text("周期 \(timeLabel(period))  \(frequency, specifier: "%.4g") Hz  \(duty * 100, specifier: "%.3g")%")
-                }
+            } else if let reason = measurement.periodUnavailableReason {
+                Text(reason).foregroundStyle(.secondary)
             }
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }

@@ -22,6 +22,8 @@ struct TracePlot: View {
     var inspected: TraceAnnotation? = nil
     var overlays: [ScopeOverlay] = []
     var alignTriggers = true
+    /// 示波器 2.0 极值包络降采样开关（关闭时回退至旧逐点折线绘制，原始数据保留不变）。
+    var useEnvelopeDecimation = true
 
     var body: some View {
         Canvas { context, size in
@@ -53,20 +55,28 @@ struct TracePlot: View {
                     drawBus(signal, in: clipped, row: row, height: rowHeight, color: ink, x: x)
                     continue
                 }
-                let high = scope ? plot.height / 8 * CGFloat(3.3 / style.volts) : rowHeight * 0.55
+                let attenuation = (style.probeAttenuation.isFinite && style.probeAttenuation > 0) ? style.probeAttenuation : 1.0
+                let high = scope ? plot.height / 8 * CGFloat(3.3 * attenuation / style.volts) : rowHeight * 0.55
+                let pixelWidth = max(1, Int(plot.width.rounded()))
                 for layer in overlays where layer.sources.contains(source) {
                     let shift = frame.alignmentShift(from: layer.frame, preferTrigger: alignTriggers)
                     let tint = layer.number.map { theme.line(nil, index: $0 + 1) } ?? ink
-                    drawWave(layer.frame.series(source), in: clipped, baseline: baseline, high: high,
+                    drawWave(layer.frame.series(source), source: source, in: clipped, plot: plot, baseline: baseline, high: high,
+                             voltsPerDiv: style.volts, attenuation: attenuation, pixelWidth: pixelWidth,
                              color: tint.opacity(layer.opacity), analog: source.isAnalog,
-                             x: { x($0 + shift) }, shift: shift, dash: layer.number.map { [CGFloat(2 + $0 * 2), 3] } ?? [])
+                             x: { x($0 + shift) }, shift: shift, dash: layer.number.map { [CGFloat(2 + $0 * 2), 3] } ?? [],
+                             drawAnnotations: false)
                 }
                 if let reference {
                     let shift = frame.start - reference.start
-                    drawWave(reference.series(source), in: clipped, baseline: baseline, high: high,
-                             color: ink.opacity(0.35), analog: source.isAnalog, x: { x($0 + shift) }, shift: shift)
+                    drawWave(reference.series(source), source: source, in: clipped, plot: plot, baseline: baseline, high: high,
+                             voltsPerDiv: style.volts, attenuation: attenuation, pixelWidth: pixelWidth,
+                             color: ink.opacity(0.35), analog: source.isAnalog, x: { x($0 + shift) }, shift: shift,
+                             drawAnnotations: false)
                 }
-                drawWave(signal, in: clipped, baseline: baseline, high: high, color: ink, analog: source.isAnalog, x: x)
+                drawWave(signal, source: source, in: clipped, plot: plot, baseline: baseline, high: high,
+                         voltsPerDiv: style.volts, attenuation: attenuation, pixelWidth: pixelWidth,
+                         color: ink, analog: source.isAnalog, x: x, drawAnnotations: true)
             }
             if !scope, let item = inspected {
                 var last = plot.minX - 30
@@ -132,8 +142,51 @@ struct TracePlot: View {
                      at: CGPoint(x: plot.minX + 1, y: plot.minY - 3), anchor: .bottomLeading)
     }
 
-    private func drawWave(_ signal: TraceSeries, in context: GraphicsContext, baseline: CGFloat,
-                          high: CGFloat, color: Color, analog: Bool, x: (Int64) -> CGFloat, shift: Int64 = 0, dash: [CGFloat] = []) {
+    private func drawWave(_ signal: TraceSeries, source: TraceSource, in context: GraphicsContext, plot: CGRect,
+                          baseline: CGFloat, high: CGFloat, voltsPerDiv: Double, attenuation: Double, pixelWidth: Int,
+                          color: Color, analog: Bool, x: (Int64) -> CGFloat, shift: Int64 = 0, dash: [CGFloat] = [],
+                          drawAnnotations: Bool) {
+        if scope && useEnvelopeDecimation {
+            let shiftedWindow = (window.lowerBound - shift)...(window.upperBound - shift)
+            let decimated = ScopeDisplayDecimator.decimate(
+                series: signal, source: source, window: shiftedWindow,
+                pixelWidth: pixelWidth, probeAttenuation: attenuation
+            )
+            if drawAnnotations {
+                let gapColor = Color.orange.opacity(theme == .night ? 0.22 : 0.14)
+                for gap in decimated.gapRanges {
+                    let gx0 = max(plot.minX, x(gap.lowerBound))
+                    let gx1 = min(plot.maxX, x(gap.upperBound))
+                    if gx1 > gx0 {
+                        context.fill(Path(CGRect(x: gx0, y: plot.minY, width: gx1 - gx0, height: plot.height)), with: .color(gapColor))
+                        rule(context, CGPoint(x: gx1, y: plot.minY), CGPoint(x: gx1, y: plot.maxY),
+                             color: Color.orange.opacity(0.65), dashed: true)
+                    }
+                }
+            }
+            let divHeight = plot.height / 8
+            func yVolts(_ volts: Double) -> CGFloat {
+                baseline - divHeight * CGFloat(volts / max(0.01, voltsPerDiv))
+            }
+            for segment in decimated.segments where !segment.isEmpty {
+                var path = Path()
+                path.move(to: CGPoint(x: x(segment[0].time), y: yVolts(segment[0].volts)))
+                for pt in segment.dropFirst() {
+                    path.addLine(to: CGPoint(x: x(pt.time), y: yVolts(pt.volts)))
+                }
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.65, dash: dash))
+            }
+            if drawAnnotations {
+                let markerTint = color.opacity(theme == .night ? 0.85 : 0.72)
+                for marker in decimated.transitionMarkers where marker.isNarrowPulse {
+                    let mx = x(marker.time)
+                    rule(context, CGPoint(x: mx, y: plot.minY + 4), CGPoint(x: mx, y: plot.maxY - 4),
+                         color: markerTint, dashed: true)
+                }
+            }
+            return
+        }
+
         let start = max(signal.start, window.lowerBound - shift)
         let end = min(signal.end, window.upperBound - shift)
         guard start <= end else { return }
@@ -144,6 +197,11 @@ struct TracePlot: View {
         if let value { path.move(to: CGPoint(x: x(start), y: y(value))) }
         for event in signal.events {
             guard event.time > start, event.time <= end else { continue }
+            if event.value == Int32.min {
+                if let previous = value { path.addLine(to: CGPoint(x: x(event.time), y: y(previous))) }
+                value = nil
+                continue
+            }
             let px = x(event.time)
             if let previous = value {
                 path.addLine(to: CGPoint(x: px, y: y(previous)))

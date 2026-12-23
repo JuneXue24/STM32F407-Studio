@@ -2856,4 +2856,115 @@ func checkCore(fixture: URL) throws {
               && tamperedDiff.firstDivergence?.kind == .messagePayloadMismatch
               && tamperedDiff.firstDivergence?.eventIndex == 3,
               "统一虚拟时间与同步调试：Renode 同步命令固化、可见事件推进与仲裁、暂停/单步零提前投递、零延迟循环守卫、10 次冷启动重放与首个差异定位及 4 节点联合样例前检")
+
+    // 48. v0.40.0 示波器 2.0：固定采集区间、缺失原因区分、按像素极值包络降采样（含 1 s 内单个 2 µs 窄脉冲桶内与跨桶边界）、总/交流 RMS、探头衰减、来源标注与旧工程兼容
+    let s20Gpio = TraceSource.gpio(Pin("PA0")!)
+    let s20Analog = TraceSource.analog(Pin("PC0")!)
+
+    // (1) 恒定 1.650 V：Vpp 0、总 RMS 1.650 V、交流 RMS 0 V、频率 nil（绝非 0 Hz），探头 ×10 等比缩放
+    var s20ConstInit = Array(repeating: Int32(0), count: 262)
+    s20ConstInit[s20Analog.id] = 1650
+    let s20ConstFrame = TraceFrame(state: .complete, start: 0, end: 10_000_000, trigger: nil,
+                                   overwritten: 0, availableFrom: 0, omitted: 0, initial: s20ConstInit, events: [])
+    let s20ConstM = s20ConstFrame.measureScope(s20Analog)
+    let s20ConstM10 = s20ConstFrame.measureScope(s20Analog, probeAttenuation: 10.0)
+
+    // (2) 1 kHz、25% 占空比方波：周期 1 ms、高脉宽 250 µs；0–3.3 V 模型模拟整周期总 RMS 1.65 V；GPIO 标为逻辑电平
+    var s20SqDigEv: [TraceEvent] = []
+    var s20SqAnaEv: [TraceEvent] = []
+    for c in 0..<4 {
+        let base = Int64(c) * 1_000_000
+        s20SqDigEv.append(TraceEvent(time: base, source: s20Gpio.id, value: 1))
+        s20SqDigEv.append(TraceEvent(time: base + 250_000, source: s20Gpio.id, value: 0))
+        s20SqAnaEv.append(TraceEvent(time: base, source: s20Analog.id, value: 3300))
+        s20SqAnaEv.append(TraceEvent(time: base + 250_000, source: s20Analog.id, value: 0))
+    }
+    let s20SqDigM = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                               overwritten: 0, availableFrom: 0, omitted: 0,
+                               initial: Array(repeating: 0, count: 262), events: s20SqDigEv).measureScope(s20Gpio)
+    let s20SqAnaM = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                               overwritten: 0, availableFrom: 0, omitted: 0,
+                               initial: Array(repeating: 0, count: 262), events: s20SqAnaEv).measureScope(s20Analog)
+
+    // (3) 1 kHz、1.65 V 偏置、1.0 V 峰值正弦：Vpp 2.0 V、总 RMS ~1.795 V、交流 RMS ~0.707 V、频率 1000 Hz
+    var s20SineEv: [TraceEvent] = []
+    for i in 0..<4000 {
+        let phase = 2.0 * Double.pi * Double(i) / 1000.0
+        s20SineEv.append(TraceEvent(time: Int64(i) * 1_000, source: s20Analog.id, value: Int32((1650.0 + 1000.0 * sin(phase)).rounded())))
+    }
+    let s20SineM = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                              overwritten: 0, availableFrom: 0, omitted: 0,
+                              initial: s20ConstInit, events: s20SineEv).measureScope(s20Analog)
+
+    // (4) 1 s 内单个 2 µs 窄脉冲：桶内与跨桶边界在 320/960/1920 px 宽度下均可见，完整记录恢复 2000 ns 脉宽且频率 nil
+    let s20PulseInside = TraceFrame(state: .complete, start: 0, end: 1_000_000_000, trigger: nil,
+                                    overwritten: 0, availableFrom: 0, omitted: 0,
+                                    initial: Array(repeating: 0, count: 262),
+                                    events: [TraceEvent(time: 500_100_000, source: s20Gpio.id, value: 1),
+                                             TraceEvent(time: 500_102_000, source: s20Gpio.id, value: 0)])
+    let s20PulseBoundary = TraceFrame(state: .complete, start: 0, end: 1_000_000_000, trigger: nil,
+                                      overwritten: 0, availableFrom: 0, omitted: 0,
+                                      initial: Array(repeating: 0, count: 262),
+                                      events: [TraceEvent(time: 499_999_000, source: s20Gpio.id, value: 1),
+                                               TraceEvent(time: 500_001_000, source: s20Gpio.id, value: 0)])
+    let s20PulseM1 = s20PulseInside.measureScope(s20Gpio)
+    let s20PulseM2 = s20PulseBoundary.measureScope(s20Gpio)
+    var s20PulseVisibleAll = true
+    for pf in [s20PulseInside, s20PulseBoundary] {
+        for w in [320, 960, 1920] {
+            let dec = ScopeDisplayDecimator.decimate(series: pf.series(s20Gpio), source: s20Gpio, window: 0...1_000_000_000, pixelWidth: w)
+            let peakRaw = dec.segments.flatMap { $0 }.map(\.rawValue).max() ?? 0
+            if peakRaw != 1 || dec.transitionMarkers.isEmpty { s20PulseVisibleAll = false }
+        }
+    }
+
+    // (5) 预览省略重算（同批次通过、异批次拒绝）、前段覆盖不补零、中途缺口不跨缺口连线、旧工程配置向后兼容
+    let s20PreviewOmit = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                                    overwritten: 0, availableFrom: 0, omitted: 10,
+                                    initial: Array(repeating: 0, count: 262), events: Array(s20SqDigEv.prefix(1)))
+    let s20FullSq = TraceFrame(state: .complete, start: 0, end: 4_000_000, trigger: nil,
+                               overwritten: 0, availableFrom: 0, omitted: 0,
+                               initial: Array(repeating: 0, count: 262), events: s20SqDigEv)
+    let s20OtherBatch = TraceFrame(state: .complete, start: 10, end: 4_000_010, trigger: nil,
+                                   overwritten: 0, availableFrom: 10, omitted: 0,
+                                   initial: Array(repeating: 0, count: 262), events: s20SqDigEv)
+    let s20OmitNoRaw = s20PreviewOmit.measureScope(s20Gpio)
+    let s20OmitWrong = s20PreviewOmit.measureScope(s20Gpio, fullFrameProvider: { s20OtherBatch })
+    let s20OmitOk = s20PreviewOmit.measureScope(s20Gpio, fullFrameProvider: { s20FullSq })
+    let s20OverFrame = TraceFrame(state: .complete, start: 0, end: 2_000_000, trigger: nil,
+                                  overwritten: 55, availableFrom: 600_000, omitted: 0,
+                                  initial: Array(repeating: 1, count: 262), events: [])
+    let s20OverM = s20OverFrame.measureScope(s20Gpio, window: 0...2_000_000)
+    let s20GapFrame = TraceFrame(state: .complete, start: 0, end: 1_000_000, trigger: nil,
+                                 overwritten: 0, availableFrom: 0, omitted: 0,
+                                 initial: Array(repeating: 1, count: 262),
+                                 events: [TraceEvent(time: 300_000, source: s20Gpio.id, value: Int32.min),
+                                          TraceEvent(time: 600_000, source: s20Gpio.id, value: 1)])
+    let s20GapDec = ScopeDisplayDecimator.decimate(series: s20GapFrame.series(s20Gpio), source: s20Gpio, window: 0...1_000_000, pixelWidth: 320)
+    let s20LegacySettingsJSON = """
+    {"logic":false,"decoder":"UART","decoderPins":[null,null,null,null],"baud":115200,"bits":8,"stops":1,"spiMode":0,"parity":"无","msb":true,"csHigh":false,"scopeConfig":{"sources":[36,0],"mode":0,"trigger":0,"level":1650,"windowNS":100000000,"pretrigger":50,"bufferMiB":32},"logicConfig":{"sources":[0,36],"mode":0,"trigger":0,"level":1650,"windowNS":100000000,"pretrigger":50,"bufferMiB":32},"styles":{"0":{"name":"CH1","volts":1.0,"shift":0.5}},"scopeCursors":[0.3,0.7],"logicCursors":[0.3,0.7],"scopeZoom":0,"logicZoom":0}
+    """
+    let s20LegacySettings = try JSONDecoder().decode(InstrumentSettings.self, from: Data(s20LegacySettingsJSON.utf8))
+
+    try check(s20ConstM.integrity.isComplete && abs((s20ConstM.peakToPeakVolts ?? -1) - 0.0) < 1e-9
+              && abs((s20ConstM.totalRMSVolts ?? 0) - 1.650) < 1e-6 && abs((s20ConstM.acRMSVolts ?? -1) - 0.0) < 1e-9
+              && s20ConstM.frequencyHz == nil && abs((s20ConstM10.totalRMSVolts ?? 0) - 16.50) < 1e-5
+              && s20SqDigM.signalOrigin == .digitalLogicLevel && !s20SqDigM.signalOrigin.isRealAnalogVoltage
+              && s20SqDigM.periodNS == 1_000_000 && s20SqDigM.highPulseNS == 250_000
+              && abs((s20SqAnaM.totalRMSVolts ?? 0) - 1.65) < 1e-3
+              && abs((s20SineM.peakToPeakVolts ?? 0) - 2.0) < 0.005
+              && abs((s20SineM.totalRMSVolts ?? 0) - 1.7951) < 0.005
+              && abs((s20SineM.acRMSVolts ?? 0) - 0.7071) < 0.005
+              && abs((s20SineM.frequencyHz ?? 0) - 1000.0) < 2.0
+              && s20PulseM1.highPulseNS == 2_000 && s20PulseM1.frequencyHz == nil
+              && s20PulseM2.highPulseNS == 2_000 && s20PulseM2.frequencyHz == nil
+              && s20PulseVisibleAll
+              && s20OmitNoRaw.integrity.reason == .previewOmitted && s20OmitNoRaw.frequencyHz == nil
+              && !s20OmitWrong.usedFullRawRecord && s20OmitWrong.integrity.reason == .previewOmitted
+              && s20OmitOk.usedFullRawRecord && s20OmitOk.periodNS == 1_000_000
+              && s20OverM.integrity.reason == .bufferOverwritten && s20OverM.integrity.availableFrom == 600_000
+              && abs((s20OverM.minVolts ?? 0) - 3.3) < 1e-6
+              && s20GapDec.segments.count == 2 && !s20GapDec.gapRanges.isEmpty
+              && s20LegacySettings.styles[0]?.probeAttenuation == 1.0 && s20LegacySettings.scopeEnvelopeDecimation,
+              "示波器 2.0：恒定直流/方波/正弦/2 µs 窄脉冲验收矩阵、320/960/1920 px 极值包络降采样、预览省略同批重算、前段覆盖与缺口不补零及旧工程兼容")
 }

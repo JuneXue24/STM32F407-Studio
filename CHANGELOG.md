@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.40.0 · Build 161](docs/releases/v0.40.0.md) · 开发中
+
+开启 Phase 13「高级仪器、测量与数据流」，完成 **示波器 2.0（固定采集批次与同批次全量重算、显式缺口/覆盖诊断、按像素包络降采样与统一时间区间加权测量）**：`TraceArchive`/`LabSession` 新增 `fullFrame()`/`fullTraceFrame()`，`InstrumentModel` 引入 `captureBatchID`、锁定测量窗口与过期异步结果丢弃机制；`ScopeAnalysis.swift` 新增 `ScopeDataGapReason`/`ScopeWindowIntegrity`（严禁对缺失区间补零或桥接）、`ScopeDisplayDecimator`（按像素时间桶保留 `first`/`min`/`max`/`last` 与窄脉冲标注，确保 1 s 窗口内 2 µs 脉冲在 `320/960/1920` px 下可见）、`ScopeSignalOriginKind`（区分模拟电压与 GPIO 逻辑位）及 `ScopeMeasurement`（统一时间区间加权，区分总 RMS AC+DC 与交流 RMS，支持 `probeAttenuation` 且平移仅影响绘图，单脉冲/直流禁用周期类测量而不显示伪造 `0 Hz`）；`ProjectDocument` 新增向后兼容的 `probeAttenuation` 与 `scopeEnvelopeDecimation`，`TracePlot`/`InstrumentsView` 接入包络降采样、缺口阴影、旧折线切换、衰减倍率选择与覆盖起点提示；新增 `ScopeAnalysisTests` 5 项测试、`--instrument-benchmark` 全量重算与多宽度降采样校验及离线自检第 48 项（48 项 / 219 `PASS`）。
+
 ## [v0.39.0 · Build 160](docs/releases/v0.39.0.md) · 开发中
 
 统一多 MCU 虚拟时间、单节点步进与冷启动重放。[复验记录](docs/releases/v0.39.0.md) 列出实际验证范围与复现边界。

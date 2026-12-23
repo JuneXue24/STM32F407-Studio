@@ -34,6 +34,11 @@ final class InstrumentModel: ObservableObject {
     }
     @Published private(set) var activeConfig: TraceConfig?
     @Published private(set) var frame: TraceFrame? { didSet { if inspected != nil { inspected = nil } } }
+    /// 当前固定采集批次编号；切换批次或新采集时自动更新，丢弃过期异步重算结果。
+    @Published private(set) var captureBatchID = UUID()
+    @Published private(set) var fullRawReady = false
+    @Published private(set) var recomputingRaw = false
+    private var fullRawFrames: [UUID: TraceFrame] = [:]
     @Published private(set) var history: [Capture] = []
     @Published private(set) var frozen: Capture?
     @Published var reference: TraceFrame?
@@ -116,9 +121,35 @@ final class InstrumentModel: ObservableObject {
         return face == .scope ? Array(sources.filter { !$0.isBus }.prefix(4)) : sources.filter { !$0.isAnalog }
     }
 
+    /// 优先返回当前批次的完整无省略原始帧，避免直接拿预览省略帧当精确测量依据。
+    var analysisFrame: TraceFrame? {
+        fullRawFrames[captureBatchID] ?? frame
+    }
+
+    /// 固定测量窗口始终锚定当前采集批次的起止区间，不受显示缩放、平移或视图宽度影响。
+    var lockedMeasurementWindow: ClosedRange<Int64>? {
+        guard let current = analysisFrame, current.end > current.start else { return nil }
+        return current.start...current.end
+    }
+
+    func probeAttenuation(for source: TraceSource) -> Double {
+        let value = settings.styles[source.id]?.probeAttenuation ?? 1.0
+        return (value.isFinite && value > 0) ? value : 1.0
+    }
+
+    func scopeMeasurement(for source: TraceSource) -> ScopeMeasurement? {
+        guard let current = analysisFrame else { return nil }
+        return current.measureScope(
+            source,
+            window: lockedMeasurementWindow,
+            probeAttenuation: probeAttenuation(for: source)
+        )
+    }
+
     var shownWindow: ClosedRange<Int64> {
-        let start = frame?.start ?? 0
-        let end = max(start + 1, frame?.end ?? config.windowNS)
+        let current = analysisFrame
+        let start = current?.start ?? 0
+        let end = max(start + 1, current?.end ?? config.windowNS)
         let full = end - start
         let width = max(1, full >> scale)
         let left = start + Int64(Double(full - width) * offset)
@@ -158,14 +189,18 @@ final class InstrumentModel: ObservableObject {
     }
 
     func autoScale() {
-        guard let frame, let source = focus ?? shownSources.first else { return }
-        let stats = frame.series(source).statistics(digital: source.isDigital)
-        let peak = stats.max ?? 3.3
-        style.volts = [0.2, 0.5, 1, 2, 5].first { $0 * 6 >= peak } ?? 5
+        guard let current = analysisFrame, let source = focus ?? shownSources.first else { return }
+        let measurement = current.measureScope(
+            source,
+            window: lockedMeasurementWindow,
+            probeAttenuation: probeAttenuation(for: source)
+        )
+        let peak = max(abs(measurement.maxVolts ?? 3.3), abs(measurement.minVolts ?? 0))
+        style.volts = [0.2, 0.5, 1, 2, 5, 10].first { $0 * 6 >= peak } ?? 10
         style.shift = 0
         scale = 0
-        if frame.omitted == 0, let period = stats.periodNS, period > 0 {
-            scale = min(12, max(0, Int(log2(max(1, Double(frame.end - frame.start) / (3 * Double(period)))))))
+        if measurement.integrity.isComplete, let period = measurement.periodNS, period > 0 {
+            scale = min(12, max(0, Int(log2(max(1, Double(current.end - current.start) / (3 * Double(period)))))))
         }
         offset = 1
     }
@@ -179,6 +214,10 @@ final class InstrumentModel: ObservableObject {
     func clear() {
         generation = UUID()
         sessionID = UUID()
+        captureBatchID = UUID()
+        fullRawFrames.removeAll()
+        fullRawReady = false
+        recomputingRaw = false
         timer?.cancel()
         timer = nil
         collecting = false
@@ -208,6 +247,9 @@ final class InstrumentModel: ObservableObject {
             }
             guard self.generation == ticket else { return }
             self.clearTrails()
+            self.captureBatchID = UUID()
+            self.fullRawReady = false
+            self.recomputingRaw = false
             self.frame = nil
             self.frozen = nil
             self.focus = settings.sources.first
@@ -221,9 +263,19 @@ final class InstrumentModel: ObservableObject {
         let shot = Capture(sessionID: sessionID, firmwareHash: hash, config: config, frame: final, archive: archive, face: armedFace)
         frozen = shot
         history.insert(shot, at: 0)
-        if history.count > 4 { history.removeLast() }
+        if history.count > 4 {
+            let dropped = history.removeLast()
+            fullRawFrames.removeValue(forKey: dropped.id)
+        }
         comparisons.formIntersection(Set(history.map(\.id)))
+        captureBatchID = shot.id
         frame = final
+        fullRawReady = (final.omitted == 0)
+        if final.omitted > 0 {
+            recomputeFullRaw(for: shot)
+        } else {
+            recomputingRaw = false
+        }
     }
 
     func recall(_ shot: Capture) {
@@ -232,8 +284,36 @@ final class InstrumentModel: ObservableObject {
         face = shot.face
         activeConfig = shot.config
         frozen = shot
+        captureBatchID = shot.id
         frame = shot.frame
         focus = shot.config.sources.first
+        fullRawReady = (shot.frame.omitted == 0 || fullRawFrames[shot.id] != nil)
+        if shot.frame.omitted > 0 && fullRawFrames[shot.id] == nil {
+            recomputeFullRaw(for: shot)
+        } else {
+            recomputingRaw = false
+        }
+    }
+
+    /// 当预览帧存在 omitted > 0 时，从同批次归档的完整原始记录异步恢复全量帧；切换批次时自动丢弃过期结果。
+    private func recomputeFullRaw(for shot: Capture) {
+        let targetBatch = shot.id
+        let ticket = generation
+        let expectedStart = shot.frame.start
+        let expectedEnd = shot.frame.end
+        let archive = shot.archive
+        recomputingRaw = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let loaded = try? archive.fullFrame()
+            await MainActor.run { [weak self] in
+                guard let self, self.generation == ticket, self.captureBatchID == targetBatch else { return }
+                self.recomputingRaw = false
+                if let loaded, loaded.omitted == 0, loaded.start == expectedStart, loaded.end == expectedEnd {
+                    self.fullRawFrames[targetBatch] = loaded
+                    self.fullRawReady = true
+                }
+            }
+        }
     }
 
     func stop(_ lab: LabModel) {

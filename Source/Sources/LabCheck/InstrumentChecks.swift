@@ -248,6 +248,30 @@ func benchmarkInstruments(install: RenodeInstallation, firmware: Firmware) throw
     try check(abs(count - 100_000) <= 1_000, "50 kHz PWM 在一虚拟秒内采集约 100,000 个 GPIO 边沿")
     try check(frame.omitted > 0 && frame.overwritten == 0, "预览明确报告省略的边沿，原始缓冲保留完整窗口")
 
+    // 示波器 2.0：核对同批次全量原始帧重算、预览省略拦截与 320/960/1920 px 极值包络降采样
+    if let fullFrame = try lab.fullTraceFrame() {
+        let previewMeas = frame.measureScope(pin)
+        let recomputedMeas = frame.measureScope(pin, fullFrameProvider: { fullFrame })
+        let directFullMeas = fullFrame.measureScope(pin)
+        let freqDelta = abs((recomputedMeas.frequencyHz ?? 0) - (directFullMeas.frequencyHz ?? 0))
+        let rmsDelta = abs((recomputedMeas.totalRMSVolts ?? 0) - (directFullMeas.totalRMSVolts ?? 0))
+        print(String(format: "BENCH scope2.0 raw=%d omitted=%d freq=%.2fHz delta=%.6fHz rmsDelta=%.6fV",
+                     fullFrame.events.count, frame.omitted, recomputedMeas.frequencyHz ?? 0, freqDelta, rmsDelta))
+        try check(previewMeas.integrity.reason == .previewOmitted && previewMeas.frequencyHz == nil,
+                  "示波器 2.0：预览省略帧未重算前拒绝输出假频率")
+        try check(recomputedMeas.usedFullRawRecord && recomputedMeas.integrity.isComplete
+                  && fullFrame.events.count == count && freqDelta < 1e-6 && rmsDelta < 1e-9,
+                  "示波器 2.0：同批次完整原始记录重算与直接全量测量完全一致")
+        for width in [320, 960, 1920] {
+            let dec = ScopeDisplayDecimator.decimate(
+                series: fullFrame.series(pin), source: pin,
+                window: fullFrame.start...fullFrame.end, pixelWidth: width
+            )
+            try check(!dec.segments.isEmpty && !dec.transitionMarkers.isEmpty,
+                      "示波器 2.0：50 kHz 高密度边沿在 \(width) px 宽度下保留极值包络与跳变标记")
+        }
+    }
+
     for _ in 0..<4 { try lab.advance(milliseconds: 5_000) }
     try lab.stopTrace()
     let saturated = try requireFrame(lab)

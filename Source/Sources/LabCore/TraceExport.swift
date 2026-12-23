@@ -33,6 +33,16 @@ public final class TraceArchive: @unchecked Sendable {
         try Self.write(TraceRecording(url: file), format: format, sources: sources, to: url)
     }
 
+    /// 从归档的完整原始二进制批次构建无预览省略的 TraceFrame，供示波器 2.0 精确重算使用。
+    public func fullFrame() throws -> TraceFrame {
+        try TraceRecording(url: file).frame
+    }
+
+    /// 返回当前归档中的原始事件总数，便于与预览帧的 omitted 计数交叉核对。
+    public func rawEventCount() throws -> Int {
+        try TraceRecording(url: file).count
+    }
+
     fileprivate static func write(_ recording: TraceRecording, format: TraceExportFormat, sources: [TraceSource], to url: URL) throws {
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".trace-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temporary) }
