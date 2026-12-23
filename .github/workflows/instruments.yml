@@ -157,10 +157,17 @@ jobs:
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.zip
             ${{ runner.temp }}/${{ steps.version.outputs.name }}.sha256
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 仅本次已授权的 main 推送可在通过所有检查后打标签。后续版本仍由标签触发。
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+       github.repository == 'JuneXue24/STM32F407-Studio' &&
+       github.event.before == '327aa183cfc31fef7e816480680ad0ede055534e' &&
+       github.event.head_commit.message == 'release: verify and publish v1.0.0 Build 187 from 327aa183cfc3')
     needs: mac
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -174,24 +181,46 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cat Source/VERSION)
-          test "$GITHUB_REF_NAME" = "v$version"
           name="STM32F407-Studio-$version-Mac"
-          test "$GITHUB_REF_TYPE" = tag
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          # 轻量标签与带注释标签均解析到最终提交，缺失标签时停止。
-          git fetch --no-tags origin "refs/tags/v$version"
-          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
           test "$VERIFIED_DIGEST" = "$(sha256sum "$name.zip" | cut -d ' ' -f1)"
           printf '%s  %s.zip\n' "$VERIFIED_DIGEST" "$name" | cmp - "$name.sha256"
           sha256sum --check "$name.sha256"
           notes="docs/releases/v$version.md"
           test -s "$notes"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            test "$GITHUB_REF_NAME" = main
+            test "$version" = 1.0.0
+            test "$(cat Source/BUILD_NUMBER)" = 187
+            # 等待同一提交的隔离套件与跨平台回归。缺失、未完成或失败都不创建标签。
+            for attempt in {1..120}; do
+              runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&branch=main")
+              if jq -e --arg sha "$GITHUB_SHA" '
+                [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")
+                 | select(.name == "Check FreeRTOS trace and firmware" or .name == "Portable headless regression")]
+                | length == 2 and (map(.name) | unique | length == 2) and all(.conclusion == "success")
+              ' <<< "$runs" >/dev/null; then
+                break
+              fi
+              if (( attempt == 120 )); then exit 1; fi
+              sleep 15
+            done
+            test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+            git push origin "$GITHUB_SHA:refs/tags/v$version"
+          else
+            test "$GITHUB_REF_TYPE" = tag
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          # 轻量标签与带注释标签均解析到最终提交，缺失标签时停止。
+          git fetch --no-tags origin "refs/tags/v$version"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
           if ! gh release view "v$version" >/dev/null 2>&1; then
             gh release create "v$version" --verify-tag --target "$GITHUB_SHA" --title "STM32F407 Studio v$version" \
               --notes-file "$notes" "$name.zip" "$name.sha256"
           fi
-          gh release view "v$version" --json url,assets,tagName,isDraft,isPrerelease
+          gh release view "v$version" --json url,assets,tagName,isDraft,isPrerelease | tee "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "v$version" '.tagName == $tag and .isDraft == false and .isPrerelease == false' "$RUNNER_TEMP/release.json"
           git fetch --no-tags origin "refs/tags/v$version"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
           gh release download "v$version" --dir "$RUNNER_TEMP/published" --pattern "$name.zip" --pattern "$name.sha256"
