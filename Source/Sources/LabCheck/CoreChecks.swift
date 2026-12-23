@@ -3376,4 +3376,5 @@ func checkCore(fixture: URL) throws {
     try checkCaptureBundle()
     try checkExperimentReport()
     try checkIndustrialEdgeProject()
+    try checkIndustrialEdgeRTOS()
 }

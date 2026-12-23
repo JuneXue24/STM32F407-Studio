@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.42.1 · Build 171](docs/releases/v0.42.1.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **FreeRTOS 多任务（职责映射、队列绑定、稳态/慢消费者/超时场景与防空转拦截）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeRTOS.swift`，映射采集、控制、存储、通信和监控五类任务职责（`IndustrialEdgeRTOSTopology` 5 任务 / 3 队列）并记录创建、执行、心跳、等待、唤醒、超期与队列峰值事件；实现 `IndustrialEdgeRTOSMonitor` 严格拦截任务存在但从未运行（`.taskNeverRan`），检测沉默超时（`.taskTimeout`）、截止时间超期（`.deadlineMissed`）、队列积压（`.queueBacklog`）、关键任务受阻（`.criticalTaskBlocked`）与缺失队列绑定（`.missingQueueBinding`）；内置确定性场景运行器 `IndustrialEdgeRTOSScenarioRunner` 覆盖稳定负载、冻结慢消费者与任务超时三类场景，并平衡 `Task_Comm`/`Task_Storage` 至 `20 ms` 周期消除稳态积压；新增 `IndustrialEdgeRTOSTests.swift` 与 `IndustrialEdgeRTOSChecks.swift` 离线自检第 58 项（58 项 / 229 `PASS`）。
+
 ## [v0.42.0 · Build 170](docs/releases/v0.42.0.md) · 开发中
 
 开启 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **真实项目固件接入（模式分离、引脚与外设映射差异表、装载前门禁、最小可验证子工程与初始化里程碑身份核验）**：保留原有 `IndustrialEdge.swift` 示例回显与工作台模型联动为教学模式（`IndustrialEdgeRunMode.teachingDemo`），新增 `Source/Sources/LabCore/Projects/IndustrialEdgeProject.swift` 建立项目固件模式（`projectFirmware`）、完整构建记录（`IndustrialEdgeBuildRecord`：项目版本、芯片、启动文件、链接布局、时钟、驱动库、编译命令与上游完整固件阻塞原因）、IndustrialEdge-F407-Pro 对照信盈达 F407 的引脚/外设映射差异表与 15 项必需设备清单（`IndustrialEdgeBoardAdaptationManifest`）；实现 `IndustrialEdgeProjectPreflight` 装载前全检（严格拦截缺固件、禁止 `board-fixture.elf` 冒充替代、错板型 F103、向量/内存越界与缺设备）与 `IndustrialEdgeIdentityVerifier`（核验 SRAM `0x20000000` 身份遥测与 USART2 项目横幅）；新增并编译真实 Cortex-M4 最小可验证子工程 `Source/Firmware/industrialedge-project-min.c/.elf`；扩展 `IndustrialEdge.swift`（`IndustrialEdgeProjectRunner.runProjectFirmwareEntry`）与 `IndustrialPane.swift` 独立项目固件入口及板级差异表弹窗；新增 `IndustrialEdgeProjectTests.swift` 单元测试与 `IndustrialEdgeProjectChecks.swift` 离线自检第 57 项（57 项 / 228 `PASS`）。
