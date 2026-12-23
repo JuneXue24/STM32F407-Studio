@@ -3374,4 +3374,5 @@ func checkCore(fixture: URL) throws {
     try checkProtocolDecode()
     try checkSyncTrigger()
     try checkCaptureBundle()
+    try checkExperimentReport()
 }

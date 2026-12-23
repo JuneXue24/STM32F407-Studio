@@ -509,6 +509,81 @@ final class InstrumentModel: ObservableObject {
         }
     }
 
+    /// v0.41.3 只读导出自动测量与实验报告套件（Markdown + JSON + CSV/VCD/PNG），默认去除本机私有路径，绝不推进 MCU 或修改原捕获。
+    func exportExperimentReport(firmwareName: String, firmwareHash: String, pngData: Data? = nil) {
+        guard let currentFrame = analysisFrame, !collecting, !busy else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = "STM32F407-experiment-report.md"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let dir = url.deletingLastPathComponent()
+        let baseName = url.deletingPathExtension().lastPathComponent
+        let sources = activeConfig?.sources ?? config.sources
+        let effectiveFirmwareName = firmwareName.isEmpty ? "firmware.elf" : firmwareName
+        let effectiveHash = firmwareHash.isEmpty ? (frozen?.firmwareHash ?? offlineReplay?.bundle.origin.firmwareHash ?? "") : firmwareHash
+        let truncated = offlineReplay?.bundle.truncated ?? false
+        let currentConfig = activeConfig ?? config
+        let triggerSummary = ExperimentTriggerSummary(
+            mode: currentConfig.mode.label,
+            source: currentConfig.primary?.name ?? sources.first?.name ?? "默认通道",
+            condition: currentConfig.trigger.label,
+            preTriggerText: "\(currentConfig.pretrigger)%",
+            triggerTimeNS: currentFrame.trigger,
+            masterTriggerEventID: latestSyncCapture?.masterTriggerEventID
+        )
+        let expectations: [MeasurementExpectation] = sources.filter { !$0.isBus }.flatMap { src -> [MeasurementExpectation] in
+            let atten = probeAttenuation(for: src)
+            return [
+                MeasurementExpectation(
+                    id: "vpp-\(src.id)",
+                    label: "\(src.name) 峰峰值",
+                    sourceID: src.id,
+                    sourceName: src.name,
+                    metric: .peakToPeakVolts,
+                    probeAttenuation: atten
+                ),
+                MeasurementExpectation(
+                    id: "freq-\(src.id)",
+                    label: "\(src.name) 频率",
+                    sourceID: src.id,
+                    sourceName: src.name,
+                    metric: .frequencyHz,
+                    probeAttenuation: atten
+                )
+            ]
+        }
+        let firmware = ExperimentFirmwareSummary(
+            firmwareName: effectiveFirmwareName,
+            sha256: effectiveHash,
+            boardName: offlineReplay?.bundle.origin.boardName ?? "STM32F407VET6",
+            buildNote: executionMode.title
+        )
+        let wiring = sources.map {
+            ExperimentWiringItem(id: "wire-\($0.id)", netName: $0.name, endpoints: [$0.name, face.rawValue], note: $0.origin.rawValue)
+        }
+        run {
+            try await Task.detached(priority: .utility) {
+                _ = try ExperimentReportExporter.exportSuite(
+                    title: "STM32F407 Studio 自动测量与实验报告",
+                    frame: currentFrame,
+                    sources: sources,
+                    expectations: expectations,
+                    firmware: firmware,
+                    wiring: wiring,
+                    trigger: triggerSummary,
+                    bundleTruncated: truncated,
+                    stripPrivatePaths: true,
+                    includeCSV: true,
+                    includeVCD: sources.contains(where: \.isDigital),
+                    pngData: pngData,
+                    toDirectory: dir,
+                    baseName: baseName
+                )
+            }.value
+        }
+    }
+
     func report(_ error: Error) { self.error = error.localizedDescription }
 
     private func run(operation: @escaping () async throws -> Void) {

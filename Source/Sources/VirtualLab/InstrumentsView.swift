@@ -169,6 +169,8 @@ struct InstrumentsView: View {
                 Button("CSV 数据") { instrument.export(.csv) }.disabled(instrument.collecting || instrument.frozen == nil)
                 Button("VCD 波形") { instrument.export(.vcd) }.disabled(instrument.collecting || instrument.frozen == nil)
                 Button("录制捕获包 (.stm32cap)") { instrument.saveCaptureBundle() }.disabled(instrument.collecting || instrument.frozen == nil)
+                Divider()
+                Button("实验报告 (.md + .json)") { exportExperimentReport() }.disabled(instrument.collecting || instrument.analysisFrame == nil)
             }
             Button("打开离线录制…") { instrument.openCaptureBundle() }.disabled(configLocked)
             Menu("参考波形与历史") {
@@ -834,20 +836,33 @@ struct InstrumentsView: View {
         }
     }
 
+    private func renderWaveformPNGData() -> Data? {
+        let height = max(440, instrument.shownSources.count * 28 + 48)
+        let renderer = ImageRenderer(content: displayPlot(window: instrument.shownWindow).frame(width: 1060, height: CGFloat(height)))
+        renderer.scale = 2
+        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation else { return nil }
+        return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+    }
+
     private func exportPNG() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "STM32F407-waveform.png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let height = max(440, instrument.shownSources.count * 28 + 48)
-        let renderer = ImageRenderer(content: displayPlot(window: instrument.shownWindow).frame(width: 1060, height: CGFloat(height)))
-        renderer.scale = 2
         do {
-            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+            guard let png = renderWaveformPNGData() else {
                 throw LabFailure("无法生成 PNG。")
             }
             try png.write(to: url, options: .atomic)
         } catch { instrument.report(error) }
+    }
+
+    private func exportExperimentReport() {
+        let png = renderWaveformPNGData()
+        instrument.exportExperimentReport(
+            firmwareName: lab.firmware?.url.lastPathComponent ?? "firmware.elf",
+            firmwareHash: lab.firmware?.sha256 ?? "",
+            pngData: png
+        )
     }
 }
