@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.43.1 · Build 177](docs/releases/v0.43.1.md) · 开发中
+
+推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **断网、重连和掉电补传（持久队列、先落盘后入待发、提交游标、重启扫描有效尾部、跨重启唯一业务键与 T0–T4 固定输入验收）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeBackfillQueue.swift`，升级断网缓存为带 CRC-32 校验的持久队列（`IndustrialEdgeBackfillMedia`），严格遵守先落盘后纳入待发、收到确认后推进提交游标、重启扫描有效尾部恢复未确认队列且绝不复用序号，消费端账本 `IndustrialEdgeBackfillReceiverLedger` 按跨重启唯一业务键去重；`IndustrialEdgeBackfillScenarioRunner.runCanonicalT0ToT4()` 逐步骤保存介质快照、固件日志与接收端账本并覆盖重复重启，完整验证 T0–T4（A 确认、断网落盘 B/C/D、重载恢复不复用序号、B 丢失确认重传去重、补传及产生 E 后 A–E 全量对账待发归零）；新增 `IndustrialEdgeBackfillTests.swift` 与 `IndustrialEdgeBackfillChecks.swift` 离线自检第 64 项（64 项 / 235 `PASS`）。
+
 ## [v0.43.0 · Build 176](docs/releases/v0.43.0.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **MQTT 数据上报（固件连接/发布/确认/重试关联、项目主题与兼容主题、独立对端到达账本及“已发送不等于已接收”守卫）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeMQTTReporting.swift`，完整记录设备 ID、业务序号、会话 ID 与消息 ID 对应关系，默认按项目配置主题上报并保留 `stm32/telemetry/motor` 兼容测试；严格区分本地入队、传输层 `PUBACK` 确认与独立对端账本 `IndustrialEdgeMQTTPeerLedger` 的业务处理，验证首次连接与持续上报、断线重连新会话续传、确认延后触发 `DUP=1` 重复投递与业务键去重，以及面板显示“已发送”但缺少对端到达证据时强制拦截（`.panelSentWithoutPeerEvidence`）；新增 `IndustrialEdgeMQTTReportingTests.swift` 与 `IndustrialEdgeMQTTReportingChecks.swift` 离线自检第 63 项（63 项 / 234 `PASS`）。
