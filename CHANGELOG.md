@@ -4,6 +4,10 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## [v0.43.3 · Build 179](docs/releases/v0.43.3.md) · 开发中
+
+完成 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」收官，实现 **长稳测试（30 分钟基线冻结阈值、8 小时/24 小时虚拟耐久与宿主窗口稳定性、固定随机种子分段轮转日志及失败复现包）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeEndurance.swift`，支持 30 分钟虚拟检查、8 小时与 24 小时虚拟耐久及宿主真实时间内存与窗口稳定性测试；采用 SplitMix64 固定随机种子（`IndustrialEdgeSeededRNG`）与 `ENDURANCE_XXXX.LOG` 分段轮转日志，周期采集内存、句柄、队列深度、控制超期与断线恢复次数；由 30 分钟短测基线自动冻结内存与时延阈值（`IndustrialEdgeEnduranceThresholds.freeze(from:)`），分别记录虚拟时长、墙钟耗时与加速比并验收无崩溃、无无法解释数据缺口与无非预期复位；失败复现包 `IndustrialEdgeEnduranceFailureBundle` 完整保留输入种子、首个差异、前后事件与固件 SHA-256 摘要；新增 `IndustrialEdgeEnduranceTests.swift` 与 `IndustrialEdgeEnduranceChecks.swift` 离线自检第 66 项（66 项 / 237 `PASS`）。
+
 ## [v0.43.2 · Build 178](docs/releases/v0.43.2.md) · 开发中
 
 推进 Phase 14「IndustrialEdge-F407-Pro 完整项目仿真」，完成 **故障注入与自动恢复（复用六类故障、可保存方案与双故障按序叠加、独立临时机架六步生命周期与锁存故障防自清守卫）**：新增 `Source/Sources/LabCore/Projects/IndustrialEdgeFaultRecovery.swift`，复用 `IndustrialTrial.swift` 的机械偏心、电机堵转、MQTT 异常断线、PLC 忙、PLC 丢包和 PLC 响应协议 ID 错误六类故障；支持可保存 JSON 的注入时刻、持续时间、恢复条件与预期反应（`IndustrialEdgeFaultRecoveryPlan`）及指定顺序叠加两种故障；每次从独立临时机架（`IndustrialEdgeTemporaryRack`）开始并完整经历基线、注入、检测、处置、撤销和恢复六步，逐项核对告警、重试间隔、控制状态与数据完整性，严格拦截需要人工复位的锁存故障在撤销注入时自动清除；新增 `IndustrialEdgeFaultRecoveryTests.swift` 与 `IndustrialEdgeFaultRecoveryChecks.swift` 离线自检第 65 项（65 项 / 236 `PASS`）。
