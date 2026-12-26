@@ -1085,6 +1085,12 @@ public enum SyncMotorStallScenario {
                 prevLogCount = psu.logs.count
             }
             if coordinator.state == .triggered {
+                // 电源日志仅记录状态变化，触发时另外采集实际轨电压，保证稳压期间也有同步读数。
+                coordinator.recordAnalog(
+                    sourceID: powerRailSourceID, instrument: .powerSupply,
+                    rawSourceTimeNS: sampledRawTime(trueUnifiedNS: tNS, resolutionNS: psuResNS, offsetNS: psuOffset),
+                    value: Double(st.actualVoltageMV), unit: "mV"
+                )
                 stallCurrentObs = obs
                 stalledState = st
                 stallTrueTimeNS = tNS

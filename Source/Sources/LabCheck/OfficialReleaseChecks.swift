@@ -7,7 +7,7 @@ import LabCore
 /// 2) 校验合并产生新提交、摘要漂移、未获发布授权及覆盖旧附件等违规行为均被严格阻断；
 /// 3) 校验发布页复测（基本板卡、双板与综合台）与阻断应急策略闭环通过。
 func checkOfficialReleaseGovernance() throws {
-    let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let repoRoot = checkRepositoryRoot
     let workflowURL = repoRoot.appendingPathComponent(".github/workflows/instruments.yml")
     let audit = try WorkflowTriggerAuditor.auditInstrumentsWorkflow(at: workflowURL)
     guard audit.allPassed else {
@@ -36,10 +36,10 @@ func checkOfficialReleaseGovernance() throws {
         version: "1.0.0",
         buildNumber: 187,
         tagName: "v1.0.0",
-        mainCommit: "final-verified-commit",
-        verifiedCandidateCommit: "final-verified-commit",
-        verifiedArtifactSHA256: "sha256-immutable-archive",
-        publishedArtifactSHA256: "sha256-immutable-archive",
+        mainCommit: String(repeating: "a", count: 40),
+        verifiedCandidateCommit: String(repeating: "a", count: 40),
+        verifiedArtifactSHA256: String(repeating: "c", count: 64),
+        publishedArtifactSHA256: String(repeating: "c", count: 64),
         publishAuthorized: true,
         workflowAuditPassed: audit.allPassed,
         releaseNotesAttached: true,
@@ -56,10 +56,10 @@ func checkOfficialReleaseGovernance() throws {
         version: "1.0.0",
         buildNumber: 187,
         tagName: "v1.0.0",
-        mainCommit: "merge-commit-after-rc",
-        verifiedCandidateCommit: "final-verified-commit",
-        verifiedArtifactSHA256: "sha256-immutable-archive",
-        publishedArtifactSHA256: "sha256-immutable-archive",
+        mainCommit: String(repeating: "b", count: 40),
+        verifiedCandidateCommit: String(repeating: "a", count: 40),
+        verifiedArtifactSHA256: String(repeating: "c", count: 64),
+        publishedArtifactSHA256: String(repeating: "c", count: 64),
         publishAuthorized: true,
         workflowAuditPassed: audit.allPassed,
         releaseNotesAttached: true,
@@ -82,5 +82,5 @@ func checkOfficialReleaseGovernance() throws {
         throw LabFailure("覆盖旧发布附件的修复策略未被阻断")
     }
 
-    print("PASS 正式发布治理：instruments.yml 不可变发布审计、同提交同摘要守卫、发布页复测清单及新版本修复不覆盖旧附件策略均验证通过")
+    print("PASS 正式发布治理：工作流与复核版本一致，模拟发布记录的校验通过（未执行公开发布或下载）")
 }

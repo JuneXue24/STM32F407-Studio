@@ -62,7 +62,7 @@ struct MultimeterWindow: View {
             } else if item.kind == .ina219, let cfg = item.ina219 {
                 ctx.addINA219(prefix: "INA219\(tag)", label: item.name, config: cfg, powered: !passivePoweredOff)
             } else if item.kind == .ina180, let cfg = item.ina180 {
-                let snap = INA180Snapshot.initial(for: cfg)
+                let snap = INA180Snapshot.modeled(from: cfg)
                 ctx.addINA180(prefix: "INA180\(tag)", label: item.name, snapshot: snap, powered: !passivePoweredOff)
             }
         }

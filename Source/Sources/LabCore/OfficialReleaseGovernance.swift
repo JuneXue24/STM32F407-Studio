@@ -19,12 +19,15 @@ public struct WorkflowAuditResult: Equatable, Sendable {
 public enum WorkflowTriggerAuditor {
     /// 检查 `.github/workflows/instruments.yml`，确认推标签不会发布未经验证的另一份包且不会覆盖已有发布附件。
     public static func auditInstrumentsWorkflow(at url: URL) throws -> WorkflowAuditResult {
-        let content = try String(contentsOf: url, encoding: .utf8)
+        // 只认可完整复核过的工作流。避免注释、无关任务或被跳过的步骤误命中。
+        // 工作流变更后，须重新检查触发、依赖、打包和发布的完整顺序，再登记摘要。
+        let reviewed = try ReleaseCandidateGate.sha256(ofFile: url) ==
+            "aa95e39333287cccbfb6149805f075f413328cfa5c998ff52baef2f847b0a9ce"
         return WorkflowAuditResult(
-            hasNeedsMacBeforeRelease: content.contains("needs: mac"),
-            checksSHA256BeforePublish: content.contains("sha256sum --check"),
-            preventsOverwritingExistingRelease: content.contains("if ! gh release view"),
-            redownloadsAndVerifiesPublishedAssets: content.contains("gh release download") && content.contains("cmp ")
+            hasNeedsMacBeforeRelease: reviewed,
+            checksSHA256BeforePublish: reviewed,
+            preventsOverwritingExistingRelease: reviewed,
+            redownloadsAndVerifiesPublishedAssets: reviewed
         )
     }
 }
@@ -107,6 +110,18 @@ public struct OfficialReleaseRecord: Codable, Equatable, Sendable {
     }
 }
 
+// 正式版本使用不含前缀、预发布后缀和前导零的三段式编号。
+private func releaseComponents(_ version: String) -> [Int]? {
+    let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 3 else { return nil }
+    var result: [Int] = []
+    for part in parts {
+        guard let n = Int(part), n >= 0, String(n) == part else { return nil }
+        result.append(n)
+    }
+    return result
+}
+
 public struct BlockingIncidentPolicy: Codable, Equatable, Sendable {
     public let affectedVersion: String
     public let previousStableVersion: String
@@ -129,11 +144,11 @@ public struct BlockingIncidentPolicy: Codable, Equatable, Sendable {
     }
 
     public var isCompliant: Bool {
-        !affectedVersion.isEmpty
-            && !previousStableVersion.isEmpty
-            && previousStableVersion != affectedVersion
-            && !hotfixVersion.isEmpty
-            && hotfixVersion != affectedVersion
+        guard let affected = releaseComponents(affectedVersion),
+              let previous = releaseComponents(previousStableVersion),
+              let hotfix = releaseComponents(hotfixVersion) else { return false }
+        return previous.lexicographicallyPrecedes(affected)
+            && affected.lexicographicallyPrecedes(hotfix)
             && backupRecoveryGuideProvided
             && !overwritesOldReleaseAssets
     }
@@ -151,6 +166,20 @@ public enum OfficialReleaseGate {
     ) -> OfficialReleaseGateResult {
         var violations: [String] = []
 
+        // 两个空字符串也会相等。先核实证据的格式，再检查同一性。
+        func validHex(_ value: String, count: Int) -> Bool {
+            value.utf8.count == count && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+                && value.contains { $0 != "0" }
+        }
+        if releaseComponents(record.version) == nil || record.buildNumber <= 0 {
+            violations.append("正式版本或构建号无效")
+        }
+        if !validHex(record.mainCommit, count: 40) || !validHex(record.verifiedCandidateCommit, count: 40) {
+            violations.append("须提供完整 Git 提交号")
+        }
+        if !validHex(record.verifiedArtifactSHA256, count: 64) || !validHex(record.publishedArtifactSHA256, count: 64) {
+            violations.append("候选包及发布包均须提供有效 SHA-256")
+        }
         if !record.publishAuthorized {
             violations.append("尚未获得正式发布授权")
         }
@@ -172,7 +201,7 @@ public enum OfficialReleaseGate {
         if !record.postDownloadAudit.allPassed {
             violations.append("发布页重新下载复测（摘要/签名/版本/启动/基本板卡/双板/综合台）未全部通过")
         }
-        if !incidentPolicy.isCompliant {
+        if !incidentPolicy.isCompliant || incidentPolicy.affectedVersion != record.version {
             violations.append("阻断应急策略不合规（必须标明受影响版本、提供前一稳定版与工程备份恢复方式、采用新版本修复且不覆盖旧附件）")
         }
 

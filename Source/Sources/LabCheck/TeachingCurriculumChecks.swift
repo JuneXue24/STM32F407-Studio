@@ -14,7 +14,7 @@ func checkTeachingCurriculum() throws {
         }
     }
 
-    let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    let repoRoot = checkRepositoryRoot
     let report = TeachingCurriculumValidator.validateAll(repoRoot: repoRoot)
     for item in report.items {
         guard item.passed else {

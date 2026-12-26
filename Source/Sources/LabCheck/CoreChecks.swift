@@ -1,6 +1,16 @@
 import Foundation
 import LabCore
 
+// 兼容仓库根目录和 Source 下的 SwiftPM 命令，保持调用者的工作目录不变。
+let checkRepositoryRoot: URL = {
+    let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    if cwd.lastPathComponent == "Source",
+       FileManager.default.fileExists(atPath: cwd.appendingPathComponent("Package.swift").path) {
+        return cwd.deletingLastPathComponent()
+    }
+    return cwd
+}()
+
 func checkCore(fixture: URL) throws {
     try check(Board.keys.map(\.activeHigh) == [true, false, false, false], "板载按键极性")
     try check(Board.leds.map(\.activeHigh) == [false, false, false, false], "板载 LED 极性")

@@ -4,15 +4,17 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-## 未发布 · SmartLock 三维模型预览
+## 未发布 · XYD SmartLock 开发预览
 
-- 板型菜单新增 XYD SmartLock V2.3，可查看 V2.51 实板外观、搜索位号与 MCU 引脚，检查接线和独立三维资产。仅模型检查，固件目标保持不变。
-- 修复电源卡片、采集回放、INA180 万用表预览、RTOS 输入状态和波形主题的构建问题。
-- [实拍对照、尺寸和模型说明](docs/smartlock/README.md) · [验收范围](docs/smartlock/ACCEPTANCE.md)
+- 新增 V2.51 实板三维模型与 V2.3 图纸引脚查询，支持元件与 64 根 MCU 引脚选择。
+- 独立加载 F401 AXF、ELF、Intel HEX，回读启动向量并采样 PB8/PB9、PA0、PC4、USART1/6。
+- 支持 PC5 语音命令解码、可选 PC4 手动输入和波形导出。[使用说明](docs/smartlock/README.md) · [验收记录](docs/smartlock/ACCEPTANCE.md)
 
-## [v1.0.0 · Build 187](docs/releases/v1.0.0.md) · 正式发布准备就绪（待授权推标签与 CI 打包）
+## [v1.0.0 · Build 187](docs/releases/v1.0.0.md) · 正式发布（Ad-Hoc 临时签名，未公证）
 
-完成 Phase 15「产品化与正式版」全部里程碑与 **v1.0.0 正式发布治理**：新增 `Source/Sources/LabCore/OfficialReleaseGovernance.swift`，实现 `.github/workflows/instruments.yml` 触发与不可变附件审计器（`WorkflowTriggerAuditor`，核查 `needs: mac`、`sha256sum --check`、`if ! gh release view` 防覆盖保护及发布后重新下载校验）、同提交同摘要守卫、发布页复测清单（`PostDownloadSmokeAudit`：摘要/签名/版本/启动/基本板卡/双板/综合台）及阻断应急策略（`BlockingIncidentPolicy`：标明受影响版本、提供前一稳定版与工程备份恢复方式、新版本修复且不覆盖旧附件）；新增 `OfficialReleaseGovernanceTests.swift` 与 `OfficialReleaseChecks.swift` 离线自检第 74 项（74 项 / 245 `PASS`）。
+修正工业工程测试的固件定位，堵转触发时同步采集电源轨电压。修复工作台波形、回放、电源和万用表接口，统一离线自检路径。锁定已复核工作流，校验发布提交、制品摘要、签名和公证条件，补充发布记录反例测试。
+
+推进 Phase 15「产品化与正式版」的 **v1.0.0 正式发布治理**：新增 `Source/Sources/LabCore/OfficialReleaseGovernance.swift`，实现 `.github/workflows/instruments.yml` 触发与不可变附件审计器（`WorkflowTriggerAuditor`，核查 `needs: mac`、`sha256sum --check`、`if ! gh release view` 防覆盖保护及发布后重新下载校验）、同提交同摘要守卫、发布页复测清单（`PostDownloadSmokeAudit`：摘要/签名/版本/启动/基本板卡/双板/综合台）及阻断应急策略（`BlockingIncidentPolicy`：标明受影响版本、提供前一稳定版与工程备份恢复方式、新版本修复且不覆盖旧附件）；新增 `OfficialReleaseGovernanceTests.swift` 与 `OfficialReleaseChecks.swift` 离线自检第 74 项（74 项 / 245 `PASS`）。
 
 ## [v0.99.0 · Build 186](docs/releases/v0.99.0.md) · Release Candidate（未公开发布）
 

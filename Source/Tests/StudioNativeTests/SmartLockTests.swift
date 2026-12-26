@@ -17,11 +17,11 @@ struct SmartLockTests {
     }
 
     @Test func initialMeterPreviewUsesConfiguredGainAndLimit() {
-        let preview = INA180Snapshot.initial(for: INA180Configuration(currentMA: 500))
+        let preview = INA180Snapshot.modeled(from: INA180Configuration(currentMA: 500))
         #expect(preview.outputMV == 1000)
         #expect(!preview.saturated)
         #expect(preview.updates == 0)
-        let high = INA180Snapshot.initial(for: INA180Configuration(gain: .a2, currentMA: 1200))
+        let high = INA180Snapshot.modeled(from: INA180Configuration(gain: .a2, currentMA: 1200))
         #expect(high.outputMV == 3300)
         #expect(high.saturated)
     }
