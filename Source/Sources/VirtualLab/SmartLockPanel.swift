@@ -214,6 +214,15 @@ struct SmartLockPanel: View {
                     Toggle("模拟读卡按键（PC13 高，PA0 按下 50 ms，释放 350 ms）", isOn: $bench.key1)
                         .disabled(bench.probe != nil || bench.reader == .off || bench.pulse)
                     Divider()
+                    Button("触摸键盘实验（离线）…") {
+                        guard let url = Board.asset("SmartLock-Keypad", "html"),
+                              NSWorkspace.shared.open(url) else {
+                            let alert = NSAlert()
+                            alert.messageText = "无法打开键盘实验页，请检查应用资源和 HTML 默认浏览器。"
+                            alert.runModal()
+                            return
+                        }
+                    }
                     Button("选择 Renode…") { model.chooseEngine() }
                 }.fixedSize()
                 if bench.probe == nil {

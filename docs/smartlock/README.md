@@ -82,6 +82,18 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 [读卡器模型](../../Source/Sources/LabCore/Resources/XYDMFRC522.cs) 参考 [NXP MFRC522 数据手册](https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf) 和课程驱动。PA15 低有效片选，PD2 低复位，PC10/11/12 对应 SCK/MISO/MOSI。仅模拟硬件 SPI3 字节流、课程所用寄存器及单张固定四字节 UID 的 Type A 识别流程。版本寄存器 0x92 是模拟值。计时器仅模拟标志，未模拟实际延时、射频波形、IRQ 引脚、多卡仲裁、认证、扇区数据或门锁动作。模型不验证引脚复用、电气时序或射频距离。
 
+### 离线触摸键盘实验
+
+下载 [SmartLock-Keypad.html](../../Source/Sources/LabCore/Resources/SmartLock-Keypad.html) 后在浏览器打开。开发版源码也在「F401 固件」菜单中提供离线入口。页面不启动 Renode，不会向正在运行的固件发送按键。请仅使用示例码，CSV 内的状态值可以还原按键。
+
+1. 点按 2、5、8、0、#，验证练习码。* 退格。长按时反复读取不会追加数字。
+2. 勾选锁定，依次按 7 和 9。两键分别对应 TK12 / CS0 和 TK11 / CS11，合并状态 0x0801，低字节 01、高字节 08。全部松开后应归零。
+3. 切换到设备断开、保持复位或错误地址，观察 NACK。故障清空练习输入，重连后先松开再输入。导出最近 200 次读取。S、Sr、P 表示起始、重复起始和停止，A、N 表示应答和非应答。
+
+依据 V2.3 图纸第 4 页与板卡元件表，U13 为 CY8CMBR3116，PB6 / PB7 接 SCL / SDA，PA1 接 XRES。模型采用 [数据手册](https://www.infineon.com/assets/row/public/documents/30/49/infineon-cy8cmbr3002-cy8cmbr3102-cy8cmbr3106s-cy8cmbr3108-cy8cmbr3110-cy8cmbr3116-datasheet-en.pdf) 的默认 7 位地址 0x37 和 [寄存器手册](https://www.infineon.com/assets/row/public/documents/30/57/infineon-cy8cmbr3xxx-capsense-express-controllers-registers-trm-additionaltechnicalinformation-en.pdf) 的 BUTTON_STAT。假设 12 路均已启用，复位时简化为无应答。实板地址、启用掩码、去抖和采样延迟待核。页面事务是模型示意，不能作为实测波形。
+
+从仓库根目录执行 `node Source/Model/check_smartlock_keypad.mjs`。Node 24 已通过 4096 种通道掩码、按下和取消、重复读取、故障恢复、示例码与 CSV 检查。使用模拟 DOM，尚未验证浏览器渲染、Mac 菜单与固件联调。
+
 ### 命令行复现
 
 将以下路径替换为本机应用和固件路径。省略固件参数运行探针。第二份固件可选，提供时会先逐字节比较 Flash 镜像。导出文件必须使用新文件名。
