@@ -41,7 +41,9 @@ namespace Antmicro.Renode.Peripherals.Lab
         // resynchronizes after any partial frame. Only accept on the last rise.
         public void OnGPIO(int number, bool high)
         {
-            if(number != 0 || high == level) return;
+            // After a peripheral-only reset PC5 may still be high. The first
+            // callback establishes the level even when it is a falling edge.
+            if(number != 0 || (lastEdge >= 0 && high == level)) return;
             var now = Now;
             var width = now - lastEdge;
             var known = lastEdge >= 0;

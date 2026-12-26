@@ -11,7 +11,7 @@ import tempfile
 
 RESOURCES = Path(__file__).resolve().parents[1] / "Sources/LabCore/Resources"
 MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD", "XYDNV400F")
-CASES = ("normal", "inverted", "stuck", "silent", "reset")
+CASES = ("normal", "inverted", "stuck", "silent", "reset", "reset-high")
 
 
 def require(condition, message):
@@ -20,7 +20,8 @@ def require(condition, message):
 
 
 def run(renode, case, path):
-    mode = "normal" if case == "reset" else case
+    resetting = case in ("reset", "reset-high")
+    mode = "normal" if resetting else case
     for model in MODELS:
         shutil.copy(RESOURCES / (model + ".cs"), path)
     shutil.copy(RESOURCES / "SmartLockVoiceProbe.elf", path)
@@ -33,14 +34,15 @@ gpioPortC:
 '''
     (path / "test.repl").write_text(platform)
     commands = [f"include @{model}.cs" for model in MODELS]
+    sample_ms = 60 if case == "reset-high" else 40
     pc4 = "sysbus ReadDoubleWord 0x40020810"
     commands += ['mach create "smartlock"', "machine LoadPlatformDescription @test.repl",
                  "sysbus LoadELF @SmartLockVoiceProbe.elf", "sysbus.cpu VectorTableOffset 0x08000000",
-                 'emulation RunFor "0.040"', pc4]
-    if case == "reset":
-        # During command 2, abort playback and discard the incomplete frame.
+                 f'emulation RunFor "0.{sample_ms:03d}"', pc4]
+    if resetting:
+        # Abort during the second lead or just after the frame (idle high).
         commands += ["sysbus.voice Reset", pc4]
-    commands += ['emulation RunFor "0.220"', pc4, "sysbus ReadDoubleWord 0x20000000",
+    commands += [f'emulation RunFor "0.{260-sample_ms:03d}"', pc4, "sysbus ReadDoubleWord 0x20000000",
                  "sysbus ReadDoubleWord 0x20000004", "sysbus ReadDoubleWord 0x20000018",
                  "sysbus ReadDoubleWord 0xE000ED04", "sysbus.voice Snapshot",
                  "sysbus.uart1Capture DrainBuffer", "quit"]
@@ -54,7 +56,7 @@ gpioPortC:
         and "Translation cache size" not in line]
     require(not errors, "\n".join(errors[:8]))
     words = [int(line, 16) for line in re.findall(r"^0x[\da-fA-F]+$", log, re.M)]
-    require(len(words) == 6 + (case == "reset"), log[-1800:])
+    require(len(words) == 6 + resetting, log[-1800:])
     *levels, status, sampled, tasks, icsr = words
     levels = [int(bool(level & 16)) for level in levels]
     uart = (path / "rx1.bin").read_bytes()
@@ -63,7 +65,7 @@ gpioPortC:
     events = list(struct.iter_unpack("<qBB", snapshot[3:]))
     expected = [(0, 0x12), (2, 0x80), (1, 0x12), (0, 0x34), (1, 0x34)]
     pins, code, samples, markers, tx = [1, 0], 0x400f, 2, 2, b"Start\nTask1\nTask2\n"
-    if case == "reset":
+    if resetting:
         pins, expected = [1, 0, 0], expected[3:]
     elif mode == "inverted":
         pins, samples = [0, 1], 5

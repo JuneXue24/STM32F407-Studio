@@ -23,3 +23,7 @@ PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请�
 - Source 下执行 `python3 -m unittest discover -s Tests/Headless -v`，修复后 29 项全部通过，无跳过。增加旧输出哨兵后又独立执行 `python3 -m unittest discover -s Tests/Headless -k smartlock -v`，两项通过。
 - 在独立副本运行 `python3 Source/Model/check_smartlock.py`，184 节点、42,298 三角形、五视角、30 个元件和 64 引脚命中及包围盒检查通过。该脚本会写出 PNG，原仓库图片保持未改。
 - `node Source/Model/check_smartlock_keypad.mjs` 通过 4096 个掩码和 12 条指针操作路径。此处为 CPU 画布及模拟 DOM，未验证 Mac 窗口。
+
+## 复位缺陷与场景结果
+
+5bd1f18 后专门补测 PC5 高时复位。原代码在 `--case reset-high` 得到 0xE3、一个任务标记。修正首沿判定后重跑 reset-high 与 reset 均通过。另四种模式在修复前已跑通，详细观测见[验收记录](../smartlock/ACCEPTANCE.md)。本次复位只针对教学模型，未复位或改动其他外设。
