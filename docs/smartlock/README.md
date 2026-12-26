@@ -38,6 +38,7 @@ done
 "$H" --smartlock "$R" project.axf project.hex --voice normal
 "$H" --smartlock "$R" project.axf project.hex --voice inverted
 python3 Scripts/check-smartlock-voice.py /path/to/renode --case reset
+python3 Scripts/check-smartlock-timing.py /path/to/renode
 ```
 
 ### 从课程 AXF 只读观测任务入口

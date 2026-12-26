@@ -26,3 +26,5 @@ Studio 已接入 NV400F；Linux 辅助工具的 --voice normal、inverted、stuc
 F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,008 B 构建在 normal 下命中 Task1 与 Task2，未命中 NV400_SendCMD。不要将此样本视为先前发送 0x12 的固件。下一步以独立 FreeRTOS 教学工程检验后续任务是否实际调度。保留原课程同构建、Mac、原板时序和实板验收缺口。
 
 9267149 后补入[独立 FreeRTOS 教学实验](Source/Firmware/SmartLockRTOS/README.md)。高忙和低忙实际调度 Task1、Task2，持续忙和无应答分别超时，未进入后续任务。该实验有独立的内核与任务逻辑。继续检查 PC5 时序窗口边界、损坏帧及恢复，并核对 Linux Release 与旧板复跑。
+
+独立 PC5 边界脚本已跑通，软件窗口包含上下限，越界 1 µs、错配及截断均未触发忙，随后恢复。继续核对整组 SPI NOR 与 F407 仪器、Linux Release。后续独立观测应保留 J3 空置与无线开关路由未知，不能据原理图推断实际通断。

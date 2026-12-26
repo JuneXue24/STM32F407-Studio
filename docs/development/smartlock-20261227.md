@@ -76,3 +76,7 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 
 - `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"` 通过四组。核对 ELF / HEX、CPU 入口、PC5 波形、80 ms 模型忙期、PC4、电平极性、串口、84 MHz 和末次异常，详见[验收](../smartlock/ACCEPTANCE.md)。在此实验中任务通知与调度由 FreeRTOS 执行。原课程代码未变。
 - `python3 -B -m unittest discover -s Tests/Headless -k SmartLockRTOS -v` 两项通过，含任务提前进入、超时后仍进入、时钟与电平错误等负例。只测试日志检查器，不能代替 Renode。
+
+### PC5 接收边界
+
+在 718568a 后执行 `python3 Scripts/check-smartlock-timing.py "$R"`。Linux Renode 直接运行通过。233 个边沿和 26 次 PC4 读回与输入计划一致，4 帧接收、9 帧忽略。输入来自模拟监视器，不接入课程镜像。时间边界和恢复结果见[验收记录](../smartlock/ACCEPTANCE.md)。
