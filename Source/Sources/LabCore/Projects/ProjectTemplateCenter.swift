@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // MARK: - 1. 工程与模板中心错误
 
@@ -242,7 +246,7 @@ public enum ExperimentTemplateCenter {
         _ = try ProjectDocument.read(staging)
 
         if fm.fileExists(atPath: destinationURL.path) {
-            _ = try fm.replaceItemAt(destinationURL, withItemAt: staging)
+            try fm.replaceStagedItem(at: destinationURL, with: staging)
         } else {
             try fm.moveItem(at: staging, to: destinationURL)
         }
@@ -368,7 +372,7 @@ public enum ProjectMigrationEngine {
         }
 
         // Atomic replacement of original project package.
-        _ = try fm.replaceItemAt(projectURL, withItemAt: staging)
+        try fm.replaceStagedItem(at: projectURL, with: staging)
 
         return ProjectMigrationResult(
             sourceVersion: sourceVersion,

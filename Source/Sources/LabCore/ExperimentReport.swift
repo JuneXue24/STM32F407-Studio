@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 // MARK: - v0.41.3 自动测量与实验报告（只读导出、去私有路径、四类异常分呈与确定性一致）
@@ -849,7 +853,7 @@ public enum ExperimentReportExporter {
         try data.write(to: temp, options: .atomic)
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) {
-            _ = try fm.replaceItemAt(url, withItemAt: temp)
+            try fm.replaceStagedItem(at: url, with: temp)
         } else {
             try fm.moveItem(at: temp, to: url)
         }

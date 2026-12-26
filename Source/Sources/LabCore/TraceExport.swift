@@ -89,7 +89,7 @@ public final class TraceArchive: @unchecked Sendable {
             throw error
         }
         let fm = FileManager.default
-        if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temporary) }
+        if fm.fileExists(atPath: url.path) { try fm.replaceStagedItem(at: url, with: temporary) }
         else { try fm.moveItem(at: temporary, to: url) }
     }
 
@@ -111,7 +111,7 @@ public final class TraceArchive: @unchecked Sendable {
             throw error
         }
         let fm = FileManager.default
-        if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temporary) }
+        if fm.fileExists(atPath: url.path) { try fm.replaceStagedItem(at: url, with: temporary) }
         else { try fm.moveItem(at: temporary, to: url) }
     }
 }

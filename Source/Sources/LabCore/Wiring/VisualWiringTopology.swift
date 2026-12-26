@@ -555,7 +555,7 @@ public struct WiringMigrationReport: Equatable, Sendable {
     public let topology: WiringTopology
 }
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 /// 将旧版 `BoardNetwork`（点对点 `BoardLink`）按显式规则转换为节点/端口/网络/端点拓扑。
 public enum WiringTopologyMigrator {
     public static let ruleVersion = "legacy-link-v1-to-topology-v1"

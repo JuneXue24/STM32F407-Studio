@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 // MARK: - 1. 候选渠道、功能冻结与 SHA-256 清单
 
@@ -284,7 +288,7 @@ public enum BetaUpgradeLifecycleVerifier {
         let upgradeOk = mig.sourceVersion == 1 && mig.targetVersion == 3 && upgradedDoc.notes == "Beta 升级前旧工程"
 
         // 3. Rollback upgrade: atomically restore pre-upgrade backup.
-        _ = try fm.replaceItemAt(legacyURL, withItemAt: backupURL)
+        try fm.replaceStagedItem(at: legacyURL, with: backupURL)
         let manifestAfterRollback = try Data(contentsOf: legacyURL.appendingPathComponent("manifest.json"))
         let rollbackOk = manifestAfterRollback == manifestBeforeUpgrade
 

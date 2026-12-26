@@ -1370,10 +1370,11 @@ func checkDMAFlow(install: RenodeInstallation, firmware: Firmware) throws {
                   "UART RX 线路空闲 (IDLE) 与 DMA TC 分离展示，且 CSV 导出完整保留分离列与错误拒绝标记")
 
     // 5. 大块传输丢事件告警与只读观测说明
-    let bulkEvents = (0..<24).map { idx in
-        DMAFlowEvent(id: idx, time: Int64(idx * 100), stream: dma2S7, mode: "TX",
-                     action: idx == 23 ? "TC" : (idx == 11 ? "HT" : "REQUEST"),
-                     remaining: 24 - idx, bank: 0, source: 0x2000_0200 &+ UInt32(idx), target: 0x4001_1004)
+    let bulkEvents = (0..<24).map { (idx: Int) -> DMAFlowEvent in
+        let action = idx == 23 ? "TC" : (idx == 11 ? "HT" : "REQUEST")
+        let source: UInt32 = 0x2000_0200 &+ UInt32(idx)
+        return DMAFlowEvent(id: idx, time: Int64(idx * 100), stream: dma2S7, mode: "TX",
+                            action: action, remaining: 24 - idx, bank: 0, source: source, target: 0x4001_1004)
     }
     let bulkCorr = DMAFlowAggregator.build(
         flow: DMAFlow(recording: true, dropped: 5, events: bulkEvents),

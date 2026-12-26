@@ -1246,7 +1246,7 @@ public enum JointCoSimScenarioRunner {
     }
 }
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 extension BoardNetwork {
     /// 在 Renode 同一仿真实例中冷启动重放同一多板工程 `runs` 次（默认 10 次），
     /// 每次应用 `RenodeSyncConfiguration`（`SetGlobalSerialExecution` / `SetGlobalQuantum` / `SetSeed`），

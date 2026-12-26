@@ -1,7 +1,7 @@
 import XCTest
 @testable import LabCore
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 final class MultiMCUDebugTests: XCTestCase {
     private func firmwareURL(_ name: String) -> URL {
         URL(fileURLWithPath: #filePath)

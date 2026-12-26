@@ -13,7 +13,7 @@ final class RTOSWakeStudyTests: XCTestCase {
     }
 
     func testExplicitDeferredAndWrap() throws {
-        let first = try decode([127,1,1,.max-1,.max,0,1,2,3,4,15,14])
+        let first = try decode([127,1,1,UInt32.max - 1,.max,0,1,2,3,4,15,14])
         XCTAssertEqual(first.rows.first?.readyToSwitch,3)
         XCTAssertEqual(first.rows.first?.response,6)
         let second = try decode([111,0,1,0,1,2,3,0,40,42,15,14])

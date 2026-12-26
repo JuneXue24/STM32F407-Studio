@@ -38,6 +38,25 @@ bash Scripts/smoke-ui.sh "Build/STM32F407 Studio.app"
 更新示例时可运行 python3 Scripts/build-fixture.py 或 python3 Scripts/build-fixture.py Firmware/peripheral-demo.elf Firmware/peripheral-demo.S。生成三维资产的 Python 脚本需要 Pillow 和 NumPy。
 
 
+## Linux 命令行与 SmartLock
+
+Linux 下 SwiftPM 构建 LabCore、stm32-lab-check 和测试。首次构建需要下载 Apple Swift Crypto 3.12.3 及依赖，用于与 macOS 相同的 SHA-256 校验。macOS 继续使用系统 CryptoKit 和 ImageIO，不引入网络包。Linux 可核对 LCD 显存和色带，PNG 编码与原生窗口需在 Mac 上验收。Renode 进程需可写的 HOME 和临时目录。
+
+在 Source 下执行，R 指向完整 Linux 安装的可执行文件。自检从仓库根目录启动，以便定位 Modules。
+
+```sh
+R=/path/to/renode
+swift build --product stm32-lab-check
+swift test --filter SmartLock
+H="$PWD/.build/debug/stm32-lab-check"
+(cd .. && "$H" --self-test Source/Firmware/board-fixture.elf)
+"$H" --smartlock "$R" --voice normal
+bash Scripts/check-smartlock.sh "$H" "$R"
+python3 Scripts/check-smartlock-voice.py "$R"
+```
+
+没有 Swift 时可单独执行最后一行。它直接调用 Renode，检查四种反馈与两次外设复位。脚本读取仓库内置的合成 ELF。重建语音探针使用 `bash Scripts/build-smartlock.sh --voice-only`，需要 arm-none-eabi-gcc。完整场景与边界见[SmartLock 说明](../docs/smartlock/README.md)。
+
 ## 虚拟仪器检查
 
 ```bash

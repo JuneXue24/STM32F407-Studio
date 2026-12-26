@@ -35,3 +35,11 @@ PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请�
 - 采用同工作区的 Linux 兼容改动编译 Debug 助手，逐次执行 `stm32-lab-check --smartlock "$R" --voice normal` 及 inverted、stuck、silent。四种模式全部通过，命令顺序和任务标记符合验收表。并行编译期间发生过宿主启动超时，复跑后正常。
 - `swift test --filter SmartLock` 通过 10 个套件 32 项，包含已公开 PC5 仿真 CSV 回放解码及异常反馈快照。12 组命令行错误参数均被拒。SwiftUI 菜单仅执行 swiftc -frontend -parse，待 Mac 验证。
 - 课程启动仍缺同构建 AXF 和 HEX。未修改其他固件库。后续按 [SmartLock 说明](../smartlock/README.md) 对同一对镜像运行默认、手动、高忙和低忙对照，比较输出字节与时刻，不能仅凭退出码认定启动成功。
+
+## 第二轮工作区恢复和 Linux 命令行
+
+北京时间 07:15:07 接续。同一 Debian 13 工作区，工具版本同上，细分模型和推理档未知。远端和本地均为 4ad9925，前序 d9c326e、5bd1f18、f720b7f 可追溯。上轮结束前留在磁盘的 Linux 兼容补丁与测试日志已找回。分开提交 Linux 支持与宿主超时处理。
+
+- SwiftPM 在 Linux 只构建 CLI 与测试，固定 swift-crypto 3.12.3，Mac 使用系统 CryptoKit。缩小 Swift 类型推断表达式。Linux 能检查 LCD 显存，缺 ImageIO 时 PNG 导出明确报错。Mac SwiftUI、PNG 和原生 Xcode 测试仍待验。
+- 首次 Linux XCTest 475 项报 7 个失败，CLI 通过 239 项后中断。系统调用追踪定位到 Foundation 替换非空目录失败。Linux 改用同类型暂存路径，文件用 rename，项目树用 renameat2 的 RENAME_EXCHANGE，旧树留在调用方清理的暂存处。拒绝类型不符、符号链接和缺项。文件系统不支持交换时原样报错。macOS 保留 Foundation 原行为。
+- 第一轮修复后 475 项 XCTest 和 77 项 Swift Testing 通过。第二轮在 Source 下复跑 `swift test -j 2`（复用独立 --scratch-path），479 项 XCTest、15 个套件 77 项 Swift Testing 全通过，含两个新增替换测试和下一提交的两个进程测试。仓库根目录运行 `stm32-lab-check --self-test Source/Firmware/board-fixture.elf`，245 条 PASS，退出码 0。均为 Linux Debug。

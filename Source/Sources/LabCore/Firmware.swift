@@ -1,6 +1,8 @@
 import Foundation
 #if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
 #endif
 
 public struct LabFailure: LocalizedError, Equatable {
@@ -18,7 +20,7 @@ public struct Firmware: Sendable {
     public let loadBytes: Int
     public let hasSymbols: Bool
     let data: Data
-    #if canImport(CryptoKit)
+    #if canImport(CryptoKit) || canImport(Crypto)
     public let sha256: String
     #endif
 
@@ -90,7 +92,7 @@ public struct Firmware: Sendable {
             && (0..<sectionCount).contains { word(sectionOffset + $0 * sectionSize + 4) == 2 }
         (vectorAddress, stackPointer, resetVector) = vector
         self.loadBytes = loadBytes
-        #if canImport(CryptoKit)
+        #if canImport(CryptoKit) || canImport(Crypto)
         // Firmware bytes are immutable. Avoid rehashing the ELF on each UI refresh.
         sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         #endif

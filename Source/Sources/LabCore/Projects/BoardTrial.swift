@@ -1,6 +1,6 @@
 import Foundation
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 public struct BoardReading: Sendable {
     public let id: UUID
     public let name: String

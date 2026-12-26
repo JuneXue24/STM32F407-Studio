@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 // MARK: - v0.41.2 录制与离线回放（带格式版本的分块捕获包、尾部截断恢复、旧格式兼容与只读回放）
@@ -513,7 +517,7 @@ public enum CaptureBundleWriter {
             // 4. 原子提交到目标路径
             let fm = FileManager.default
             if fm.fileExists(atPath: url.path) {
-                _ = try fm.replaceItemAt(url, withItemAt: tempURL)
+                try fm.replaceStagedItem(at: url, with: tempURL)
             } else {
                 try fm.moveItem(at: tempURL, to: url)
             }
@@ -573,7 +577,7 @@ public enum CaptureBundleWriter {
         try data.write(to: tempURL, options: .atomic)
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) {
-            _ = try fm.replaceItemAt(url, withItemAt: tempURL)
+            try fm.replaceStagedItem(at: url, with: tempURL)
         } else {
             try fm.moveItem(at: tempURL, to: url)
         }

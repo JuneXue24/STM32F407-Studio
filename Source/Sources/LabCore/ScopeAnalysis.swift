@@ -786,8 +786,9 @@ public enum ScopeDisplayDecimator {
 
 extension TraceFrame {
     package static func analysisFixture() -> TraceFrame {
-        let events = (1...16).map { i in
-            TraceEvent(time: Int64(i) * 500_000, source: i % 2, value: Int32((i+1)/2 % 2))
+        let events = (1...16).map { (i: Int) -> TraceEvent in
+            let level = Int32(((i + 1) / 2) % 2)
+            return TraceEvent(time: Int64(i) * 500_000, source: i % 2, value: level)
         }
         return TraceFrame(state: .complete, start: 0, end: 10_000_000, trigger: nil, overwritten: 0,
                           availableFrom: 0, omitted: 0, initial: Array(repeating: 0, count: 262), events: events)

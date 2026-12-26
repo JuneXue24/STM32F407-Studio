@@ -107,7 +107,7 @@ public extension FlashComparison {
             throw error
         }
         if fm.fileExists(atPath: url.path) {
-            _ = try fm.replaceItemAt(url, withItemAt: output)
+            try fm.replaceStagedItem(at: url, with: output)
         } else { try fm.moveItem(at: output, to: url) }
     }
 

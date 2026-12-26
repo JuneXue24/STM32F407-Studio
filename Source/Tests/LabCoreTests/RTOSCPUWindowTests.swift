@@ -31,7 +31,7 @@ final class RTOSCPUWindowTests: XCTestCase {
     }
 
     func testLossGenerationAndRollover() throws {
-        let w = try window([(.max-2,1,0,0,0,0),(1,1,0,0,0,0),(5,1,0,0,-1,1),(12,1,0,0,0,1)])
+        let w = try window([(UInt64.max - 2,1,0,0,0,0),(1,1,0,0,0,0),(5,1,0,0,-1,1),(12,1,0,0,0,1)])
         XCTAssertEqual(w.duration,15)
         XCTAssertEqual(w.total(.unknown),11)
         XCTAssertEqual(w.total(.task),4)

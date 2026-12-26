@@ -15,7 +15,7 @@ public enum BoardProfile: String, CaseIterable, Codable, Sendable, Identifiable 
     }
 }
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 public struct BoardNode: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let profile: BoardProfile

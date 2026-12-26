@@ -16,7 +16,8 @@ final class DiagnosticsTests: XCTestCase {
         }
     }
     func testSequenceOrderAcrossRegisters() {
-        let six: UInt32 = 1 | (2 << 5) | (3 << 10) | (4 << 15) | (5 << 20) | (6 << 25)
+        let low: UInt32 = 1 | (2 << 5) | (3 << 10)
+        let six: UInt32 = low | (4 << 15) | (5 << 20) | (6 << 25)
         XCTAssertEqual(ADCSnapshot.ranks((13 << 20) | 15 | (16 << 5), six, six),
                        [1,2,3,4,5,6,1,2,3,4,5,6,15,16])
         XCTAssertEqual(ADCSnapshot.ranks(1 << 20, 0, 0x16a), [10,11])

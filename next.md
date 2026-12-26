@@ -16,3 +16,7 @@
 Linux 无界面 29 项已通过，复测时将 arm-none-eabi-gcc 放入 PATH，确保八份 F401 探针实际重建。三维离线回归请在副本运行，避免覆盖图片。
 
 Studio 已接入 NV400F；Linux 辅助工具的 --voice normal、inverted、stuck、silent 四种探针实跑通过。Mac 菜单和用户课程镜像仍待验。下一步复核 Linux 整套自检、工程替换及旧板回归。
+
+## 第二轮 07:15 接续
+
+从 4ad9925 恢复。Linux 已修正非空项目目录与文件替换，Debug 自检 245 条通过，复跑 XCTest 479 项和 Swift Testing 77 项通过。具体环境与边界见[交接](docs/development/smartlock-20261227.md)。继续核对 Renode 的启动失败清理、旧板与课程任务证据。Mac GUI 和 Xcode 测试独立待验。

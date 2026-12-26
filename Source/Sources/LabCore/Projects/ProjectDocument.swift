@@ -288,7 +288,7 @@ public struct WorkspaceSettings: Codable {
     public init() {}
 }
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 public struct ProjectDocument {
     public var network = BoardNetwork()
     public var manifest = ProjectManifest()
@@ -343,7 +343,7 @@ public struct ProjectDocument {
                 guard Set(files).isSubset(of: ["firmware.axf", ".DS_Store"]) else { throw LabFailure("固件目录含额外文件，请另存。") }
             }
             if let path = info.externalPath, path.hasPrefix(url.path + "/") { throw LabFailure("工程内的固件须选择嵌入保存。") }
-            _ = try fm.replaceItemAt(url, withItemAt: staging)
+            try fm.replaceStagedItem(at: url, with: staging)
         } else { try fm.moveItem(at: staging, to: url) }
     }
 

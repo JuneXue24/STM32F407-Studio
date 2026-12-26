@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(ImageIO)
 import CoreGraphics
 import ImageIO
+#endif
 
 /// Logical 240x240 viewport. PB1 backlight polarity and physical glass offsets are unknown.
 public struct SmartLockLCD: Sendable {
@@ -102,6 +104,7 @@ public struct SmartLockLCD: Sendable {
 
 
 extension SmartLockLCD {
+    #if canImport(ImageIO)
     public var image: CGImage? {
         guard let provider = CGDataProvider(data: rgb as CFData) else { return nil }
         return CGImage(width: 240, height: 240, bitsPerComponent: 8, bitsPerPixel: 24,
@@ -118,6 +121,12 @@ extension SmartLockLCD {
         guard CGImageDestinationFinalize(writer) else { throw LabFailure("LCD 图像编码失败。") }
         return buffer as Data
     }
+
+    #else
+    public func png() throws -> Data {
+        throw LabFailure("此平台缺少 ImageIO，无法导出 LCD PNG。")
+    }
+    #endif
 
     public func validateBars() throws {
         let colors: [[UInt8]] = [[255,0,0],[0,255,0],[0,0,255],[255,255,0],[0,255,255],[255,0,255]]

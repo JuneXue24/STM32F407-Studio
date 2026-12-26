@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(ImageIO)
 import ImageIO
+#endif
 import LabCore
 import Testing
 
@@ -32,10 +34,14 @@ struct SmartLockLCDTests {
         try lcd.consume(send(0x3a,5) + send(0x36,0xe8) + send(0x2c,0,0,0xf8,0))
         let offset = (238*240 + 239)*3
         #expect(Array(lcd.rgb[offset..<(offset+3)]) == [0,0,255])
+        #if canImport(ImageIO)
         let png = try lcd.png()
         let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(image.width == 240 && image.height == 240)
+        #else
+        #expect(throws: LabFailure.self) { try lcd.png() }
+        #endif
     }
 
     @Test func rejectBadWireAndWindows() throws {

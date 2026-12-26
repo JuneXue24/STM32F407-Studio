@@ -506,7 +506,7 @@ public struct MultiMCUSessionLifecycleGuard: Sendable {
     }
 }
 
-#if canImport(CryptoKit)
+#if canImport(CryptoKit) || canImport(Crypto)
 public enum MultiMCULoadValidator {
     /// 逐节点校验固件文件存在性、ELF/向量合法性以及板型匹配（显式检出 F103/F407 固件交换）。
     public static func validate(
