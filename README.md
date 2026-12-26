@@ -4,6 +4,8 @@
 
 # STM32F407 Studio
 
+开发分支预览 · [XYD SmartLock 三维查看与 F401 固件冷启动](docs/smartlock/README.md) · [测试范围与已知限制](docs/smartlock/ACCEPTANCE.md) · 尚未包含在 v1.0.0 发布包中。
+
 **[main](https://github.com/JuneXue24/STM32F407-Studio/tree/main) · [v1.0.0 · Build 187](docs/releases/v1.0.0.md)** · [中文教学实验手册](docs/teaching/README.md) · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
 
 [下载 v1.0.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v1.0.0) · Apple Silicon，macOS 27.0 及以上。Ad-Hoc 临时签名，未使用 Developer ID，未公证。请先核对随包提供的 SHA-256。

@@ -1,0 +1,21 @@
+$version STM32F407 Studio $end
+$timescale 1ns $end
+$comment overwritten=0 trigger_ns=-1 $end
+$scope module gpio $end
+$var wire 1 p24 PB8 $end
+$var wire 1 p25 PB9 $end
+$var wire 1 p37 PC5 $end
+$upscope $end
+$enddefinitions $end
+#0
+$dumpvars
+0p24
+0p25
+0p37
+$end
+#360060
+1p25
+#35000000
+1p24
+0p25
+#55000000

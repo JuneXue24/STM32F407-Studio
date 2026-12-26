@@ -1,10 +1,32 @@
-# XYD SmartLock 三维检查
+# XYD SmartLock 三维检查与 F401 冷启动
 
 在开发板上方的板型菜单选择「XYD SmartLock V2.3」。左键拖动旋转，Shift 拖动平移，滚轮或双指缩放。点击元件查看位号、型号、网络和估计尺寸。右上角可输入 PC6、U1.37、MG200、MFRC522 或 P1。正面与背面均采用正交投影。按 0 恢复视角。
 
 离线使用可直接打开 [BoardViewerSmartLock.html](../../Source/Sources/LabCore/Resources/BoardViewerSmartLock.html)。它内嵌了与 Studio 相同的 GLB。屏幕与指示灯保持静态，未产生固件数据。选择器只更换观察对象，运行中的原设备、串口和仪器仍属于原会话。
 
 ![实板与渲染对照](comparison.jpg)
+
+## 在 Studio 运行 F401 固件
+
+1. 选择「XYD SmartLock V2.3」，从「F401 固件」菜单选择 Renode.app。每次冷启动都会创建独立的 Renode 进程，完成采样后退出。原 F407/F103 会话保持独立。
+2. 先「载入内置自检」并点「冷启动」。依次查看 35、45、55 ms 的采样。PA0 从低到高再回低，红灯熄灭，绿灯保持点亮。可用 [汇编源文件](../../Source/Firmware/smartlock-f401.S) 和 [构建脚本](../../Source/Scripts/build-smartlock.sh) 重建探针。
+3. 在「打开 AXF / ELF / HEX…」中选择 F401RET6 固件。目标为 512 KiB Flash、96 KiB SRAM，向量表位于 0x08000000。选择 10、100、500 或 1000 ms，再点「冷启动」。勾选 PA0 会在所选时长后附加 10 ms 高、10 ms 低。
+4. 在「详情」查看程序计数器、时钟、异常号、GPIO、USART1/6 和告警。若课程固件停在 NV400_BUSY 等待处，可先保存默认结果，再勾选「启动后手动拉高 PC4（+50 ms）」重新冷启动。该选项在重新加载固件时复位。只在最后 50 ms 输入高电平，不能据此判断语音播放成功。
+5. 用「波形」导出 PB8、PB9、PC5 的边沿。选 .stm32cap 可保留人工输入说明，也可写 CSV 或 VCD。PA0 与 PC4 只在采样中读取。PC5 解码采用课程驱动的低位先发顺序，起始低电平 4–25 ms，短脉冲 300–500 µs，长脉冲 900–1500 µs。捕获丢失事件时停用解码。
+
+### 命令行复现
+
+将以下路径替换为本机应用和固件路径。省略固件参数运行探针。第二份固件可选，提供时会先逐字节比较 Flash 镜像。导出文件必须使用新文件名。
+
+```bash
+H="/path/to/SmartLock-F401.app/Contents/Helpers/stm32-lab-check"
+R="/path/to/Renode.app"
+"$H" --smartlock "$R"
+SMARTLOCK_CAPTURE=start.csv "$H" --smartlock "$R" project.axf project.hex
+SMARTLOCK_CAPTURE=manual.stm32cap "$H" --smartlock "$R" project.axf --pc4-high
+```
+
+当前 SysTick 按固定 84 MHz 运行，详情中的 HCLK 根据 RCC 寄存器和 25 MHz HSE 推算。变频与休眠时序尚未验证。屏幕、指纹、RFID、键盘和锁体尚未接入完整协议。运行用户固件时，退出码 0 仅说明采样完成且采样点未检测到指定故障异常。
 
 ## 图纸与实物的差异
 
