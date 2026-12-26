@@ -1,0 +1,56 @@
+"""CLI log validation only. No actual kernel, emulator or course image here."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / "Scripts/check-smartlock-rtos.py"
+SPEC = importlib.util.spec_from_file_location("smartlock_rtos", SCRIPT)
+RTOS = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RTOS)
+
+
+def sample(mode):
+    pc4, words = RTOS.EXPECTED[mode]
+    output = (words.replace(" ", "\n") + "\n").encode()
+    success = mode in ("normal", "inverted")
+    task1 = "首次到达 109.000 ms" if success else "本次未观测到"
+    task2 = "首次到达 109.100 ms" if success else "本次未观测到"
+    action = "无应答" if mode == "silent" else "开始模拟播放"
+    end = "模型 · 108.800 ms · 0x12 · 模拟播放结束" if success else ""
+    return f"""PASS 两份固件的 Flash 镜像一致
+函数入口 · Start_TaskFunction · 首次到达 0.010 ms
+函数入口 · NV400_SendCMD · 首次到达 1.000 ms
+函数入口 · Task1 · {task1}
+函数入口 · Task2 · {task2}
+模型 · 28.800 ms · 0x12 · {action}
+{end}
+PC5 · 1.000 ms · 起始低 15.000 ms · 命令 0x12
+1000 ms · PC 0x08000186 · HCLK 84000 kHz · PA0 0 · PC4 {pc4} · SysTick LOAD 16799 · 异常号 0
+USART1 TX {len(output)} B · {output.hex(" ")}
+"""
+
+
+class SmartLockRTOSLogTests(unittest.TestCase):
+    def test_all_modes(self):
+        for mode in RTOS.EXPECTED:
+            with self.subTest(mode=mode):
+                self.assertTrue(RTOS.check_output(sample(mode), mode).startswith("PASS "))
+
+    def test_mismatches_are_not_success(self):
+        for before, after in [
+            ("109.000", "108.000"), ("109.100", "108.950"), ("108.800", "107.800"),
+            ("Task2", "Other"), ("PC4 0", "PC4 1"), ("84000 kHz", "16000 kHz"),
+            ("异常号 0", "异常号 3"), ("命令 0x12", "命令 0x34"),
+            ("USART1 TX", "[WARNING] unexpected\nUSART1 TX"),
+            ("USART1 TX 28", "USART1 TX 12"), ("Flash 镜像一致", "mismatch"),
+        ]:
+            with self.subTest(before=before):
+                self.assertRaises(ValueError, RTOS.check_output, sample("normal").replace(before, after), "normal")
+        for mode in ("silent", "stuck"):
+            log = sample(mode).replace("本次未观测到", "首次到达 112.000 ms", 1)
+            self.assertRaises(ValueError, RTOS.check_output, log, mode)
+
+
+if __name__ == "__main__":
+    unittest.main()

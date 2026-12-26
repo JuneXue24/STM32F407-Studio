@@ -24,3 +24,5 @@ Studio 已接入 NV400F；Linux 辅助工具的 --voice normal、inverted、stuc
 9935b01 后完成宿主超时与清理回归。上轮后台的 F407 板卡、仪器、SPI NOR、断电及 F103 双板日志已核对。共享主机使用 STUDIO_RENODE_TIMEOUT_SCALE=6，禁用时恢复原超时。第二轮复跑 29 项无界面和 12 项参数检查通过。
 
 F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,008 B 构建在 normal 下命中 Task1 与 Task2，未命中 NV400_SendCMD。不要将此样本视为先前发送 0x12 的固件。下一步以独立 FreeRTOS 教学工程检验后续任务是否实际调度。保留原课程同构建、Mac、原板时序和实板验收缺口。
+
+9267149 后补入[独立 FreeRTOS 教学实验](Source/Firmware/SmartLockRTOS/README.md)。高忙和低忙实际调度 Task1、Task2，持续忙和无应答分别超时，未进入后续任务。该实验有独立的内核与任务逻辑。继续检查 PC5 时序窗口边界、损坏帧及恢复，并核对 Linux Release 与旧板复跑。

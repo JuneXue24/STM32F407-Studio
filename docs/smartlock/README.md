@@ -53,6 +53,10 @@ python3 Scripts/check-smartlock-voice.py /path/to/renode --case reset
 
 Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写来宾内存或寄存器。时间受模拟时钟更新粒度影响。到达入口只能说明控制流到过该地址，不能证明函数已返回、每个任务均正确调度、语音播放成功或业务完成。请与串口、PC5、PC4 和异常号分开对照。
 
+### 独立 FreeRTOS 调度实验
+
+执行 `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"`，K 指向外部 FreeRTOS-Kernel V11.1.0。参见[构建步骤与实验原理](../../Source/Firmware/SmartLockRTOS/README.md)。该教学程序使用静态任务和通知，验证正常、反相、持续忙和无应答。原有的 260 ms 无内核探针用于独立验证忙时拒收和复位。两组实验与原课程构建分开验收。
+
 ### LCD 六色条与用户固件
 
 选择「F401 固件 → 载入 LCD 六色条自检」，点击「冷启动」，再切换到正面。独立的 [F401 探针](../../Source/Firmware/smartlock-lcd.S) 向 SPI2 写入 240 × 240 个 RGB565 像素。自上而下应为红、绿、蓝、黄、青、品红，每条 40 行。点击「LCD」可查看当前采样点的原始显存或导出 PNG。显示关闭或休眠时暂停三维贴图，显存仍可查看。切换采样点可对比各时刻的内容。

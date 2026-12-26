@@ -69,3 +69,10 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 - 第二轮独立 Renode 和 Linux Debug 工具对该样本运行 normal。执行 `SMARTLOCK_CAPTURE=observe.csv "$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks`，命中 Start_TaskFunction、Task1、Task2，未命中 NV400_SendCMD。与关闭观测时逐字节 cmp CSV，diff USART1/6、1000 ms 采样和语音摘要，均无差异。仍有 NVIC 优先级掩码警告。未上传用户构建、日志或任何本机路径。
 - `python3 Scripts/check-smartlock-arguments.py "$H"` 通过 15 组负例。仅输入 HEX 和不含目标符号的内置语音 ELF 开启观测，均给出明确的缺符号提示。Mac 面板只做 swiftc -frontend -parse 检查。
 - 第二轮重建后执行 swift test，Linux Debug 481 项 XCTest 与 77 项 Swift Testing 通过，含符号重名、非执行节、缺符号、快照重复、时间越界和缺行检查。
+
+### FreeRTOS 独立调度实验
+
+基于 9267149。只在仓库外检出 README 指定的 FreeRTOS-Kernel V11.1.0（dbf70559b27d39c1fdb68dfb9a32140b6a6777a0）。初次链接缺 libc，改为无标准库链接，提供 xTaskCreateStatic 需要的 memset。首次正常播放的临时版本为 3,584 B，HCLK 显示 16 MHz 而平台 SysTick 固定为 84 MHz。按已有 F401 HSE / PLL 探针初始化后再构建，最终版本 3,664 B。生成文件仅存临时目录。
+
+- `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"` 通过四组。核对 ELF / HEX、CPU 入口、PC5 波形、80 ms 模型忙期、PC4、电平极性、串口、84 MHz 和末次异常，详见[验收](../smartlock/ACCEPTANCE.md)。在此实验中任务通知与调度由 FreeRTOS 执行。原课程代码未变。
+- `python3 -B -m unittest discover -s Tests/Headless -k SmartLockRTOS -v` 两项通过，含任务提前进入、超时后仍进入、时钟与电平错误等负例。只测试日志检查器，不能代替 Renode。
