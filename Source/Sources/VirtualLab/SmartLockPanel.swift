@@ -6,8 +6,14 @@ import SwiftUI
 @MainActor
 final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
-    @Published private(set) var fixture = false
-    @Published private(set) var bars = false
+    enum Probe: String {
+        case gpio = "SmartLockProbe"
+        case lcd = "SmartLockLCDProbe"
+        case mg200 = "SmartLockMG200Probe"
+    }
+
+    @Published private(set) var probe: Probe?
+    @Published var fingerprint = MG200Mode.off
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
     @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
@@ -22,11 +28,11 @@ final class SmartLockBench: ObservableObject {
         return rows[index]
     }
 
-    func open(fixture: Bool, bars: Bool = false) {
+    func open(_ selected: Probe? = nil) {
         guard !busy else { return }
         let url: URL?
-        if fixture || bars {
-            url = Board.asset(bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf")
+        if let selected {
+            url = Board.asset(selected.rawValue, "elf")
         } else {
             let panel = NSOpenPanel()
             panel.title = "打开 STM32F401RET6 的 Flash 启动固件"
@@ -35,8 +41,8 @@ final class SmartLockBench: ObservableObject {
             url = panel.url
         }
         image = nil
-        self.fixture = false
-        self.bars = false
+        probe = nil
+        fingerprint = .off
         raisePC4 = false
         pulse = false
         result = nil
@@ -49,8 +55,8 @@ final class SmartLockBench: ObservableObject {
                 guard let url else { throw LabFailure("未找到 F401 自检固件。") }
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
-                self.fixture = fixture
-                self.bars = bars
+                self.probe = selected
+                fingerprint = selected == .mg200 ? .normal : .off
                 message = "映像校验通过，尚未运行。"
             } catch { message = error.localizedDescription }
         }
@@ -58,10 +64,16 @@ final class SmartLockBench: ObservableObject {
 
     func run(_ install: RenodeInstallation) {
         guard let image, !busy else { return }
-        let probe = fixture
-        let ms = probe ? 35 : (bars ? 1000 : duration)
-        let inject = probe || pulse
-        let manual = !probe && raisePC4
+        let ms: Int
+        switch probe {
+        case .gpio: ms = 35
+        case .lcd: ms = 1000
+        case .mg200: ms = 100
+        case nil: ms = duration
+        }
+        let inject = probe == .gpio || pulse
+        let manual = probe == nil && raisePC4
+        let mode = fingerprint
         result = nil
         index = 0
         busy = true
@@ -70,11 +82,16 @@ final class SmartLockBench: ObservableObject {
             defer { busy = false }
             do {
                 let run = try await Task.detached(priority: .userInitiated) {
-                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual)
+                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode)
                 }.value
                 result = run
-                if probe { try run.validateFixture() }
-                if bars {
+                if probe == .gpio { try run.validateFixture() }
+                if probe == .mg200 {
+                    try run.validateMG200()
+                    message = "MG200 自检符合预期 · " + mode.title
+                    return
+                }
+                if probe == .lcd {
                     guard let row = run.samples.last, row.exception == 0, run.warnings.isEmpty else {
                         throw LabFailure("LCD 自检存在异常或告警，见详情。")
                     }
@@ -89,7 +106,7 @@ final class SmartLockBench: ObservableObject {
                 } else if !run.warnings.isEmpty {
                     message = "采样完成，存在 Renode 告警。"
                 } else {
-                    message = probe ? "时钟、节拍、EXTI0 和 LED 自检通过。" : "采样完成，仅反映启动窗口。"
+                    message = probe == .gpio ? "时钟、节拍、EXTI0 和 LED 自检通过。" : "采样完成，仅反映启动窗口。"
                 }
             } catch { message = error.localizedDescription }
         }
@@ -113,13 +130,20 @@ final class SmartLockBench: ObservableObject {
         }
         if let result {
             lines.append(result.version)
+            if let mg = result.mg200 {
+                lines.append(mg.summary)
+                lines += mg.transitions
+                if probe == .mg200, let sample = result.samples.last {
+                    lines.append("固件结果 \(hex(sample.ram0)) · RXNE 接收 \(sample.ram4) B · IDLE \(sample.ram18) 次")
+                }
+            }
             if result.pc4Injected { lines.append("最后一次采样前手动拉高 PC4 并推进 50 ms，未模拟语音模块应答。") }
             if result.trace.overwritten > 0 { lines.append("波形已发生覆盖，跳过命令解码。") }
             lines += result.voiceCommands.prefix(32).map(\.summary)
             for row in result.samples {
                 lines.append(row.summary)
                 lines.append(row.lcd.summary)
-                if fixture { lines.append("节拍 \(row.ram0) · EXTI0 次数 \(row.ram4)") }
+                if probe == .gpio { lines.append("节拍 \(row.ram0) · EXTI0 次数 \(row.ram4)") }
             }
             for (port,data) in [(1,result.uart1),(6,result.uart6)] {
                 lines.append("USART\(port) TX · \(data.count) B（最多预览 256 B）")
@@ -130,7 +154,7 @@ final class SmartLockBench: ObservableObject {
             }
             if !result.warnings.isEmpty { lines.append(result.warnings) }
         }
-        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，未接指纹、射频或锁体模型。每次运行重新启动，不改变主工作台目标。")
+        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，MG200 为可选模拟数据，未接射频或锁体模型。每次运行重新启动，不改变主工作台目标。")
         return lines.joined(separator: "\n")
     }
 }
@@ -145,15 +169,23 @@ struct SmartLockPanel: View {
             SmartLockScene(sample: bench.sample).frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
                 Menu("F401 固件") {
-                    Button("打开 AXF / ELF / HEX…") { bench.open(fixture: false) }
+                    Button("打开 AXF / ELF / HEX…") { bench.open() }
                     Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
-                        .disabled(bench.fixture || bench.bars)
-                    Button("载入内置自检") { bench.open(fixture: true) }
-                    Button("载入 LCD 六色条自检") { bench.open(fixture: false, bars: true) }
+                        .disabled(bench.probe != nil)
+                    Button("载入内置自检") { bench.open(.gpio) }
+                    Button("载入 LCD 六色条自检") { bench.open(.lcd) }
+                    Button("载入 MG200 指纹自检") { bench.open(.mg200) }
+                    Menu("MG200 场景") {
+                        Picker("下一次冷启动", selection: $bench.fingerprint) {
+                            ForEach(MG200Mode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                    }.disabled(bench.image == nil || bench.probe == .gpio || bench.probe == .lcd)
                     Divider()
                     Button("选择 Renode…") { model.chooseEngine() }
                 }.fixedSize()
-                if !bench.fixture && !bench.bars {
+                if bench.probe == nil {
                     Picker("时长", selection: $bench.duration) {
                         ForEach([10,100,500,1000], id: \.self) { Text("\($0) ms").tag($0) }
                     }.labelsHidden().fixedSize()
@@ -168,8 +200,18 @@ struct SmartLockPanel: View {
                 }
             }.disabled(bench.busy)
             HStack {
-                Text((bench.raisePC4 && !bench.fixture ? "PC4 手动 · " : "") + bench.message).lineLimit(2).help(bench.message)
+                Text((bench.raisePC4 && bench.probe == nil ? "PC4 手动 · " : "") + bench.message).lineLimit(2).help(bench.message)
                 Spacer(minLength: 0)
+                if let mg = bench.result?.mg200 {
+                    Button("指纹 CSV") {
+                        let panel = NSSavePanel()
+                        panel.allowedContentTypes = [.commaSeparatedText]
+                        panel.nameFieldStringValue = "MG200-" + mg.mode.rawValue + ".csv"
+                        guard panel.runModal() == .OK, let url = panel.url else { return }
+                        do { try mg.csv.write(to: url, options: .atomic) }
+                        catch { NSAlert(error: error).runModal() }
+                    }
+                }
                 if bench.result != nil { Button("波形") { bench.save() } }
                 if let lcd = bench.sample?.lcd, lcd.commands > 0 {
                     Button("LCD") { bench.showLCD.toggle() }
@@ -206,6 +248,12 @@ struct SmartLockPanel: View {
                     alert.accessoryView = scroll
                     alert.runModal()
                 }
+            }
+            if let mg = bench.result?.mg200 {
+                Text(mg.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if bench.fingerprint != (bench.result?.mg200?.mode ?? .off) {
+                Text("下一次冷启动 · MG200 " + bench.fingerprint.title).foregroundStyle(.secondary)
             }
             if let image = bench.image {
                 Text("\(image.name) · \(image.count) B · Reset \(hex(image.reset))")

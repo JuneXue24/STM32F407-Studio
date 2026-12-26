@@ -7,6 +7,7 @@ public struct SmartLockSample: Sendable {
 
     public let lcd: SmartLockLCD
     public let pc4: Bool
+    public let ram18: UInt32
     public var pa0: Bool { paIDR & 1 != 0 }
     public var red: Bool? { led(8) }
     public var green: Bool? { led(9) }
@@ -26,6 +27,7 @@ public struct SmartLockSample: Sendable {
 public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
+    public let mg200: MG200Report?
     public let warnings: String
     public let version: String
     public let trace: TraceFrame
@@ -33,7 +35,7 @@ public struct SmartLockRun: Sendable {
 
     /// A bounded, isolated cold boot. Input changes occur only at stopped virtual-time boundaries.
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
-                pulsePA0: Bool, raisePC4: Bool = false) throws {
+                pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off) throws {
         pc4Injected = raisePC4
         pa0Injected = pulsePA0
         guard (1...1000).contains(milliseconds) else { throw LabFailure("启动时长限 1–1000 ms。") }
@@ -41,11 +43,26 @@ public struct SmartLockRun: Sendable {
         let root = fm.temporaryDirectory.appendingPathComponent("smartlock-" + UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: root) }
-        let models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
+        var models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
+        if fingerprint != .off { models.append("XYDMG200") }
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
             guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
             try fm.copyItem(at: resource, to: root.appendingPathComponent(name + "." + ext))
+        }
+        if fingerprint != .off {
+            let platform = root.appendingPathComponent("SmartLockF401.repl")
+            let base = try String(contentsOf: platform, encoding: .utf8)
+            try (base + """
+
+            mg200: Lab.XYDMG200 @ sysbus
+                uart: usart6
+                scenario: "\(fingerprint.rawValue)"
+                Detect -> gpioPortC@0
+            gpioPortC:
+                1 -> mg200@0
+
+            """).write(to: platform, atomically: true, encoding: .utf8)
         }
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
         let monitor = try RenodeMonitor(install: install, directory: root)
@@ -73,7 +90,7 @@ public struct SmartLockRun: Sendable {
         try send("sysbus.cpu SP " + hex(image.initialSP))
         try send("sysbus.cpu PC " + hex(image.reset))
         let addresses: [UInt32] = [0x40020010,0x40020400,0x40020414,0xe000e014,
-                                   0x20000000,0x20000004,0xe000ed04,0x40023800,0x40023804,0x40023808,0x40020810]
+                                   0x20000000,0x20000004,0xe000ed04,0x40023800,0x40023804,0x40023808,0x40020810,0x20000018]
         // Capture only the three output lines routed by SmartLockF401.repl.
         try send("sysbus.trace Arm \"24,25,37:8192:0:0:37:0:0:2000000000:50\"")
         var rows = [SmartLockSample]()
@@ -91,7 +108,7 @@ public struct SmartLockRun: Sendable {
             try send("sysbus.spi2.lcd Snapshot")
             try lcd.consume(Data(contentsOf: file))
             rows.append(SmartLockSample(milliseconds: elapsed, pc: w[0], paIDR: w[1], pbMode: w[2],
-                pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, lcd: lcd, pc4: w[11] & 16 != 0))
+                pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, lcd: lcd, pc4: w[11] & 16 != 0, ram18: w[12]))
         }
         try advance(milliseconds, high: false)
         if pulsePA0 {
@@ -101,6 +118,12 @@ public struct SmartLockRun: Sendable {
         if raisePC4 {
             try send("sysbus.gpioPortC OnGPIO 4 true")
             try advance(50, high: false)
+        }
+        if fingerprint != .off {
+            try send("sysbus.mg200 Snapshot")
+            mg200 = try MG200Report(mode: fingerprint, snapshot: Data(contentsOf: root.appendingPathComponent("mg200.bin")))
+        } else {
+            mg200 = nil
         }
         samples = rows
         try send("sysbus.trace Stop")
