@@ -12,72 +12,85 @@ struct BoardDock: View {
     var body:some View{
         VStack(spacing:0){
             HStack(spacing:10){
-                Menu {
-                    ForEach(["立体", "正面", "背面", "俯视", "放大", "缩小"], id: \.self) { name in
-                        Button(name) { model.cameraAction = name; model.cameraRevision += 1 }
-                    }
-                    Toggle("显示排针名称（悬停查看状态）", isOn: $model.showPins)
-                    Toggle("高亮已接线引脚", isOn: $model.highlightPins)
-                } label: { Label("视角", systemImage: "cube") }.fixedSize()
                 Picker("板型", selection: Binding(
-                    get: { model.viewerBoardProfile },
-                    set: { model.switchViewerBoard($0) }
+                    get: { model.inspectingSmartLock ? nil : Optional(model.viewerBoardProfile) },
+                    set: { (profile: BoardProfile?) in
+                        model.inspectingSmartLock = profile == nil
+                        if let profile { model.switchViewerBoard(profile) }
+                    }
                 )) {
-                    Text("F407").tag(BoardProfile.xyd407)
-                    Text("F103").tag(BoardProfile.mini103)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 112)
-                    .help("切换三维开发板模型（切换时重置坐标与器件状态）")
-                if model.viewerBoardProfile == .xyd407 {
-                    Toggle("杜邦线", isOn: $model.showJumpers)
-                        .toggleStyle(.button).controlSize(.small)
-                        .help("点模块名切换连线，点信号名查看寄存器")
-                }
-                TextField("搜引脚", text: $model.viewerPinSearch)
-                    .textFieldStyle(.roundedBorder).frame(width: 78).controlSize(.small)
-                    .help("按 GPIO 或引脚名高亮三维排针（如 PC13 / PA9）")
-                Spacer()
-                if model.viewerBoardProfile == .xyd407 {
-                    Toggle(isOn: $model.boardProbeMode) {
-                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                    }.toggleStyle(.button).help("点选板上 LED、按键或蜂鸣器添加探针")
+                    Text("F407").tag(Optional(BoardProfile.xyd407))
+                    Text("F103").tag(Optional(BoardProfile.mini103))
+                    Text("XYD SmartLock V2.3").tag(BoardProfile?.none)
+                }.labelsHidden().frame(width: model.inspectingSmartLock ? 180 : 90)
+                if model.inspectingSmartLock {
+                    Spacer()
+                } else {
+                    Menu {
+                        ForEach(["立体", "正面", "背面", "俯视", "放大", "缩小"], id: \.self) { name in
+                            Button(name) { model.cameraAction = name; model.cameraRevision += 1 }
+                        }
+                        Toggle("显示排针名称（悬停查看状态）", isOn: $model.showPins)
+                        Toggle("高亮已接线引脚", isOn: $model.highlightPins)
+                    } label: { Label("视角", systemImage: "cube") }.fixedSize()
+                    if model.viewerBoardProfile == .xyd407 {
+                        Toggle("杜邦线", isOn: $model.showJumpers)
+                            .toggleStyle(.button).controlSize(.small)
+                            .help("点模块名切换连线，点信号名查看寄存器")
+                    }
+                    TextField("搜引脚", text: $model.viewerPinSearch)
+                        .textFieldStyle(.roundedBorder).frame(width: 78).controlSize(.small)
+                        .help("按 GPIO 或引脚名高亮三维排针（如 PC13 / PA9）")
+                    Spacer()
+                    if model.viewerBoardProfile == .xyd407 {
+                        Toggle(isOn: $model.boardProbeMode) {
+                            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                        }.toggleStyle(.button).help("点选板上 LED、按键或蜂鸣器添加探针")
+                    }
                 }
                 Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}} label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
             }.padding(8).studioGlass().padding(8)
-            BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
-            if model.viewerBoardProfile == .xyd407 {
-                if model.showJumpers && model.jumperModule == nil {
-                    Button("前往「我的模块」接入模块") {
-                        model.select(.modules)
-                        if detached { openWindow(id: "workbench") }
-                    }.padding(.vertical, 6)
-                } else if model.modules.contains(where:{$0.enabled}) {
-                    HStack(spacing: 8) {
-                        Text(model.showJumpers ? "切换连线" : "已接入").font(.caption).foregroundStyle(.secondary)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 7) {
-                                ForEach(model.modules.filter(\.enabled)) { module in
-                                    Button {
-                                        model.selectedModule = module.id
-                                        if !model.showJumpers {
-                                            model.moduleFocus += 1
-                                            if detached { openWindow(id: "workbench") }
+            if model.inspectingSmartLock {
+                SmartLockScene().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("F401 · 实板 V2.51 / 图纸 V2.3 · 仅查看模型，固件目标不变")
+                    .font(.caption).padding(8)
+            } else {
+                BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
+                if model.viewerBoardProfile == .xyd407 {
+                    if model.showJumpers && model.jumperModule == nil {
+                        Button("前往「我的模块」接入模块") {
+                            model.select(.modules)
+                            if detached { openWindow(id: "workbench") }
+                        }.padding(.vertical, 6)
+                    } else if model.modules.contains(where:{$0.enabled}) {
+                        HStack(spacing: 8) {
+                            Text(model.showJumpers ? "切换连线" : "已接入").font(.caption).foregroundStyle(.secondary)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 7) {
+                                    ForEach(model.modules.filter(\.enabled)) { module in
+                                        Button {
+                                            model.selectedModule = module.id
+                                            if !model.showJumpers {
+                                                model.moduleFocus += 1
+                                                if detached { openWindow(id: "workbench") }
+                                            }
+                                        } label: {
+                                            Label(module.name, systemImage: model.jumperModule?.id == module.id
+                                                  ? "checkmark.circle.fill" : module.kind.icon).font(.caption)
                                         }
-                                    } label: {
-                                        Label(module.name, systemImage: model.jumperModule?.id == module.id
-                                              ? "checkmark.circle.fill" : module.kind.icon).font(.caption)
+                                        .buttonStyle(.bordered).controlSize(.small)
+                                        .help(module.wiring)
                                     }
-                                    .buttonStyle(.bordered).controlSize(.small)
-                                    .help(module.wiring)
                                 }
                             }
-                        }
-                    }.padding(.horizontal, 12).padding(.vertical, 6)
+                        }.padding(.horizontal, 12).padding(.vertical, 6)
+                    }
                 }
+                ViewThatFits(in:.horizontal){
+                    HStack(spacing:10){signals;Spacer();if model.viewerBoardProfile == .xyd407 { sound;duration }}
+                    VStack(alignment:.leading,spacing:8){signals;if model.viewerBoardProfile == .xyd407 { HStack{sound;duration} }}
+                }.font(.caption.monospaced()).padding(10).background(Studio.surface)
             }
-            ViewThatFits(in:.horizontal){
-                HStack(spacing:10){signals;Spacer();if model.viewerBoardProfile == .xyd407 { sound;duration }}
-                VStack(alignment:.leading,spacing:8){signals;if model.viewerBoardProfile == .xyd407 { HStack{sound;duration} }}
-            }.font(.caption.monospaced()).padding(10).background(Studio.surface)
         }.background { StudioBackdrop() }
     }
     @ViewBuilder var signals:some View{

@@ -215,6 +215,8 @@ final class LabModel: ObservableObject {
     var lastRX=Date.distantPast, lastTX=Date.distantPast
     @Published var cameraAction = ""
     @Published var cameraRevision = 0
+    // A visual inspection board has no Renode machine or firmware target.
+    @Published var inspectingSmartLock = false
     @Published var viewerBoardProfile: BoardProfile = .xyd407
     @Published var viewerPinSearch = ""
     var boardViewerState = Board3DViewerState(profile: .xyd407)

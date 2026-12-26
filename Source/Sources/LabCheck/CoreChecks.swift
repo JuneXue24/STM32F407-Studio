@@ -32,7 +32,8 @@ func checkCore(fixture: URL) throws {
               && Board.asset("XYDMultiBus", "cs") != nil
               && Board.asset("MinimumF103", "repl") != nil
               && Board.asset("BoardViewer", "html") != nil
-              && Board.asset("BoardViewerF103", "html") != nil, "虚拟平台配置、外设扩展与双板三维查看器资源")
+              && Board.asset("BoardViewerF103", "html") != nil
+              && Board.asset("BoardViewerSmartLock", "html") != nil, "虚拟平台配置、外设扩展与三款开发板查看器资源")
 
     let rs485Checked = try RS485Configuration(chip: .sp3485, uart: 2, dePin: "pa4", rePin: "pb5", turnaroundUS: 50).checked()
     try check(rs485Checked.dePin == "PA4" && rs485Checked.rePin == "PB5" && !rs485Checked.sharedRe, "RS485 DE/RE 配置校验")

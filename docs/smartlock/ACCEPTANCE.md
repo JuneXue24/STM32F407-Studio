@@ -1,0 +1,26 @@
+# SmartLock 模型验收记录
+
+2026-12-26 · 基线 1e0228e · 分支 feature/smartlock-model
+
+**结论**　离线模型、程序构建、打包和无界面回归通过。桌面窗口与 GPU 画面待验收。硬件尺寸和电气差异待实测。当前未启用 F401 仿真。
+
+| 检查 | 结果 | 范围 |
+|---|---|---|
+| 资源一致性 | 通过 | HTML 内嵌 GLB 与独立文件逐字节一致。解压后的应用内 HTML 与源码一致。 |
+| 几何 | 通过有限检查 | 184 个节点、42,298 个三角形，索引合法、顶点有限、ID 唯一。独立包 120 个 GLB 覆盖全部节点。 |
+| 碰撞 | 初筛通过 | 修正 Y1/C9、KEY1/R25。检查 0.05 mm 以上包围盒重叠，扬声器另按圆形检查。豁免 U1 与自身引脚、屏幕与背面排线、指纹线束与指纹头和 Q5。未做装配公差或逐三角形碰撞认证。 |
+| 渲染与操作 | 通过 | Node 内存画布加载离线脚本，读取实际纹理，执行 CPU 渲染。保存五视角。30 个器件及 64 脚中心命中，检查高亮、旋转、平移、滚轮、复位、空白取消及搜索。 |
+| 照片对照 | 已检查 | DSC04421 与 DSC04424 对照正反面正交视图。透视、布线、焊点、线束弯曲、芯片表面和反射均有差异。 |
+| Swift Testing | 43/43 | Release，5 个套件，含三板资源和 INA180 初值测试。工具链为 Command Line Tools，单独检查 import XCTest 报模块缺失，未运行 XCTest。 |
+| 打包自检 | 245/245 | 从仓库根目录运行解压后应用内 stm32-lab-check --self-test Source/Firmware/board-fixture.elf，退出码 0。 |
+| 分发验证 | 通过 | Apple Silicon、macOS 27，本地 ad hoc 签名，ditto 压缩与解压后 codesign --verify --deep --strict 成功。未公证，未发布。 |
+| UI | 待验收 | smoke-ui.sh 在桌面会话预检返回 77。无法证明 SwiftUI 菜单切换、独立窗口和 WKWebView/WebGL 实机效果。 |
+| Renode | 未执行 | 未发现可用 Renode。无 F401 目标、固件启动或外设协议通过的结论。 |
+
+## 构建排障
+
+默认缓存目录不可写，改用临时模块缓存。首次 Release 在生成 dSYM 时被阻止，使用 -debug-info-format none。native 后端不能导入 Testing，最终使用默认 Swift Build 后端与 STUDIO_SWIFT_TESTING_ONLY=1。初次从 Source 运行离线自检时无法找到 Modules，改到仓库根目录后完整通过。
+
+Build 187 原有电源模块列表、采集包属性、INA180 快照构造、RTOS 状态包装器和波形主题引用编译失败。修复独立提交 a43584b。未修改发布工作流、原标签和版本文件。
+
+预览包 SmartLock-Preview-Mac.zip 的 SHA-256 为 cb5137f3621956a9d4558d9bafca1f5ebe6734b72f7c58fc369db42859a95e3b。

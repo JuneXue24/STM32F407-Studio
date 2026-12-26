@@ -132,10 +132,10 @@ class Model:
             j=(i+1)%n
             self.face(mat,[(*p[i],z),(*p[j],z),(*q[j],z),(*q[i],z)],(0,0,-1 if back else 1))
 
-    def board(self, corner_radius=1.85, plated_holes=4):
+    def board(self, corner_radius=1.85, plated_holes=4, slots=()):
         w, h, thick = self.width, self.height, self.thick
         outer=rounded(w/2,h/2,w,h,corner_radius,8)
-        loops=[outer]+[circular(x,y,r) for x,y,r in self.holes]
+        loops=[outer]+[circular(x,y,r) for x,y,r in self.holes]+list(slots)
         for idx,p in enumerate(loops):
             self.walls('Laminate' if not idx else 'Bore',p,p,-thick,0,inner=idx>0)
         spans=sorted({round(y,7) for loop in loops for x,y in loop})

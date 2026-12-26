@@ -1,0 +1,185 @@
+﻿referenceDesignator,title,partNumber,package,positionMM,dimensionsMM,interactionType,pinMapping,verificationStatus
+PCB,信盈达智能锁开发平台,V2.51,unknown,"[72.5, 47.5, -1.6]","[145, 95, 1.6]",inspect,{},estimated
+RFID,板载感应线圈,MFRC522 · U11,unknown,"[21, 20, 0]","[40, 39, 0.05]",card,{'RF': 'U11'},estimated
+TK3,触摸键 1,CY8CMBR3116 · U13,unknown,"[108.1, 34.4, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK4,触摸键 2,CY8CMBR3116 · U13,unknown,"[122.8, 34.4, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK8,触摸键 3,CY8CMBR3116 · U13,unknown,"[137.5, 34.4, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK2,触摸键 4,CY8CMBR3116 · U13,unknown,"[108.1, 49.25, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK5,触摸键 5,CY8CMBR3116 · U13,unknown,"[122.8, 49.25, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK9,触摸键 6,CY8CMBR3116 · U13,unknown,"[137.5, 49.25, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK12,触摸键 7,CY8CMBR3116 · U13,unknown,"[108.1, 64.1, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK7,触摸键 8,CY8CMBR3116 · U13,unknown,"[122.8, 64.1, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK11,触摸键 9,CY8CMBR3116 · U13,unknown,"[137.5, 64.1, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK1,触摸键 *,CY8CMBR3116 · U13,unknown,"[108.1, 78.94999999999999, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK6,触摸键 0,CY8CMBR3116 · U13,unknown,"[122.8, 78.94999999999999, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+TK10,触摸键 #,CY8CMBR3116 · U13,unknown,"[137.5, 78.94999999999999, 0]","[11.6, 12, 0.04]",touch,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+U1,主控 · 84 MHz · 512 KB Flash / 96 KB SRAM,STM32F401RET6,LQFP64,"[65.2, 58.7, 0]","[10, 10, 1.45]",mcu,"{'TX1': 'PA9', 'RX1': 'PA10', 'TX2': 'PA2', 'RX2': 'PA3', 'TX6': 'PC6', 'RX6': 'PC7', 'SWDIO': 'PA13', 'SWCLK': 'PA14'}",estimated
+U1.49,引脚 49 · PA14,STM32F401RET6,LQFP64,"[59.605, 54.95, 0]","[1.42, 0.235, 0.57]",pin,{'PA14': 'SWCLK'},estimated
+U1.48,引脚 48 · VDD,STM32F401RET6,LQFP64,"[61.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'VDD': '3V3'},estimated
+U1.32,引脚 32 · VDD,STM32F401RET6,LQFP64,"[70.795, 54.95, 0]","[1.42, 0.235, 0.57]",pin,{'VDD': '3V3'},estimated
+U1.01,引脚 1 · VBAT,STM32F401RET6,LQFP64,"[61.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'VBAT': 'VBAT'},estimated
+U1.50,引脚 50 · PA15,STM32F401RET6,LQFP64,"[59.605, 55.45, 0]","[1.42, 0.235, 0.57]",pin,{'PA15': 'RFID_CS'},estimated
+U1.47,引脚 47 · VSS,STM32F401RET6,LQFP64,"[61.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'VSS': 'GND'},estimated
+U1.31,引脚 31 · VSS,STM32F401RET6,LQFP64,"[70.795, 55.45, 0]","[1.42, 0.235, 0.57]",pin,{'VSS': 'GND'},estimated
+U1.02,引脚 2 · PC13,STM32F401RET6,LQFP64,"[61.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PC13': 'BACKUP'},estimated
+U1.51,引脚 51 · PC10,STM32F401RET6,LQFP64,"[59.605, 55.95, 0]","[1.42, 0.235, 0.57]",pin,{'PC10': 'RFID_SCK'},estimated
+U1.46,引脚 46 · PA13,STM32F401RET6,LQFP64,"[62.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA13': 'SWDIO'},estimated
+U1.30,引脚 30 · VCAP1,STM32F401RET6,LQFP64,"[70.795, 55.95, 0]","[1.42, 0.235, 0.57]",pin,{'VCAP1': 'VCAP1'},estimated
+U1.03,引脚 3 · PC14,STM32F401RET6,LQFP64,"[62.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PC14': 'LSE_IN'},estimated
+U1.52,引脚 52 · PC11,STM32F401RET6,LQFP64,"[59.605, 56.45, 0]","[1.42, 0.235, 0.57]",pin,{'PC11': 'RFID_MISO'},estimated
+U1.45,引脚 45 · PA12,STM32F401RET6,LQFP64,"[62.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA12': 'USB_DP'},estimated
+U1.29,引脚 29 · PB10,STM32F401RET6,LQFP64,"[70.795, 56.45, 0]","[1.42, 0.235, 0.57]",pin,{'PB10': 'LCD_RESET'},estimated
+U1.04,引脚 4 · PC15,STM32F401RET6,LQFP64,"[62.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PC15': 'LSE_OUT'},estimated
+U1.53,引脚 53 · PC12,STM32F401RET6,LQFP64,"[59.605, 56.95, 0]","[1.42, 0.235, 0.57]",pin,{'PC12': 'RFID_MOSI'},estimated
+U1.44,引脚 44 · PA11,STM32F401RET6,LQFP64,"[63.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA11': 'USB_DM'},estimated
+U1.28,引脚 28 · PB2,STM32F401RET6,LQFP64,"[70.795, 56.95, 0]","[1.42, 0.235, 0.57]",pin,{'PB2': 'BOOT1'},estimated
+U1.05,引脚 5 · PH0,STM32F401RET6,LQFP64,"[63.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PH0': 'OSC_IN'},estimated
+U1.54,引脚 54 · PD2,STM32F401RET6,LQFP64,"[59.605, 57.45, 0]","[1.42, 0.235, 0.57]",pin,{'PD2': 'RFID_RST'},estimated
+U1.43,引脚 43 · PA10,STM32F401RET6,LQFP64,"[63.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA10': 'USART1_RXD'},estimated
+U1.27,引脚 27 · PB1,STM32F401RET6,LQFP64,"[70.795, 57.45, 0]","[1.42, 0.235, 0.57]",pin,{'PB1': 'LCD_LEDK'},estimated
+U1.06,引脚 6 · PH1,STM32F401RET6,LQFP64,"[63.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PH1': 'OSC_OUT'},estimated
+U1.55,引脚 55 · PB3,STM32F401RET6,LQFP64,"[59.605, 57.95, 0]","[1.42, 0.235, 0.57]",pin,{'PB3': 'MOTOR_IB'},estimated
+U1.42,引脚 42 · PA9,STM32F401RET6,LQFP64,"[64.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA9': 'USART1_TXD'},estimated
+U1.26,引脚 26 · PB0,STM32F401RET6,LQFP64,"[70.795, 57.95, 0]","[1.42, 0.235, 0.57]",pin,{},estimated
+U1.07,引脚 7 · NRST,STM32F401RET6,LQFP64,"[64.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'NRST': 'RESET'},estimated
+U1.56,引脚 56 · PB4,STM32F401RET6,LQFP64,"[59.605, 58.45, 0]","[1.42, 0.235, 0.57]",pin,{'PB4': 'MOTOR_IA'},estimated
+U1.41,引脚 41 · PA8,STM32F401RET6,LQFP64,"[64.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PA8': 'EEPROM_SCL'},estimated
+U1.25,引脚 25 · PC5,STM32F401RET6,LQFP64,"[70.795, 58.45, 0]","[1.42, 0.235, 0.57]",pin,{'PC5': 'VOICE_DATA'},estimated
+U1.08,引脚 8 · PC0,STM32F401RET6,LQFP64,"[64.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PC0': 'ZY002_DETECT'},estimated
+U1.57,引脚 57 · PB5,STM32F401RET6,LQFP64,"[59.605, 58.95, 0]","[1.42, 0.235, 0.57]",pin,{},estimated
+U1.40,引脚 40 · PC9,STM32F401RET6,LQFP64,"[65.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PC9': 'EEPROM_SDA'},estimated
+U1.24,引脚 24 · PC4,STM32F401RET6,LQFP64,"[70.795, 58.95, 0]","[1.42, 0.235, 0.57]",pin,{'PC4': 'VOICE_BUSY'},estimated
+U1.09,引脚 9 · PC1,STM32F401RET6,LQFP64,"[65.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PC1': 'ZY002_PWR'},estimated
+U1.58,引脚 58 · PB6,STM32F401RET6,LQFP64,"[59.605, 59.45, 0]","[1.42, 0.235, 0.57]",pin,{'PB6': 'CapSense_SCL'},estimated
+U1.39,引脚 39 · PC8,STM32F401RET6,LQFP64,"[65.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{},estimated
+U1.23,引脚 23 · PA7,STM32F401RET6,LQFP64,"[70.795, 59.45, 0]","[1.42, 0.235, 0.57]",pin,{'PA7': 'FLASH_MOSI'},estimated
+U1.10,引脚 10 · PC2,STM32F401RET6,LQFP64,"[65.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{},estimated
+U1.59,引脚 59 · PB7,STM32F401RET6,LQFP64,"[59.605, 59.95, 0]","[1.42, 0.235, 0.57]",pin,{'PB7': 'CapSense_SDA'},estimated
+U1.38,引脚 38 · PC7,STM32F401RET6,LQFP64,"[66.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PC7': 'USART6_RXD'},estimated
+U1.22,引脚 22 · PA6,STM32F401RET6,LQFP64,"[70.795, 59.95, 0]","[1.42, 0.235, 0.57]",pin,{'PA6': 'FLASH_MISO'},estimated
+U1.11,引脚 11 · PC3,STM32F401RET6,LQFP64,"[66.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{},estimated
+U1.60,引脚 60 · BOOT0,STM32F401RET6,LQFP64,"[59.605, 60.45, 0]","[1.42, 0.235, 0.57]",pin,{'BOOT0': 'BOOT0'},estimated
+U1.37,引脚 37 · PC6,STM32F401RET6,LQFP64,"[66.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PC6': 'USART6_TXD'},estimated
+U1.21,引脚 21 · PA5,STM32F401RET6,LQFP64,"[70.795, 60.45, 0]","[1.42, 0.235, 0.57]",pin,{'PA5': 'FLASH_SCK'},estimated
+U1.12,引脚 12 · VSSA,STM32F401RET6,LQFP64,"[66.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'VSSA': 'VSSA'},estimated
+U1.61,引脚 61 · PB8,STM32F401RET6,LQFP64,"[59.605, 60.95, 0]","[1.42, 0.235, 0.57]",pin,{'PB8': 'LED_R'},estimated
+U1.36,引脚 36 · PB15,STM32F401RET6,LQFP64,"[67.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PB15': 'LCD_MOSI'},estimated
+U1.20,引脚 20 · PA4,STM32F401RET6,LQFP64,"[70.795, 60.95, 0]","[1.42, 0.235, 0.57]",pin,{'PA4': 'FLASH_CS'},estimated
+U1.13,引脚 13 · VDDA,STM32F401RET6,LQFP64,"[67.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'VDDA': 'VDDA'},estimated
+U1.62,引脚 62 · PB9,STM32F401RET6,LQFP64,"[59.605, 61.45, 0]","[1.42, 0.235, 0.57]",pin,{'PB9': 'LED_G'},estimated
+U1.35,引脚 35 · PB14,STM32F401RET6,LQFP64,"[67.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PB14': 'LCD_DC'},estimated
+U1.19,引脚 19 · VDD,STM32F401RET6,LQFP64,"[70.795, 61.45, 0]","[1.42, 0.235, 0.57]",pin,{'VDD': '3V3'},estimated
+U1.14,引脚 14 · PA0,STM32F401RET6,LQFP64,"[67.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PA0': 'MCU-WKUP'},estimated
+U1.63,引脚 63 · VSS,STM32F401RET6,LQFP64,"[59.605, 61.95, 0]","[1.42, 0.235, 0.57]",pin,{'VSS': 'GND'},estimated
+U1.34,引脚 34 · PB13,STM32F401RET6,LQFP64,"[68.45, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PB13': 'LCD_SCK'},estimated
+U1.18,引脚 18 · VSS,STM32F401RET6,LQFP64,"[70.795, 61.95, 0]","[1.42, 0.235, 0.57]",pin,{'VSS': 'GND'},estimated
+U1.15,引脚 15 · PA1,STM32F401RET6,LQFP64,"[68.45, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PA1': 'CapSense_RESET'},estimated
+U1.64,引脚 64 · VDD,STM32F401RET6,LQFP64,"[59.605, 62.45, 0]","[1.42, 0.235, 0.57]",pin,{'VDD': '3V3'},estimated
+U1.33,引脚 33 · PB12,STM32F401RET6,LQFP64,"[68.95, 53.105, 0]","[0.235, 1.42, 0.57]",pin,{'PB12': 'LCD_CS'},estimated
+U1.17,引脚 17 · PA3,STM32F401RET6,LQFP64,"[70.795, 62.45, 0]","[1.42, 0.235, 0.57]",pin,{'PA3': 'USART2_RXD'},estimated
+U1.16,引脚 16 · PA2,STM32F401RET6,LQFP64,"[68.95, 64.295, 0]","[0.235, 1.42, 0.57]",pin,{'PA2': 'USART2_TXD'},estimated
+U3,USB 转串口,CP2102,QFN28,"[21.6, 81.1, 0]","[5, 5, 1.45]",inspect,{'UART': 'S2/J2待核'},estimated
+U4,EEPROM,AT24C04A,SOP8,"[36.5, 50.6, 0]","[3.7, 4.9, 1.45]",inspect,"{'SCL': 'PA8', 'SDA': 'PC9'}",estimated
+U5,语音播放,NV400F,SOP8,"[141, 22.7, 0]","[3.8, 4.9, 1.45]",inspect,"{'BUSY': 'PC4', 'DATA': 'PC5'}",estimated
+U6,锁电机驱动,L9110S,SOP8,"[45.7, 8.4, 0]","[3.9, 4.9, 1.45]",motor,"{'IA': 'PB4/TIM3_CH1', 'IB': 'PB3/TIM2_CH2'}",estimated
+U10,SPI Flash,unknown,SOP8,"[93.6, 53, 0]","[4.9, 5.1, 1.45]",inspect,"{'CS': 'PA4', 'SCK': 'PA5', 'MISO': 'PA6', 'MOSI': 'PA7'}",estimated
+U11,射频读卡,MFRC522,QFN32,"[20.5, 51.3, 0]","[5, 5, 1.45]",inspect,"{'CS': 'PA15', 'SCK': 'PC10', 'MISO': 'PC11', 'MOSI': 'PC12', 'RST': 'PD2'}",estimated
+U13,电容触摸控制器,CY8CMBR3116-LQXIT,QFN24,"[123.4, 90.3, 0]","[4, 4, 1.45]",inspect,"{'SCL': 'PB6', 'SDA': 'PB7', 'XRES': 'PA1'}",estimated
+LCD,1.3 英寸 TFT · 240 × 240,ST7789VW（规格指定）,FPC24,"[66.8, 15.25, 0]","[26.4, 29.9, 3.1]",framebuffer,"{'CS': 'PB12', 'SCK': 'PB13', 'DC': 'PB14', 'MOSI': 'PB15', 'RST': 'PB10', 'LEDK': 'PB1'}",estimated
+P1,屏幕排线,FPC24,unknown,"[71, 21, -1.6]","[19, 4, 2]",inspect,{'LCD': 'SPI2'},estimated
+U9,Wi-Fi / BLE,Ai-WB2-13,unknown,"[99.3, 9.5, 0]","[18, 19, 3.4]",uart,"{'TX': 'BT/WIFI-TXD', 'RX': 'BT/WIFI-RXD', '路由': '待核'}",estimated
+BZ1,语音扬声器,unknown,unknown,"[127.4, 11.9, 0]","[22.8, 22.8, 9]",audio,{'输出': 'NV400F'},estimated
+MG200,指纹感应区,MG200（图纸网络 ZY002）,unknown,"[88.5, 84.6, 0]","[21.2, 21.2, 6.3]",finger,"{'TX6': 'PC6', 'RX6': 'PC7', 'DETECT': 'PC0', 'PWR': 'PC1', '路由': 'S2待核'}",estimated
+BAT1,RTC 备用电池座,unknown,unknown,"[37.6, 69.9, 0]","[15.4, 15.4, 4]",inspect,{'VBAT': 'RTC'},estimated
+USB1,USB Type-C,Type-C,unknown,"[3.5, 81.6, 0]","[8.8, 9, 3.4]",plug,"{'DP': 'CP2102-DP', 'DM': 'CP2102-DM'}",estimated
+USB2,USB Type-C,Type-C,unknown,"[3.5, 61.6, 0]","[8.8, 9, 3.4]",plug,"{'DM': 'PA11', 'DP': 'PA12'}",estimated
+J1,SWD 下载口,unknown,unknown,"[43.2, 37.4, 0]","[6.4, 13.2, 5]",plug,"{'VCC': '3V3', 'SWDIO': 'PA13', 'SWCLK': 'PA14', 'GND': 'GND'}",estimated
+J5,指纹连接器,unknown,unknown,"[69.9, 92, 0]","[9, 5.5, 5]",plug,{'接口': 'MG200'},estimated
+KEY0,复位,unknown,unknown,"[54.8, 91.4, 0]","[6, 3.7, 3.2]",press,{'RESET': 'NRST'},estimated
+KEY1,门铃,unknown,unknown,"[47.2, 28.4, 0]","[6, 3.7, 3.2]",press,{'WKUP': 'PA0'},estimated
+KEY2,备用按键,unknown,unknown,"[44, 91.4, 0]","[6, 3.7, 3.2]",press,{'BACKUP': 'PC13'},estimated
+KEY4,无线模块按键,unknown,unknown,"[86.5, 41.8, 0]","[3.7, 6, 3.2]",press,{},estimated
+KEY5,无线模块按键,unknown,unknown,"[97.1, 41.8, 0]","[3.7, 6, 3.2]",press,{},estimated
+KEY6,启动,unknown,unknown,"[48.5, 68.8, 0]","[3.7, 6, 3.2]",press,{'BOOT': 'BOOT0'},estimated
+SW1,模拟防撬,unknown,unknown,"[47.2, 21.4, 0]","[6, 6, 3.2]",press,{'WKUP': 'PA0'},estimated
+S1,电源,unknown,unknown,"[4.4, 69.9, 0]","[9, 4, 4]",switch,{},estimated
+S2,指纹串口切换,unknown,unknown,"[53.8, 79.9, 0]","[9, 4, 4]",switch,{'端点': 'CP2102/USART6/ZY002'},estimated
+S3,通信切换 · 待核,unknown,unknown,"[95, 68, 0]","[3.8, 9, 4]",switch,{},estimated
+S4,通信切换 · 待核,unknown,unknown,"[84.2, 68, 0]","[3.8, 9, 4]",switch,{},estimated
+J3,门锁接口,2P,unknown,"[45.8, 2.8, 0]","[5.2, 2.55, 7]",plug,"{'OA': 'U6.OA', 'OB': 'U6.OB'}",estimated
+J6,接口待核,2P,unknown,"[111.9, 21.9, 0]","[5.2, 2.55, 7]",plug,{},estimated
+LED0,电源,LED,unknown,"[1.8, 50.3, 0]","[1.5, 3, 0.95]",led,{},estimated
+LED1,TXD,LED,unknown,"[17.8, 91, 0]","[1.5, 3, 0.95]",led,{'TXD': 'CP2102'},estimated
+LED2,RXD,LED,unknown,"[11.7, 91, 0]","[1.5, 3, 0.95]",led,{'RXD': 'CP2102'},estimated
+LED3,绿灯 · 低有效,LED,unknown,"[37.4, 91, 0]","[1.5, 3, 0.95]",led,{'G': 'PB9'},estimated
+LED4,红灯 · 低有效,LED,unknown,"[32, 91, 0]","[1.5, 3, 0.95]",led,{'R': 'PB8'},estimated
+LED5,无线电源,LED,unknown,"[86.3, 1.4, 0]","[1.5, 3, 0.95]",led,{},estimated
+LED6,无线状态,LED,unknown,"[112, 13, 0]","[1.5, 3, 0.95]",led,{'IO12': 'U9'},estimated
+Y1,晶振,32.768 kHz,unknown,"[54.3, 70.9, 0]","[2.8, 3.6, 1.2]",inspect,"{'IN': 'PC14', 'OUT': 'PC15'}",estimated
+Y2,晶振,25 MHz,unknown,"[63.4, 75, 0]","[2.8, 3.6, 1.2]",inspect,"{'IN': 'PH0', 'OUT': 'PH1'}",estimated
+Y3,晶振,unknown,unknown,"[13.3, 51.3, 0]","[2.8, 3.6, 1.2]",inspect,{},estimated
+U2,稳压器,unknown,unknown,"[20, 65, 0]","[6, 6, 1.8]",inspect,{},estimated
+U8,稳压器,unknown,unknown,"[90.2, 28.7, 0]","[6, 6, 1.8]",inspect,{},estimated
+C36,贴片电容,unknown,unknown,"[9.4, 45.2, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R49,贴片电阻,unknown,unknown,"[9.4, 46.68, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R48,贴片电阻,unknown,unknown,"[9.4, 48.16, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C46,贴片电容,unknown,unknown,"[9.4, 49.63999999999999, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C38,贴片电容,unknown,unknown,"[18.4, 42.1, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C40,贴片电容,unknown,unknown,"[18.4, 43.660000000000004, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C39,贴片电容,unknown,unknown,"[22.1, 42.1, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C41,贴片电容,unknown,unknown,"[22.1, 43.660000000000004, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C42,贴片电容,unknown,unknown,"[16.7, 45.8, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C44,贴片电容,unknown,unknown,"[16.7, 47.3, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C37,贴片电容,unknown,unknown,"[26.3, 49.2, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R50,贴片电阻,unknown,unknown,"[26.3, 50.85, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C45,贴片电容,unknown,unknown,"[26.3, 52.5, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R26,贴片电阻,unknown,unknown,"[26.3, 54.15, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R5,贴片电阻,unknown,unknown,"[54.9, 59.3, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C6,贴片电容,unknown,unknown,"[54.9, 60.949999999999996, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C5,贴片电容,unknown,unknown,"[77.9, 53.4, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C12,贴片电容,unknown,unknown,"[77.9, 55.08, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R6,贴片电阻,unknown,unknown,"[77.9, 56.76, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C2,贴片电容,unknown,unknown,"[71.9, 68.3, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C1,贴片电容,unknown,unknown,"[71.9, 70.35, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R1,贴片电阻,unknown,unknown,"[71.9, 72.39999999999999, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C8,贴片电容,unknown,unknown,"[61.1, 70.9, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C7,贴片电容,unknown,unknown,"[65.2, 70.9, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R37,贴片电阻,unknown,unknown,"[50.9, 6.1, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R36,贴片电阻,unknown,unknown,"[50.9, 8.1, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C27,贴片电容,unknown,unknown,"[45.8, 14, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R35,贴片电阻,unknown,unknown,"[45.8, 15.82, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C21,贴片电容,unknown,unknown,"[82.9, 12, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C20,贴片电容,unknown,unknown,"[82.9, 13.75, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R14,贴片电阻,unknown,unknown,"[82.9, 15.5, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R18,贴片电阻,unknown,unknown,"[82.9, 17.25, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R17,贴片电阻,unknown,unknown,"[83.3, 25.1, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R16,贴片电阻,unknown,unknown,"[83.3, 26.8, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C31,贴片电容,unknown,unknown,"[90, 22.6, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C32,贴片电容,unknown,unknown,"[94.3, 22.6, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R7,贴片电阻,unknown,unknown,"[19.3, 87.2, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C16,贴片电容,unknown,unknown,"[22.6, 87.2, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C15,贴片电容,unknown,unknown,"[25.900000000000002, 87.2, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R31,贴片电阻,unknown,unknown,"[104.8, 86.6, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R32,贴片电阻,unknown,unknown,"[108.3, 86.6, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C50,贴片电容,unknown,unknown,"[116.5, 88.9, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C49,贴片电容,unknown,unknown,"[116.5, 90.55000000000001, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C25,贴片电容,unknown,unknown,"[116.5, 92.20000000000002, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R25,贴片电阻,unknown,unknown,"[52.1, 31.4, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R4,贴片电阻,unknown,unknown,"[52.1, 34.9, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R3,贴片电阻,unknown,unknown,"[52.1, 38.4, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C9,贴片电容,unknown,unknown,"[57.4, 73.25, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R30,贴片电阻,unknown,unknown,"[93.9, 48.8, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+D1,二极管,unknown,unknown,"[131, 24.8, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+DZ4,二极管,unknown,unknown,"[12.3, 59, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+DZ6,二极管,unknown,unknown,"[12.3, 62.6, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+DZ2,二极管,unknown,unknown,"[12.3, 78.5, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+DZ3,二极管,unknown,unknown,"[12.3, 82.0, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+DZ1,二极管,unknown,unknown,"[15.1, 73.9, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+R23,贴片电阻,unknown,unknown,"[38.5, 87.7, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+C3,贴片电容,unknown,unknown,"[60.1, 49.4, 0]","[2.6, 1.16, 0.83]",inspect,{},estimated
+Q1,开关管,unknown,unknown,"[53.2, 64.1, 0]","[2, 2.8, 1]",inspect,{},estimated
+Q2,开关管,unknown,unknown,"[34.7, 84, 0]","[2, 2.8, 1]",inspect,{},estimated
+Q3,开关管,unknown,unknown,"[30.2, 79.8, 0]","[2, 2.8, 1]",inspect,{},estimated
+Q4,开关管,unknown,unknown,"[83.4, 21.1, 0]","[2, 2.8, 1]",inspect,{},estimated
+Q5,开关管,unknown,unknown,"[73, 82, 0]","[2, 2.8, 1]",inspect,{},estimated
+Q6,开关管,unknown,unknown,"[70.5, 78.4, 0]","[2, 2.8, 1]",inspect,{},estimated

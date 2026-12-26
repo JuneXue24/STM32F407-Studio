@@ -1,0 +1,9418 @@
+{
+  "boardID": "xyd-smartlock-v2.3",
+  "name": "XYD SmartLock V2.3",
+  "physicalRevision": "V2.51",
+  "schematicRevision": "V2.3",
+  "coordinateSystem": "front top left, x right, y down, +z outward, mm; estimated",
+  "components": [
+    {
+      "componentID": "xyd-smartlock-v2.3/PCB",
+      "referenceDesignator": "PCB",
+      "title": "信盈达智能锁开发平台",
+      "partNumber": "V2.51",
+      "package": "unknown",
+      "positionMM": [
+        72.5,
+        47.5,
+        -1.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        145,
+        95,
+        1.6
+      ],
+      "modelAsset": "SmartLock.glb#PCB",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/PCB",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Laminate",
+        "Bore",
+        "Front print",
+        "Rear print",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0725,
+          -0.0475,
+          -0.001615
+        ],
+        [
+          0.0725,
+          0.0475,
+          1.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/RFID",
+      "referenceDesignator": "RFID",
+      "title": "板载感应线圈",
+      "partNumber": "MFRC522 · U11",
+      "package": "unknown",
+      "positionMM": [
+        21,
+        20,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        40,
+        39,
+        0.05
+      ],
+      "modelAsset": "SmartLock.glb#RFID",
+      "pinMapping": {
+        "RF": "U11"
+      },
+      "interactionType": "card",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/RFID",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p6"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Coil",
+        "Front print"
+      ],
+      "boundsMeters": [
+        [
+          -0.071,
+          0.0085,
+          0.0
+        ],
+        [
+          -0.032,
+          0.0465,
+          4e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK3",
+      "referenceDesignator": "TK3",
+      "title": "触摸键 1",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        108.1,
+        34.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK3",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK3",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0298,
+          0.0071,
+          0.0
+        ],
+        [
+          0.0414,
+          0.0191,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK4",
+      "referenceDesignator": "TK4",
+      "title": "触摸键 2",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        122.8,
+        34.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK4",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK4",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0445,
+          0.0071,
+          0.0
+        ],
+        [
+          0.0561,
+          0.0191,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK8",
+      "referenceDesignator": "TK8",
+      "title": "触摸键 3",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        137.5,
+        34.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK8",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK8",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK8",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0592,
+          0.0071,
+          0.0
+        ],
+        [
+          0.0708,
+          0.0191,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK2",
+      "referenceDesignator": "TK2",
+      "title": "触摸键 4",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        108.1,
+        49.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK2",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK2",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0298,
+          -0.00775,
+          0.0
+        ],
+        [
+          0.0414,
+          0.00425,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK5",
+      "referenceDesignator": "TK5",
+      "title": "触摸键 5",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        122.8,
+        49.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK5",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK5",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0445,
+          -0.00775,
+          0.0
+        ],
+        [
+          0.0561,
+          0.00425,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK9",
+      "referenceDesignator": "TK9",
+      "title": "触摸键 6",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        137.5,
+        49.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK9",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK9",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK9",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0592,
+          -0.00775,
+          0.0
+        ],
+        [
+          0.0708,
+          0.00425,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK12",
+      "referenceDesignator": "TK12",
+      "title": "触摸键 7",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        108.1,
+        64.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK12",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK12",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK12",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0298,
+          -0.0226,
+          0.0
+        ],
+        [
+          0.0414,
+          -0.0106,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK7",
+      "referenceDesignator": "TK7",
+      "title": "触摸键 8",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        122.8,
+        64.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK7",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK7",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK7",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0445,
+          -0.0226,
+          0.0
+        ],
+        [
+          0.0561,
+          -0.0106,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK11",
+      "referenceDesignator": "TK11",
+      "title": "触摸键 9",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        137.5,
+        64.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK11",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK11",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK11",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0592,
+          -0.0226,
+          0.0
+        ],
+        [
+          0.0708,
+          -0.0106,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK1",
+      "referenceDesignator": "TK1",
+      "title": "触摸键 *",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        108.1,
+        78.94999999999999,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK1",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK1",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0298,
+          -0.03745,
+          0.0
+        ],
+        [
+          0.0414,
+          -0.02545,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK6",
+      "referenceDesignator": "TK6",
+      "title": "触摸键 0",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        122.8,
+        78.94999999999999,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK6",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK6",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0445,
+          -0.03745,
+          0.0
+        ],
+        [
+          0.0561,
+          -0.02545,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/TK10",
+      "referenceDesignator": "TK10",
+      "title": "触摸键 #",
+      "partNumber": "CY8CMBR3116 · U13",
+      "package": "unknown",
+      "positionMM": [
+        137.5,
+        78.94999999999999,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        11.6,
+        12,
+        0.04
+      ],
+      "modelAsset": "SmartLock.glb#TK10",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "touch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/TK10",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Pad",
+        "Mark TK10",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0592,
+          -0.03745,
+          0.0
+        ],
+        [
+          0.0708,
+          -0.02545,
+          5.5e-05
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1",
+      "referenceDesignator": "U1",
+      "title": "主控 · 84 MHz · 512 KB Flash / 96 KB SRAM",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        65.2,
+        58.7,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        10,
+        10,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U1",
+      "pinMapping": {
+        "TX1": "PA9",
+        "RX1": "PA10",
+        "TX2": "PA2",
+        "RX2": "PA3",
+        "TX6": "PC6",
+        "RX6": "PC7",
+        "SWDIO": "PA13",
+        "SWCLK": "PA14"
+      },
+      "interactionType": "mcu",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Mark U1"
+      ],
+      "boundsMeters": [
+        [
+          -0.0123,
+          -0.0162,
+          0.00012
+        ],
+        [
+          -0.0023,
+          -0.0062,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.49",
+      "referenceDesignator": "U1.49",
+      "title": "引脚 49 · PA14",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        54.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.49",
+      "pinMapping": {
+        "PA14": "SWCLK"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.49",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0075675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0073325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.48",
+      "referenceDesignator": "U1.48",
+      "title": "引脚 48 · VDD",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        61.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.48",
+      "pinMapping": {
+        "VDD": "3V3"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.48",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0111675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0109325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.32",
+      "referenceDesignator": "U1.32",
+      "title": "引脚 32 · VDD",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        54.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.32",
+      "pinMapping": {
+        "VDD": "3V3"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.32",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0075675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0073325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.01",
+      "referenceDesignator": "U1.01",
+      "title": "引脚 1 · VBAT",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        61.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.01",
+      "pinMapping": {
+        "VBAT": "VBAT"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.01",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0111675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0109325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.50",
+      "referenceDesignator": "U1.50",
+      "title": "引脚 50 · PA15",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        55.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.50",
+      "pinMapping": {
+        "PA15": "RFID_CS"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.50",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0080675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0078325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.47",
+      "referenceDesignator": "U1.47",
+      "title": "引脚 47 · VSS",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        61.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.47",
+      "pinMapping": {
+        "VSS": "GND"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.47",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0106675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0104325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.31",
+      "referenceDesignator": "U1.31",
+      "title": "引脚 31 · VSS",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        55.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.31",
+      "pinMapping": {
+        "VSS": "GND"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.31",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0080675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0078325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.02",
+      "referenceDesignator": "U1.02",
+      "title": "引脚 2 · PC13",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        61.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.02",
+      "pinMapping": {
+        "PC13": "BACKUP"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.02",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0106675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0104325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.51",
+      "referenceDesignator": "U1.51",
+      "title": "引脚 51 · PC10",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        55.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.51",
+      "pinMapping": {
+        "PC10": "RFID_SCK"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.51",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0085675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0083325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.46",
+      "referenceDesignator": "U1.46",
+      "title": "引脚 46 · PA13",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        62.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.46",
+      "pinMapping": {
+        "PA13": "SWDIO"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.46",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0101675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0099325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.30",
+      "referenceDesignator": "U1.30",
+      "title": "引脚 30 · VCAP1",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        55.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.30",
+      "pinMapping": {
+        "VCAP1": "VCAP1"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.30",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0085675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0083325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.03",
+      "referenceDesignator": "U1.03",
+      "title": "引脚 3 · PC14",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        62.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.03",
+      "pinMapping": {
+        "PC14": "LSE_IN"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.03",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0101675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0099325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.52",
+      "referenceDesignator": "U1.52",
+      "title": "引脚 52 · PC11",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        56.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.52",
+      "pinMapping": {
+        "PC11": "RFID_MISO"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.52",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0090675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0088325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.45",
+      "referenceDesignator": "U1.45",
+      "title": "引脚 45 · PA12",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        62.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.45",
+      "pinMapping": {
+        "PA12": "USB_DP"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.45",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0096675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0094325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.29",
+      "referenceDesignator": "U1.29",
+      "title": "引脚 29 · PB10",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        56.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.29",
+      "pinMapping": {
+        "PB10": "LCD_RESET"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.29",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0090675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0088325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.04",
+      "referenceDesignator": "U1.04",
+      "title": "引脚 4 · PC15",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        62.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.04",
+      "pinMapping": {
+        "PC15": "LSE_OUT"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.04",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0096675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0094325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.53",
+      "referenceDesignator": "U1.53",
+      "title": "引脚 53 · PC12",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        56.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.53",
+      "pinMapping": {
+        "PC12": "RFID_MOSI"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.53",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0095675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0093325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.44",
+      "referenceDesignator": "U1.44",
+      "title": "引脚 44 · PA11",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        63.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.44",
+      "pinMapping": {
+        "PA11": "USB_DM"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.44",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0091675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0089325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.28",
+      "referenceDesignator": "U1.28",
+      "title": "引脚 28 · PB2",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        56.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.28",
+      "pinMapping": {
+        "PB2": "BOOT1"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.28",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0095675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0093325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.05",
+      "referenceDesignator": "U1.05",
+      "title": "引脚 5 · PH0",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        63.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.05",
+      "pinMapping": {
+        "PH0": "OSC_IN"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.05",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0091675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0089325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.54",
+      "referenceDesignator": "U1.54",
+      "title": "引脚 54 · PD2",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        57.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.54",
+      "pinMapping": {
+        "PD2": "RFID_RST"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.54",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0100675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0098325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.43",
+      "referenceDesignator": "U1.43",
+      "title": "引脚 43 · PA10",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        63.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.43",
+      "pinMapping": {
+        "PA10": "USART1_RXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.43",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0086675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0084325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.27",
+      "referenceDesignator": "U1.27",
+      "title": "引脚 27 · PB1",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        57.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.27",
+      "pinMapping": {
+        "PB1": "LCD_LEDK"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.27",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0100675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0098325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.06",
+      "referenceDesignator": "U1.06",
+      "title": "引脚 6 · PH1",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        63.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.06",
+      "pinMapping": {
+        "PH1": "OSC_OUT"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.06",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0086675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0084325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.55",
+      "referenceDesignator": "U1.55",
+      "title": "引脚 55 · PB3",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        57.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.55",
+      "pinMapping": {
+        "PB3": "MOTOR_IB"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.55",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0105675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0103325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.42",
+      "referenceDesignator": "U1.42",
+      "title": "引脚 42 · PA9",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        64.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.42",
+      "pinMapping": {
+        "PA9": "USART1_TXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.42",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0081675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0079325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.26",
+      "referenceDesignator": "U1.26",
+      "title": "引脚 26 · PB0",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        57.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.26",
+      "pinMapping": {},
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.26",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0105675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0103325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.07",
+      "referenceDesignator": "U1.07",
+      "title": "引脚 7 · NRST",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        64.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.07",
+      "pinMapping": {
+        "NRST": "RESET"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.07",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0081675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0079325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.56",
+      "referenceDesignator": "U1.56",
+      "title": "引脚 56 · PB4",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        58.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.56",
+      "pinMapping": {
+        "PB4": "MOTOR_IA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.56",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0110675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0108325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.41",
+      "referenceDesignator": "U1.41",
+      "title": "引脚 41 · PA8",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        64.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.41",
+      "pinMapping": {
+        "PA8": "EEPROM_SCL"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.41",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0076675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0074325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.25",
+      "referenceDesignator": "U1.25",
+      "title": "引脚 25 · PC5",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        58.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.25",
+      "pinMapping": {
+        "PC5": "VOICE_DATA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.25",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0110675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0108325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.08",
+      "referenceDesignator": "U1.08",
+      "title": "引脚 8 · PC0",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        64.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.08",
+      "pinMapping": {
+        "PC0": "ZY002_DETECT"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.08",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0076675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0074325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.57",
+      "referenceDesignator": "U1.57",
+      "title": "引脚 57 · PB5",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        58.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.57",
+      "pinMapping": {},
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.57",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0115675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0113325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.40",
+      "referenceDesignator": "U1.40",
+      "title": "引脚 40 · PC9",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        65.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.40",
+      "pinMapping": {
+        "PC9": "EEPROM_SDA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.40",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0071675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0069325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.24",
+      "referenceDesignator": "U1.24",
+      "title": "引脚 24 · PC4",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        58.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.24",
+      "pinMapping": {
+        "PC4": "VOICE_BUSY"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.24",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0115675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0113325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.09",
+      "referenceDesignator": "U1.09",
+      "title": "引脚 9 · PC1",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        65.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.09",
+      "pinMapping": {
+        "PC1": "ZY002_PWR"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.09",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0071675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0069325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.58",
+      "referenceDesignator": "U1.58",
+      "title": "引脚 58 · PB6",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        59.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.58",
+      "pinMapping": {
+        "PB6": "CapSense_SCL"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.58",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0120675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0118325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.39",
+      "referenceDesignator": "U1.39",
+      "title": "引脚 39 · PC8",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        65.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.39",
+      "pinMapping": {},
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.39",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0066675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0064325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.23",
+      "referenceDesignator": "U1.23",
+      "title": "引脚 23 · PA7",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        59.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.23",
+      "pinMapping": {
+        "PA7": "FLASH_MOSI"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.23",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0120675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0118325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.10",
+      "referenceDesignator": "U1.10",
+      "title": "引脚 10 · PC2",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        65.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.10",
+      "pinMapping": {},
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.10",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0066675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0064325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.59",
+      "referenceDesignator": "U1.59",
+      "title": "引脚 59 · PB7",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        59.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.59",
+      "pinMapping": {
+        "PB7": "CapSense_SDA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.59",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0125675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0123325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.38",
+      "referenceDesignator": "U1.38",
+      "title": "引脚 38 · PC7",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        66.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.38",
+      "pinMapping": {
+        "PC7": "USART6_RXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.38",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0061675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0059325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.22",
+      "referenceDesignator": "U1.22",
+      "title": "引脚 22 · PA6",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        59.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.22",
+      "pinMapping": {
+        "PA6": "FLASH_MISO"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.22",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0125675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0123325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.11",
+      "referenceDesignator": "U1.11",
+      "title": "引脚 11 · PC3",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        66.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.11",
+      "pinMapping": {},
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.11",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0061675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0059325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.60",
+      "referenceDesignator": "U1.60",
+      "title": "引脚 60 · BOOT0",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        60.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.60",
+      "pinMapping": {
+        "BOOT0": "BOOT0"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.60",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0130675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0128325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.37",
+      "referenceDesignator": "U1.37",
+      "title": "引脚 37 · PC6",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        66.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.37",
+      "pinMapping": {
+        "PC6": "USART6_TXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.37",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0056675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0054325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.21",
+      "referenceDesignator": "U1.21",
+      "title": "引脚 21 · PA5",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        60.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.21",
+      "pinMapping": {
+        "PA5": "FLASH_SCK"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.21",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0130675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0128325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.12",
+      "referenceDesignator": "U1.12",
+      "title": "引脚 12 · VSSA",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        66.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.12",
+      "pinMapping": {
+        "VSSA": "VSSA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.12",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0056675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0054325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.61",
+      "referenceDesignator": "U1.61",
+      "title": "引脚 61 · PB8",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        60.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.61",
+      "pinMapping": {
+        "PB8": "LED_R"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.61",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0135675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0133325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.36",
+      "referenceDesignator": "U1.36",
+      "title": "引脚 36 · PB15",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        67.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.36",
+      "pinMapping": {
+        "PB15": "LCD_MOSI"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.36",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0051675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0049325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.20",
+      "referenceDesignator": "U1.20",
+      "title": "引脚 20 · PA4",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        60.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.20",
+      "pinMapping": {
+        "PA4": "FLASH_CS"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.20",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0135675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0133325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.13",
+      "referenceDesignator": "U1.13",
+      "title": "引脚 13 · VDDA",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        67.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.13",
+      "pinMapping": {
+        "VDDA": "VDDA"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.13",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0051675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0049325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.62",
+      "referenceDesignator": "U1.62",
+      "title": "引脚 62 · PB9",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        61.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.62",
+      "pinMapping": {
+        "PB9": "LED_G"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.62",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0140675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0138325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.35",
+      "referenceDesignator": "U1.35",
+      "title": "引脚 35 · PB14",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        67.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.35",
+      "pinMapping": {
+        "PB14": "LCD_DC"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.35",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0046675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0044325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.19",
+      "referenceDesignator": "U1.19",
+      "title": "引脚 19 · VDD",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        61.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.19",
+      "pinMapping": {
+        "VDD": "3V3"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.19",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0140675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0138325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.14",
+      "referenceDesignator": "U1.14",
+      "title": "引脚 14 · PA0",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        67.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.14",
+      "pinMapping": {
+        "PA0": "MCU-WKUP"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.14",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0046675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0044325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.63",
+      "referenceDesignator": "U1.63",
+      "title": "引脚 63 · VSS",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        61.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.63",
+      "pinMapping": {
+        "VSS": "GND"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.63",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0145675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0143325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.34",
+      "referenceDesignator": "U1.34",
+      "title": "引脚 34 · PB13",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        68.45,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.34",
+      "pinMapping": {
+        "PB13": "LCD_SCK"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.34",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0041675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0039325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.18",
+      "referenceDesignator": "U1.18",
+      "title": "引脚 18 · VSS",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        61.95,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.18",
+      "pinMapping": {
+        "VSS": "GND"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.18",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0145675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0143325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.15",
+      "referenceDesignator": "U1.15",
+      "title": "引脚 15 · PA1",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        68.45,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.15",
+      "pinMapping": {
+        "PA1": "CapSense_RESET"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.15",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0041675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0039325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.64",
+      "referenceDesignator": "U1.64",
+      "title": "引脚 64 · VDD",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        59.605,
+        62.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.64",
+      "pinMapping": {
+        "VDD": "3V3"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.64",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0136052,
+          -0.0150675,
+          0.0
+        ],
+        [
+          -0.0121852,
+          -0.0148325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.33",
+      "referenceDesignator": "U1.33",
+      "title": "引脚 33 · PB12",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        68.95,
+        53.105,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.33",
+      "pinMapping": {
+        "PB12": "LCD_CS"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.33",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0036675,
+          -0.0063148,
+          0.0
+        ],
+        [
+          -0.0034325,
+          -0.0048948,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.17",
+      "referenceDesignator": "U1.17",
+      "title": "引脚 17 · PA3",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        70.795,
+        62.45,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.42,
+        0.235,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.17",
+      "pinMapping": {
+        "PA3": "USART2_RXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.17",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0024148,
+          -0.0150675,
+          0.0
+        ],
+        [
+          -0.0009948,
+          -0.0148325,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U1.16",
+      "referenceDesignator": "U1.16",
+      "title": "引脚 16 · PA2",
+      "partNumber": "STM32F401RET6",
+      "package": "LQFP64",
+      "positionMM": [
+        68.95,
+        64.295,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        0.235,
+        1.42,
+        0.57
+      ],
+      "modelAsset": "SmartLock.glb#U1.16",
+      "pinMapping": {
+        "PA2": "USART2_TXD"
+      },
+      "interactionType": "pin",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U1.16",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.0036675,
+          -0.0175052,
+          0.0
+        ],
+        [
+          -0.0034325,
+          -0.0160852,
+          0.00057
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U3",
+      "referenceDesignator": "U3",
+      "title": "USB 转串口",
+      "partNumber": "CP2102",
+      "package": "QFN28",
+      "positionMM": [
+        21.6,
+        81.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        5,
+        5,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U3",
+      "pinMapping": {
+        "UART": "S2/J2待核"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U3"
+      ],
+      "boundsMeters": [
+        [
+          -0.0539016,
+          -0.0366016,
+          0.0
+        ],
+        [
+          -0.0478984,
+          -0.0305984,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U4",
+      "referenceDesignator": "U4",
+      "title": "EEPROM",
+      "partNumber": "AT24C04A",
+      "package": "SOP8",
+      "positionMM": [
+        36.5,
+        50.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.7,
+        4.9,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U4",
+      "pinMapping": {
+        "SCL": "PA8",
+        "SDA": "PC9"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U4"
+      ],
+      "boundsMeters": [
+        [
+          -0.039263,
+          -0.00555,
+          0.0
+        ],
+        [
+          -0.032737,
+          -0.00065,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U5",
+      "referenceDesignator": "U5",
+      "title": "语音播放",
+      "partNumber": "NV400F",
+      "package": "SOP8",
+      "positionMM": [
+        141,
+        22.7,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.8,
+        4.9,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U5",
+      "pinMapping": {
+        "BUSY": "PC4",
+        "DATA": "PC5"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U5"
+      ],
+      "boundsMeters": [
+        [
+          0.065187,
+          0.02235,
+          0.0
+        ],
+        [
+          0.071813,
+          0.02725,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U6",
+      "referenceDesignator": "U6",
+      "title": "锁电机驱动",
+      "partNumber": "L9110S",
+      "package": "SOP8",
+      "positionMM": [
+        45.7,
+        8.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.9,
+        4.9,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U6",
+      "pinMapping": {
+        "IA": "PB4/TIM3_CH1",
+        "IB": "PB3/TIM2_CH2"
+      },
+      "interactionType": "motor",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U6"
+      ],
+      "boundsMeters": [
+        [
+          -0.030163,
+          0.03665,
+          0.0
+        ],
+        [
+          -0.023437,
+          0.04155,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U10",
+      "referenceDesignator": "U10",
+      "title": "SPI Flash",
+      "partNumber": "unknown",
+      "package": "SOP8",
+      "positionMM": [
+        93.6,
+        53,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        4.9,
+        5.1,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U10",
+      "pinMapping": {
+        "CS": "PA4",
+        "SCK": "PA5",
+        "MISO": "PA6",
+        "MOSI": "PA7"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U10",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          0.017237,
+          -0.00805,
+          0.0
+        ],
+        [
+          0.024963,
+          -0.00295,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U11",
+      "referenceDesignator": "U11",
+      "title": "射频读卡",
+      "partNumber": "MFRC522",
+      "package": "QFN32",
+      "positionMM": [
+        20.5,
+        51.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        5,
+        5,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U11",
+      "pinMapping": {
+        "CS": "PA15",
+        "SCK": "PC10",
+        "MISO": "PC11",
+        "MOSI": "PC12",
+        "RST": "PD2"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U11",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p6"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U11"
+      ],
+      "boundsMeters": [
+        [
+          -0.0550016,
+          -0.0068016,
+          0.0
+        ],
+        [
+          -0.0489984,
+          -0.0007984,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U13",
+      "referenceDesignator": "U13",
+      "title": "电容触摸控制器",
+      "partNumber": "CY8CMBR3116-LQXIT",
+      "package": "QFN24",
+      "positionMM": [
+        123.4,
+        90.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        4,
+        4,
+        1.45
+      ],
+      "modelAsset": "SmartLock.glb#U13",
+      "pinMapping": {
+        "SCL": "PB6",
+        "SDA": "PB7",
+        "XRES": "PA1"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U13",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Black",
+        "Tin",
+        "Mark U13"
+      ],
+      "boundsMeters": [
+        [
+          0.0483984,
+          -0.0453016,
+          0.0
+        ],
+        [
+          0.0534016,
+          -0.0402984,
+          0.00146
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LCD",
+      "referenceDesignator": "LCD",
+      "title": "1.3 英寸 TFT · 240 × 240",
+      "partNumber": "ST7789VW（规格指定）",
+      "package": "FPC24",
+      "positionMM": [
+        66.8,
+        15.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        26.4,
+        29.9,
+        3.1
+      ],
+      "modelAsset": "SmartLock.glb#LCD",
+      "pinMapping": {
+        "CS": "PB12",
+        "SCK": "PB13",
+        "DC": "PB14",
+        "MOSI": "PB15",
+        "RST": "PB10",
+        "LEDK": "PB1"
+      },
+      "interactionType": "framebuffer",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LCD",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p3"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Black",
+        "Glass",
+        "IC",
+        "Flex"
+      ],
+      "boundsMeters": [
+        [
+          -0.0189,
+          0.01561,
+          -0.0021
+        ],
+        [
+          0.0075,
+          0.0472,
+          0.0031
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/P1",
+      "referenceDesignator": "P1",
+      "title": "屏幕排线",
+      "partNumber": "FPC24",
+      "package": "unknown",
+      "positionMM": [
+        71,
+        21,
+        -1.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        19,
+        4,
+        2
+      ],
+      "modelAsset": "SmartLock.glb#P1",
+      "pinMapping": {
+        "LCD": "SPI2"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/P1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04424",
+        "V2.3 p3"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "White",
+        "Flex",
+        "Gold",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.011,
+          0.016,
+          -0.0036
+        ],
+        [
+          0.008,
+          0.0294,
+          -0.0016
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U9",
+      "referenceDesignator": "U9",
+      "title": "Wi-Fi / BLE",
+      "partNumber": "Ai-WB2-13",
+      "package": "unknown",
+      "positionMM": [
+        99.3,
+        9.5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        18,
+        19,
+        3.4
+      ],
+      "modelAsset": "SmartLock.glb#U9",
+      "pinMapping": {
+        "TX": "BT/WIFI-TXD",
+        "RX": "BT/WIFI-RXD",
+        "路由": "待核"
+      },
+      "interactionType": "uart",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U9",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Blue",
+        "Shell",
+        "Mark U9",
+        "Tin",
+        "Coil"
+      ],
+      "boundsMeters": [
+        [
+          0.017315,
+          0.0285,
+          0.0
+        ],
+        [
+          0.036285,
+          0.0475,
+          0.003406
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/BZ1",
+      "referenceDesignator": "BZ1",
+      "title": "语音扬声器",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        127.4,
+        11.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        22.8,
+        22.8,
+        9
+      ],
+      "modelAsset": "SmartLock.glb#BZ1",
+      "pinMapping": {
+        "输出": "NV400F"
+      },
+      "interactionType": "audio",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/BZ1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Black",
+        "IC",
+        "Tin",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          0.0435,
+          0.0242,
+          -0.00228
+        ],
+        [
+          0.0663,
+          0.047,
+          0.00906
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/MG200",
+      "referenceDesignator": "MG200",
+      "title": "指纹感应区",
+      "partNumber": "MG200（图纸网络 ZY002）",
+      "package": "unknown",
+      "positionMM": [
+        88.5,
+        84.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        21.2,
+        21.2,
+        6.3
+      ],
+      "modelAsset": "SmartLock.glb#MG200",
+      "pinMapping": {
+        "TX6": "PC6",
+        "RX6": "PC7",
+        "DETECT": "PC0",
+        "PWR": "PC1",
+        "路由": "S2待核"
+      },
+      "interactionType": "finger",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/MG200",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "White",
+        "Black",
+        "Glass"
+      ],
+      "boundsMeters": [
+        [
+          0.0054,
+          -0.0477,
+          0.0
+        ],
+        [
+          0.0266,
+          -0.0265,
+          0.0063
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/BAT1",
+      "referenceDesignator": "BAT1",
+      "title": "RTC 备用电池座",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        37.6,
+        69.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        15.4,
+        15.4,
+        4
+      ],
+      "modelAsset": "SmartLock.glb#BAT1",
+      "pinMapping": {
+        "VBAT": "RTC"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/BAT1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Holder",
+        "Black",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          -0.0426,
+          -0.0301,
+          0.0
+        ],
+        [
+          -0.0272,
+          -0.013,
+          0.0042
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/USB1",
+      "referenceDesignator": "USB1",
+      "title": "USB Type-C",
+      "partNumber": "Type-C",
+      "package": "unknown",
+      "positionMM": [
+        3.5,
+        81.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        8.8,
+        9,
+        3.4
+      ],
+      "modelAsset": "SmartLock.glb#USB1",
+      "pinMapping": {
+        "DP": "CP2102-DP",
+        "DM": "CP2102-DM"
+      },
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/USB1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0734,
+          -0.03883,
+          -0.00228
+        ],
+        [
+          -0.0639,
+          -0.02937,
+          0.00343
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/USB2",
+      "referenceDesignator": "USB2",
+      "title": "USB Type-C",
+      "partNumber": "Type-C",
+      "package": "unknown",
+      "positionMM": [
+        3.5,
+        61.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        8.8,
+        9,
+        3.4
+      ],
+      "modelAsset": "SmartLock.glb#USB2",
+      "pinMapping": {
+        "DM": "PA11",
+        "DP": "PA12"
+      },
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/USB2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0734,
+          -0.01883,
+          -0.00228
+        ],
+        [
+          -0.0639,
+          -0.00937,
+          0.00343
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/J1",
+      "referenceDesignator": "J1",
+      "title": "SWD 下载口",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        43.2,
+        37.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6.4,
+        13.2,
+        5
+      ],
+      "modelAsset": "SmartLock.glb#J1",
+      "pinMapping": {
+        "VCC": "3V3",
+        "SWDIO": "PA13",
+        "SWCLK": "PA14",
+        "GND": "GND"
+      },
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/J1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "White",
+        "Tin",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0325,
+          0.0035,
+          -0.00228
+        ],
+        [
+          -0.0261,
+          0.0167,
+          0.005
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/J5",
+      "referenceDesignator": "J5",
+      "title": "指纹连接器",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        69.9,
+        92,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        9,
+        5.5,
+        5
+      ],
+      "modelAsset": "SmartLock.glb#J5",
+      "pinMapping": {
+        "接口": "MG200"
+      },
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/J5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "White",
+        "Tin",
+        "Black",
+        "WireBlue",
+        "Green",
+        "Yellow",
+        "Red"
+      ],
+      "boundsMeters": [
+        [
+          -0.0071,
+          -0.05156671,
+          -0.00942
+        ],
+        [
+          0.01814822,
+          -0.033765,
+          0.005
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY0",
+      "referenceDesignator": "KEY0",
+      "title": "复位",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        54.8,
+        91.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        3.7,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY0",
+      "pinMapping": {
+        "RESET": "NRST"
+      },
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY0",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.0211,
+          -0.046,
+          0.0
+        ],
+        [
+          -0.0143,
+          -0.0418,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY1",
+      "referenceDesignator": "KEY1",
+      "title": "门铃",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        47.2,
+        28.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        3.7,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY1",
+      "pinMapping": {
+        "WKUP": "PA0"
+      },
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.0287,
+          0.017,
+          0.0
+        ],
+        [
+          -0.0219,
+          0.0212,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY2",
+      "referenceDesignator": "KEY2",
+      "title": "备用按键",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        44,
+        91.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        3.7,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY2",
+      "pinMapping": {
+        "BACKUP": "PC13"
+      },
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.0319,
+          -0.046,
+          0.0
+        ],
+        [
+          -0.0251,
+          -0.0418,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY4",
+      "referenceDesignator": "KEY4",
+      "title": "无线模块按键",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        86.5,
+        41.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.7,
+        6,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY4",
+      "pinMapping": {},
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          0.01175,
+          0.00245,
+          0.0
+        ],
+        [
+          0.01625,
+          0.00895,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY5",
+      "referenceDesignator": "KEY5",
+      "title": "无线模块按键",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        97.1,
+        41.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.7,
+        6,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY5",
+      "pinMapping": {},
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          0.02235,
+          0.00245,
+          0.0
+        ],
+        [
+          0.02685,
+          0.00895,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/KEY6",
+      "referenceDesignator": "KEY6",
+      "title": "启动",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        48.5,
+        68.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.7,
+        6,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#KEY6",
+      "pinMapping": {
+        "BOOT": "BOOT0"
+      },
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/KEY6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.02625,
+          -0.02455,
+          0.0
+        ],
+        [
+          -0.02175,
+          -0.01805,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/SW1",
+      "referenceDesignator": "SW1",
+      "title": "模拟防撬",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        47.2,
+        21.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        6,
+        3.2
+      ],
+      "modelAsset": "SmartLock.glb#SW1",
+      "pinMapping": {
+        "WKUP": "PA0"
+      },
+      "interactionType": "press",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/SW1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.0287,
+          0.02285,
+          -0.00228
+        ],
+        [
+          -0.0219,
+          0.02935,
+          0.0032
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/S1",
+      "referenceDesignator": "S1",
+      "title": "电源",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        4.4,
+        69.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        9,
+        4,
+        4
+      ],
+      "modelAsset": "SmartLock.glb#S1",
+      "pinMapping": {},
+      "interactionType": "switch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/S1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.07283,
+          -0.0256,
+          -0.00228
+        ],
+        [
+          -0.06337,
+          -0.0192,
+          0.004
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/S2",
+      "referenceDesignator": "S2",
+      "title": "指纹串口切换",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        53.8,
+        79.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        9,
+        4,
+        4
+      ],
+      "modelAsset": "SmartLock.glb#S2",
+      "pinMapping": {
+        "端点": "CP2102/USART6/ZY002"
+      },
+      "interactionType": "switch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/S2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0232,
+          -0.0356,
+          0.0
+        ],
+        [
+          -0.0142,
+          -0.0292,
+          0.004
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/S3",
+      "referenceDesignator": "S3",
+      "title": "通信切换 · 待核",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        95,
+        68,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.8,
+        9,
+        4
+      ],
+      "modelAsset": "SmartLock.glb#S3",
+      "pinMapping": {},
+      "interactionType": "switch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/S3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0193,
+          -0.025,
+          0.0
+        ],
+        [
+          0.0257,
+          -0.016,
+          0.004
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/S4",
+      "referenceDesignator": "S4",
+      "title": "通信切换 · 待核",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        84.2,
+        68,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        3.8,
+        9,
+        4
+      ],
+      "modelAsset": "SmartLock.glb#S4",
+      "pinMapping": {},
+      "interactionType": "switch",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/S4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Black",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0085,
+          -0.025,
+          0.0
+        ],
+        [
+          0.0149,
+          -0.016,
+          0.004
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/J3",
+      "referenceDesignator": "J3",
+      "title": "门锁接口",
+      "partNumber": "2P",
+      "package": "unknown",
+      "positionMM": [
+        45.8,
+        2.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        5.2,
+        2.55,
+        7
+      ],
+      "modelAsset": "SmartLock.glb#J3",
+      "pinMapping": {
+        "OA": "U6.OA",
+        "OB": "U6.OB"
+      },
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/J3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Yellow",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          -0.0293,
+          0.043425,
+          -0.00245
+        ],
+        [
+          -0.0241,
+          0.045975,
+          0.007
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/J6",
+      "referenceDesignator": "J6",
+      "title": "接口待核",
+      "partNumber": "2P",
+      "package": "unknown",
+      "positionMM": [
+        111.9,
+        21.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        5.2,
+        2.55,
+        7
+      ],
+      "modelAsset": "SmartLock.glb#J6",
+      "pinMapping": {},
+      "interactionType": "plug",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/J6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Yellow",
+        "Gold"
+      ],
+      "boundsMeters": [
+        [
+          0.0368,
+          0.024325,
+          -0.00245
+        ],
+        [
+          0.042,
+          0.026875,
+          0.007
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED0",
+      "referenceDesignator": "LED0",
+      "title": "电源",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        1.8,
+        50.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED0",
+      "pinMapping": {},
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED0",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.07145,
+          -0.0043,
+          0.0
+        ],
+        [
+          -0.06995,
+          -0.0013,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED1",
+      "referenceDesignator": "LED1",
+      "title": "TXD",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        17.8,
+        91,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED1",
+      "pinMapping": {
+        "TXD": "CP2102"
+      },
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.05545,
+          -0.045,
+          0.0
+        ],
+        [
+          -0.05395,
+          -0.042,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED2",
+      "referenceDesignator": "LED2",
+      "title": "RXD",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        11.7,
+        91,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED2",
+      "pinMapping": {
+        "RXD": "CP2102"
+      },
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.06155,
+          -0.045,
+          0.0
+        ],
+        [
+          -0.06005,
+          -0.042,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED3",
+      "referenceDesignator": "LED3",
+      "title": "绿灯 · 低有效",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        37.4,
+        91,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED3",
+      "pinMapping": {
+        "G": "PB9"
+      },
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.03585,
+          -0.045,
+          0.0
+        ],
+        [
+          -0.03435,
+          -0.042,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED4",
+      "referenceDesignator": "LED4",
+      "title": "红灯 · 低有效",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        32,
+        91,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED4",
+      "pinMapping": {
+        "R": "PB8"
+      },
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p4"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          -0.04125,
+          -0.045,
+          0.0
+        ],
+        [
+          -0.03975,
+          -0.042,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED5",
+      "referenceDesignator": "LED5",
+      "title": "无线电源",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        86.3,
+        1.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED5",
+      "pinMapping": {},
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          0.01305,
+          0.0446,
+          0.0
+        ],
+        [
+          0.01455,
+          0.0476,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/LED6",
+      "referenceDesignator": "LED6",
+      "title": "无线状态",
+      "partNumber": "LED",
+      "package": "unknown",
+      "positionMM": [
+        112,
+        13,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        1.5,
+        3,
+        0.95
+      ],
+      "modelAsset": "SmartLock.glb#LED6",
+      "pinMapping": {
+        "IO12": "U9"
+      },
+      "interactionType": "led",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/LED6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Lens",
+        "White"
+      ],
+      "boundsMeters": [
+        [
+          0.03875,
+          0.033,
+          0.0
+        ],
+        [
+          0.04025,
+          0.036,
+          0.00096
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Y1",
+      "referenceDesignator": "Y1",
+      "title": "晶振",
+      "partNumber": "32.768 kHz",
+      "package": "unknown",
+      "positionMM": [
+        54.3,
+        70.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.8,
+        3.6,
+        1.2
+      ],
+      "modelAsset": "SmartLock.glb#Y1",
+      "pinMapping": {
+        "IN": "PC14",
+        "OUT": "PC15"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Y1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0196,
+          -0.0252,
+          0.0
+        ],
+        [
+          -0.0168,
+          -0.0216,
+          0.0012
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Y2",
+      "referenceDesignator": "Y2",
+      "title": "晶振",
+      "partNumber": "25 MHz",
+      "package": "unknown",
+      "positionMM": [
+        63.4,
+        75,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.8,
+        3.6,
+        1.2
+      ],
+      "modelAsset": "SmartLock.glb#Y2",
+      "pinMapping": {
+        "IN": "PH0",
+        "OUT": "PH1"
+      },
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Y2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p1"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0105,
+          -0.0293,
+          0.0
+        ],
+        [
+          -0.0077,
+          -0.0257,
+          0.0012
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Y3",
+      "referenceDesignator": "Y3",
+      "title": "晶振",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        13.3,
+        51.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.8,
+        3.6,
+        1.2
+      ],
+      "modelAsset": "SmartLock.glb#Y3",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Y3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p6"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Shell"
+      ],
+      "boundsMeters": [
+        [
+          -0.0606,
+          -0.0056,
+          0.0
+        ],
+        [
+          -0.0578,
+          -0.002,
+          0.0012
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U2",
+      "referenceDesignator": "U2",
+      "title": "稳压器",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        20,
+        65,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        6,
+        1.8
+      ],
+      "modelAsset": "SmartLock.glb#U2",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p2"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0555,
+          -0.0211,
+          0.0
+        ],
+        [
+          -0.0495,
+          -0.0145,
+          0.0018
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/U8",
+      "referenceDesignator": "U8",
+      "title": "稳压器",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        90.2,
+        28.7,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        6,
+        6,
+        1.8
+      ],
+      "modelAsset": "SmartLock.glb#U8",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/U8",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23",
+        "V2.3 p5"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0147,
+          0.0152,
+          0.0
+        ],
+        [
+          0.0207,
+          0.0218,
+          0.0018
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C36",
+      "referenceDesignator": "C36",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        9.4,
+        45.2,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C36",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C36",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0644,
+          0.00171,
+          0.0
+        ],
+        [
+          -0.0618,
+          0.00289,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R49",
+      "referenceDesignator": "R49",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        9.4,
+        46.68,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R49",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R49",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0644,
+          0.00023,
+          0.0
+        ],
+        [
+          -0.0618,
+          0.00141,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R48",
+      "referenceDesignator": "R48",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        9.4,
+        48.16,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R48",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R48",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0644,
+          -0.00125,
+          0.0
+        ],
+        [
+          -0.0618,
+          -7e-05,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C46",
+      "referenceDesignator": "C46",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        9.4,
+        49.63999999999999,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C46",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C46",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0644,
+          -0.00273,
+          0.0
+        ],
+        [
+          -0.0618,
+          -0.00155,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C38",
+      "referenceDesignator": "C38",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        18.4,
+        42.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C38",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C38",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0554,
+          0.00481,
+          0.0
+        ],
+        [
+          -0.0528,
+          0.00599,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C40",
+      "referenceDesignator": "C40",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        18.4,
+        43.660000000000004,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C40",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C40",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0554,
+          0.00325,
+          0.0
+        ],
+        [
+          -0.0528,
+          0.00443,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C39",
+      "referenceDesignator": "C39",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        22.1,
+        42.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C39",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C39",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0517,
+          0.00481,
+          0.0
+        ],
+        [
+          -0.0491,
+          0.00599,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C41",
+      "referenceDesignator": "C41",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        22.1,
+        43.660000000000004,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C41",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C41",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0517,
+          0.00325,
+          0.0
+        ],
+        [
+          -0.0491,
+          0.00443,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C42",
+      "referenceDesignator": "C42",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        16.7,
+        45.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C42",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C42",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0571,
+          0.00111,
+          0.0
+        ],
+        [
+          -0.0545,
+          0.00229,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C44",
+      "referenceDesignator": "C44",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        16.7,
+        47.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C44",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C44",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0571,
+          -0.00039,
+          0.0
+        ],
+        [
+          -0.0545,
+          0.00079,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C37",
+      "referenceDesignator": "C37",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        26.3,
+        49.2,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C37",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C37",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0475,
+          -0.00229,
+          0.0
+        ],
+        [
+          -0.0449,
+          -0.00111,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R50",
+      "referenceDesignator": "R50",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        26.3,
+        50.85,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R50",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R50",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0475,
+          -0.00394,
+          0.0
+        ],
+        [
+          -0.0449,
+          -0.00276,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C45",
+      "referenceDesignator": "C45",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        26.3,
+        52.5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C45",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C45",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0475,
+          -0.00559,
+          0.0
+        ],
+        [
+          -0.0449,
+          -0.00441,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R26",
+      "referenceDesignator": "R26",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        26.3,
+        54.15,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R26",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R26",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0475,
+          -0.00724,
+          0.0
+        ],
+        [
+          -0.0449,
+          -0.00606,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R5",
+      "referenceDesignator": "R5",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        54.9,
+        59.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R5",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0189,
+          -0.01239,
+          0.0
+        ],
+        [
+          -0.0163,
+          -0.01121,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C6",
+      "referenceDesignator": "C6",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        54.9,
+        60.949999999999996,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C6",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0189,
+          -0.01404,
+          0.0
+        ],
+        [
+          -0.0163,
+          -0.01286,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C5",
+      "referenceDesignator": "C5",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        77.9,
+        53.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C5",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0041,
+          -0.00649,
+          0.0
+        ],
+        [
+          0.0067,
+          -0.00531,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C12",
+      "referenceDesignator": "C12",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        77.9,
+        55.08,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C12",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C12",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0041,
+          -0.00817,
+          0.0
+        ],
+        [
+          0.0067,
+          -0.00699,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R6",
+      "referenceDesignator": "R6",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        77.9,
+        56.76,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R6",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0041,
+          -0.00985,
+          0.0
+        ],
+        [
+          0.0067,
+          -0.00867,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C2",
+      "referenceDesignator": "C2",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        71.9,
+        68.3,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C2",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0019,
+          -0.02139,
+          0.0
+        ],
+        [
+          0.0007,
+          -0.02021,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C1",
+      "referenceDesignator": "C1",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        71.9,
+        70.35,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C1",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0019,
+          -0.02344,
+          0.0
+        ],
+        [
+          0.0007,
+          -0.02226,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R1",
+      "referenceDesignator": "R1",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        71.9,
+        72.39999999999999,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R1",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0019,
+          -0.02549,
+          0.0
+        ],
+        [
+          0.0007,
+          -0.02431,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C8",
+      "referenceDesignator": "C8",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        61.1,
+        70.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C8",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C8",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0127,
+          -0.02399,
+          0.0
+        ],
+        [
+          -0.0101,
+          -0.02281,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C7",
+      "referenceDesignator": "C7",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        65.2,
+        70.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C7",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C7",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0086,
+          -0.02399,
+          0.0
+        ],
+        [
+          -0.006,
+          -0.02281,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R37",
+      "referenceDesignator": "R37",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        50.9,
+        6.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R37",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R37",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0229,
+          0.04081,
+          0.0
+        ],
+        [
+          -0.0203,
+          0.04199,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R36",
+      "referenceDesignator": "R36",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        50.9,
+        8.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R36",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R36",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0229,
+          0.03881,
+          0.0
+        ],
+        [
+          -0.0203,
+          0.03999,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C27",
+      "referenceDesignator": "C27",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        45.8,
+        14,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C27",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C27",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.028,
+          0.03291,
+          0.0
+        ],
+        [
+          -0.0254,
+          0.03409,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R35",
+      "referenceDesignator": "R35",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        45.8,
+        15.82,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R35",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R35",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.028,
+          0.03109,
+          0.0
+        ],
+        [
+          -0.0254,
+          0.03227,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C21",
+      "referenceDesignator": "C21",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        82.9,
+        12,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C21",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C21",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0091,
+          0.03491,
+          0.0
+        ],
+        [
+          0.0117,
+          0.03609,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C20",
+      "referenceDesignator": "C20",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        82.9,
+        13.75,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C20",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C20",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0091,
+          0.03316,
+          0.0
+        ],
+        [
+          0.0117,
+          0.03434,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R14",
+      "referenceDesignator": "R14",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        82.9,
+        15.5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R14",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R14",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0091,
+          0.03141,
+          0.0
+        ],
+        [
+          0.0117,
+          0.03259,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R18",
+      "referenceDesignator": "R18",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        82.9,
+        17.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R18",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R18",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0091,
+          0.02966,
+          0.0
+        ],
+        [
+          0.0117,
+          0.03084,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R17",
+      "referenceDesignator": "R17",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        83.3,
+        25.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R17",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R17",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0095,
+          0.02181,
+          0.0
+        ],
+        [
+          0.0121,
+          0.02299,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R16",
+      "referenceDesignator": "R16",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        83.3,
+        26.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R16",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R16",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0095,
+          0.02011,
+          0.0
+        ],
+        [
+          0.0121,
+          0.02129,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C31",
+      "referenceDesignator": "C31",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        90,
+        22.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C31",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C31",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0162,
+          0.02431,
+          0.0
+        ],
+        [
+          0.0188,
+          0.02549,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C32",
+      "referenceDesignator": "C32",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        94.3,
+        22.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C32",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C32",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0205,
+          0.02431,
+          0.0
+        ],
+        [
+          0.0231,
+          0.02549,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R7",
+      "referenceDesignator": "R7",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        19.3,
+        87.2,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R7",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R7",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0545,
+          -0.04029,
+          0.0
+        ],
+        [
+          -0.0519,
+          -0.03911,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C16",
+      "referenceDesignator": "C16",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        22.6,
+        87.2,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C16",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C16",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0512,
+          -0.04029,
+          0.0
+        ],
+        [
+          -0.0486,
+          -0.03911,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C15",
+      "referenceDesignator": "C15",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        25.900000000000002,
+        87.2,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C15",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C15",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0479,
+          -0.04029,
+          0.0
+        ],
+        [
+          -0.0453,
+          -0.03911,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R31",
+      "referenceDesignator": "R31",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        104.8,
+        86.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R31",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R31",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.031,
+          -0.03969,
+          0.0
+        ],
+        [
+          0.0336,
+          -0.03851,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R32",
+      "referenceDesignator": "R32",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        108.3,
+        86.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R32",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R32",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0345,
+          -0.03969,
+          0.0
+        ],
+        [
+          0.0371,
+          -0.03851,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C50",
+      "referenceDesignator": "C50",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        116.5,
+        88.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C50",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C50",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0427,
+          -0.04199,
+          0.0
+        ],
+        [
+          0.0453,
+          -0.04081,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C49",
+      "referenceDesignator": "C49",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        116.5,
+        90.55000000000001,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C49",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C49",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0427,
+          -0.04364,
+          0.0
+        ],
+        [
+          0.0453,
+          -0.04246,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C25",
+      "referenceDesignator": "C25",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        116.5,
+        92.20000000000002,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C25",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C25",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          0.0427,
+          -0.04529,
+          0.0
+        ],
+        [
+          0.0453,
+          -0.04411,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R25",
+      "referenceDesignator": "R25",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        52.1,
+        31.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R25",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R25",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0217,
+          0.01551,
+          0.0
+        ],
+        [
+          -0.0191,
+          0.01669,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R4",
+      "referenceDesignator": "R4",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        52.1,
+        34.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R4",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0217,
+          0.01201,
+          0.0
+        ],
+        [
+          -0.0191,
+          0.01319,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R3",
+      "referenceDesignator": "R3",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        52.1,
+        38.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R3",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0217,
+          0.00851,
+          0.0
+        ],
+        [
+          -0.0191,
+          0.00969,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C9",
+      "referenceDesignator": "C9",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        57.4,
+        73.25,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C9",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C9",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0164,
+          -0.02634,
+          0.0
+        ],
+        [
+          -0.0138,
+          -0.02516,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R30",
+      "referenceDesignator": "R30",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        93.9,
+        48.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R30",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R30",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0201,
+          -0.00189,
+          0.0
+        ],
+        [
+          0.0227,
+          -0.00071,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/D1",
+      "referenceDesignator": "D1",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        131,
+        24.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#D1",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/D1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          0.0572,
+          0.02211,
+          0.0
+        ],
+        [
+          0.0598,
+          0.02329,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/DZ4",
+      "referenceDesignator": "DZ4",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        12.3,
+        59,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#DZ4",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/DZ4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0615,
+          -0.01209,
+          0.0
+        ],
+        [
+          -0.0589,
+          -0.01091,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/DZ6",
+      "referenceDesignator": "DZ6",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        12.3,
+        62.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#DZ6",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/DZ6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0615,
+          -0.01569,
+          0.0
+        ],
+        [
+          -0.0589,
+          -0.01451,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/DZ2",
+      "referenceDesignator": "DZ2",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        12.3,
+        78.5,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#DZ2",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/DZ2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0615,
+          -0.03159,
+          0.0
+        ],
+        [
+          -0.0589,
+          -0.03041,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/DZ3",
+      "referenceDesignator": "DZ3",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        12.3,
+        82.0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#DZ3",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/DZ3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0615,
+          -0.03509,
+          0.0
+        ],
+        [
+          -0.0589,
+          -0.03391,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/DZ1",
+      "referenceDesignator": "DZ1",
+      "title": "二极管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        15.1,
+        73.9,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#DZ1",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/DZ1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0587,
+          -0.02699,
+          0.0
+        ],
+        [
+          -0.0561,
+          -0.02581,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/R23",
+      "referenceDesignator": "R23",
+      "title": "贴片电阻",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        38.5,
+        87.7,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#R23",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/R23",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "IC"
+      ],
+      "boundsMeters": [
+        [
+          -0.0353,
+          -0.04079,
+          0.0
+        ],
+        [
+          -0.0327,
+          -0.03961,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/C3",
+      "referenceDesignator": "C3",
+      "title": "贴片电容",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        60.1,
+        49.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2.6,
+        1.16,
+        0.83
+      ],
+      "modelAsset": "SmartLock.glb#C3",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/C3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "Tin",
+        "Ceramic"
+      ],
+      "boundsMeters": [
+        [
+          -0.0137,
+          -0.00249,
+          0.0
+        ],
+        [
+          -0.0111,
+          -0.00131,
+          0.00083
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q1",
+      "referenceDesignator": "Q1",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        53.2,
+        64.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q1",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q1",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.020655,
+          -0.018,
+          0.0
+        ],
+        [
+          -0.017945,
+          -0.0152,
+          0.001
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q2",
+      "referenceDesignator": "Q2",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        34.7,
+        84,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q2",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q2",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.039155,
+          -0.0379,
+          0.0
+        ],
+        [
+          -0.036445,
+          -0.0351,
+          0.001
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q3",
+      "referenceDesignator": "Q3",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        30.2,
+        79.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q3",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q3",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.043655,
+          -0.0337,
+          0.0
+        ],
+        [
+          -0.040945,
+          -0.0309,
+          0.001
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q4",
+      "referenceDesignator": "Q4",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        83.4,
+        21.1,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q4",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q4",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          0.009545,
+          0.025,
+          0.0
+        ],
+        [
+          0.012255,
+          0.0278,
+          0.001
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q5",
+      "referenceDesignator": "Q5",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        73,
+        82,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q5",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q5",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.000855,
+          -0.0359,
+          0.0
+        ],
+        [
+          0.001855,
+          -0.0331,
+          0.001
+        ]
+      ]
+    },
+    {
+      "componentID": "xyd-smartlock-v2.3/Q6",
+      "referenceDesignator": "Q6",
+      "title": "开关管",
+      "partNumber": "unknown",
+      "package": "unknown",
+      "positionMM": [
+        70.5,
+        78.4,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "dimensionsMM": [
+        2,
+        2.8,
+        1
+      ],
+      "modelAsset": "SmartLock.glb#Q6",
+      "pinMapping": {},
+      "interactionType": "inspect",
+      "simulationBinding": {
+        "endpoint": "xyd-smartlock-v2.3/Q6",
+        "connected": false
+      },
+      "evidenceSource": [
+        "DSC04420/21/22/23"
+      ],
+      "verificationStatus": "estimated",
+      "materialID": [
+        "IC",
+        "Tin"
+      ],
+      "boundsMeters": [
+        [
+          -0.003355,
+          -0.0323,
+          0.0
+        ],
+        [
+          -0.000645,
+          -0.0295,
+          0.001
+        ]
+      ]
+    }
+  ]
+}

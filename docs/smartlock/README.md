@@ -1,0 +1,53 @@
+# XYD SmartLock 三维检查
+
+在开发板上方的板型菜单选择「XYD SmartLock V2.3」。左键拖动旋转，Shift 拖动平移，滚轮或双指缩放。点击元件查看位号、型号、网络和估计尺寸。右上角可输入 PC6、U1.37、MG200、MFRC522 或 P1。正面与背面均采用正交投影。按 0 恢复视角。
+
+离线使用可直接打开 [BoardViewerSmartLock.html](../../Source/Sources/LabCore/Resources/BoardViewerSmartLock.html)。它内嵌了与 Studio 相同的 GLB。屏幕与指示灯保持静态，未产生固件数据。选择器只更换观察对象，运行中的原设备、串口和仪器仍属于原会话。
+
+![实板与渲染对照](comparison.jpg)
+
+## 图纸与实物的差异
+
+| 项目 | 证据与处理 |
+|---|---|
+| 版本 | 原理图 XYD_SmartLock_V2.pdf 第 1–6 页为 V2.3（2024-01-22）。DSC04424 背面印字 V2.51，外观和电气映射分别保留。 |
+| 串口 | 第 5 页 J2 列出 USART1、CP2102、BT/WIFI 和 USART2，S2 列出 USART6、ZY002 与 CP2102。照片 S2、S3、S4 的触点通断仍须量测。PC6/PC7 是 MCU 侧 TX6/RX6，不保证指纹始终接通。 |
+| 指纹与屏幕 | MG200、ST7789VW 来自建模需求。第 4 页使用 ZY002 网络名，第 3 页为 24 针 TFT 排线，均不能凭照片证明实装控制器型号。 |
+| 执行器 | J3 空置，建模到 L9110S 与 OA/OB。未虚构电机、锁舌及行程。J6 与录音下载口关系未确认。 |
+| 存储 | U4 按第 4 页标 AT24C04A，U10 容量和具体型号未知。没有按常见开发板默认填入 W25Q64。 |
+
+## 尺寸核查
+
+以 DSC04421 正面为主，DSC04420、22、23 辅助核对方向和位号。正面左上角为原点，向右、向下为正，Z 向外。中间 U1 本体约 118 像素，以规格中 10 mm 估算约 11.8 px/mm，板框约 1710 × 1120 像素。名义板框 145 × 95 mm，宽高比约 1.53。照片有透视和元件高度差，不能推导制造公差。无带尺侧视图，板厚 1.6 mm 和元件高度均为估值。
+
+| 对象 | 估算值（mm） | 核验方法 |
+|---|---|---|
+| 安装孔 | 直径 3.04，中心 (3.6,43.4)、(4.6,90.6)、(140.6,4.5)、(140.6,90.6) | 正反面镜像对应，左上角为天线区 |
+| LCD 模组 | 26.4 × 29.9 × 3.1 | 下沿排线穿槽至背面 P1 |
+| 指纹头 | 直径 21.2，高 6.3 | 下边缘接近板框，背面线束走向简化 |
+| 扬声器 | 直径 22.8，高 9 | 孔位为表面细节，未复原内部振膜 |
+| U1 | 本体 10 × 10，脚距 0.5 | 每边 16 脚，方向按正面左下圆点推断，须核对实物 Pin 1 |
+
+[元件表](Components.csv) 的尺寸是标称包络，含线束的完整几何包络见 [JSON](SmartLock.json) 的 boundsMeters。部分阻容、背面焊点及外观走线作了简化，只能用于观察。未取得 Gerber、BOM、机械图或各芯片完整数据手册。本模型不用于生产制板。
+
+## 资产和接口
+
+- [总装](SmartLock.glb) 使用米为单位，原点位于板面中心。模型坐标为 ((x−72.5)/1000, (47.5−y)/1000, z/1000)。
+- [独立资产](SmartLock-parts.zip) 含 120 个 GLB，共用总装坐标，U1 含 64 根独立引脚。单独打开时可使用查看器的居中功能。
+- [引脚表](MCU-pins.csv) 按第 1 页编号。短横线表示未标明目标网络。元件表中前缀 U1. 表示引脚。
+- 每次点选发出 smartlock-select 自定义事件，detail 提供 id、type、endpoint。仿真绑定的 connected 均为 false。该事件只表示选择，不驱动 GPIO。F401 暂未注册为固件目标。
+- [正面](front.png) · [背面](back.png) · [斜视](three.png) · [等轴](iso.png) · [侧面](side.png)
+
+## 复现
+
+在 Source 目录运行。生成器使用 Python 3、NumPy、Pillow 和 macOS 的 STHeiti、Arial 字体。测试另需 Node.js 18 或更高版本。对照图脚本的两个 JPG 入参均为原始实拍图，不打包原图。
+
+```sh
+python3 Model/build_smartlock.py
+python3 Model/export_smartlock_parts.py
+python3 Model/check_smartlock.py
+swift Model/compare_smartlock.swift ~/Desktop/DSC04421.JPG ~/Desktop/DSC04424.JPG ../docs/smartlock
+STUDIO_SWIFT_TESTING_ONLY=1 swift test -c release -debug-info-format none --scratch-path .build/regression
+```
+
+从仓库根目录运行离线自检，传入 Source/Firmware/board-fixture.elf，保证辅助工具能找到 Modules 文件夹。详细结果见 [验收记录](ACCEPTANCE.md)。
