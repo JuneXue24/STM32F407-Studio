@@ -9,11 +9,13 @@ final class SmartLockBench: ObservableObject {
     enum Probe: String {
         case gpio = "SmartLockProbe"
         case lcd = "SmartLockLCDProbe"
+        case keypad = "SmartLockKeypadProbe"
         case rc522 = "SmartLockRC522Probe"
         case mg200 = "SmartLockMG200Probe"
     }
 
     @Published private(set) var probe: Probe?
+    @Published var keypad = KeypadMode.off
     @Published var reader = RC522Mode.off { didSet { if reader == .off { key1 = false } } }
     @Published var key1 = false
     @Published var fingerprint = MG200Mode.off
@@ -45,6 +47,7 @@ final class SmartLockBench: ObservableObject {
         }
         image = nil
         probe = nil
+        keypad = .off
         reader = .off
         key1 = false
         fingerprint = .off
@@ -61,6 +64,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.probe = selected
+                keypad = selected == .keypad ? .sweep : .off
                 reader = selected == .rc522 ? .card : .off
                 fingerprint = selected == .mg200 ? .normal : .off
                 message = "映像校验通过，尚未运行。"
@@ -72,6 +76,7 @@ final class SmartLockBench: ObservableObject {
         guard let image, !busy else { return }
         let ms: Int
         switch probe {
+        case .keypad: ms = 160
         case .gpio: ms = 35
         case .lcd: ms = 1000
         case .mg200, .rc522: ms = 100
@@ -79,7 +84,7 @@ final class SmartLockBench: ObservableObject {
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
-        let mode = fingerprint, rf = reader
+        let mode = fingerprint, rf = reader, keys = keypad
         let press = key1 && reader != .off && probe == nil
         result = nil
         index = 0
@@ -89,10 +94,16 @@ final class SmartLockBench: ObservableObject {
             defer { busy = false }
             do {
                 let run = try await Task.detached(priority: .userInitiated) {
-                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode, reader: rf, key1: press)
+                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode, reader: rf, key1: press, keypadMode: keys)
                 }.value
                 result = run
                 if probe == .gpio { try run.validateFixture() }
+                if probe == .keypad {
+                    guard let report = run.keypad, let row = run.samples.last else { throw LabFailure("缺少键盘记录。") }
+                    try report.validateProbe(row, warnings: run.warnings)
+                    message = "键盘自检符合预期 · " + keys.title
+                    return
+                }
                 if probe == .rc522 {
                     guard let report = run.rfid, let row = run.samples.last else { throw LabFailure("缺少读卡记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
@@ -144,6 +155,12 @@ final class SmartLockBench: ObservableObject {
         if let result {
             lines.append(result.version)
             if result.key1Injected { lines.append("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms。") }
+            if let keys = result.keypad {
+                lines.append(keys.summary)
+                if probe == .keypad, let row = result.samples.last {
+                    lines.append("固件结果 \(hex(row.ram0)) · 顺序校验 \(hex(row.ram4)) · 释放 \(row.ram18) 次")
+                }
+            }
             if let rf = result.rfid {
                 lines.append(rf.summary)
                 lines += rf.details
@@ -175,7 +192,7 @@ final class SmartLockBench: ObservableObject {
             }
             if !result.warnings.isEmpty { lines.append(result.warnings) }
         }
-        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，MG200 和 MFRC522 为可选教学模型，未接锁体。每次运行重新启动，不改变主工作台目标。")
+        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，键盘、MG200 和 MFRC522 为可选教学模型，未接锁体。每次运行重新启动，不改变主工作台目标。")
         return lines.joined(separator: "\n")
     }
 }
@@ -214,6 +231,14 @@ struct SmartLockPanel: View {
                     Toggle("模拟读卡按键（PC13 高，PA0 按下 50 ms，释放 350 ms）", isOn: $bench.key1)
                         .disabled(bench.probe != nil || bench.reader == .off || bench.pulse)
                     Divider()
+                    Button("载入 I²C1 键盘自检") { bench.open(.keypad) }
+                    Menu("触摸键盘场景") {
+                        Picker("下一次冷启动", selection: $bench.keypad) {
+                            ForEach(KeypadMode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                    }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .keypad))
                     Button("触摸键盘实验（离线）…") {
                         guard let url = Board.asset("SmartLock-Keypad", "html"),
                               NSWorkspace.shared.open(url) else {
@@ -304,6 +329,12 @@ struct SmartLockPanel: View {
             }
             if let rf = bench.result?.rfid {
                 Text(rf.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if let keys = bench.result?.keypad {
+                Text(keys.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if bench.keypad != (bench.result?.keypad?.mode ?? .off) {
+                Text("下一次冷启动 · 键盘 " + bench.keypad.title).foregroundStyle(.secondary)
             }
             if bench.reader != (bench.result?.rfid?.mode ?? .off) {
                 Text("下一次冷启动 · MFRC522 " + bench.reader.title).foregroundStyle(.secondary)

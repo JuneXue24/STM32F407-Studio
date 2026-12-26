@@ -82,6 +82,16 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 [读卡器模型](../../Source/Sources/LabCore/Resources/XYDMFRC522.cs) 参考 [NXP MFRC522 数据手册](https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf) 和课程驱动。PA15 低有效片选，PD2 低复位，PC10/11/12 对应 SCK/MISO/MOSI。仅模拟硬件 SPI3 字节流、课程所用寄存器及单张固定四字节 UID 的 Type A 识别流程。版本寄存器 0x92 是模拟值。计时器仅模拟标志，未模拟实际延时、射频波形、IRQ 引脚、多卡仲裁、认证、扇区数据或门锁动作。模型不验证引脚复用、电气时序或射频距离。
 
+### 在 Renode 中读取触摸键盘
+
+1. 在「F401 固件」中选「载入 I²C1 键盘自检」。默认按 1 至 9、星号、0、井号的顺序扫描。点击「冷启动」，在「详情」里核对 130 次完整读取和 12 次释放。
+2. 在「触摸键盘场景」选择「7 和 9 同按」或「设备断开」，再次冷启动。双键只产生一次释放。探针先在 PA1 拉低时尝试寻址，再探测错误地址，所以正常场景也有两次 NACK。断开时第三次寻址仍无应答，固件返回 0xAF。
+3. 打开自己的固件后模型默认关闭，可再选场景。完整读取为 0 仅说明没有完成状态读取。检查固件是否已运行到键盘任务、是否使用硬件 I²C1，以及轮询间隔是否足够短。
+
+[教学模型](../../Source/Sources/LabCore/Resources/XYDKeypad.cs) 仅挂在独立 F401 会话的 0x40005400。支持轮询式指针写入、重复起始、读取 0xAA / 0xAB 和 STOP。读取时锁存两个字节，按低、高顺序返回。首次读状态时开始一次演示，每个按键占 10 ms 虚拟时间，前 5 ms 按下，后 5 ms 释放。PA1 拉低会清除指针并复位序列。该模型不检查 RCC 门控和引脚复用，不模拟开漏电平、GPIO 软件 I²C、DMA、中断、配置写入和实物去抖。
+
+使用下文 H、R 路径运行 `"$H" --smartlock "$R" --keypad sweep`，将 `sweep` 替换成 `combo` 或 `absent` 可切换场景。运行 `"$H" --smartlock "$R" project.axf --keypad sweep` 可观察自有固件。详见[验收记录](ACCEPTANCE.md)。
+
 ### 离线触摸键盘实验
 
 下载 [SmartLock-Keypad.html](../../Source/Sources/LabCore/Resources/SmartLock-Keypad.html) 后在浏览器打开。开发版源码也在「F401 固件」菜单中提供离线入口。页面不启动 Renode，不会向正在运行的固件发送按键。请仅使用示例码，CSV 内的状态值可以还原按键。
@@ -92,7 +102,7 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 依据 V2.3 图纸第 4 页与板卡元件表，U13 为 CY8CMBR3116，PB6 / PB7 接 SCL / SDA，PA1 接 XRES。模型采用 [数据手册](https://www.infineon.com/assets/row/public/documents/30/49/infineon-cy8cmbr3002-cy8cmbr3102-cy8cmbr3106s-cy8cmbr3108-cy8cmbr3110-cy8cmbr3116-datasheet-en.pdf) 的默认 7 位地址 0x37 和 [寄存器手册](https://www.infineon.com/assets/row/public/documents/30/57/infineon-cy8cmbr3xxx-capsense-express-controllers-registers-trm-additionaltechnicalinformation-en.pdf) 的 BUTTON_STAT。假设 12 路均已启用，复位时简化为无应答。实板地址、启用掩码、去抖和采样延迟待核。页面事务是模型示意，不能作为实测波形。
 
-从仓库根目录执行 `node Source/Model/check_smartlock_keypad.mjs`。Node 24 已通过 4096 种通道掩码、按下和取消、重复读取、故障恢复、示例码与 CSV 检查。使用模拟 DOM，尚未验证浏览器渲染、Mac 菜单与固件联调。
+从仓库根目录执行 `node Source/Model/check_smartlock_keypad.mjs`。Node 24 已通过 4096 种通道掩码、按下和取消、重复读取、故障恢复、示例码与 CSV 检查。该脚本使用模拟 DOM，浏览器渲染与 Mac 菜单需在桌面会话中另测。
 
 ### 命令行复现
 
@@ -106,7 +116,7 @@ SMARTLOCK_CAPTURE=start.csv "$H" --smartlock "$R" project.axf project.hex
 SMARTLOCK_CAPTURE=manual.stm32cap "$H" --smartlock "$R" project.axf --pc4-high
 ```
 
-当前 SysTick 按固定 84 MHz 运行，详情中的 HCLK 根据 RCC 寄存器和 25 MHz HSE 推算。变频与休眠时序尚未验证。指纹和读卡只实现上述课程协议子集。键盘和锁体尚未接入完整协议。运行用户固件时，退出码 0 仅说明采样完成且采样点未检测到指定故障异常。
+当前 SysTick 按固定 84 MHz 运行，详情中的 HCLK 根据 RCC 寄存器和 25 MHz HSE 推算。变频与休眠时序尚未验证。指纹、读卡与键盘只实现上述协议子集。尚未接入锁体。运行用户固件时，退出码 0 仅说明采样完成且采样点未检测到指定故障异常。
 
 ## 图纸与实物的差异
 

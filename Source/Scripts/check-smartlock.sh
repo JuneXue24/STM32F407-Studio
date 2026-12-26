@@ -13,6 +13,9 @@ done
 for mode in card absent bcc timeout; do
     "$1" --smartlock "$2" --rc522 "$mode"
 done
+for mode in sweep combo absent; do
+    "$1" --smartlock "$2" --keypad "$mode"
+done
 if (( $# == 4 )); then
     "$1" --smartlock "$2" "$3" "$4"
 fi
