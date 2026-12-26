@@ -103,3 +103,9 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 Linux Swift 6.2.3 对从 a05b648 到 595e2ed 改动的 40 个 Swift 文件逐个执行 `swiftc -frontend -parse -target arm64-apple-macosx27.0`，全部通过。Linux 文件替换 C 代码与独立 F401 FreeRTOS 主程序分别用 Clang、Arm GCC 执行 -Wall -Wextra -Werror -fsyntax-only 通过。这些检查不提供 macOS SDK 类型检查、Xcode 或 GUI 证据。
 
 旧板分组 --group examples 第一项 --peripherals 在第二轮通过 28 条检查，随后才开始 --lessons，后续结果另记。截至此次记录，Linux Release 正在编译依赖，第二轮 --instruments 尚在运行。勿把未结束的测试计入通过数。
+
+### 第二轮 07:52 复位和旧板状态
+
+基于 af4321c。独立通道脚本扩展为每路十次快照。复位第一路后另一通道保持使能，跨过一个周期后未出现复位通道自行恢复。USART2 复位后 CR1 为零，额外的 0xA5 被丢弃，文件保持四字节。首跑把预期的发送器关闭提示判作失败，现要求恰好出现一次。复测一度只识别九行 TIM3，将解析改为按 TIMCH 标记定位，仍要求全部二十条快照。通过本地日志记录器调用同一脚本 main 实跑，二十条完整且次序正确。离线补测缺行、重复行、日志前缀、告警和错误发送均符合预期。
+
+F407 `python3 Scripts/check-legacy-boards.py "$H" "$R" --group examples` 退出码 0。--peripherals、--lessons、--analog 分别 28、9、10 条通过。第二轮 --instruments 在外部临时脚本的 600 秒限时内完成 23 项，进程退出 124，未完成最后三项，已安排去掉外层限时后复跑。仓库内分组脚本没有此限时。第二轮 36 项无界面整套通过，之后增补的多模型及监视器解析测试分别单跑通过。

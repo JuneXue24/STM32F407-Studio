@@ -58,18 +58,28 @@ class SmartLockMonitorTests(unittest.TestCase):
             self.assertRaises(ValueError, SIGNALS.program, Path(path))
 
     def test_timer_snapshots_and_uart_guard(self):
-        rows = ["BUFFER_0 0", "BUFFER_0 0"]
-        for timer, selected, width, levels in [(3, 1, 250, "100100"), (2, 2, 750, "110110")]:
+        rows = [SIGNALS.DROPPED, "0x00000000", "BUFFER_0 0", "BUFFER_0 0"]
+        for timer, selected, width, levels in [(3, 1, 250, "1001001000"), (2, 2, 750, "1101101110")]:
             for step, level in enumerate(levels):
-                enabled = int(step < (4 if timer == 3 else 5))
+                reset = step >= (7 if timer == 3 else 9)
+                enabled = int(step < (4 if timer == 3 else 5) or (step >= 6 and not reset))
                 channels = [f"{n},0,0,0,0,00000000,00000000,0,0,0,0" for n in range(1, 5)]
-                channels[selected - 1] = f"{selected},0,6,{enabled},{level},{width:08X},00000000,0,0,0,0"
+                if not reset:
+                    channels[selected - 1] = f"{selected},0,6,{enabled},{level},{width:08X},00000000,0,0,0,0"
                 rows.append(f"TIMCH_{timer} 0 0 0 0 0|" + ";".join(channels))
         log = "\n".join(rows)
         # Synthetic parser fixtures must not print live hardware-model PASS lines.
         with redirect_stdout(StringIO()):
             SIGNALS.check(log, b"LAB\n")
+            SIGNALS.check(log.replace("TIMCH_3", "[INFO] cpu: TIMCH_3", 1), b"LAB\n")
+            self.assertRaises(ValueError, SIGNALS.check, log + "\n" + rows[-1], b"LAB\n")
+            for extra in ("[WARNING] other device", SIGNALS.DROPPED):
+                self.assertRaises(ValueError, SIGNALS.check, log + "\n" + extra, b"LAB\n")
+            self.assertRaises(ValueError, SIGNALS.check, log.replace(SIGNALS.DROPPED, ""), b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log, b"LAB")
+            self.assertRaises(ValueError, SIGNALS.check, log, b"LAB\n\xA5")
+            self.assertRaises(ValueError, SIGNALS.check, "\n".join(rows[:-1]), b"LAB\n")
+            self.assertRaises(ValueError, SIGNALS.check, log.replace("0x00000000", "0x00002008"), b"LAB\n")
             for before, after in [("BUFFER_0", "BUFFER_1"), ("000000FA", "000000FB"),
                                   ("6,1,1", "6,1,0"), ("TIMCH_2", "TIMCH_3")]:
                 self.assertRaises(ValueError, SIGNALS.check, log.replace(before, after, 1), b"LAB\n")

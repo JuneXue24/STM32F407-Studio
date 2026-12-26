@@ -34,3 +34,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 第十阶段准备已检查 F401 内部 TIM3 CH1、TIM2 CH2 和 USART2 TX 隔离，详见[验收记录](docs/smartlock/ACCEPTANCE.md)。尚未设置 GPIO 复用或建立无线与执行器模型。原板路由不确定，后续优先在断开默认值下验证合成输入、失效与复位，保留原课程启动验收缺口。
 
 第二轮 07:45 已验证 --case normal --with-peripherals。六模型同时挂接时，教学程序仅使用语音，其他五个模型保持空闲，任务时刻与单模型一致。40 个 Swift 文件通过 Apple Silicon 目标的语法解析。继续查看 Release、旧板与仪器实跑结果，仍不得把语法检查视为 Mac 构建。
+
+07:52 复测内部通道独立复位和串口禁用丢弃，旧板 examples 三组共 47 条通过。第二轮仪器仍须确认去除宿主外层限时后的完整退出码。Linux Release 编译与 macOS 实机构建分开记录。

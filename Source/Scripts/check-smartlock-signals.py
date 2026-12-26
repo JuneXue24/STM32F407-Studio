@@ -11,6 +11,8 @@ import tempfile
 
 ASSETS = Path(__file__).resolve().parents[1] / "Sources/LabCore/Resources"
 MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD")
+DROPPED = ("[WARNING] usart2: Trying to transmit a character, "
+           "but the transmitter is not enabled. dropping.")
 TIMER2, TIMER3 = 0x40000000, 0x40000400
 
 
@@ -46,39 +48,55 @@ def program(capture):
         commands += [f'emulation RunFor "0.{delta:06d}"', *snapshot]
     for base in (TIMER3, TIMER2):
         commands += [write(base + 0x20, 0), *snapshot]
+    # Restore both at 1100 us, reset one, then span a full timer period.
+    # Pending compare callbacks must not undo a reset or affect the other timer.
+    commands += [write(TIMER3 + 0x20, 1), write(TIMER2 + 0x20, 0x10), *snapshot,
+                 "sysbus.timer3 Reset", *snapshot, 'emulation RunFor "0.001000"', *snapshot,
+                 "sysbus.timer2 Reset", 'emulation RunFor "0.001000"', *snapshot,
+                 "sysbus.usart2 Reset", "sysbus ReadDoubleWord 0x4000440C",
+                 write(0x40004404, 0xA5)]
     commands += [f"sysbus.usart2 CloseFileBackend @{capture}",
                  "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer", "quit"]
     return "\n".join(commands) + "\n"
 
 
 def check(log, payload):
+    # The final 0xA5 intentionally targets the disabled transmitter.
+    if sum(line.strip().endswith(DROPPED) for line in log.splitlines()) != 1:
+        raise ValueError("expected exactly one disabled USART2 diagnostic")
     failures = [line for line in log.splitlines()
                 if re.search(r"\[ERROR\]|\[WARNING\]|error executing|No such command|Bad parameters", line)
-                and "Translation cache size" not in line]
+                and "Translation cache size" not in line and not line.strip().endswith(DROPPED)]
     if failures:
         raise ValueError(failures[:3])
     buffers = [row.strip() for row in log.splitlines() if row.strip().startswith("BUFFER_")]
     if payload != b"LAB\n" or buffers != ["BUFFER_0 0", "BUFFER_0 0"]:
         raise ValueError(f"isolated USART2 {payload!r} or USART1/6 {buffers} mismatch")
+    if re.findall(r"^0x[0-9A-Fa-f]+$", log, re.M) != ["0x00000000"]:
+        raise ValueError("USART2 CR1 did not return to its reset value")
     expected = {
         3: (1, 250, [(1, 1), (1, 0), (1, 0), (1, 1), (0, 0), (0, 0)]),
         2: (2, 750, [(1, 1), (1, 1), (1, 0), (1, 1), (1, 1), (0, 0)]),
     }
     for timer, (channel, width, samples) in expected.items():
+        samples += [(1, 1)]
+        samples += [(0, 0)] * 3 if timer == 3 else [(1, 1), (1, 1), (0, 0)]
         observed = []
-        for row in re.findall(rf"^TIMCH_{timer} [^|\n]*\|(.+)$", log, re.M):
+        for row in re.findall(rf"TIMCH_{timer} [^|\n]*\|([0-9a-fA-F,;]+)", log):
             channels = row.split(";")
             if len(channels) != 4:
                 raise ValueError("truncated timer snapshot")
             fields = channels[channel - 1].split(",")
-            if (len(fields) != 11 or fields[:3] != [str(channel), "0", "6"]
-                    or int(fields[5], 16) != width):
+            reset = len(observed) >= (7 if timer == 3 else 9)
+            if (len(fields) != 11 or fields[:3] != [str(channel), "0", "0" if reset else "6"]
+                    or int(fields[5], 16) != (0 if reset else width)
+                    or (reset and any(int(value, 16) for value in fields[6:]))):
                 raise ValueError(fields)
             observed.append((int(fields[3]), int(fields[4])))
         if observed != samples:
             raise ValueError(f"TIM{timer} CH{channel} {observed} != {samples}")
         print(f"PASS TIM{timer} CH{channel} · {width} µs / 1000 µs · internal samples {observed}")
-    print("PASS synthetic USART2 TX · LAB + LF · USART1/6 silent · no external routing")
+    print("PASS synthetic USART2 TX · LAB + LF · 0xA5 dropped after reset · USART1/6 silent")
 
 
 def main():
