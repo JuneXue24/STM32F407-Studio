@@ -82,6 +82,31 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 [读卡器模型](../../Source/Sources/LabCore/Resources/XYDMFRC522.cs) 参考 [NXP MFRC522 数据手册](https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf) 和课程驱动。PA15 低有效片选，PD2 低复位，PC10/11/12 对应 SCK/MISO/MOSI。仅模拟硬件 SPI3 字节流、课程所用寄存器及单张固定四字节 UID 的 Type A 识别流程。版本寄存器 0x92 是模拟值。计时器仅模拟标志，未模拟实际延时、射频波形、IRQ 引脚、多卡仲裁、认证、扇区数据或门锁动作。模型不验证引脚复用、电气时序或射频距离。
 
+### EEPROM 单字节和跨页读写
+
+选择「F401 固件 → 载入 EEPROM 自检」，再点「冷启动」。打开「详情」可看固件的页首、跨界读回值以及模型的读写计数。选择「EEPROM 场景」可切换下面的四组输入。载入自己的固件后默认关闭，需重新选择场景。
+
+| 参数 | 接入内容 | 验证重点 |
+|---|---|---|
+| `c04` | U4 AT24C04A，512 B，每页 16 B | 地址 0x50 / 0x51，顺序读取从 0xFF 进入 0x100 |
+| `c02` | 课程 AT24C02，256 B，每页 8 B | 仅响应 0x50，从 0xFF 回到 0x00 |
+| `protected` | AT24C04A，WP 高 | 写入可收到 ACK，读回仍为 0xFF |
+| `absent` | 设备断开 | 寻址无应答，不产生读写 |
+
+[板卡元件表](Components.csv) 标注 U4 为 AT24C04A，课程驱动按 AT24C02 分页。[Atmel 数据手册](https://media.digikey.com/pdf/Data%20Sheets/Atmel%20PDFs/AT24C02A%2C04A%2C08A%2C16A.pdf) 给出两种器件的组织方式。模型假设地址脚接低。SCL 接 PA8，SDA 接 PC9，固件要把 PC9 设为开漏输出，释放后读 IDR。这里使用 GPIO 软件 I²C，和 PB6 / PB7 上的键盘分开。
+
+[模型](../../Source/Sources/LabCore/Resources/XYDSmartEEPROM.cs) 以 STOP 提交写入，单次写超出页尾会绕回本页开头。写入后固定忙 5 ms，期间寻址返回 NACK。写忙与地址不匹配分开计数。保护模式不提交也不进入写忙。每次冷启动都从全 0xFF 的空白存储开始，结束后丢弃，报告只统计次数和读取量。尚未模拟断电、写寿命、总线争用、时钟拉伸和真实上升沿。
+
+用下文 H 和 R 的路径运行 [F401 探针](../../Source/Firmware/smartlock-eeprom.c) 或自有固件。
+
+```bash
+"$H" --smartlock "$R" --eeprom c04
+"$H" --smartlock "$R" --eeprom protected
+"$H" --smartlock "$R" project.axf project.hex --eeprom c02
+```
+
+观察自己的固件时，先确认写入次数，再检查读回来的是不是原值。只收到 ACK 无法证明写入成功。若计数全为零，检查是否进入存储任务、PC9 是否开漏、固件是否使用 PA8 / PC9。内置探针会刻意访问错误地址、轮询写忙，因此正常自检也会出现 NACK。
+
 ### 在 Renode 中读取触摸键盘
 
 1. 在「F401 固件」中选「载入 I²C1 键盘自检」。默认按 1 至 9、星号、0、井号的顺序扫描。点击「冷启动」，在「详情」里核对 130 次完整读取和 12 次释放。

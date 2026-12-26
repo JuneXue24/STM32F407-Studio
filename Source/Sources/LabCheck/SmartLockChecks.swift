@@ -5,39 +5,27 @@ func checkSmartLock(_ input: [String]) throws {
     let manual = input.contains("--pc4-high")
     let bars = input.contains("--lcd")
     var args = input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
-    var fingerprint = MG200Mode.off
-    if let i = args.firstIndex(of: "--mg200") {
-        guard args.indices.contains(i+1), let mode = MG200Mode(rawValue: args[i+1]),
-              mode != .off, !bars, args.lastIndex(of: "--mg200") == i else {
-            throw LabFailure("请选择 --mg200 normal|absent|stale|checksum|timeout，不与 --lcd 混用。")
+    func scenario<Mode: RawRepresentable & Equatable & CaseIterable>(_ flag: String, off: Mode) throws -> Mode where Mode.RawValue == String {
+        guard let i = args.firstIndex(of: flag) else { return off }
+        guard args.indices.contains(i+1), let mode = Mode(rawValue: args[i+1]),
+              mode != off, !bars, args.lastIndex(of: flag) == i else {
+            let choices = Mode.allCases.filter { $0 != off }.map(\.rawValue).joined(separator: "|")
+            throw LabFailure("请选择 \(flag) \(choices)，不与 --lcd 混用。")
         }
-        fingerprint = mode
         args.removeSubrange(i...i+1)
+        return mode
     }
     let key1 = args.contains("--key1")
     args.removeAll { $0 == "--key1" }
-    var reader = RC522Mode.off
-    if let i = args.firstIndex(of: "--rc522") {
-        guard args.indices.contains(i+1), let mode = RC522Mode(rawValue: args[i+1]),
-              mode != .off, !bars, args.lastIndex(of: "--rc522") == i else {
-            throw LabFailure("请选择 --rc522 card|absent|bcc|timeout，不与 --lcd 混用。")
-        }
-        reader = mode
-        args.removeSubrange(i...i+1)
-    }
-    var keypad = KeypadMode.off
-    if let i = args.firstIndex(of: "--keypad") {
-        guard args.indices.contains(i+1), let mode = KeypadMode(rawValue: args[i+1]),
-              mode != .off, !bars, args.lastIndex(of: "--keypad") == i else {
-            throw LabFailure("请选择 --keypad sweep|combo|absent，不与 --lcd 混用。")
-        }
-        keypad = mode
-        args.removeSubrange(i...i+1)
-    }
+    let fingerprint = try scenario("--mg200", off: MG200Mode.off)
+    let reader = try scenario("--rc522", off: RC522Mode.off)
+    let keypad = try scenario("--keypad", off: KeypadMode.off)
+    let eeprom = try scenario("--eeprom", off: SmartEEPROMMode.off)
+    let eeProbe = args.count == 1 && eeprom != .off
     let keyProbe = args.count == 1 && keypad != .off
     let mgProbe = args.count == 1 && fingerprint != .off
     let rfProbe = args.count == 1 && reader != .off
-    guard [mgProbe, rfProbe, keyProbe].filter({ $0 }).count <= 1, !key1 || (args.count > 1 && reader != .off) else {
+    guard [mgProbe, rfProbe, keyProbe, eeProbe].filter({ $0 }).count <= 1, !key1 || (args.count > 1 && reader != .off) else {
         throw LabFailure("内置探针限选一种。--key1 仅用于带 --rc522 场景的用户固件。")
     }
     guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
@@ -46,13 +34,22 @@ func checkSmartLock(_ input: [String]) throws {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
-    let fixture = args.count == 1 && !bars && !mgProbe && !rfProbe && !keyProbe
+    let fixture = args.count == 1 && !bars && !mgProbe && !rfProbe && !keyProbe && !eeProbe
     let url: URL
+    let duration: Int
     if args.count == 1 {
-        guard let probe = Board.asset(keyProbe ? "SmartLockKeypadProbe" : rfProbe ? "SmartLockRC522Probe" : mgProbe ? "SmartLockMG200Probe" : bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf") else { throw LabFailure("缺少 F401 验证固件。") }
+        let name: String
+        if eeProbe { (name, duration) = ("SmartLockEEPROMProbe", 40) }
+        else if keyProbe { (name, duration) = ("SmartLockKeypadProbe", 160) }
+        else if rfProbe { (name, duration) = ("SmartLockRC522Probe", 100) }
+        else if mgProbe { (name, duration) = ("SmartLockMG200Probe", 100) }
+        else if bars { (name, duration) = ("SmartLockLCDProbe", 1000) }
+        else { (name, duration) = ("SmartLockProbe", 35) }
+        guard let probe = Board.asset(name, "elf") else { throw LabFailure("缺少 F401 验证固件。") }
         url = probe
     } else {
         url = URL(fileURLWithPath: args[1])
+        duration = 1000
     }
     let image = try SmartLockImage(url: url)
     print("\(image.name) · \(image.format) · \(image.count) B · MSP \(hex(image.initialSP)) · Reset \(hex(image.reset))")
@@ -60,9 +57,12 @@ func checkSmartLock(_ input: [String]) throws {
         let other = try SmartLockImage(url: URL(fileURLWithPath: args[2]))
         try check(image.bytes == other.bytes, "两份固件的 Flash 镜像一致")
     }
-    let run = try SmartLockRun(install: install, image: image, milliseconds: fixture ? 35 : keyProbe ? 160 : (mgProbe || rfProbe ? 100 : 1000), pulsePA0: fixture, raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1, keypadMode: keypad)
+    let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
+                               raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
+                               keypadMode: keypad, eepromMode: eeprom)
     print(run.version)
     if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }
+    if let report = run.eeprom { print(report.summary) }
     if let report = run.keypad { print(report.summary) }
     if let report = run.rfid {
         print(report.summary)
@@ -103,7 +103,12 @@ func checkSmartLock(_ input: [String]) throws {
         guard let lcd = run.samples.last?.lcd, lcd.writes > 0 else { throw LabFailure("没有可导出的像素。") }
         try lcd.png().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
-    if keyProbe {
+    if eeProbe {
+        guard let report = run.eeprom, let row = run.samples.last else { throw LabFailure("缺少 EEPROM 记录。") }
+        print("固件结果 \(hex(row.ram0)) · 页首 \(hex(row.ram4)) · 跨界 \(hex(row.ram18))")
+        try report.validateProbe(row, warnings: run.warnings)
+        try check(true, "EEPROM · \(eeprom.title) · PA8 / PC9 与固件结果一致")
+    } else if keyProbe {
         guard let report = run.keypad, let row = run.samples.last else { throw LabFailure("缺少键盘记录。") }
         print("固件结果 \(hex(row.ram0)) · 顺序校验 \(hex(row.ram4)) · 释放 \(row.ram18) 次")
         try report.validateProbe(row, warnings: run.warnings)

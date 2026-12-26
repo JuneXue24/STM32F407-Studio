@@ -27,6 +27,7 @@ public struct SmartLockSample: Sendable {
 public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
+    public let eeprom: SmartEEPROMReport?
     public let keypad: KeypadReport?
     public let rfid: RC522Report?
     public let key1Injected: Bool
@@ -39,7 +40,8 @@ public struct SmartLockRun: Sendable {
     /// A bounded, isolated cold boot. Input changes occur only at stopped virtual-time boundaries.
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
-                reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off) throws {
+                reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
+                eepromMode: SmartEEPROMMode = .off) throws {
         guard !key1 || (reader != .off && !pulsePA0) else { throw LabFailure("读卡按键需要 MFRC522，不能叠加 PA0 脉冲。") }
         key1Injected = key1
         pc4Injected = raisePC4
@@ -53,15 +55,16 @@ public struct SmartLockRun: Sendable {
         if fingerprint != .off { models.append("XYDMG200") }
         if reader != .off { models.append("XYDMFRC522") }
         if keypadMode != .off { models.append("XYDKeypad") }
+        if eepromMode != .off { models.append("XYDSmartEEPROM") }
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
             guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
             try fm.copyItem(at: resource, to: root.appendingPathComponent(name + "." + ext))
         }
+        let platformURL = root.appendingPathComponent("SmartLockF401.repl")
+        var platform = try String(contentsOf: platformURL, encoding: .utf8)
         if fingerprint != .off {
-            let platform = root.appendingPathComponent("SmartLockF401.repl")
-            let base = try String(contentsOf: platform, encoding: .utf8)
-            try (base + """
+            platform += """
 
             mg200: Lab.XYDMG200 @ sysbus
                 uart: usart6
@@ -70,12 +73,10 @@ public struct SmartLockRun: Sendable {
             gpioPortC:
                 1 -> mg200@0
 
-            """).write(to: platform, atomically: true, encoding: .utf8)
+            """
         }
         if reader != .off {
-            let platform = root.appendingPathComponent("SmartLockF401.repl")
-            let base = try String(contentsOf: platform, encoding: .utf8)
-            try (base + """
+            platform += """
 
             rfid: Lab.XYDMFRC522 @ spi3
                 scenario: "\(reader.rawValue)"
@@ -84,20 +85,32 @@ public struct SmartLockRun: Sendable {
             gpioPortD:
                 2 -> rfid@1
 
-            """).write(to: platform, atomically: true, encoding: .utf8)
+            """
         }
         if keypadMode != .off {
-            let platform = root.appendingPathComponent("SmartLockF401.repl")
-            let base = try String(contentsOf: platform, encoding: .utf8)
-            try (base + """
+            platform += """
 
             keypad: Lab.XYDKeypad @ sysbus 0x40005400
                 scenario: "\(keypadMode.rawValue)"
             gpioPortA:
                 1 -> keypad@0
 
-            """).write(to: platform, atomically: true, encoding: .utf8)
+            """
         }
+        if eepromMode != .off {
+            platform += """
+
+            eeprom: Lab.XYDSmartEEPROM @ sysbus
+                port: gpioPortC
+                scenario: "\(eepromMode.rawValue)"
+            gpioPortA:
+                8 -> eeprom@0
+            gpioPortC:
+                9 -> eeprom@1
+
+            """
+        }
+        try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
         let monitor = try RenodeMonitor(install: install, directory: root)
         defer { monitor.stop() }
@@ -117,6 +130,7 @@ public struct SmartLockRun: Sendable {
         for name in models { try send("include @\(name).cs") }
         try send("mach create \"smartlock\"")
         try send("machine LoadPlatformDescription @SmartLockF401.repl")
+        if eepromMode != .off { try send("sysbus.eeprom Attach") }
         try send("sysbus LoadBinary @flash.bin 0x08000000")
         guard try read(["sysbus ReadDoubleWord 0x08000000","sysbus ReadDoubleWord 0x08000004"]) ==
                 [image.initialSP,image.reset] else { throw LabFailure("Renode 回读启动向量不一致。") }
@@ -175,6 +189,12 @@ public struct SmartLockRun: Sendable {
             keypad = try KeypadReport(mode: keypadMode, snapshot: Data(contentsOf: root.appendingPathComponent("keypad.bin")))
         } else {
             keypad = nil
+        }
+        if eepromMode != .off {
+            try send("sysbus.eeprom Snapshot")
+            eeprom = try SmartEEPROMReport(mode: eepromMode, snapshot: Data(contentsOf: root.appendingPathComponent("eeprom.bin")))
+        } else {
+            eeprom = nil
         }
         samples = rows
         try send("sysbus.trace Stop")

@@ -9,12 +9,14 @@ final class SmartLockBench: ObservableObject {
     enum Probe: String {
         case gpio = "SmartLockProbe"
         case lcd = "SmartLockLCDProbe"
+        case eeprom = "SmartLockEEPROMProbe"
         case keypad = "SmartLockKeypadProbe"
         case rc522 = "SmartLockRC522Probe"
         case mg200 = "SmartLockMG200Probe"
     }
 
     @Published private(set) var probe: Probe?
+    @Published var eeprom = SmartEEPROMMode.off
     @Published var keypad = KeypadMode.off
     @Published var reader = RC522Mode.off { didSet { if reader == .off { key1 = false } } }
     @Published var key1 = false
@@ -47,6 +49,7 @@ final class SmartLockBench: ObservableObject {
         }
         image = nil
         probe = nil
+        eeprom = .off
         keypad = .off
         reader = .off
         key1 = false
@@ -64,6 +67,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.probe = selected
+                eeprom = selected == .eeprom ? .c04 : .off
                 keypad = selected == .keypad ? .sweep : .off
                 reader = selected == .rc522 ? .card : .off
                 fingerprint = selected == .mg200 ? .normal : .off
@@ -76,6 +80,7 @@ final class SmartLockBench: ObservableObject {
         guard let image, !busy else { return }
         let ms: Int
         switch probe {
+        case .eeprom: ms = 40
         case .keypad: ms = 160
         case .gpio: ms = 35
         case .lcd: ms = 1000
@@ -84,7 +89,7 @@ final class SmartLockBench: ObservableObject {
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
-        let mode = fingerprint, rf = reader, keys = keypad
+        let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom
         let press = key1 && reader != .off && probe == nil
         result = nil
         index = 0
@@ -94,10 +99,16 @@ final class SmartLockBench: ObservableObject {
             defer { busy = false }
             do {
                 let run = try await Task.detached(priority: .userInitiated) {
-                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode, reader: rf, key1: press, keypadMode: keys)
+                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode, reader: rf, key1: press, keypadMode: keys, eepromMode: storage)
                 }.value
                 result = run
                 if probe == .gpio { try run.validateFixture() }
+                if probe == .eeprom {
+                    guard let report = run.eeprom, let row = run.samples.last else { throw LabFailure("缺少 EEPROM 记录。") }
+                    try report.validateProbe(row, warnings: run.warnings)
+                    message = "EEPROM 自检符合预期 · " + storage.title
+                    return
+                }
                 if probe == .keypad {
                     guard let report = run.keypad, let row = run.samples.last else { throw LabFailure("缺少键盘记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
@@ -155,6 +166,13 @@ final class SmartLockBench: ObservableObject {
         if let result {
             lines.append(result.version)
             if result.key1Injected { lines.append("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms。") }
+            if let storage = result.eeprom {
+                lines.append(storage.summary)
+                lines.append("每次冷启动使用新的空白 EEPROM，结束后不保存数据。")
+                if probe == .eeprom, let row = result.samples.last {
+                    lines.append("固件结果 \(hex(row.ram0)) · 页首 \(hex(row.ram4)) · 跨界 \(hex(row.ram18))")
+                }
+            }
             if let keys = result.keypad {
                 lines.append(keys.summary)
                 if probe == .keypad, let row = result.samples.last {
@@ -192,7 +210,7 @@ final class SmartLockBench: ObservableObject {
             }
             if !result.warnings.isEmpty { lines.append(result.warnings) }
         }
-        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，键盘、MG200 和 MFRC522 为可选教学模型，未接锁体。每次运行重新启动，不改变主工作台目标。")
+        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，EEPROM、键盘、MG200 和 MFRC522 为可选教学模型，未接锁体。每次运行重新启动，不改变主工作台目标。")
         return lines.joined(separator: "\n")
     }
 }
@@ -248,6 +266,15 @@ struct SmartLockPanel: View {
                             return
                         }
                     }
+                    Divider()
+                    Button("载入 EEPROM 自检") { bench.open(.eeprom) }
+                    Menu("EEPROM 场景") {
+                        Picker("下一次冷启动", selection: $bench.eeprom) {
+                            ForEach(SmartEEPROMMode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                    }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .eeprom))
                     Button("选择 Renode…") { model.chooseEngine() }
                 }.fixedSize()
                 if bench.probe == nil {
@@ -329,6 +356,12 @@ struct SmartLockPanel: View {
             }
             if let rf = bench.result?.rfid {
                 Text(rf.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if let storage = bench.result?.eeprom {
+                Text(storage.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if bench.eeprom != (bench.result?.eeprom?.mode ?? .off) {
+                Text("下一次冷启动 · EEPROM " + bench.eeprom.title).foregroundStyle(.secondary)
             }
             if let keys = bench.result?.keypad {
                 Text(keys.summary).lineLimit(2).textSelection(.enabled)

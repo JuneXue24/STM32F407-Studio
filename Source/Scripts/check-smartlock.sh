@@ -16,6 +16,9 @@ done
 for mode in sweep combo absent; do
     "$1" --smartlock "$2" --keypad "$mode"
 done
+for mode in c04 c02 protected absent; do
+    "$1" --smartlock "$2" --eeprom "$mode"
+done
 if (( $# == 4 )); then
     "$1" --smartlock "$2" "$3" "$4"
 fi
