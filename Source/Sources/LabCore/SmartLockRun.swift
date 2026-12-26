@@ -27,6 +27,7 @@ public struct SmartLockSample: Sendable {
 public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
+    public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
     public let keypad: KeypadReport?
     public let rfid: RC522Report?
@@ -41,7 +42,7 @@ public struct SmartLockRun: Sendable {
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
-                eepromMode: SmartEEPROMMode = .off) throws {
+                eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off) throws {
         guard !key1 || (reader != .off && !pulsePA0) else { throw LabFailure("读卡按键需要 MFRC522，不能叠加 PA0 脉冲。") }
         key1Injected = key1
         pc4Injected = raisePC4
@@ -56,6 +57,7 @@ public struct SmartLockRun: Sendable {
         if reader != .off { models.append("XYDMFRC522") }
         if keypadMode != .off { models.append("XYDKeypad") }
         if eepromMode != .off { models.append("XYDSmartEEPROM") }
+        if norMode != .off { models.append("XYDStorage") }
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
             guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
@@ -110,6 +112,7 @@ public struct SmartLockRun: Sendable {
 
             """
         }
+        platform += norMode.platform
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
         let monitor = try RenodeMonitor(install: install, directory: root)
@@ -195,6 +198,12 @@ public struct SmartLockRun: Sendable {
             eeprom = try SmartEEPROMReport(mode: eepromMode, snapshot: Data(contentsOf: root.appendingPathComponent("eeprom.bin")))
         } else {
             eeprom = nil
+        }
+        if norMode != .off {
+            let reply = try monitor.command("sysbus.spi1.nor Counters")
+            nor = try SmartNORReport(mode: norMode, reply: reply)
+        } else {
+            nor = nil
         }
         samples = rows
         try send("sysbus.trace Stop")

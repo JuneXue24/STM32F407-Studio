@@ -24,3 +24,4 @@ build_c_probe smartlock-mg200 SmartLockMG200Probe
 build_c_probe smartlock-rc522 SmartLockRC522Probe
 build_c_probe smartlock-keypad SmartLockKeypadProbe
 build_c_probe smartlock-eeprom SmartLockEEPROMProbe
+build_c_probe smartlock-nor SmartLockNORProbe

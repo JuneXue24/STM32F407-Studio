@@ -138,7 +138,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int pointer;
     }
 
-    // PB14 rising commits the complete SPI transaction, independently of SPE toggles.
+    // A CS rising edge (F407 PB14 or SmartLock PA4) commits the transaction, independently of SPE toggles.
     public sealed class XYDNor : XYDMedia, ISPIPeripheral, IGPIOReceiver
     {
         public XYDNor(IMachine machine, int capacityBytes = 8 * 1024 * 1024, byte jedecCapacityId = 0x17, byte deviceId = 0x16) : base(capacityBytes)
@@ -163,6 +163,11 @@ namespace Antmicro.Renode.Peripherals.Lab
         private int lastCutStart, lastCutLength, lastCutWritten;
         private bool selected, writeEnabled, asleep, rejectedBusy;
         public bool WPLow { get; set; }
+        public bool Disconnected { get; set; }
+
+        // Aggregate only. No addresses, payloads or transaction history leave the SmartLock session.
+        private uint selectedBytes, readBytes, programs, erases, missingWel, busyRejects;
+        public string Counters() => $"NORCOUNTS_ {selectedBytes} {readBytes} {programs} {erases} {missingWel} {busyRejects} {sr1}";
         private byte protection, status2;
         private readonly byte[] tx = new byte[517], rx = new byte[517];
         private string lastProgram = "NONE", eraseReport = "NONE";
@@ -184,6 +189,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly Queue<string> changes = new Queue<string>();
         private void Remember(string kind, int start, int count, int changed)
         {
+            if(kind == "PROGRAM") programs++;
+            if(kind == "ERASE") erases++;
             if(changes.Count == 128) changes.Dequeue();
             changes.Enqueue(Clock + " " + kind + " " + start + " " + count + " " + changed);
         }
@@ -341,7 +348,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         }
         private string FinishCommand()
         {
-            if(rejectedBusy) return " BUSY";
+            if(rejectedBusy) { busyRejects++; return " BUSY"; }
             if(asleep) return " SLEEP";
             if(command == 6 || command == 4 || command == 0xb9)
             {
@@ -354,7 +361,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             int size = command==0x20 ? 4096 : command==0x52 ? 32768 : command==0xd8 ? 65536 :
                 command==0xc7 || command==0x60 ? cells.Length : 0;
             if(!status && command != 2 && size == 0) return "";
-            if(!writeEnabled) return " NO_WEL";
+            if(!writeEnabled) { missingWel++; return " NO_WEL"; }
             if(status)
             {
                 if(index != 2 && !(command == 1 && index == 3)) return " INCOMPLETE";
@@ -466,6 +473,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public byte Transmit(byte value)
         {
             if(!selected) return 0xff;
+            if(Disconnected) { selectedBytes++; return 0xff; }
             byte result=Reply(index);
             AcceptByte(value, result);
             return result;
@@ -491,6 +499,7 @@ namespace Antmicro.Renode.Peripherals.Lab
 
         private void AcceptByte(byte value, byte result)
         {
+            selectedBytes++;
             int n=index++;
             if(n<tx.Length) { tx[n]=value; rx[n]=result; }
             Trace?.Bus(261, (value << 12) | 0x400 | result);
@@ -503,12 +512,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
             if(asleep || rejectedBusy) return;
             if(n<=3){ address=((address<<8)|value)&(cells.Length-1); return; }
-            if(command==3 || (command==0x0b && n>4)) address=(address+1)&(cells.Length-1);
+            if(command==3 || (command==0x0b && n>4))
+            {
+                readBytes++;
+                address=(address+1)&(cells.Length-1);
+            }
             if(command==2 && writeEnabled && page.Count<256) page.Add(value);
             else if(command==2 && writeEnabled) page[(n-4)&255]=value;
         }
         public void FinishTransmission() {}
-        public void Reset(){ changes.Clear(); lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; inflightStage="idle"; inflightStart=inflightLength=inflightPageOffset=0; inflightPayload=null; lastCutStage="none"; lastCutStart=lastCutLength=lastCutWritten=0; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
+        public void Reset(){
+            selectedBytes=readBytes=programs=erases=missingWel=busyRejects=0;
+            changes.Clear(); lastProgram=eraseReport="NONE"; sck=mosi=software=idleHigh=false; bits=incoming=0; outgoing=255; Miso.Set(false); timer.Enabled=false; pending=null; inflightStage="idle"; inflightStart=inflightLength=inflightPageOffset=0; inflightPayload=null; lastCutStage="none"; lastCutStart=lastCutLength=lastCutWritten=0; rejectedBusy=false; ClearHistory(); selected=false; writeEnabled=false; asleep=false; command=-1; index=0; page.Clear(); }
     }
 
     // A pluggable 256-register teaching peripheral for the extension headers.

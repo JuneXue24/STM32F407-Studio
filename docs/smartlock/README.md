@@ -82,6 +82,30 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 [读卡器模型](../../Source/Sources/LabCore/Resources/XYDMFRC522.cs) 参考 [NXP MFRC522 数据手册](https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf) 和课程驱动。PA15 低有效片选，PD2 低复位，PC10/11/12 对应 SCK/MISO/MOSI。仅模拟硬件 SPI3 字节流、课程所用寄存器及单张固定四字节 UID 的 Type A 识别流程。版本寄存器 0x92 是模拟值。计时器仅模拟标志，未模拟实际延时、射频波形、IRQ 引脚、多卡仲裁、认证、扇区数据或门锁动作。模型不验证引脚复用、电气时序或射频距离。
 
+### U10 外置 SPI Flash
+
+选择「F401 固件 → 载入 SPI Flash 自检」，再点「冷启动」。自检默认使用模拟 W25Q64，可从「SPI Flash 场景」切换。打开「详情」查看探针实际读回的 JEDEC ID、页边界校验值和模型计数。载入自己的固件后默认关闭模型，需要重新选择场景。
+
+[元件表](Components.csv) 只确认 U10 的引脚，未确认型号。PA4 为低有效片选，PA5、PA6、PA7 分别为 SCK、MISO、MOSI。模型使用硬件 SPI1 和 PA4 两次跳变之间的事务，未模拟 GPIO 软件 SPI、引脚复用检查或板级电气时序。模型列表沿用 [Studio 容量配置](../../Source/Sources/LabCore/NORFlashModel.swift)。
+
+| 场景参数 | 容量 | 模拟 JEDEC ID | 最后一个字节地址 |
+|---|---:|---|---|
+| `w25q16` | 2 MiB | EF 40 15 | 0x1FFFFF |
+| `w25q32` | 4 MiB | EF 40 16 | 0x3FFFFF |
+| `w25q64` | 8 MiB | EF 40 17 | 0x7FFFFF |
+| `w25q128` | 16 MiB | EF 40 18 | 0xFFFFFF |
+| `absent` | 设备断开 | FF FF FF | 无 |
+
+每次冷启动从全 FF 的空白镜像开始，退出后丢弃。片选期间的总字节数包括命令、地址和数据，读取量只统计普通读和快速读的数据。编程和擦除按实际完成次数计数。忙时拒绝和缺少写使能单独统计。若自有固件的总字节数为零，请检查是否执行 SPI1 传输并拉低 PA4。菜单显示的是所选模型，不能据此识别实物。
+
+[独立自检固件](../../Source/Firmware/smartlock-nor.c) 会写入并擦除模拟介质，仅供 Renode 使用，请勿烧录到实板。使用下文的 H 和 R 路径复现。
+
+```bash
+"$H" --smartlock "$R" --nor w25q64
+"$H" --smartlock "$R" --nor absent
+"$H" --smartlock "$R" project.axf project.hex --nor w25q128
+```
+
 ### EEPROM 单字节和跨页读写
 
 选择「F401 固件 → 载入 EEPROM 自检」，再点「冷启动」。打开「详情」可看固件的页首、跨界读回值以及模型的读写计数。选择「EEPROM 场景」可切换下面的四组输入。载入自己的固件后默认关闭，需重新选择场景。
@@ -151,7 +175,7 @@ SMARTLOCK_CAPTURE=manual.stm32cap "$H" --smartlock "$R" project.axf --pc4-high
 | 串口 | 第 5 页 J2 列出 USART1、CP2102、BT/WIFI 和 USART2，S2 列出 USART6、ZY002 与 CP2102。照片 S2、S3、S4 的触点通断仍须量测。PC6/PC7 是 MCU 侧 TX6/RX6，不保证指纹始终接通。 |
 | 指纹与屏幕 | MG200、ST7789VW 来自建模需求。第 4 页使用 ZY002 网络名，第 3 页为 24 针 TFT 排线，均不能凭照片证明实装控制器型号。 |
 | 执行器 | J3 空置，建模到 L9110S 与 OA/OB。未虚构电机、锁舌及行程。J6 与录音下载口关系未确认。 |
-| 存储 | U4 按第 4 页标 AT24C04A，U10 容量和具体型号未知。没有按常见开发板默认填入 W25Q64。 |
+| 存储 | U4 按第 4 页标 AT24C04A，U10 容量和具体型号未知。可选的 W25Q 模型仅供仿真。 |
 
 ## 尺寸核查
 

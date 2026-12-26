@@ -21,11 +21,14 @@ func checkSmartLock(_ input: [String]) throws {
     let reader = try scenario("--rc522", off: RC522Mode.off)
     let keypad = try scenario("--keypad", off: KeypadMode.off)
     let eeprom = try scenario("--eeprom", off: SmartEEPROMMode.off)
+    let nor = try scenario("--nor", off: SmartNORMode.off)
+    let norProbe = args.count == 1 && nor != .off
     let eeProbe = args.count == 1 && eeprom != .off
     let keyProbe = args.count == 1 && keypad != .off
     let mgProbe = args.count == 1 && fingerprint != .off
     let rfProbe = args.count == 1 && reader != .off
-    guard [mgProbe, rfProbe, keyProbe, eeProbe].filter({ $0 }).count <= 1, !key1 || (args.count > 1 && reader != .off) else {
+    let probeCount = [mgProbe, rfProbe, keyProbe, eeProbe, norProbe].filter { $0 }.count
+    guard probeCount <= 1, !key1 || (args.count > 1 && reader != .off) else {
         throw LabFailure("内置探针限选一种。--key1 仅用于带 --rc522 场景的用户固件。")
     }
     guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
@@ -34,12 +37,13 @@ func checkSmartLock(_ input: [String]) throws {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
-    let fixture = args.count == 1 && !bars && !mgProbe && !rfProbe && !keyProbe && !eeProbe
+    let fixture = args.count == 1 && !bars && probeCount == 0
     let url: URL
     let duration: Int
     if args.count == 1 {
         let name: String
-        if eeProbe { (name, duration) = ("SmartLockEEPROMProbe", 40) }
+        if norProbe { (name, duration) = ("SmartLockNORProbe", 60) }
+        else if eeProbe { (name, duration) = ("SmartLockEEPROMProbe", 40) }
         else if keyProbe { (name, duration) = ("SmartLockKeypadProbe", 160) }
         else if rfProbe { (name, duration) = ("SmartLockRC522Probe", 100) }
         else if mgProbe { (name, duration) = ("SmartLockMG200Probe", 100) }
@@ -59,9 +63,13 @@ func checkSmartLock(_ input: [String]) throws {
     }
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
-                               keypadMode: keypad, eepromMode: eeprom)
+                               keypadMode: keypad, eepromMode: eeprom, norMode: nor)
     print(run.version)
     if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }
+    if let report = run.nor {
+        print(report.summary)
+        print(report.details)
+    }
     if let report = run.eeprom { print(report.summary) }
     if let report = run.keypad { print(report.summary) }
     if let report = run.rfid {
@@ -103,7 +111,12 @@ func checkSmartLock(_ input: [String]) throws {
         guard let lcd = run.samples.last?.lcd, lcd.writes > 0 else { throw LabFailure("没有可导出的像素。") }
         try lcd.png().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
-    if eeProbe {
+    if norProbe {
+        guard let report = run.nor, let row = run.samples.last else { throw LabFailure("缺少 SPI Flash 记录。") }
+        print("固件结果 \(hex(row.ram0)) · 读回 JEDEC \(hex(row.ram4)) · 边界校验 \(hex(row.ram18))")
+        try report.validateProbe(row, warnings: run.warnings)
+        try check(true, "SPI Flash · \(nor.title) · PA4 片选与固件结果一致")
+    } else if eeProbe {
         guard let report = run.eeprom, let row = run.samples.last else { throw LabFailure("缺少 EEPROM 记录。") }
         print("固件结果 \(hex(row.ram0)) · 页首 \(hex(row.ram4)) · 跨界 \(hex(row.ram18))")
         try report.validateProbe(row, warnings: run.warnings)

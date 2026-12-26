@@ -19,6 +19,9 @@ done
 for mode in c04 c02 protected absent; do
     "$1" --smartlock "$2" --eeprom "$mode"
 done
+for mode in w25q16 w25q32 w25q64 w25q128 absent; do
+    "$1" --smartlock "$2" --nor "$mode"
+done
 if (( $# == 4 )); then
     "$1" --smartlock "$2" "$3" "$4"
 fi
