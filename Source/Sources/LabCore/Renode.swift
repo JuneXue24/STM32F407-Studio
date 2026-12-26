@@ -194,20 +194,30 @@ final class RenodeMonitor {
             version = greeting.components(separatedBy: .newlines).first(where: { $0.hasPrefix("Renode, version") })
                 ?? "Renode • 版本行未返回"
         } catch {
-            if process.isRunning { process.terminate() }
+            // Do not let a late startup recreate the deleted session directory.
+            Self.terminate(process)
             throw error
         }
     }
 
     deinit { stop() }
 
+    private static func terminate(_ process: Process) {
+        guard process.isRunning else { return }
+        process.terminate()
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.4
+        while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline { usleep(10_000) }
+        if process.isRunning {
+            kill(process.processIdentifier, SIGKILL)
+            let limit = ProcessInfo.processInfo.systemUptime + 0.4
+            while process.isRunning && ProcessInfo.processInfo.systemUptime < limit { usleep(10_000) }
+        }
+    }
+
     func stop() {
         if process.isRunning {
             try? input.fileHandleForWriting.write(contentsOf: Data("quit\n".utf8))
-            process.terminate()
-            let deadline = Date().addingTimeInterval(0.4)
-            while process.isRunning && Date() < deadline { usleep(10_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            Self.terminate(process)
         }
         try? input.fileHandleForWriting.close()
         try? output.fileHandleForReading.close()
@@ -240,9 +250,21 @@ final class RenodeMonitor {
         return cleaned
     }
 
+    #if os(Linux)
+    static func timeoutScale(_ value: String?) -> Int {
+        min(6, max(1, Int(value ?? "") ?? 1))
+    }
+    #endif
+
     private static func readUntil(file: FileHandle, pending: inout Data, marker: Data,
                                   timeout: Double) throws -> String {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        // Wall-clock allowance only. Never scale RunFor or device deadlines.
+        #if os(Linux)
+        let scale = timeoutScale(ProcessInfo.processInfo.environment["STUDIO_RENODE_TIMEOUT_SCALE"])
+        #else
+        let scale = 1
+        #endif
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout * Double(scale)
         var bytes = [UInt8](repeating: 0, count: 8192)
         while let remaining = deadline.remainingTime {
             if let range = pending.range(of: marker) {

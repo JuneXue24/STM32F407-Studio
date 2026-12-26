@@ -51,9 +51,12 @@ swift test --filter SmartLock
 H="$PWD/.build/debug/stm32-lab-check"
 (cd .. && "$H" --self-test Source/Firmware/board-fixture.elf)
 "$H" --smartlock "$R" --voice normal
+python3 Scripts/check-smartlock-arguments.py "$H"
 bash Scripts/check-smartlock.sh "$H" "$R"
 python3 Scripts/check-smartlock-voice.py "$R"
 ```
+
+共享 Linux 主机负载高时可在执行前设置 `export STUDIO_RENODE_TIMEOUT_SCALE=6`。默认倍率为 1，整数限 1 到 6，只改变宿主等待时间。固件运行时长和 BUSY 超时都按原虚拟时间计算。
 
 没有 Swift 时可单独执行最后一行。它直接调用 Renode，检查四种反馈与两次外设复位。脚本读取仓库内置的合成 ELF。重建语音探针使用 `bash Scripts/build-smartlock.sh --voice-only`，需要 arm-none-eabi-gcc。完整场景与边界见[SmartLock 说明](../docs/smartlock/README.md)。
 

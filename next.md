@@ -20,3 +20,5 @@ Studio 已接入 NV400F；Linux 辅助工具的 --voice normal、inverted、stuc
 ## 第二轮 07:15 接续
 
 从 4ad9925 恢复。Linux 已修正非空项目目录与文件替换，Debug 自检 245 条通过，复跑 XCTest 479 项和 Swift Testing 77 项通过。具体环境与边界见[交接](docs/development/smartlock-20261227.md)。继续核对 Renode 的启动失败清理、旧板与课程任务证据。Mac GUI 和 Xcode 测试独立待验。
+
+9935b01 后完成宿主超时与清理回归。上轮后台的 F407 板卡、仪器、SPI NOR、断电及 F103 双板日志已核对。共享主机使用 STUDIO_RENODE_TIMEOUT_SCALE=6，禁用时恢复原超时。第二轮复跑 29 项无界面和 12 项参数检查通过。

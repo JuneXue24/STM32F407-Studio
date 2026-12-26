@@ -43,3 +43,20 @@ PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请�
 - SwiftPM 在 Linux 只构建 CLI 与测试，固定 swift-crypto 3.12.3，Mac 使用系统 CryptoKit。缩小 Swift 类型推断表达式。Linux 能检查 LCD 显存，缺 ImageIO 时 PNG 导出明确报错。Mac SwiftUI、PNG 和原生 Xcode 测试仍待验。
 - 首次 Linux XCTest 475 项报 7 个失败，CLI 通过 239 项后中断。系统调用追踪定位到 Foundation 替换非空目录失败。Linux 改用同类型暂存路径，文件用 rename，项目树用 renameat2 的 RENAME_EXCHANGE，旧树留在调用方清理的暂存处。拒绝类型不符、符号链接和缺项。文件系统不支持交换时原样报错。macOS 保留 Foundation 原行为。
 - 第一轮修复后 475 项 XCTest 和 77 项 Swift Testing 通过。第二轮在 Source 下复跑 `swift test -j 2`（复用独立 --scratch-path），479 项 XCTest、15 个套件 77 项 Swift Testing 全通过，含两个新增替换测试和下一提交的两个进程测试。仓库根目录运行 `stm32-lab-check --self-test Source/Firmware/board-fixture.elf`，245 条 PASS，退出码 0。均为 Linux Debug。
+
+### 进程清理与旧板基线
+
+在 9935b01 后接续。第一轮并发编译时多次遇到 Renode 启动超过 10 秒，F401、F103、仪器和 fixture 曾中断。失败路径现在限时终止本次创建的进程，再清理会话，正常退出也复用该流程。只在 Linux 接受 `STUDIO_RENODE_TIMEOUT_SCALE`（默认 1，上限 6）。第二轮已实测关闭命令流且忽略 TERM 的模拟子进程被回收。12 组无效旗标均在启动 Renode 前拒绝。Source 下 `python3 -m unittest discover -s Tests/Headless -v` 再次 29 项全通过。
+
+第一轮后台脚本在 01:44–01:56 完成。第二轮检查了同一工作区保留的退出码、每组日志和 PASS 计数。使用上述倍率 6 串行执行，未调整 RunFor 或模型时长。以下均为 Linux Debug 和 Renode 1.17.1，无图形界面。
+
+| 调用选项 | 通过的 PASS 行数 |
+|---|---|
+| F401 --smartlock、F103 --mini103 | 1、2 |
+| F407 --fixture、--instruments、F103 与 F407 --multi-mcu | 32、26、5 |
+| F401 --nor，w25q16、w25q32、w25q64、w25q128、absent | 每组 1 |
+| F407 --nor、--protect、--pages、--erase、--cross | 9、12、9、13、6 |
+| F407 --w25q128、--power-cut | 3、5 |
+| --voice normal、inverted、stuck、silent | 每组 1 |
+
+F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--fixture 与 --instruments 使用 Firmware/board-fixture.elf，双板使用 mini103.elf 与 link407.elf。以上只说明仿真行为，U10 真实容量未知。
