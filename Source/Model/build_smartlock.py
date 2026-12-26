@@ -427,6 +427,21 @@ background:#ffffffef;border:1px solid #becbce;border-radius:9px;padding:0 3px}
 #search button{color:#146455;font-weight:600}
 @media(max-width:720px){.hint{display:none}}
 </style>""")
+replace('installInspector();','installInspector();installLCD();')
+replace('  gl.enable(gl.DEPTH_TEST);',"""  const lcdMap=gl.createTexture();
+  maps.push(lcdMap);
+  let uploaded=null;
+  gl.enable(gl.DEPTH_TEST);""")
+replace('for(const p of parts){gl.bindVertexArray(p.vao);',"""if(lcdFrame && uploaded!==lcdFrame){
+      gl.bindTexture(gl.TEXTURE_2D,lcdMap);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,240,240,0,gl.RGBA,gl.UNSIGNED_BYTE,lcdFrame.data);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      uploaded=lcdFrame;
+    }
+    for(const p of parts){if(p.lcd&&!lcdFrame)continue;gl.bindVertexArray(p.vao);""")
+replace('for(const p of parts){const t=selected===p.name?null:tex[p.texture]',
+        'for(const p of parts){if(p.lcd&&!lcdFrame)continue;const t=selected===p.name?null:p.lcd?lcdFrame:tex[p.texture]')
 replace('__BOARD_DATA__',base64.b64encode(raw).decode())
 (ROOT/'Sources/LabCore/Resources/BoardViewerSmartLock.html').write_text(template)
 print(len(m.extra),'nodes,',len(raw),'bytes')

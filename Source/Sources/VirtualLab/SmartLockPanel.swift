@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import LabCore
 import SwiftUI
@@ -6,6 +7,7 @@ import SwiftUI
 final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
     @Published private(set) var fixture = false
+    @Published private(set) var bars = false
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
     @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
@@ -13,17 +15,18 @@ final class SmartLockBench: ObservableObject {
     @Published var pulse = false
     @Published var raisePC4 = false
     @Published var duration = 1000
+    @Published var showLCD = false
 
     var sample: SmartLockSample? {
         guard let rows = result?.samples, rows.indices.contains(index) else { return nil }
         return rows[index]
     }
 
-    func open(fixture: Bool) {
+    func open(fixture: Bool, bars: Bool = false) {
         guard !busy else { return }
         let url: URL?
-        if fixture {
-            url = Board.asset("SmartLockProbe", "elf")
+        if fixture || bars {
+            url = Board.asset(bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf")
         } else {
             let panel = NSOpenPanel()
             panel.title = "打开 STM32F401RET6 的 Flash 启动固件"
@@ -33,6 +36,7 @@ final class SmartLockBench: ObservableObject {
         }
         image = nil
         self.fixture = false
+        self.bars = false
         raisePC4 = false
         pulse = false
         result = nil
@@ -46,6 +50,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.fixture = fixture
+                self.bars = bars
                 message = "映像校验通过，尚未运行。"
             } catch { message = error.localizedDescription }
         }
@@ -54,7 +59,7 @@ final class SmartLockBench: ObservableObject {
     func run(_ install: RenodeInstallation) {
         guard let image, !busy else { return }
         let probe = fixture
-        let ms = probe ? 35 : duration
+        let ms = probe ? 35 : (bars ? 1000 : duration)
         let inject = probe || pulse
         let manual = !probe && raisePC4
         result = nil
@@ -69,6 +74,14 @@ final class SmartLockBench: ObservableObject {
                 }.value
                 result = run
                 if probe { try run.validateFixture() }
+                if bars {
+                    guard let row = run.samples.last, row.exception == 0, run.warnings.isEmpty else {
+                        throw LabFailure("LCD 自检存在异常或告警，见详情。")
+                    }
+                    try row.lcd.validateBars()
+                    message = "LCD 六色条自检通过 · 57,600 像素"
+                    return
+                }
                 if run.samples.contains(where: { (3...6).contains($0.exception) }) {
                     message = "采样发现处理器故障，请查看异常号和 PC。"
                 } else if run.pc4Injected {
@@ -105,6 +118,7 @@ final class SmartLockBench: ObservableObject {
             lines += result.voiceCommands.prefix(32).map(\.summary)
             for row in result.samples {
                 lines.append(row.summary)
+                lines.append(row.lcd.summary)
                 if fixture { lines.append("节拍 \(row.ram0) · EXTI0 次数 \(row.ram4)") }
             }
             for (port,data) in [(1,result.uart1),(6,result.uart6)] {
@@ -125,6 +139,7 @@ struct SmartLockPanel: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
 
+
     var body: some View {
         VStack(spacing: 5) {
             SmartLockScene(sample: bench.sample).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,12 +147,13 @@ struct SmartLockPanel: View {
                 Menu("F401 固件") {
                     Button("打开 AXF / ELF / HEX…") { bench.open(fixture: false) }
                     Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
-                        .disabled(bench.fixture)
+                        .disabled(bench.fixture || bench.bars)
                     Button("载入内置自检") { bench.open(fixture: true) }
+                    Button("载入 LCD 六色条自检") { bench.open(fixture: false, bars: true) }
                     Divider()
                     Button("选择 Renode…") { model.chooseEngine() }
                 }.fixedSize()
-                if !bench.fixture {
+                if !bench.fixture && !bench.bars {
                     Picker("时长", selection: $bench.duration) {
                         ForEach([10,100,500,1000], id: \.self) { Text("\($0) ms").tag($0) }
                     }.labelsHidden().fixedSize()
@@ -155,6 +171,27 @@ struct SmartLockPanel: View {
                 Text((bench.raisePC4 && !bench.fixture ? "PC4 手动 · " : "") + bench.message).lineLimit(2).help(bench.message)
                 Spacer(minLength: 0)
                 if bench.result != nil { Button("波形") { bench.save() } }
+                if let lcd = bench.sample?.lcd, lcd.commands > 0 {
+                    Button("LCD") { bench.showLCD.toggle() }
+                        .popover(isPresented: $bench.showLCD) {
+                            VStack(spacing: 10) {
+                                Text("LCD 显存 · 240 × 240").font(.headline)
+                                if let frame = lcd.image {
+                                    Image(decorative: frame, scale: 1).resizable().interpolation(.none)
+                                        .frame(width: 240, height: 240)
+                                }
+                                Text(lcd.summary).font(.caption)
+                                Button("导出 PNG…") {
+                                    let panel = NSSavePanel()
+                                    panel.nameFieldStringValue = "SmartLock-LCD.png"
+                                    panel.allowedContentTypes = [.png]
+                                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                                    do { try lcd.png().write(to: url, options: .atomic) }
+                                    catch { NSAlert(error: error).runModal() }
+                                }.disabled(lcd.writes == 0)
+                            }.padding()
+                        }
+                }
                 Button("详情") {
                     let alert = NSAlert()
                     alert.messageText = "SmartLock · 启动记录"

@@ -36,8 +36,11 @@ with tempfile.TemporaryDirectory() as folder:
         sizes.append(im.size)
         (d/f'{i}.rgba').write_bytes(im.tobytes())
     (d/'images.json').write_text(json.dumps(sizes))
+    frame=Image.open(root/'LCD-probe.png')
+    assert frame.size==(240,240)
+    (d/'probe.rgb').write_bytes(frame.convert('RGB').tobytes())
     subprocess.run(['node',Path(__file__).with_suffix('.mjs'),d],check=True)
-    for name in ['three','front','back','side','iso']:
+    for name in ['three','front','back','side','iso','LCD-front']:
         img=Image.frombytes('RGBA',(1580,1080),(d/f'{name}.rgba').read_bytes())
         assert img.getbbox() and not any(a==0 for a in img.getbbox()[:2])
         bg=Image.new('RGB',img.size,'#edf1f5')

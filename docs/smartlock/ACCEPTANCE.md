@@ -1,5 +1,15 @@
 # SmartLock 模型验收记录
 
+## 第三阶段 · SPI2 屏幕
+
+2026-12-26 · Renode 1.17.1 · Apple Silicon
+
+- 两次独立编译得到的两份探针 ELF 分别逐字节一致。六色条探针在 16 MHz HSI 下运行，1000 ms 内完成 7 条有效指令和 57,600 次像素写入。片选无效时发送的睡眠命令未被接收。
+- RGB565 解码结果逐像素符合预期。[显存 PNG](LCD-probe.png) 作为回归输入，CPU 查看器验证六条色带的顺序、朝向和撤销贴图后的恢复。用 `python3 Model/check_smartlock.py` 从 Source 复现。
+- Release 下 55 项 Swift Testing 通过，覆盖跨采样的半个像素、窗口回绕、BGR、方向、复位、PNG 解码、异常记录及越界恢复。解压包签名核验和 245 项离线自检通过。
+- 当前本地课程固件与第二阶段的构建不同。AXF 与 HEX 均为 16,836 字节 Flash 数据，默认 USART1 输出 Start，PC5 解码为 0x12。手动拉高 PC4 后追加 Task1 与 Task2。SPI3 缺少从设备，PC9 输出类型寄存器写入仍有告警。两次启动均无 LCD 指令。
+- 此次使用独立探针验证 LCD。课程工程未包含该屏幕驱动。未验证图形桌面的 WebGL、弹窗与实板显示。
+
 ## 第二阶段 · F401 固件与语音信号
 
 2026-12-26 · 合入 main a643b25 · Renode 1.17.1 · Apple Silicon

@@ -29,7 +29,9 @@ class Image {
     this.onload();
   }
 }
-const sandbox={events,Image,Blob,URL,ResizeObserver:class{observe(){}},window:{dispatchEvent(){}},document,CustomEvent:class{},requestAnimationFrame:()=>1,atob,TextDecoder,images,assert,
+const testRGB=Buffer.alloc(240*240*3);
+for(let i=0;i<57600;i++)testRGB[3*i+(i<28800?0:2)]=255;
+const sandbox={probe:fs.readFileSync(dir+'/probe.rgb').toString('base64'),testRGB:testRGB.toString("base64"),pixel:(x,y)=>pixels.slice((y*w+x)*4,(y*w+x)*4+3),events,Image,Blob,URL,ResizeObserver:class{observe(){}},window:{dispatchEvent(){}},document,CustomEvent:class{},requestAnimationFrame:()=>1,atob,TextDecoder,images,assert,
   save:name=>fs.writeFileSync(dir+'/'+name+'.rgba',pixels)};
 const context=vm.createContext(sandbox);
 await vm.runInContext(src,context);
@@ -76,5 +78,19 @@ window.smartLockSample(false,true);
 assert.equal(tint(green)[1],1);assert.equal(tint(red),red.color);
 window.smartLockSample(null,null);
 assert.equal(tint(green),green.color);
+window.smartLockLCD(testRGB);
+render('front');
+assert.ok(pixel(733,144)[0]>210 && pixel(733,144)[2]<30);
+assert.ok(pixel(733,264)[2]>210 && pixel(733,264)[0]<30);
+window.smartLockLCD(probe);
+engine.draw(1580,1080,cssScale(1580,1080),0,0);
+save('LCD-front');
+for(const [i,mask] of [4,2,1,6,3,5].entries()){
+  const [r,g,b]=pixel(733,105+i*39);
+  assert.equal((r>200?4:0)+(g>200?2:0)+(b>200?1:0),mask);
+}
+window.smartLockLCD(null);
+render('front');
+assert.ok(pixel(733,144)[0]<120);
 `,context);
 console.log('Five poses, 30 component and 64 lead picks, pin display, zoom/reset and background passed.');

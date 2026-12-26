@@ -5,6 +5,7 @@ public struct SmartLockSample: Sendable {
     public let pc, paIDR, pbMode, pbODR, reload, ram0, ram4, exception: UInt32
     public let hclk: UInt32?
 
+    public let lcd: SmartLockLCD
     public let pc4: Bool
     public var pa0: Bool { paIDR & 1 != 0 }
     public var red: Bool? { led(8) }
@@ -40,7 +41,7 @@ public struct SmartLockRun: Sendable {
         let root = fm.temporaryDirectory.appendingPathComponent("smartlock-" + UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: root) }
-        let models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC"]
+        let models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
             guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
@@ -76,6 +77,7 @@ public struct SmartLockRun: Sendable {
         // Capture only the three output lines routed by SmartLockF401.repl.
         try send("sysbus.trace Arm \"24,25,37:8192:0:0:37:0:0:2000000000:50\"")
         var rows = [SmartLockSample]()
+        var lcd = SmartLockLCD()
         var elapsed = 0
         func advance(_ ms: Int, high: Bool) throws {
             try Task.checkCancellation()
@@ -84,8 +86,12 @@ public struct SmartLockRun: Sendable {
             elapsed += ms
             let w = try read(["sysbus.cpu PC"] + addresses.map { "sysbus ReadDoubleWord " + hex($0) })
             let clock = ClockTree(cr: w[8], pllcfgr: w[9], cfgr: w[10], hseHz: 25_000_000)
+            let file = root.appendingPathComponent("lcd.bin")
+            if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+            try send("sysbus.spi2.lcd Snapshot")
+            try lcd.consume(Data(contentsOf: file))
             rows.append(SmartLockSample(milliseconds: elapsed, pc: w[0], paIDR: w[1], pbMode: w[2],
-                pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, pc4: w[11] & 16 != 0))
+                pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, lcd: lcd, pc4: w[11] & 16 != 0))
         }
         try advance(milliseconds, high: false)
         if pulsePA0 {

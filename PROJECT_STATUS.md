@@ -4,6 +4,6 @@
 
 三维查看器已接入 XYD SmartLock V2.3，实物丝印 V2.51。支持独立查看器、元件搜索、64 引脚选择及引脚网络查看。F407 和 F103 保留原有固件路径。SmartLock 可在独立 Renode 进程冷启动 F401 固件，采样 GPIO、串口和语音命令。模型点选不会向固件注入输入。
 
-52 项 Swift Testing、245 项打包自检和 CPU 模型检查通过。Renode 已验证 F401 自检与课程固件启动。PC4 手动输入可推进到 Task1。图形桌面、XCTest、实物测量与整锁功能待验收。
+新增 SPI2 六色条自检、三维屏幕和 PNG 导出。55 项 Swift Testing、245 项打包自检和 CPU 模型检查通过。Renode 已验证 F401 自检与课程固件启动。PC4 手动输入可推进到 Task1。图形桌面、XCTest、实物测量与整锁功能待验收。
 
 [模型与尺寸说明](docs/smartlock/README.md) · [验收记录](docs/smartlock/ACCEPTANCE.md) · [下一阶段](next.md)

@@ -6,6 +6,7 @@ if (( $# != 2 && $# != 4 )); then
     exit 2
 fi
 "$1" --smartlock "$2"
+"$1" --smartlock "$2" --lcd
 if (( $# == 4 )); then
     "$1" --smartlock "$2" "$3" "$4"
 fi

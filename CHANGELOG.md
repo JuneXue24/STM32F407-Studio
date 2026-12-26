@@ -6,6 +6,7 @@
 
 ## 未发布 · XYD SmartLock 开发预览
 
+- 新增 SPI2 屏幕采样、三维贴图和 PNG 导出。内置六色条自检逐点验证 57,600 个像素。
 - 新增 V2.51 实板三维模型与 V2.3 图纸引脚查询，支持元件与 64 根 MCU 引脚选择。
 - 独立加载 F401 AXF、ELF、Intel HEX，回读启动向量并采样 PB8/PB9、PA0、PC4、USART1/6。
 - 支持 PC5 语音命令解码、可选 PC4 手动输入和波形导出。[使用说明](docs/smartlock/README.md) · [验收记录](docs/smartlock/ACCEPTANCE.md)

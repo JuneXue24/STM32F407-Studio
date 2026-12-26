@@ -10,6 +10,7 @@ struct SmartLockScene: NSViewRepresentable {
     @MainActor final class Bridge: NSObject, WKNavigationDelegate {
         var ready = false
         var lights = "null,null"
+        var lcd: Data?
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             ready = true
@@ -18,7 +19,8 @@ struct SmartLockScene: NSViewRepresentable {
 
         func apply(_ view: WKWebView) {
             guard ready else { return }
-            view.evaluateJavaScript("window.smartLockSample?.(\(lights))")
+            let encoded = lcd?.base64EncodedString() ?? ""
+            view.evaluateJavaScript("window.smartLockSample?.(\(lights));window.smartLockLCD?.('\(encoded)')")
         }
     }
 
@@ -40,7 +42,10 @@ struct SmartLockScene: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         func value(_ v: Bool?) -> String { v.map { $0 ? "true" : "false" } ?? "null" }
         let lights = value(sample?.red) + "," + value(sample?.green)
-        if lights != context.coordinator.lights {
+        let lcd = sample?.lcd
+        let pixels = lcd.flatMap { $0.awake && $0.enabled && $0.writes > 0 ? $0.rgb : nil }
+        if lights != context.coordinator.lights || pixels != context.coordinator.lcd {
+            context.coordinator.lcd = pixels
             context.coordinator.lights = lights
             context.coordinator.apply(view)
         }

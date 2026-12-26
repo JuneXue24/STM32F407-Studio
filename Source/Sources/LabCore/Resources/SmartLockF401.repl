@@ -1,4 +1,4 @@
-// F401RET6 isolated bring-up. Fixed 84 MHz SysTick; no F407 CCM or external devices.
+// F401RET6 isolated bring-up. Fixed 84 MHz SysTick; no F407 CCM.
 flash: Memory.MappedMemory @ { sysbus 0x08000000; sysbus 0x0 }
     size: 0x80000
 sram: Memory.MappedMemory @ sysbus 0x20000000
@@ -102,3 +102,9 @@ gpioPortB:
     [8,9] -> trace@[24,25]
 gpioPortC:
     5 -> trace@37
+
+lcd: Lab.XYDSmartLCD @ spi2
+gpioPortB:
+    12 -> lcd@0
+    14 -> lcd@1
+    10 -> lcd@2

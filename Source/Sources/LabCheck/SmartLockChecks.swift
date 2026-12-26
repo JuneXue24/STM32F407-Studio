@@ -3,16 +3,18 @@ import LabCore
 
 func checkSmartLock(_ input: [String]) throws {
     let manual = input.contains("--pc4-high")
-    let args = input.filter { $0 != "--pc4-high" }
+    let bars = input.contains("--lcd")
+    let args = input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
+    guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
     guard !manual || args.count > 1 else { throw LabFailure("PC4 诊断需要指定固件。") }
     guard (1...3).contains(args.count) else {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
-    let fixture = args.count == 1
+    let fixture = args.count == 1 && !bars
     let url: URL
-    if fixture {
-        guard let probe = Board.asset("SmartLockProbe", "elf") else { throw LabFailure("缺少 F401 验证固件。") }
+    if fixture || bars {
+        guard let probe = Board.asset(bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf") else { throw LabFailure("缺少 F401 验证固件。") }
         url = probe
     } else {
         url = URL(fileURLWithPath: args[1])
@@ -34,13 +36,24 @@ func checkSmartLock(_ input: [String]) throws {
     }
     for row in run.samples {
         print(row.summary)
+        print(row.lcd.summary)
         if fixture { print("ticks=\(row.ram0) EXTI0=\(row.ram4)") }
     }
     for (port,data) in [(1,run.uart1),(6,run.uart6)] {
         print("USART\(port) TX \(data.count) B · " + data.prefix(128).map { String(format: "%02X", $0) }.joined(separator: " "))
     }
     if !run.warnings.isEmpty { print(run.warnings) }
-    if fixture {
+    if let path = ProcessInfo.processInfo.environment["SMARTLOCK_LCD_PNG"] {
+        guard let lcd = run.samples.last?.lcd, lcd.writes > 0 else { throw LabFailure("没有可导出的像素。") }
+        try lcd.png().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+    }
+    if bars {
+        guard let row = run.samples.last, row.exception == 0, run.warnings.isEmpty else {
+            throw LabFailure("LCD 自检存在异常或告警。")
+        }
+        try row.lcd.validateBars()
+        try check(true, "SPI2 LCD 六色条与 57600 个像素逐点一致")
+    } else if fixture {
         try run.validateFixture()
         try check(true, "F401 向量回读、84 MHz、1 ms 节拍、PA0 上升沿唤醒与 PB8/PB9 低有效")
     } else {
