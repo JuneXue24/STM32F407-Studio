@@ -88,3 +88,10 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 另以新 Debug 助手重跑离线自检 245 条、F103 启动 2 条、F103 外设 9 条、F407 --fixture 32 条，均通过。33 项 Python 无界面检查已整套执行通过，随后增加的模拟监视器解析测试单独记录。共享主机多进程争用下 F407 --fixture 约 526 秒，建议按组串行执行。
 
 新增 Scripts/check-legacy-boards.py 复用现有 CLI，按 core、examples、storage、rtos 四组复测。离线测试检查 18 个助手调用、五个临时构建、分组选项及首错停止。旧板结果按实际单条命令记录，分组脚本尚未整组跑完，不能把参数检查计作 Renode 运行。完整参数见 [Source 说明](../../Source/README.md)。
+
+### 第十阶段准备 · 内部通道隔离
+
+在 09732b8 之后继续。原理图标注 TIM3 CH1、TIM2 CH2 与串口选路，实物开关仍待核。采用独立的内部通道实验，不改变生产平台和默认固件路由。初跑与补关文件后测试均因找不到 USART2 文件而失败。Renode 将相对文件名定位到了安装目录，两个测试文件实际均为 LAB 与换行四字节。已移出安装目录，改用私有临时目录下的绝对路径并检查路径格式。
+
+- `python3 Scripts/check-smartlock-signals.py "$R"` 实跑通过，两路各六次定时器状态、USART2 四字节与 USART1/6 空缓冲均匹配，安装目录未再出现该文件。
+- `python3 -B -m unittest discover -s Tests/Headless -k SmartLockMonitorTests -v` 三项通过，覆盖坏记录、PC4 错误、串口隔离与路径检查。模拟日志只校验解析器，正式结论来自上一行独立 Renode。
