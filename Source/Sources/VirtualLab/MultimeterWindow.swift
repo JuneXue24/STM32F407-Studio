@@ -62,18 +62,7 @@ struct MultimeterWindow: View {
             } else if item.kind == .ina219, let cfg = item.ina219 {
                 ctx.addINA219(prefix: "INA219\(tag)", label: item.name, config: cfg, powered: !passivePoweredOff)
             } else if item.kind == .ina180, let cfg = item.ina180 {
-                let outMV = INA180Model.outputMV(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm, gain: cfg.gain, vrefMV: cfg.vrefMV)
-                let snap = INA180Snapshot(
-                    currentMA: cfg.currentMA,
-                    gain: cfg.gain,
-                    shuntMilliOhm: cfg.shuntMilliOhm,
-                    vrefMV: cfg.vrefMV,
-                    shuntUV: INA180Model.shuntMicrovolts(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm),
-                    outputMV: outMV,
-                    adcRaw: INA180Model.adcRaw12Bit(outputMV: outMV, vrefMV: cfg.vrefMV),
-                    saturated: INA180Model.isSaturated(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm, gain: cfg.gain, vrefMV: cfg.vrefMV),
-                    updates: 0
-                )
+                let snap = INA180Snapshot.initial(for: cfg)
                 ctx.addINA180(prefix: "INA180\(tag)", label: item.name, snapshot: snap, powered: !passivePoweredOff)
             }
         }

@@ -190,3 +190,21 @@ public struct INA180Snapshot: Equatable, Sendable {
         )
     }
 }
+
+extension INA180Snapshot {
+    /// Static meter preview before the first sample from the engine.
+    public static func initial(for cfg: INA180Configuration) -> Self {
+        let outMV = INA180Model.outputMV(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm, gain: cfg.gain, vrefMV: cfg.vrefMV)
+        return INA180Snapshot(
+            currentMA: cfg.currentMA,
+            gain: cfg.gain,
+            shuntMilliOhm: cfg.shuntMilliOhm,
+            vrefMV: cfg.vrefMV,
+            shuntUV: INA180Model.shuntMicrovolts(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm),
+            outputMV: outMV,
+            adcRaw: INA180Model.adcRaw12Bit(outputMV: outMV, vrefMV: cfg.vrefMV),
+            saturated: INA180Model.isSaturated(currentMA: cfg.currentMA, shuntMilliOhm: cfg.shuntMilliOhm, gain: cfg.gain, vrefMV: cfg.vrefMV),
+            updates: 0
+        )
+    }
+}

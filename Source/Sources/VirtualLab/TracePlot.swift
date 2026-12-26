@@ -153,7 +153,7 @@ struct TracePlot: View {
                 pixelWidth: pixelWidth, probeAttenuation: attenuation
             )
             if drawAnnotations {
-                let gapColor = Color.orange.opacity(theme == .night ? 0.22 : 0.14)
+                let gapColor = Color.orange.opacity(theme == .midnight ? 0.22 : 0.14)
                 for gap in decimated.gapRanges {
                     let gx0 = max(plot.minX, x(gap.lowerBound))
                     let gx1 = min(plot.maxX, x(gap.upperBound))
@@ -177,7 +177,7 @@ struct TracePlot: View {
                 context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.65, dash: dash))
             }
             if drawAnnotations {
-                let markerTint = color.opacity(theme == .night ? 0.85 : 0.72)
+                let markerTint = color.opacity(theme == .midnight ? 0.85 : 0.72)
                 for marker in decimated.transitionMarkers where marker.isNarrowPulse {
                     let mx = x(marker.time)
                     rule(context, CGPoint(x: mx, y: plot.minY + 4), CGPoint(x: mx, y: plot.maxY - 4),
