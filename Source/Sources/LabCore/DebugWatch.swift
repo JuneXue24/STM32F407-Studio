@@ -58,17 +58,24 @@ public struct DebugWatch: Hashable, Sendable {
 
     private static func scan(_ firmware: Firmware, accepts: (UInt8, Int) -> Bool,
                              visit: (String, UInt32, Int) -> Bool) {
-        let data = Array(firmware.data)
+        guard firmware.hasSymbols else { return }
+        scanELF(Array(firmware.data), executableOnly: false, accepts: accepts, visit: visit)
+    }
+
+    static func scanELF(_ data: [UInt8], executableOnly: Bool, accepts: (UInt8, Int) -> Bool,
+                        visit: (String, UInt32, Int) -> Bool) {
+        guard data.count >= 52 else { return }
         func half(_ i: Int) -> Int { Int(data[i]) | Int(data[i+1]) << 8 }
         func word(_ i: Int) -> Int { half(i) | half(i+2) << 16 }
         let start = word(32), size = half(46), count = half(48)
-        guard firmware.hasSymbols else { return }
+        guard start >= 52, size >= 40, count > 0, start + size * count <= data.count else { return }
         for index in 0..<count {
             let section = start + index * size
             guard word(section+4) == 2 else { continue }
             let link = word(section+24), entry = word(section+36)
             let offset = word(section+16), length = word(section+20)
             guard link < count, entry >= 16, offset + length <= data.count else { continue }
+            if executableOnly && (length % entry != 0 || length / entry > 65536) { return }
             let names = start + link * size
             let strings = word(names+16), end = strings + word(names+20)
             guard word(names+4) == 3, end <= data.count else { continue }
@@ -77,6 +84,14 @@ public struct DebugWatch: Hashable, Sendable {
                 let width = word(sym+8)
                 guard accepts(info, width), half(sym+14) != 0, half(sym+14) < count else { continue }
                 let address = UInt32(word(sym+4)), begin = strings + word(sym)
+                if executableOnly {
+                    let owner = start + half(sym+14) * size
+                    let base = word(owner+12), bytes = word(owner+20)
+                    let pc = Int(address & ~UInt32(1))
+                    guard word(owner+4) == 1, word(owner+8) & 6 == 6,
+                          word(owner+16) + bytes <= data.count,
+                          pc >= base, pc + width <= base + bytes else { continue }
+                }
                 guard begin < end,
                       let nul = data[begin..<min(end,begin+256)].firstIndex(of: 0), nul > begin,
                       let name = String(bytes: data[begin..<nul], encoding: .utf8) else { continue }

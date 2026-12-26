@@ -60,3 +60,12 @@ PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请�
 | --voice normal、inverted、stuck、silent | 每组 1 |
 
 F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--fixture 与 --instruments 使用 Firmware/board-fixture.elf，双板使用 mini103.elf 与 link407.elf。以上只说明仿真行为，U10 真实容量未知。
+
+### F401 只读函数入口
+
+在 aabf3f5 后加入显式的 --observe-tasks 和「只读观测课程函数入口」。解析 ELF 已定义、有大小的函数符号，只传入可执行 Flash 内的已加载地址，不把固件文本作为命令。Renode 使用独立 CPU 回调记录各入口第一次命中的时间。没有有效符号则拒绝开启。默认关闭，无需修改任务代码或 SRAM。
+
+- 同一工作区保存了另一对未经改动的 14,008 B Keil AXF 与 HEX。它们互相匹配，但不能替代此前在等待 PC4 的版本。六组第一轮命令行对照的串口输出相同，均未收到 PC5 命令。见[验收表](../smartlock/ACCEPTANCE.md)。
+- 第二轮独立 Renode 和 Linux Debug 工具对该样本运行 normal。执行 `SMARTLOCK_CAPTURE=observe.csv "$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks`，命中 Start_TaskFunction、Task1、Task2，未命中 NV400_SendCMD。与关闭观测时逐字节 cmp CSV，diff USART1/6、1000 ms 采样和语音摘要，均无差异。仍有 NVIC 优先级掩码警告。未上传用户构建、日志或任何本机路径。
+- `python3 Scripts/check-smartlock-arguments.py "$H"` 通过 15 组负例。仅输入 HEX 和不含目标符号的内置语音 ELF 开启观测，均给出明确的缺符号提示。Mac 面板只做 swiftc -frontend -parse 检查。
+- 第二轮重建后执行 swift test，Linux Debug 481 项 XCTest 与 77 项 Swift Testing 通过，含符号重名、非执行节、缺符号、快照重复、时间越界和缺行检查。

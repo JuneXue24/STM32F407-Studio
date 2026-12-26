@@ -40,6 +40,19 @@ done
 python3 Scripts/check-smartlock-voice.py /path/to/renode --case reset
 ```
 
+### 从课程 AXF 只读观测任务入口
+
+选中「F401 固件 → 只读观测课程函数入口」后再冷启动，详情按函数列出首次到达的虚拟时刻。默认关闭，换镜像后清除。命令行示例在 Source 下执行，AXF 放第一份，第二份 HEX 用于逐字节比较 Flash。
+
+```sh
+"$H" --smartlock "$R" project.axf project.hex --observe-tasks
+"$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks
+```
+
+只读取 AXF / ELF 的 Start_TaskFunction、Task1、Task2、NV400_SendCMD 四个函数符号。要求有长度、所在节为已分配的可执行代码、范围全部落在载入的 F401 Flash。重名或共用同一入口的目标不参与观测。仅传 HEX 或没有可用函数符号时，关闭此选项仍能运行。标为「本次未观测到」表示有可识别符号且本次时间窗没有命中。没有列出的函数缺少可用符号。
+
+Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写来宾内存或寄存器。时间受模拟时钟更新粒度影响。到达入口只能说明控制流到过该地址，不能证明函数已返回、每个任务均正确调度、语音播放成功或业务完成。请与串口、PC5、PC4 和异常号分开对照。
+
 ### LCD 六色条与用户固件
 
 选择「F401 固件 → 载入 LCD 六色条自检」，点击「冷启动」，再切换到正面。独立的 [F401 探针](../../Source/Firmware/smartlock-lcd.S) 向 SPI2 写入 240 × 240 个 RGB565 像素。自上而下应为红、绿、蓝、黄、青、品红，每条 40 行。点击「LCD」可查看当前采样点的原始显存或导出 PNG。显示关闭或休眠时暂停三维贴图，显存仍可查看。切换采样点可对比各时刻的内容。

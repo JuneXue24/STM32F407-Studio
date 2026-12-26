@@ -28,6 +28,7 @@ public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
     public let voice: NV400Report?
+    public let taskObservations: [SmartLockEntry]
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
     public let keypad: KeypadReport?
@@ -44,7 +45,11 @@ public struct SmartLockRun: Sendable {
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
-                voiceMode: NV400Mode = .off) throws {
+                voiceMode: NV400Mode = .off, observeTasks: Bool = false) throws {
+        let entries = observeTasks ? image.taskEntries : [:]
+        guard !observeTasks || !entries.isEmpty else {
+            throw LabFailure("任务入口观测需要带有可识别函数符号的 F401 AXF / ELF。")
+        }
         guard !raisePC4 || voiceMode == .off else { throw LabFailure("手动 PC4 与 NV400F 模型不能同时接入。") }
         guard !key1 || (reader != .off && !pulsePA0) else { throw LabFailure("读卡按键需要 MFRC522，不能叠加 PA0 脉冲。") }
         key1Injected = key1
@@ -56,6 +61,7 @@ public struct SmartLockRun: Sendable {
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: root) }
         var models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
+        if observeTasks { models.append("XYDStartup") }
         if fingerprint != .off { models.append("XYDMG200") }
         if reader != .off { models.append("XYDMFRC522") }
         if keypadMode != .off { models.append("XYDKeypad") }
@@ -118,6 +124,7 @@ public struct SmartLockRun: Sendable {
         }
         platform += norMode.platform
         platform += voiceMode.platform
+        if observeTasks { platform += "\nstartup: Lab.XYDStartup @ sysbus\n" }
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
         let monitor = try RenodeMonitor(install: install, directory: root)
@@ -145,6 +152,7 @@ public struct SmartLockRun: Sendable {
         try send("sysbus.cpu VectorTableOffset 0x08000000")
         try send("sysbus.cpu SP " + hex(image.initialSP))
         try send("sysbus.cpu PC " + hex(image.reset))
+        for address in entries.values.sorted() { try send("sysbus.startup Watch " + hex(address)) }
         let addresses: [UInt32] = [0x40020010,0x40020400,0x40020414,0xe000e014,
                                    0x20000000,0x20000004,0xe000ed04,0x40023800,0x40023804,0x40023808,0x40020810,0x20000018]
         // Capture only the three output lines routed by SmartLockF401.repl.
@@ -217,6 +225,10 @@ public struct SmartLockRun: Sendable {
             voice = nil
         }
         samples = rows
+        if observeTasks {
+            let response = try monitor.command("sysbus.startup Snapshot")
+            taskObservations = try SmartLockEntry.parse(response, entries: entries, milliseconds: elapsed)
+        } else { taskObservations = [] }
         try send("sysbus.trace Stop")
         try send("sysbus.trace Snapshot 0")
         trace = try TraceRecording(url: root.appendingPathComponent("trace.bin")).frame

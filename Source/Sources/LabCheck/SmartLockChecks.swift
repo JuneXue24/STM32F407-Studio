@@ -2,9 +2,16 @@ import Foundation
 import LabCore
 
 func checkSmartLock(_ input: [String]) throws {
+    let observe = input.contains("--observe-tasks")
     let manual = input.contains("--pc4-high")
     let bars = input.contains("--lcd")
     var args = input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
+    if observe {
+        args.removeAll { $0 == "--observe-tasks" }
+        guard input.filter({ $0 == "--observe-tasks" }).count == 1, !bars else {
+            throw LabFailure("--observe-tasks 仅限单次指定，且需要课程 AXF / ELF。")
+        }
+    }
     func scenario<Mode: RawRepresentable & Equatable & CaseIterable>(_ flag: String, off: Mode) throws -> Mode where Mode.RawValue == String {
         guard let i = args.firstIndex(of: flag) else { return off }
         guard args.indices.contains(i+1), let mode = Mode(rawValue: args[i+1]),
@@ -35,6 +42,7 @@ func checkSmartLock(_ input: [String]) throws {
         throw LabFailure("内置探针限选一种。--key1 仅用于带 --rc522 场景的用户固件。")
     }
     guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
+    guard !observe || args.count > 1 else { throw LabFailure("--observe-tasks 需要课程 AXF / ELF。") }
     guard !manual || args.count > 1 else { throw LabFailure("PC4 诊断需要指定固件。") }
     guard (1...3).contains(args.count) else {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
@@ -67,8 +75,10 @@ func checkSmartLock(_ input: [String]) throws {
     }
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
-                               keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice)
+                               keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
+                               observeTasks: observe)
     print(run.version)
+    for item in run.taskObservations { print(item.summary) }
     if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }
     if let report = run.voice {
         print(report.summary)

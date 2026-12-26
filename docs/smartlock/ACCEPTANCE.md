@@ -19,6 +19,12 @@
 
 上述时间为仿真时间，PC4 由模型驱动，USART1 为合成探针输出。Task1、Task2 仅是顺序执行的标记。未取得与旧记录可核对的同一构建 AXF / HEX，不能据此推断课程固件是否超时或调度了任何任务。原设备极性、命令语义、实际时长和音频均未验证。参见[云端交接](../development/smartlock-20261227.md)。
 
+### 另一份未经修改的 14,008 字节构建
+
+本次另找到一对未经改动的 Keil AXF 与 HEX。它们的 Flash 一致，大小不同于此前产生 0x12 的构建。六次冷启动均由 Linux 的 stm32-lab-check 执行。默认、启动后手动拉高 PC4、normal、inverted、stuck、silent 均在 1000 ms 得到 84 MHz、SysTick LOAD 83999、异常号 0。USART1 均为 Start 和 Task1 两行（含 CRLF 共 14 字节）。手动组再推进 50 ms 后无新增输出。反相场景的 PC4 为高，另外三个模型场景为低。所有组的 PC5 仅见初始化上升沿，未解出命令，模型均无播放事件。仍有 NVIC 优先级掩码告警。
+
+另用独立 Renode 和 Studio 命令行 --observe-tasks 复测 normal。开启观测与关闭观测的完整 CSV 逐字节一致，USART1/6、1000 ms 采样及语音摘要无差异。首次到达 Start_TaskFunction、Task1、Task2 的虚拟时间约为 602.492、602.516、603.401 ms，NV400_SendCMD 未命中。Task2 的入口命中与串口没有 Task2 文本可同时成立。这个样本只能核对任务入口，缺少上轮同一语音等待构建，无法推断那份镜像在模拟反馈下的结果。仓库不含课程固件、路径或本地原始日志。
+
 ## 第八阶段 · U10 外置 SPI Flash
 
 2026-12-26 · Apple Silicon · Renode 1.17.1 · 本地临时签名预览

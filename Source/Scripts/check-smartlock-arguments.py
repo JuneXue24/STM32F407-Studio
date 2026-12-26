@@ -7,6 +7,9 @@ import tempfile
 
 
 CASES = [
+    ("--observe-tasks", "--observe-tasks"),
+    ("--observe-tasks --observe-tasks example.axf", "仅限单次"),
+    ("--observe-tasks --lcd", "仅限单次"),
     ("--voice", "--voice normal"),
     ("--voice off", "--voice normal"),
     ("--voice illegal", "--voice normal"),

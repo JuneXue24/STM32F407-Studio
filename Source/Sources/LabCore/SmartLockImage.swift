@@ -10,6 +10,7 @@ public struct SmartLockImage: Sendable {
     public let format: String
     public let count: Int
     public let name: String
+    public let taskEntries: [String: UInt32]
 
     public init(url: URL) throws {
         let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -24,10 +25,13 @@ public struct SmartLockImage: Sendable {
         var image = FlashBuilder()
         if data.first == 58 {
             format = "Intel HEX"
+            taskEntries = [:]
             try image.parseHEX(data)
         } else {
             format = "ARM ELF / AXF"
-            try image.parseELF(Array(data))
+            let raw = Array(data)
+            try image.parseELF(raw)
+            taskEntries = SmartLockEntry.symbols(raw, loaded: image.used)
         }
         guard image.used.prefix(8).allSatisfy({ $0 }) else {
             throw LabFailure("需要从 0x08000000 启动的完整向量表。")

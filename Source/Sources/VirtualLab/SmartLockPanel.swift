@@ -33,6 +33,7 @@ final class SmartLockBench: ObservableObject {
     @Published var index = 0
     @Published var pulse = false
     @Published var raisePC4 = false
+    @Published var observeTasks = false
     @Published var duration = 1000
     @Published var showLCD = false
 
@@ -63,6 +64,7 @@ final class SmartLockBench: ObservableObject {
         key1 = false
         fingerprint = .off
         raisePC4 = false
+        observeTasks = false
         pulse = false
         result = nil
         index = 0
@@ -101,6 +103,7 @@ final class SmartLockBench: ObservableObject {
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
+        let observe = probe == nil && observeTasks
         let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor, sound = voice
         let press = key1 && reader != .off && probe == nil
         result = nil
@@ -113,7 +116,8 @@ final class SmartLockBench: ObservableObject {
                 let run = try await Task.detached(priority: .userInitiated) {
                     try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
                                      raisePC4: manual, fingerprint: mode, reader: rf, key1: press,
-                                     keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound)
+                                     keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound,
+                                     observeTasks: observe)
                 }.value
                 result = run
                 if probe == .gpio { try run.validateFixture() }
@@ -190,6 +194,7 @@ final class SmartLockBench: ObservableObject {
         }
         if let result {
             lines.append(result.version)
+            lines += result.taskObservations.map(\.summary)
             if result.key1Injected { lines.append("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms。") }
             if let feedback = result.voice {
                 lines.append(feedback.summary)
@@ -267,6 +272,8 @@ struct SmartLockPanel: View {
                     Button("打开 AXF / ELF / HEX…") { bench.open() }
                     Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
                         .disabled(bench.probe != nil || bench.voice != .off)
+                    Toggle("只读观测课程函数入口", isOn: $bench.observeTasks)
+                        .disabled(bench.probe != nil || bench.image?.taskEntries.isEmpty != false)
                     Button("载入 NV400F 语音自检") { bench.open(.voice) }
                     Menu("NV400F 忙闲反馈") {
                         Picker("下一次冷启动", selection: $bench.voice) {
