@@ -27,6 +27,7 @@ public struct SmartLockSample: Sendable {
 public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
+    public let voice: NV400Report?
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
     public let keypad: KeypadReport?
@@ -42,7 +43,9 @@ public struct SmartLockRun: Sendable {
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
-                eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off) throws {
+                eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
+                voiceMode: NV400Mode = .off) throws {
+        guard !raisePC4 || voiceMode == .off else { throw LabFailure("手动 PC4 与 NV400F 模型不能同时接入。") }
         guard !key1 || (reader != .off && !pulsePA0) else { throw LabFailure("读卡按键需要 MFRC522，不能叠加 PA0 脉冲。") }
         key1Injected = key1
         pc4Injected = raisePC4
@@ -57,6 +60,7 @@ public struct SmartLockRun: Sendable {
         if reader != .off { models.append("XYDMFRC522") }
         if keypadMode != .off { models.append("XYDKeypad") }
         if eepromMode != .off { models.append("XYDSmartEEPROM") }
+        if voiceMode != .off { models.append("XYDNV400F") }
         if norMode != .off { models.append("XYDStorage") }
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
@@ -113,6 +117,7 @@ public struct SmartLockRun: Sendable {
             """
         }
         platform += norMode.platform
+        platform += voiceMode.platform
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
         let monitor = try RenodeMonitor(install: install, directory: root)
@@ -204,6 +209,12 @@ public struct SmartLockRun: Sendable {
             nor = try SmartNORReport(mode: norMode, reply: reply)
         } else {
             nor = nil
+        }
+        if voiceMode != .off {
+            try send("sysbus.voice Snapshot")
+            voice = try NV400Report(mode: voiceMode, snapshot: Data(contentsOf: root.appendingPathComponent("voice.bin")))
+        } else {
+            voice = nil
         }
         samples = rows
         try send("sysbus.trace Stop")

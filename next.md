@@ -14,3 +14,5 @@
 [云端交接](docs/development/smartlock-20261227.md)记录独立 NV400F 探针、命令与边界。Linux Renode 已实跑正常、反相、持续忙、无应答、40 ms 与 60 ms 复位。接续 Studio 入口验证。仍需同一未经修改的课程 AXF 与 HEX 核对任务启动。合成标记不能代替课程结果。
 
 Linux 无界面 29 项已通过，复测时将 arm-none-eabi-gcc 放入 PATH，确保八份 F401 探针实际重建。三维离线回归请在副本运行，避免覆盖图片。
+
+Studio 已接入 NV400F；Linux 辅助工具的 --voice normal、inverted、stuck、silent 四种探针实跑通过。Mac 菜单和用户课程镜像仍待验。下一步复核 Linux 整套自检、工程替换及旧板回归。

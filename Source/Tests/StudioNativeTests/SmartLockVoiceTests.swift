@@ -1,3 +1,4 @@
+import Foundation
 import LabCore
 import Testing
 
@@ -23,6 +24,26 @@ struct SmartLockVoiceTests {
         }
         let two = frame(0x12) + frame(0x80, start: 22_000_000)
         #expect(SmartLockVoice.decode(two).map(\.command) == [0x12, 0x80])
+    }
+
+    @Test func recordedSimulationFrame() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let csv = try String(contentsOf: root.appendingPathComponent("docs/smartlock/NV400F-start.csv"), encoding: .utf8)
+        var edges: [TraceEvent] = []
+        for line in csv.split(whereSeparator: \.isNewline).dropFirst() {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            try #require(fields.count == 6)
+            if fields[1] != "PC5" || fields[3] != "level" { continue }
+            try #require(fields[2] == "captured" && fields[5] == "0")
+            let ns = try #require(Int64(fields[0]))
+            let value = try #require(Int32(fields[4]))
+            edges.append(TraceEvent(time: ns, source: 37, value: value))
+        }
+        let commands = SmartLockVoice.decode(edges)
+        #expect(commands.map(\.command) == [0x12])
+        #expect(commands.first?.startNS == 602_466_550)
+        #expect(commands.first?.leadNS == 15_052_170)
     }
 
     @Test func malformedPulsesAreIgnored() {

@@ -9,6 +9,7 @@ final class SmartLockBench: ObservableObject {
     enum Probe: String {
         case gpio = "SmartLockProbe"
         case lcd = "SmartLockLCDProbe"
+        case voice = "SmartLockVoiceProbe"
         case nor = "SmartLockNORProbe"
         case eeprom = "SmartLockEEPROMProbe"
         case keypad = "SmartLockKeypadProbe"
@@ -17,6 +18,9 @@ final class SmartLockBench: ObservableObject {
     }
 
     @Published private(set) var probe: Probe?
+    @Published var voice = NV400Mode.off {
+        didSet { if voice != .off { raisePC4 = false } }
+    }
     @Published var nor = SmartNORMode.off
     @Published var eeprom = SmartEEPROMMode.off
     @Published var keypad = KeypadMode.off
@@ -51,6 +55,7 @@ final class SmartLockBench: ObservableObject {
         }
         image = nil
         probe = nil
+        voice = .off
         nor = .off
         eeprom = .off
         keypad = .off
@@ -70,6 +75,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.probe = selected
+                voice = selected == .voice ? .normal : .off
                 nor = selected == .nor ? .chip(.w25q64) : .off
                 eeprom = selected == .eeprom ? .c04 : .off
                 keypad = selected == .keypad ? .sweep : .off
@@ -84,6 +90,7 @@ final class SmartLockBench: ObservableObject {
         guard let image, !busy else { return }
         let ms: Int
         switch probe {
+        case .voice: ms = 260
         case .nor: ms = 60
         case .eeprom: ms = 40
         case .keypad: ms = 160
@@ -94,7 +101,7 @@ final class SmartLockBench: ObservableObject {
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
-        let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor
+        let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor, sound = voice
         let press = key1 && reader != .off && probe == nil
         result = nil
         index = 0
@@ -106,10 +113,15 @@ final class SmartLockBench: ObservableObject {
                 let run = try await Task.detached(priority: .userInitiated) {
                     try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
                                      raisePC4: manual, fingerprint: mode, reader: rf, key1: press,
-                                     keypadMode: keys, eepromMode: storage, norMode: flash)
+                                     keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound)
                 }.value
                 result = run
                 if probe == .gpio { try run.validateFixture() }
+                if probe == .voice {
+                    try run.validateVoice()
+                    message = "NV400F 合成探针符合预期 · " + sound.title
+                    return
+                }
                 if probe == .nor {
                     guard let report = run.nor, let row = run.samples.last else { throw LabFailure("缺少 SPI Flash 记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
@@ -179,6 +191,14 @@ final class SmartLockBench: ObservableObject {
         if let result {
             lines.append(result.version)
             if result.key1Injected { lines.append("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms。") }
+            if let feedback = result.voice {
+                lines.append(feedback.summary)
+                lines.append("模拟时间每次 80 ms，不输出音频。实板极性与时长待核。")
+                lines += feedback.events.map(\.summary)
+                if probe == .voice, let row = result.samples.last {
+                    lines.append("探针结果 \(hex(row.ram0)) · PC4 采样位 \(row.ram4) · 合成任务标记 \(row.ram18)")
+                }
+            }
             if let flash = result.nor {
                 lines += [flash.summary, flash.details, "U10 实物型号待核。每次冷启动从空白存储开始，结束后不保留内容。"]
                 if probe == .nor, let row = result.samples.last {
@@ -246,7 +266,15 @@ struct SmartLockPanel: View {
                 Menu("F401 固件") {
                     Button("打开 AXF / ELF / HEX…") { bench.open() }
                     Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
-                        .disabled(bench.probe != nil)
+                        .disabled(bench.probe != nil || bench.voice != .off)
+                    Button("载入 NV400F 语音自检") { bench.open(.voice) }
+                    Menu("NV400F 忙闲反馈") {
+                        Picker("下一次冷启动", selection: $bench.voice) {
+                            ForEach(NV400Mode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                    }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .voice))
                     Button("载入内置自检") { bench.open(.gpio) }
                     Button("载入 LCD 六色条自检") { bench.open(.lcd) }
                     Button("载入 MG200 指纹自检") { bench.open(.mg200) }
@@ -383,6 +411,12 @@ struct SmartLockPanel: View {
             }
             if let rf = bench.result?.rfid {
                 Text(rf.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if let feedback = bench.result?.voice {
+                Text(feedback.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if bench.voice != (bench.result?.voice?.mode ?? .off) {
+                Text("下一次冷启动 · NV400F " + bench.voice.title).foregroundStyle(.secondary)
             }
             if let flash = bench.result?.nor {
                 Text(flash.summary).lineLimit(2).textSelection(.enabled)

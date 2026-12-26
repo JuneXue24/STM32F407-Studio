@@ -27,3 +27,11 @@ PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请�
 ## 复位缺陷与场景结果
 
 5bd1f18 后专门补测 PC5 高时复位。原代码在 `--case reset-high` 得到 0xE3、一个任务标记。修正首沿判定后重跑 reset-high 与 reset 均通过。另四种模式在修复前已跑通，详细观测见[验收记录](../smartlock/ACCEPTANCE.md)。本次复位只针对教学模型，未复位或改动其他外设。
+
+## Studio 入口与固件对照
+
+在 f720b7f 基础上接入 SmartLockRun、F401 固件菜单、自检与 --voice。CLI 和菜单共用 validateVoice，交叉检查独立 PC5 解码、模型事件、PC4 电平、探针 SRAM、异常和 USART1。手动 PC4 与模型互斥。保留原波形的三个真实模拟 GPIO 输出来源，.stm32cap 备注模型配置。
+
+- 采用同工作区的 Linux 兼容改动编译 Debug 助手，逐次执行 `stm32-lab-check --smartlock "$R" --voice normal` 及 inverted、stuck、silent。四种模式全部通过，命令顺序和任务标记符合验收表。并行编译期间发生过宿主启动超时，复跑后正常。
+- `swift test --filter SmartLock` 通过 10 个套件 32 项，包含已公开 PC5 仿真 CSV 回放解码及异常反馈快照。12 组命令行错误参数均被拒。SwiftUI 菜单仅执行 swiftc -frontend -parse，待 Mac 验证。
+- 课程启动仍缺同构建 AXF 和 HEX。未修改其他固件库。后续按 [SmartLock 说明](../smartlock/README.md) 对同一对镜像运行默认、手动、高忙和低忙对照，比较输出字节与时刻，不能仅凭退出码认定启动成功。

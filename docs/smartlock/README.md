@@ -14,6 +14,32 @@
 4. 在「详情」查看程序计数器、时钟、异常号、GPIO、USART1/6 和告警。若课程固件停在 NV400_BUSY 等待处，可先保存默认结果，再勾选「启动后手动拉高 PC4（+50 ms）」重新冷启动。该选项在重新加载固件时复位。高电平从启动采样后持续到本次运行结束。请先确认固件等待的极性。若代码是 `while (NV400_BUSY)` 且宏直接读取 PC4，高电平会延长等待。人工输入不能证明语音播放成功。
 5. 用「波形」导出 PB8、PB9、PC5 的边沿。选 .stm32cap 可保留人工输入说明，也可写 CSV 或 VCD。PA0 与 PC4 只在采样中读取。PC5 解码采用课程驱动的低位先发顺序，起始低电平 4–25 ms，短脉冲 300–500 µs，长脉冲 900–1500 µs。捕获丢失事件时停用解码。
 
+### NV400F 语音忙闲反馈
+
+在「F401 固件」里选择「载入 NV400F 语音自检」，在「NV400F 忙闲反馈」里选择场景，再点「冷启动」。[独立探针](../../Source/Firmware/smartlock-voice.c) 运行 260 ms。先发送 0x12，观察到忙后再发 0x80，等到空闲才输出 Task1、发送 0x34。第二次播放正常结束后输出 Task2。两行文字来自合成探针，不代表课程 RTOS 启动。
+
+| 场景 | 模型 PC4 | 探针 USART1 在 Start 后的输出 | SRAM 结果 |
+|---|---|---|---|
+| normal | 高忙低闲，忙时拒绝 0x80 | Task1、Task2 | 0x400F |
+| inverted | 低忙高闲，忙时拒绝 0x80 | Task1、Task2 | 0x400F |
+| stuck | 收到首帧后一直高 | Timeout | 0xE2 |
+| silent | 收到首帧仍保持低 | NoBusy | 0xE1 |
+
+[外设模型](../../Source/Sources/LabCore/Resources/XYDNV400F.cs) 在最后一个上升沿接收完整命令，每个字节都作为一次 80 ms 的合成播放请求。忙时拒绝新请求，不延长原计时。探针最多等待 10 次 1 ms 以观察忙，发完 0x80 后最多等待 80 次 1 ms 以观察恢复。超时来自探针。模型不替固件超时退出，不生成声音或映射真实词条。极性、时长与忙时行为均待实测。
+
+载入自己的固件后模型默认关闭。先用同一 AXF 和 HEX 记录默认结果，再分别选择高忙或低忙。只有关闭模型才可手动拉高 PC4。详情分别列出手动输入、模型事件、固件产生的 PC5 波形和 USART1 输出。PC4 的 GPIO 采样与模型输出应独立核对。早期和后期课程固件的等待条件不同，禁止按文件名推断极性。
+
+在 Source 目录用下文 H、R 路径运行。独立脚本的参数为 renode 可执行文件，另测播放中复位。
+
+```bash
+for mode in normal inverted stuck silent; do
+    "$H" --smartlock "$R" --voice "$mode"
+done
+"$H" --smartlock "$R" project.axf project.hex --voice normal
+"$H" --smartlock "$R" project.axf project.hex --voice inverted
+python3 Scripts/check-smartlock-voice.py /path/to/renode --case reset
+```
+
 ### LCD 六色条与用户固件
 
 选择「F401 固件 → 载入 LCD 六色条自检」，点击「冷启动」，再切换到正面。独立的 [F401 探针](../../Source/Firmware/smartlock-lcd.S) 向 SPI2 写入 240 × 240 个 RGB565 像素。自上而下应为红、绿、蓝、黄、青、品红，每条 40 行。点击「LCD」可查看当前采样点的原始显存或导出 PNG。显示关闭或休眠时暂停三维贴图，显存仍可查看。切换采样点可对比各时刻的内容。
