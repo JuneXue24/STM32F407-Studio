@@ -36,3 +36,11 @@ Start_TaskFunction 上电采样 PC4 的空闲电平后发送 0x12。若 10 ms �
 | silent | Start、NoBusy | 两个后续入口均未命中 |
 
 脚本也检查 PC5 独立解码、模型事件及时间、PC4 最终电平、时钟和异常号。内核把 PendSV 与 SysTick 优先级设置为 0xFF 时，仿真器会提示掩码为 0xF0。检查仅容许这两类已知优先级提示。仿真结果不证明原板的忙闲极性、原课程任务策略或实际音频输出。
+
+## 同时挂接其他模型
+
+```sh
+python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --case normal --with-peripherals
+```
+
+在相同的语音实验上另挂 W25Q64、AT24C04A、键盘逐键、MG200 正常与 MFRC522 虚拟卡。教学固件没有这些驱动。脚本要求它们的传输、请求及写入计数保持零，USART6 不发送数据，同时执行原有语音与任务检查。此处验证闲置模型不会干扰启动，未验证多个驱动同时传输。

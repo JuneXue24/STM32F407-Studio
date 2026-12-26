@@ -95,3 +95,11 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 
 - `python3 Scripts/check-smartlock-signals.py "$R"` 实跑通过，两路各六次定时器状态、USART2 四字节与 USART1/6 空缓冲均匹配，安装目录未再出现该文件。
 - `python3 -B -m unittest discover -s Tests/Headless -k SmartLockMonitorTests -v` 三项通过，覆盖坏记录、PC4 错误、串口隔离与路径检查。模拟日志只校验解析器，正式结论来自上一行独立 Renode。
+
+### 第二轮 07:45 多外设复测与静态检查
+
+基于 595e2ed。在 Source 下执行 `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --case normal --with-peripherals`，同一教学示例另挂五个模型。Task1、Task2 分别在 110.177、110.180 ms 首次进入，与单接语音一致，PC4 最终低。其余五个模型的读写、请求及 USART6 TX 均为空。仅 normal 做六模型对照。针对日志缺失和活动计数异常的负例已验证。
+
+Linux Swift 6.2.3 对从 a05b648 到 595e2ed 改动的 40 个 Swift 文件逐个执行 `swiftc -frontend -parse -target arm64-apple-macosx27.0`，全部通过。Linux 文件替换 C 代码与独立 F401 FreeRTOS 主程序分别用 Clang、Arm GCC 执行 -Wall -Wextra -Werror -fsyntax-only 通过。这些检查不提供 macOS SDK 类型检查、Xcode 或 GUI 证据。
+
+旧板分组 --group examples 第一项 --peripherals 在第二轮通过 28 条检查，随后才开始 --lessons，后续结果另记。截至此次记录，Linux Release 正在编译依赖，第二轮 --instruments 尚在运行。勿把未结束的测试计入通过数。

@@ -9,6 +9,8 @@ import tempfile
 
 
 BUILD = Path(__file__).resolve().parents[1] / "Firmware/SmartLockRTOS/build.sh"
+OTHER_MODELS = ["--nor", "w25q64", "--eeprom", "c04", "--keypad", "sweep",
+                "--mg200", "normal", "--rc522", "card"]
 EXPECTED = {
     "normal": (0, "Start Busy Idle Task1 Task2"),
     "inverted": (1, "Start Busy Idle Task1 Task2"),
@@ -67,13 +69,30 @@ def check_output(log, mode):
     return f"PASS {mode} · PC4 {pc4} · {words} · Task1 {task1} · Task2 {task2}"
 
 
+def check_idle_models(log):
+    # The teaching image has no driver for the other five devices.
+    for prefix, fragment in [
+        ("SPI1", "片选期间 0 B · 读取 0 B · 编程 0 次 · 擦除 0 次"),
+        ("EEPROM", "读 0 B · 写入 0 次 · 忙时 NACK 0 · 地址 NACK 0 · 写保护拦截 0"),
+        ("CY8CMBR3116", "完整读取 0 次 · NACK 0 次 · XRES 拉低 0 次"),
+        ("MG200", "请求 0 · RX 0 B · 已登记 0 个 ID · 拒绝 0 · 待发 0 B"),
+        ("MFRC522", "读 0 / 写 0 · 寻卡 0 次"),
+    ]:
+        rows = [line for line in log.splitlines() if line.startswith(prefix + " · ")]
+        require(len(rows) == 1 and rows[0].endswith(fragment), f"unexpected activity or missing {prefix}")
+    require(re.search(r"^USART6 TX 0 B · *$", log, re.M), "unexpected USART6 TX")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
     parser.add_argument("renode", type=Path)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--case", choices=EXPECTED)
+    parser.add_argument("--with-peripherals", action="store_true",
+                        help="also attach five unused devices and check their counters")
     args = parser.parse_args()
+    extra = OTHER_MODELS if args.with_peripherals else []
     env = {key: value for key, value in os.environ.items() if not key.startswith("SMARTLOCK_")}
     with tempfile.TemporaryDirectory(prefix="studio-rtos-") as root:
         out = Path(root) / "demo"
@@ -81,11 +100,15 @@ def main():
         for mode in ([args.case] if args.case else EXPECTED):
             result = subprocess.run([args.helper.resolve(strict=True), "--smartlock",
                                      args.renode.resolve(strict=True), out / "teaching.elf",
-                                     out / "teaching.hex", "--voice", mode, "--observe-tasks"],
+                                     out / "teaching.hex", "--voice", mode, "--observe-tasks", *extra],
                                     env=env, cwd=root, capture_output=True, text=True, timeout=600)
             try:
                 result.check_returncode()
-                print(check_output(result.stdout, mode), flush=True)
+                report = check_output(result.stdout, mode)
+                if args.with_peripherals:
+                    check_idle_models(result.stdout)
+                    report += " · five unused models idle"
+                print(report, flush=True)
             except (ValueError, subprocess.CalledProcessError):
                 print(result.stdout, result.stderr)
                 raise

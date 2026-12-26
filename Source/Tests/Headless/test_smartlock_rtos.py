@@ -37,6 +37,23 @@ class SmartLockRTOSLogTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertTrue(RTOS.check_output(sample(mode), mode).startswith("PASS "))
 
+    def test_unused_models_must_be_present_and_quiet(self):
+        lines = [
+            "SPI1 · 示例 · 片选期间 0 B · 读取 0 B · 编程 0 次 · 擦除 0 次",
+            "EEPROM · 示例 · 读 0 B · 写入 0 次 · 忙时 NACK 0 · 地址 NACK 0 · 写保护拦截 0",
+            "CY8CMBR3116 · 示例 · 完整读取 0 次 · NACK 0 次 · XRES 拉低 0 次",
+            "MG200 · 示例 · 请求 0 · RX 0 B · 已登记 0 个 ID · 拒绝 0 · 待发 0 B",
+            "MFRC522 · 示例 · 读 0 / 写 0 · 寻卡 0 次",
+            "USART6 TX 0 B · ",
+        ]
+        log = "\n".join(lines)
+        RTOS.check_idle_models(log)
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertRaises(ValueError, RTOS.check_idle_models, log.replace(line, ""))
+                self.assertRaises(ValueError, RTOS.check_idle_models,
+                                  log.replace(line, line.replace(" 0 ", " 1 ", 1)))
+
     def test_mismatches_are_not_success(self):
         for before, after in [
             ("109.000", "108.000"), ("109.100", "108.950"), ("108.800", "107.800"),

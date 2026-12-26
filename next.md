@@ -32,3 +32,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 第二轮 F401 使用 check-smartlock.sh 跑完 27 个冷启动场景，F103 启动及外设、F407 --fixture 和离线自检复跑通过。新增 check-legacy-boards.py 可选 core、examples、storage、rtos，参见[使用方式](Source/README.md)。以[交接日志](docs/development/smartlock-20261227.md)区分第一轮后台执行、第二轮实跑与仅命令路由测试。
 
 第十阶段准备已检查 F401 内部 TIM3 CH1、TIM2 CH2 和 USART2 TX 隔离，详见[验收记录](docs/smartlock/ACCEPTANCE.md)。尚未设置 GPIO 复用或建立无线与执行器模型。原板路由不确定，后续优先在断开默认值下验证合成输入、失效与复位，保留原课程启动验收缺口。
+
+第二轮 07:45 已验证 --case normal --with-peripherals。六模型同时挂接时，教学程序仅使用语音，其他五个模型保持空闲，任务时刻与单模型一致。40 个 Swift 文件通过 Apple Silicon 目标的语法解析。继续查看 Release、旧板与仪器实跑结果，仍不得把语法检查视为 Mac 构建。
