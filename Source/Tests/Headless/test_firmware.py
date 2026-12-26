@@ -9,6 +9,10 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[2]
 SCRIPTS = SOURCE / "Scripts"
+# These two vector tables contain relocations, resolved by build-smartlock.sh.
+F401_ASSEMBLY = {"smartlock-f401.S", "smartlock-lcd.S"}
+F401_PROBES = {"SmartLock" + kind + "Probe.elf"
+               for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice")}
 
 
 class FirmwareBuildTests(unittest.TestCase):
@@ -44,6 +48,8 @@ class FirmwareBuildTests(unittest.TestCase):
     def test_all_assembly_fixtures(self):
         sources = sorted((SOURCE / "Firmware").glob("*.S")) + sorted((SOURCE / "Tests/Fixtures").glob("*.S"))
         sources += sorted((SOURCE / "Examples").glob("*.S"))
+        self.assertTrue(F401_ASSEMBLY.issubset({source.name for source in sources}))
+        sources = [source for source in sources if source.name not in F401_ASSEMBLY]
         self.assertGreaterEqual(len(sources), 20)
         for source in sources:
             with self.subTest(source=source.name):
@@ -52,6 +58,36 @@ class FirmwareBuildTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.check_elf(output, 0x20005000 if source.stem.startswith("mini103") else 0x20020000)
         print(f"真实汇编构建及 ELF 验证：{len(sources)} 份", flush=True)
+
+    def check_smartlock(self, directory):
+        self.assertEqual({p.name for p in directory.glob("SmartLock*Probe.elf")}, F401_PROBES)
+        for name in sorted(F401_PROBES):
+            with self.subTest(probe=name):
+                self.check_elf(directory / name, 0x20018000)
+
+    def test_smartlock_bundled_elf(self):
+        self.check_smartlock(SOURCE / "Sources/LabCore/Resources")
+
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc"), "需要 GNU Arm 工具链重新链接 F401 探针")
+    def test_smartlock_linked_firmware(self):
+        # Run the same script as the app developer without overwriting checked-in probes.
+        (self.work / "Scripts").mkdir()
+        (self.work / "Firmware").mkdir()
+        resources = self.work / "Sources/LabCore/Resources"
+        resources.mkdir(parents=True)
+        script = shutil.copy(SCRIPTS / "build-smartlock.sh", self.work / "Scripts")
+        for source in (SOURCE / "Firmware").glob("smartlock-*"):
+            shutil.copy(source, self.work / "Firmware")
+        subprocess.run(["bash", script], cwd=self.work, check=True)
+        self.check_smartlock(resources)
+        # Detect even byte-identical accidental rebuilds of the other probes.
+        voice = resources / "SmartLockVoiceProbe.elf"
+        expected = voice.read_bytes()
+        for name in F401_PROBES:
+            (resources / name).write_bytes(b"previous output")
+        subprocess.run(["bash", script, "--voice-only"], cwd=self.work, check=True)
+        for name in F401_PROBES:
+            self.assertEqual((resources / name).read_bytes(), expected if name == voice.name else b"previous output")
 
     def test_repeat_build_is_identical(self):
         source = SOURCE / "Firmware/board-fixture.S"

@@ -15,3 +15,11 @@ python3 Scripts/check-smartlock-voice.py "$RENODE"
 连续两次构建的 ELF 一致，SHA-256 为 4556dbb08d3af71598343a6f06aefca838c5cdb44f300a643c918d27793a07ba。初次实验并发编译时进程超时，最终探针用 SysTick 中断与 WFI 代替轮询。独立 normal 通过，40、260 ms 的 PC4 为 1、0，结果 0x400F。0x12 的播放区间为 28.800520–108.800520 ms，期间 0x80 被拒。0x34 为 137.403120–217.403120 ms。USART1 依次输出 Start、Task1、Task2。探针不运行 RTOS，任务标记仅用于验证合成等待逻辑。
 
 PC5 窗口沿用已有软件解码器，所有合法字节视作教学播放请求。PC4 极性按场景选择。80 ms 为合成时长，无音频、语义映射或实测依据。前几阶段的不同固件分别等待高、低电平，不能混用结论。未取得可与上一轮核对的课程 AXF 与 HEX，完整启动保留缺口。不得将私人固件、个人资料和临时日志提交到仓库。
+
+## Linux 无界面回归
+
+基于远端核对过的 d9c326e。首次在临时副本运行发现 smartlock-f401.S 和 smartlock-lcd.S 有符号重定位，普通脚本拒绝两份固件。保留普通构建器的严格检查。改由专用脚本在临时目录重建八份 F401 探针，核对全部 ELF 入口、0x20018000 栈顶和加载段。缺少 GNU Arm 编译器时仍检查包内八份 ELF，重建明确跳过。补测 --voice-only 不改其他七个输出。
+
+- Source 下执行 `python3 -m unittest discover -s Tests/Headless -v`，修复后 29 项全部通过，无跳过。增加旧输出哨兵后又独立执行 `python3 -m unittest discover -s Tests/Headless -k smartlock -v`，两项通过。
+- 在独立副本运行 `python3 Source/Model/check_smartlock.py`，184 节点、42,298 三角形、五视角、30 个元件和 64 引脚命中及包围盒检查通过。该脚本会写出 PNG，原仓库图片保持未改。
+- `node Source/Model/check_smartlock_keypad.mjs` 通过 4096 个掩码和 12 条指针操作路径。此处为 CPU 画布及模拟 DOM，未验证 Mac 窗口。
