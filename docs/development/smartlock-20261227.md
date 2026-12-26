@@ -80,3 +80,11 @@ F407 的 NOR 汇编示例由 Scripts/build-fixture.py 在临时目录生成，--
 ### PC5 接收边界
 
 在 718568a 后执行 `python3 Scripts/check-smartlock-timing.py "$R"`。Linux Renode 直接运行通过。233 个边沿和 26 次 PC4 读回与输入计划一致，4 帧接收、9 帧忽略。输入来自模拟监视器，不接入课程镜像。时间边界和恢复结果见[验收记录](../smartlock/ACCEPTANCE.md)。
+
+### 第二轮完整 F401 和旧板命令
+
+第二轮从 Source 执行 `bash Scripts/check-smartlock.sh "$H" "$R"`，27 个场景全通过，退出码 0。包括基础启动、LCD、4 组 NV400F、5 组 MG200、4 组 MFRC522、3 组键盘、4 组 EEPROM、5 组 SPI1。脚本前后跨过 Debug 工具的一次重新链接，新增的函数入口观测在整套场景均默认关闭。W25Q16/32/64/128 分别回报 EF 40 15/16/17/18，断开时 MISO 高。不能据此认定 U10 实物型号。
+
+另以新 Debug 助手重跑离线自检 245 条、F103 启动 2 条、F103 外设 9 条、F407 --fixture 32 条，均通过。33 项 Python 无界面检查已整套执行通过，随后增加的模拟监视器解析测试单独记录。共享主机多进程争用下 F407 --fixture 约 526 秒，建议按组串行执行。
+
+新增 Scripts/check-legacy-boards.py 复用现有 CLI，按 core、examples、storage、rtos 四组复测。离线测试检查 18 个助手调用、五个临时构建、分组选项及首错停止。旧板结果按实际单条命令记录，分组脚本尚未整组跑完，不能把参数检查计作 Renode 运行。完整参数见 [Source 说明](../../Source/README.md)。

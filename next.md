@@ -28,3 +28,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 9267149 后补入[独立 FreeRTOS 教学实验](Source/Firmware/SmartLockRTOS/README.md)。高忙和低忙实际调度 Task1、Task2，持续忙和无应答分别超时，未进入后续任务。该实验有独立的内核与任务逻辑。继续检查 PC5 时序窗口边界、损坏帧及恢复，并核对 Linux Release 与旧板复跑。
 
 独立 PC5 边界脚本已跑通，软件窗口包含上下限，越界 1 µs、错配及截断均未触发忙，随后恢复。继续核对整组 SPI NOR 与 F407 仪器、Linux Release。后续独立观测应保留 J3 空置与无线开关路由未知，不能据原理图推断实际通断。
+
+第二轮 F401 使用 check-smartlock.sh 跑完 27 个冷启动场景，F103 启动及外设、F407 --fixture 和离线自检复跑通过。新增 check-legacy-boards.py 可选 core、examples、storage、rtos，参见[使用方式](Source/README.md)。以[交接日志](docs/development/smartlock-20261227.md)区分第一轮后台执行、第二轮实跑与仅命令路由测试。

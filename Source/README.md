@@ -60,6 +60,25 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 没有 Swift 时可单独执行最后一行。它直接调用 Renode，检查四种反馈与两次外设复位。脚本读取仓库内置的合成 ELF。重建语音探针使用 `bash Scripts/build-smartlock.sh --voice-only`，需要 arm-none-eabi-gcc。完整场景与边界见[SmartLock 说明](../docs/smartlock/README.md)。
 
+### 旧板对照
+
+从任意目录指定脚本、辅助工具和完整 Renode 安装的路径。以下示例沿用 Source 下的 H 与 R。默认串行执行全部四组，出现非零退出码时停止。可重复指定 --group。F401 的 27 个冷启动场景仍单独使用 check-smartlock.sh。
+
+```sh
+python3 Scripts/check-legacy-boards.py "$H" "$R" --group core
+python3 Scripts/check-legacy-boards.py "$H" "$R" --group examples
+python3 Scripts/check-legacy-boards.py "$H" "$R" --group storage --group rtos
+```
+
+| 分组 | 检查内容 |
+|---|---|
+| core | 自检、F103 启动与外设、F407 板卡与仪器、双板串口 |
+| examples | F407 板载外设、课程模块和模拟量 |
+| storage | F407 NOR 基础、保护、分页、擦除、跨页、高容量与断电 |
+| rtos | F407 内核与任务事件 |
+
+storage 使用 Clang 的 ARM 交叉编译能力，在临时目录重建五个汇编示例。其他各组使用已有 ELF。此脚本不构建 GUI，不修改原固件，不触发发布。Linux 共享主机建议分组串行复测，避免多个 Renode 和 Swift 编译争用 CPU。
+
 ## 虚拟仪器检查
 
 ```bash
