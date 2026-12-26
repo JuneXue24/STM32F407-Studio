@@ -1,0 +1,10 @@
+time_us,scenario,event
+602473,bcc,PD2 释放
+604484,bcc,PD2 复位
+606484,bcc,PD2 释放
+608485,bcc,软件复位
+608485,bcc,软件复位
+610496,bcc,天线开启
+1102272,bcc,WUPA 唤醒
+1102272,bcc,ATQA 04 00
+1102300,bcc,防冲突 · BCC 09（预期 08）

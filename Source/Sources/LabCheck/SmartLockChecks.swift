@@ -14,17 +14,32 @@ func checkSmartLock(_ input: [String]) throws {
         fingerprint = mode
         args.removeSubrange(i...i+1)
     }
+    let key1 = args.contains("--key1")
+    args.removeAll { $0 == "--key1" }
+    var reader = RC522Mode.off
+    if let i = args.firstIndex(of: "--rc522") {
+        guard args.indices.contains(i+1), let mode = RC522Mode(rawValue: args[i+1]),
+              mode != .off, !bars, args.lastIndex(of: "--rc522") == i else {
+            throw LabFailure("请选择 --rc522 card|absent|bcc|timeout，不与 --lcd 混用。")
+        }
+        reader = mode
+        args.removeSubrange(i...i+1)
+    }
     let mgProbe = args.count == 1 && fingerprint != .off
+    let rfProbe = args.count == 1 && reader != .off
+    guard !(mgProbe && rfProbe), !key1 || (args.count > 1 && reader != .off) else {
+        throw LabFailure("内置探针限选一种。--key1 仅用于带 --rc522 场景的用户固件。")
+    }
     guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
     guard !manual || args.count > 1 else { throw LabFailure("PC4 诊断需要指定固件。") }
     guard (1...3).contains(args.count) else {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
-    let fixture = args.count == 1 && !bars && !mgProbe
+    let fixture = args.count == 1 && !bars && !mgProbe && !rfProbe
     let url: URL
-    if fixture || bars || mgProbe {
-        guard let probe = Board.asset(mgProbe ? "SmartLockMG200Probe" : bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf") else { throw LabFailure("缺少 F401 验证固件。") }
+    if fixture || bars || mgProbe || rfProbe {
+        guard let probe = Board.asset(rfProbe ? "SmartLockRC522Probe" : mgProbe ? "SmartLockMG200Probe" : bars ? "SmartLockLCDProbe" : "SmartLockProbe", "elf") else { throw LabFailure("缺少 F401 验证固件。") }
         url = probe
     } else {
         url = URL(fileURLWithPath: args[1])
@@ -35,8 +50,17 @@ func checkSmartLock(_ input: [String]) throws {
         let other = try SmartLockImage(url: URL(fileURLWithPath: args[2]))
         try check(image.bytes == other.bytes, "两份固件的 Flash 镜像一致")
     }
-    let run = try SmartLockRun(install: install, image: image, milliseconds: fixture ? 35 : (mgProbe ? 100 : 1000), pulsePA0: fixture, raisePC4: manual, fingerprint: fingerprint)
+    let run = try SmartLockRun(install: install, image: image, milliseconds: fixture ? 35 : (mgProbe || rfProbe ? 100 : 1000), pulsePA0: fixture, raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1)
     print(run.version)
+    if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }
+    if let report = run.rfid {
+        print(report.summary)
+        for line in report.details { print(line) }
+    }
+    if let path = ProcessInfo.processInfo.environment["SMARTLOCK_RC522_CSV"] {
+        guard let report = run.rfid else { throw LabFailure("导出读卡记录需要 --rc522。") }
+        try report.csv.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+    }
     if let report = run.mg200 {
         print(report.summary)
         for line in report.transitions { print(line) }
@@ -68,7 +92,12 @@ func checkSmartLock(_ input: [String]) throws {
         guard let lcd = run.samples.last?.lcd, lcd.writes > 0 else { throw LabFailure("没有可导出的像素。") }
         try lcd.png().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
-    if mgProbe {
+    if rfProbe {
+        guard let report = run.rfid, let row = run.samples.last else { throw LabFailure("缺少读卡记录。") }
+        print("固件结果 \(hex(row.ram0)) · UID \(hex(row.ram4)) · 轮询 \(row.ram18) 次")
+        try report.validateProbe(row, warnings: run.warnings)
+        try check(true, "MFRC522 · \(reader.title) · SPI3 事件与固件结果一致")
+    } else if mgProbe {
         try run.validateMG200()
         try check(true, "MG200 · \(fingerprint.title) · 模拟应答与固件接收结果一致")
     } else if bars {

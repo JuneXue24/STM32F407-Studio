@@ -1,0 +1,9 @@
+time_us,scenario,event
+602473,absent,PD2 释放
+604484,absent,PD2 复位
+606484,absent,PD2 释放
+608485,absent,软件复位
+608485,absent,软件复位
+610496,absent,天线开启
+1102272,absent,WUPA 唤醒
+1102272,absent,TimerIRq · 无应答

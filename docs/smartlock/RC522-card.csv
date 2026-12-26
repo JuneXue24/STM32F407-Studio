@@ -1,0 +1,15 @@
+time_us,scenario,event
+602473,card,PD2 释放
+604484,card,PD2 复位
+606484,card,PD2 释放
+608485,card,软件复位
+608485,card,软件复位
+610496,card,天线开启
+1102272,card,WUPA 唤醒
+1102272,card,ATQA 04 00
+1102300,card,防冲突 · UID 12 34 56 78 · BCC 08
+1102300,card,计算 CRC_A
+1102300,card,选卡 · SAK 08
+1153300,card,计算 CRC_A
+1153300,card,HLTA 休眠
+1153300,card,TimerIRq · 无应答

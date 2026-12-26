@@ -1,0 +1,9 @@
+time_us,scenario,event
+602473,timeout,PD2 释放
+604484,timeout,PD2 复位
+606484,timeout,PD2 释放
+608485,timeout,软件复位
+608485,timeout,软件复位
+610496,timeout,天线开启
+1102272,timeout,WUPA 唤醒
+1102272,timeout,未置完成或计时标志

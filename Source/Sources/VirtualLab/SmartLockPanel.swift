@@ -9,10 +9,13 @@ final class SmartLockBench: ObservableObject {
     enum Probe: String {
         case gpio = "SmartLockProbe"
         case lcd = "SmartLockLCDProbe"
+        case rc522 = "SmartLockRC522Probe"
         case mg200 = "SmartLockMG200Probe"
     }
 
     @Published private(set) var probe: Probe?
+    @Published var reader = RC522Mode.off { didSet { if reader == .off { key1 = false } } }
+    @Published var key1 = false
     @Published var fingerprint = MG200Mode.off
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
@@ -42,6 +45,8 @@ final class SmartLockBench: ObservableObject {
         }
         image = nil
         probe = nil
+        reader = .off
+        key1 = false
         fingerprint = .off
         raisePC4 = false
         pulse = false
@@ -56,6 +61,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.probe = selected
+                reader = selected == .rc522 ? .card : .off
                 fingerprint = selected == .mg200 ? .normal : .off
                 message = "映像校验通过，尚未运行。"
             } catch { message = error.localizedDescription }
@@ -68,12 +74,13 @@ final class SmartLockBench: ObservableObject {
         switch probe {
         case .gpio: ms = 35
         case .lcd: ms = 1000
-        case .mg200: ms = 100
+        case .mg200, .rc522: ms = 100
         case nil: ms = duration
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
-        let mode = fingerprint
+        let mode = fingerprint, rf = reader
+        let press = key1 && reader != .off && probe == nil
         result = nil
         index = 0
         busy = true
@@ -82,10 +89,16 @@ final class SmartLockBench: ObservableObject {
             defer { busy = false }
             do {
                 let run = try await Task.detached(priority: .userInitiated) {
-                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode)
+                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual, fingerprint: mode, reader: rf, key1: press)
                 }.value
                 result = run
                 if probe == .gpio { try run.validateFixture() }
+                if probe == .rc522 {
+                    guard let report = run.rfid, let row = run.samples.last else { throw LabFailure("缺少读卡记录。") }
+                    try report.validateProbe(row, warnings: run.warnings)
+                    message = "MFRC522 自检符合预期 · " + rf.title
+                    return
+                }
                 if probe == .mg200 {
                     try run.validateMG200()
                     message = "MG200 自检符合预期 · " + mode.title
@@ -130,6 +143,14 @@ final class SmartLockBench: ObservableObject {
         }
         if let result {
             lines.append(result.version)
+            if result.key1Injected { lines.append("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms。") }
+            if let rf = result.rfid {
+                lines.append(rf.summary)
+                lines += rf.details
+                if probe == .rc522, let row = result.samples.last {
+                    lines.append("固件结果 \(hex(row.ram0)) · UID \(hex(row.ram4)) · 轮询 \(row.ram18) 次")
+                }
+            }
             if let mg = result.mg200 {
                 lines.append(mg.summary)
                 lines += mg.transitions
@@ -137,7 +158,7 @@ final class SmartLockBench: ObservableObject {
                     lines.append("固件结果 \(hex(sample.ram0)) · RXNE 接收 \(sample.ram4) B · IDLE \(sample.ram18) 次")
                 }
             }
-            if result.pc4Injected { lines.append("最后一次采样前手动拉高 PC4 并推进 50 ms，未模拟语音模块应答。") }
+            if result.pc4Injected { lines.append("启动后手动拉高 PC4，先推进 50 ms，随后保持高电平，未模拟语音模块应答。") }
             if result.trace.overwritten > 0 { lines.append("波形已发生覆盖，跳过命令解码。") }
             lines += result.voiceCommands.prefix(32).map(\.summary)
             for row in result.samples {
@@ -154,7 +175,7 @@ final class SmartLockBench: ObservableObject {
             }
             if !result.warnings.isEmpty { lines.append(result.warnings) }
         }
-        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，MG200 为可选模拟数据，未接射频或锁体模型。每次运行重新启动，不改变主工作台目标。")
+        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，MG200 和 MFRC522 为可选教学模型，未接锁体。每次运行重新启动，不改变主工作台目标。")
         return lines.joined(separator: "\n")
     }
 }
@@ -181,7 +202,17 @@ struct SmartLockPanel: View {
                                 Text(mode.title).tag(mode)
                             }
                         }
-                    }.disabled(bench.image == nil || bench.probe == .gpio || bench.probe == .lcd)
+                    }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .mg200))
+                    Button("载入 MFRC522 读卡自检") { bench.open(.rc522) }
+                    Menu("MFRC522 场景") {
+                        Picker("下一次冷启动", selection: $bench.reader) {
+                            ForEach(RC522Mode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                    }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .rc522))
+                    Toggle("模拟读卡按键（PC13 高，PA0 按下 50 ms，释放 350 ms）", isOn: $bench.key1)
+                        .disabled(bench.probe != nil || bench.reader == .off || bench.pulse)
                     Divider()
                     Button("选择 Renode…") { model.chooseEngine() }
                 }.fixedSize()
@@ -189,7 +220,7 @@ struct SmartLockPanel: View {
                     Picker("时长", selection: $bench.duration) {
                         ForEach([10,100,500,1000], id: \.self) { Text("\($0) ms").tag($0) }
                     }.labelsHidden().fixedSize()
-                    Toggle("PA0", isOn: $bench.pulse).help("启动后拉高 10 ms，再释放 10 ms")
+                    Toggle("PA0", isOn: $bench.pulse).disabled(bench.key1 && bench.reader != .off).help("启动后拉高 10 ms，再释放 10 ms")
                 }
                 Spacer(minLength: 0)
                 if bench.busy { ProgressView().controlSize(.small) }
@@ -202,6 +233,16 @@ struct SmartLockPanel: View {
             HStack {
                 Text((bench.raisePC4 && bench.probe == nil ? "PC4 手动 · " : "") + bench.message).lineLimit(2).help(bench.message)
                 Spacer(minLength: 0)
+                if let rf = bench.result?.rfid {
+                    Button("读卡 CSV") {
+                        let panel = NSSavePanel()
+                        panel.allowedContentTypes = [.commaSeparatedText]
+                        panel.nameFieldStringValue = "MFRC522-" + rf.mode.rawValue + ".csv"
+                        guard panel.runModal() == .OK, let url = panel.url else { return }
+                        do { try rf.csv.write(to: url, options: .atomic) }
+                        catch { NSAlert(error: error).runModal() }
+                    }
+                }
                 if let mg = bench.result?.mg200 {
                     Button("指纹 CSV") {
                         let panel = NSSavePanel()
@@ -251,6 +292,12 @@ struct SmartLockPanel: View {
             }
             if let mg = bench.result?.mg200 {
                 Text(mg.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if let rf = bench.result?.rfid {
+                Text(rf.summary).lineLimit(2).textSelection(.enabled)
+            }
+            if bench.reader != (bench.result?.rfid?.mode ?? .off) {
+                Text("下一次冷启动 · MFRC522 " + bench.reader.title).foregroundStyle(.secondary)
             }
             if bench.fingerprint != (bench.result?.mg200?.mode ?? .off) {
                 Text("下一次冷启动 · MG200 " + bench.fingerprint.title).foregroundStyle(.secondary)

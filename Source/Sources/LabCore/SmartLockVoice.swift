@@ -54,7 +54,7 @@ extension SmartLockRun {
     }
 
     public func saveTrace(to url: URL) throws {
-        let note = "Renode GPIO PB8/PB9/PC5，PC4 手动拉高：\(pc4Injected)，PA0 脉冲：\(pa0Injected)，MG200：\(mg200?.mode.title ?? "未连接")"
+        let note = "Renode GPIO PB8/PB9/PC5，PC4 手动拉高：\(pc4Injected)，PA0 脉冲：\(pa0Injected)，读卡按键（PC13 高、PA0 50 ms）：\(key1Injected)，MFRC522：\(rfid?.mode.title ?? "未连接")，MG200：\(mg200?.mode.title ?? "未连接")"
         switch url.pathExtension.lowercased() {
         case "stm32cap":
             let origin = CaptureDataOrigin(boardName: "XYD SmartLock F401RET6", provenanceNote: note)

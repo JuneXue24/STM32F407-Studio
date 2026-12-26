@@ -27,6 +27,8 @@ public struct SmartLockSample: Sendable {
 public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
+    public let rfid: RC522Report?
+    public let key1Injected: Bool
     public let mg200: MG200Report?
     public let warnings: String
     public let version: String
@@ -35,7 +37,10 @@ public struct SmartLockRun: Sendable {
 
     /// A bounded, isolated cold boot. Input changes occur only at stopped virtual-time boundaries.
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
-                pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off) throws {
+                pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
+                reader: RC522Mode = .off, key1: Bool = false) throws {
+        guard !key1 || (reader != .off && !pulsePA0) else { throw LabFailure("读卡按键需要 MFRC522，不能叠加 PA0 脉冲。") }
+        key1Injected = key1
         pc4Injected = raisePC4
         pa0Injected = pulsePA0
         guard (1...1000).contains(milliseconds) else { throw LabFailure("启动时长限 1–1000 ms。") }
@@ -45,6 +50,7 @@ public struct SmartLockRun: Sendable {
         defer { try? fm.removeItem(at: root) }
         var models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
         if fingerprint != .off { models.append("XYDMG200") }
+        if reader != .off { models.append("XYDMFRC522") }
         for name in models + ["SmartLockF401"] {
             let ext = name == "SmartLockF401" ? "repl" : "cs"
             guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
@@ -61,6 +67,20 @@ public struct SmartLockRun: Sendable {
                 Detect -> gpioPortC@0
             gpioPortC:
                 1 -> mg200@0
+
+            """).write(to: platform, atomically: true, encoding: .utf8)
+        }
+        if reader != .off {
+            let platform = root.appendingPathComponent("SmartLockF401.repl")
+            let base = try String(contentsOf: platform, encoding: .utf8)
+            try (base + """
+
+            rfid: Lab.XYDMFRC522 @ spi3
+                scenario: "\(reader.rawValue)"
+            gpioPortA:
+                15 -> rfid@0
+            gpioPortD:
+                2 -> rfid@1
 
             """).write(to: platform, atomically: true, encoding: .utf8)
         }
@@ -110,6 +130,7 @@ public struct SmartLockRun: Sendable {
             rows.append(SmartLockSample(milliseconds: elapsed, pc: w[0], paIDR: w[1], pbMode: w[2],
                 pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, lcd: lcd, pc4: w[11] & 16 != 0, ram18: w[12]))
         }
+        if key1 { try send("sysbus.gpioPortC OnGPIO 13 true") }
         try advance(milliseconds, high: false)
         if pulsePA0 {
             try advance(10, high: true)
@@ -118,6 +139,16 @@ public struct SmartLockRun: Sendable {
         if raisePC4 {
             try send("sysbus.gpioPortC OnGPIO 4 true")
             try advance(50, high: false)
+        }
+        if key1 {
+            try advance(50, high: true)
+            try advance(350, high: false)
+        }
+        if reader != .off {
+            try send("sysbus.spi3.rfid Snapshot")
+            rfid = try RC522Report(mode: reader, snapshot: Data(contentsOf: root.appendingPathComponent("rfid.bin")))
+        } else {
+            rfid = nil
         }
         if fingerprint != .off {
             try send("sysbus.mg200 Snapshot")
