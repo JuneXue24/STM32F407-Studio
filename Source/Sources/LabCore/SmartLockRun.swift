@@ -1,0 +1,131 @@
+import Foundation
+
+public struct SmartLockSample: Sendable {
+    public let milliseconds: Int
+    public let pc, paIDR, pbMode, pbODR, reload, ram0, ram4, exception: UInt32
+    public let hclk: UInt32?
+
+    public let pc4: Bool
+    public var pa0: Bool { paIDR & 1 != 0 }
+    public var red: Bool? { led(8) }
+    public var green: Bool? { led(9) }
+
+    private func led(_ pin: Int) -> Bool? {
+        guard (pbMode >> (pin * 2)) & 3 == 1 else { return nil }
+        return pbODR & (1 << pin) == 0
+    }
+
+    public var summary: String {
+        func state(_ on: Bool?) -> String { on.map { $0 ? "亮" : "灭" } ?? "非输出" }
+        let clock = hclk.map { String($0 / 1000) + " kHz" } ?? "待核"
+        return "\(milliseconds) ms · PC \(hex(pc)) · HCLK \(clock) · PA0 \(pa0 ? 1 : 0) · PC4 \(pc4 ? 1 : 0) · PB8 红\(state(red)) · PB9 绿\(state(green)) · SysTick LOAD \(reload) · 异常号 \(exception)"
+    }
+}
+
+public struct SmartLockRun: Sendable {
+    public let samples: [SmartLockSample]
+    public let uart1, uart6: Data
+    public let warnings: String
+    public let version: String
+    public let trace: TraceFrame
+    public let pc4Injected, pa0Injected: Bool
+
+    /// A bounded, isolated cold boot. Input changes occur only at stopped virtual-time boundaries.
+    public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
+                pulsePA0: Bool, raisePC4: Bool = false) throws {
+        pc4Injected = raisePC4
+        pa0Injected = pulsePA0
+        guard (1...1000).contains(milliseconds) else { throw LabFailure("启动时长限 1–1000 ms。") }
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("smartlock-" + UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: root) }
+        let models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC"]
+        for name in models + ["SmartLockF401"] {
+            let ext = name == "SmartLockF401" ? "repl" : "cs"
+            guard let resource = Board.asset(name, ext) else { throw LabFailure("缺少资源 " + name) }
+            try fm.copyItem(at: resource, to: root.appendingPathComponent(name + "." + ext))
+        }
+        try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
+        let monitor = try RenodeMonitor(install: install, directory: root)
+        defer { monitor.stop() }
+        version = monitor.version
+        func send(_ command: String) throws {
+            _ = try monitor.command(command, timeout: 35)
+        }
+        func read(_ commands: [String]) throws -> [UInt32] {
+            let result = try monitor.command(commands.joined(separator: "; "))
+            let words = result.components(separatedBy: .newlines).compactMap { line -> UInt32? in
+                let value = line.trimmingCharacters(in: .whitespaces)
+                return value.hasPrefix("0x") ? UInt32(value.dropFirst(2), radix: 16) : nil
+            }
+            guard words.count == commands.count else { throw LabFailure("F401 寄存器采样不完整。") }
+            return words
+        }
+        for name in models { try send("include @\(name).cs") }
+        try send("mach create \"smartlock\"")
+        try send("machine LoadPlatformDescription @SmartLockF401.repl")
+        try send("sysbus LoadBinary @flash.bin 0x08000000")
+        guard try read(["sysbus ReadDoubleWord 0x08000000","sysbus ReadDoubleWord 0x08000004"]) ==
+                [image.initialSP,image.reset] else { throw LabFailure("Renode 回读启动向量不一致。") }
+        try send("sysbus.cpu VectorTableOffset 0x08000000")
+        try send("sysbus.cpu SP " + hex(image.initialSP))
+        try send("sysbus.cpu PC " + hex(image.reset))
+        let addresses: [UInt32] = [0x40020010,0x40020400,0x40020414,0xe000e014,
+                                   0x20000000,0x20000004,0xe000ed04,0x40023800,0x40023804,0x40023808,0x40020810]
+        // Capture only the three output lines routed by SmartLockF401.repl.
+        try send("sysbus.trace Arm \"24,25,37:8192:0:0:37:0:0:2000000000:50\"")
+        var rows = [SmartLockSample]()
+        var elapsed = 0
+        func advance(_ ms: Int, high: Bool) throws {
+            try Task.checkCancellation()
+            try send("sysbus.gpioPortA OnGPIO 0 " + (high ? "true" : "false"))
+            try send(String(format: "emulation RunFor \"%d.%03d\"", ms/1000, ms%1000))
+            elapsed += ms
+            let w = try read(["sysbus.cpu PC"] + addresses.map { "sysbus ReadDoubleWord " + hex($0) })
+            let clock = ClockTree(cr: w[8], pllcfgr: w[9], cfgr: w[10], hseHz: 25_000_000)
+            rows.append(SmartLockSample(milliseconds: elapsed, pc: w[0], paIDR: w[1], pbMode: w[2],
+                pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, pc4: w[11] & 16 != 0))
+        }
+        try advance(milliseconds, high: false)
+        if pulsePA0 {
+            try advance(10, high: true)
+            try advance(10, high: false)
+        }
+        if raisePC4 {
+            try send("sysbus.gpioPortC OnGPIO 4 true")
+            try advance(50, high: false)
+        }
+        samples = rows
+        try send("sysbus.trace Stop")
+        try send("sysbus.trace Snapshot 0")
+        trace = try TraceRecording(url: root.appendingPathComponent("trace.bin")).frame
+        func drain(_ port: Int, file: String) throws -> Data {
+            let reply = try monitor.command("sysbus.uart\(port)Capture DrainBuffer")
+            guard let line = reply.components(separatedBy: .newlines).first(where: { $0.hasPrefix("BUFFER_") })
+            else { throw LabFailure("USART\(port) 采集响应缺失。") }
+            let values = line.dropFirst(7).split(separator: " ").compactMap { Int($0) }
+            guard values.count == 2, values[1] == 0 else { throw LabFailure("USART\(port) 缓冲区溢出或格式错误。") }
+            if values[0] == 0 { return Data() }
+            let data = try Data(contentsOf: root.appendingPathComponent(file))
+            guard data.count == values[0] else { throw LabFailure("串口采集长度不匹配。") }
+            return data
+        }
+        uart1 = try drain(1, file: "rx1.bin")
+        // The shared UARTCapture uses rx2.bin for its second endpoint.
+        uart6 = try drain(6, file: "rx2.bin")
+        warnings = monitor.transcript.components(separatedBy: .newlines).filter {
+            $0.contains("[WARNING]") && !$0.contains("Translation cache size")
+        }.joined(separator: "\n")
+    }
+
+    public func validateFixture() throws {
+        guard samples.count == 3, samples.map(\.milliseconds) == [35,45,55],
+              samples.allSatisfy({ $0.hclk == 84_000_000 && $0.reload == 83_999 && $0.exception == 0 }),
+              samples.map(\.pa0) == [false,true,false],
+              samples.map(\.red) == [true,false,false], samples.map(\.green) == [false,true,true],
+              samples.map(\.ram4) == [0,1,1], (33...35).contains(samples[0].ram0),
+              samples[1].ram0 == samples[0].ram0 + 10, samples[2].ram0 == samples[1].ram0 + 10,
+              warnings.isEmpty else { throw LabFailure("F401 自检未通过，请核对时钟、GPIO、EXTI、节拍和告警。") }
+    }
+}

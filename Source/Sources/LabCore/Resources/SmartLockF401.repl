@@ -1,0 +1,104 @@
+// F401RET6 isolated bring-up. Fixed 84 MHz SysTick; no F407 CCM or external devices.
+flash: Memory.MappedMemory @ { sysbus 0x08000000; sysbus 0x0 }
+    size: 0x80000
+sram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x18000
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 84000000
+    IRQ -> cpu@0
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4"
+    nvic: nvic
+rcc: Lab.XYDRCC @ sysbus 0x40023800
+    hseFrequency: 25000000
+    dynamicClock: false
+flashControl: Memory.ArrayMemory @ sysbus 0x40023C00
+    size: 0x400
+pwr: Memory.ArrayMemory @ sysbus 0x40007000
+    size: 0x400
+syscfg: Memory.ArrayMemory @ sysbus 0x40013800
+    size: 0x400
+// Only port A lines routed to EXTI. Alternate EXTICR routes are unsupported.
+exti: IRQControllers.STM32F4_EXTI @ sysbus 0x40013C00
+    numberOfOutputLines: 24
+    [0-4] -> nvic@[6-10]
+gpioPortA: GPIOPort.STM32_GPIOPort @ sysbus <0x40020000, +0x400>
+    numberOfAFs: 16
+    modeResetValue: 0xA8000000
+    [0-4] -> exti@[0-4]
+gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x40020400, +0x400>
+    numberOfAFs: 16
+    modeResetValue: 0x280
+gpioPortC: GPIOPort.STM32_GPIOPort @ sysbus <0x40020800, +0x400>
+    numberOfAFs: 16
+gpioPortD: GPIOPort.STM32_GPIOPort @ sysbus <0x40020C00, +0x400>
+    numberOfAFs: 16
+usart1: UART.STM32_UART @ sysbus <0x40011000, +0x100>
+    frequency: 84000000
+    -> nvic@37
+usart2: UART.STM32_UART @ sysbus <0x40004400, +0x100>
+    frequency: 42000000
+    -> nvic@38
+usart6: UART.STM32_UART @ sysbus <0x40011400, +0x100>
+    frequency: 84000000
+    -> nvic@71
+timer2: Lab.XYDTimer @ sysbus 0x40000000
+    instance: 2
+    initialFrequency: 84000000
+    widthBits: 32
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: false
+    IRQ -> nvic@28
+
+timer3: Lab.XYDTimer @ sysbus 0x40000400
+    instance: 3
+    initialFrequency: 84000000
+    widthBits: 16
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: false
+    IRQ -> nvic@29
+
+timer4: Lab.XYDTimer @ sysbus 0x40000800
+    instance: 4
+    initialFrequency: 84000000
+    widthBits: 16
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: false
+    IRQ -> nvic@30
+
+timer5: Lab.XYDTimer @ sysbus 0x40000C00
+    instance: 5
+    initialFrequency: 84000000
+    widthBits: 32
+    hasDirection: true
+    hasCenterAligned: true
+    hasRcr: false
+    IRQ -> nvic@50
+
+spi1: SPI.STM32SPI @ sysbus 0x40013000
+    series: STM32Series.F4
+    IRQ -> nvic@35
+spi2: SPI.STM32SPI @ sysbus 0x40003800
+    series: STM32Series.F4
+    IRQ -> nvic@36
+spi3: SPI.STM32SPI @ sysbus 0x40003C00
+    series: STM32Series.F4
+    IRQ -> nvic@51
+trace: Lab.XYDTrace @ sysbus
+uart1Capture: Lab.UARTCapture @ sysbus
+    uart: usart1
+    trace: trace
+    txSource: 256
+uart6Capture: Lab.UARTCapture @ sysbus
+    uart: usart6
+    trace: trace
+    txSource: 258
+
+gpioPortB:
+    [8,9] -> trace@[24,25]
+gpioPortC:
+    5 -> trace@37

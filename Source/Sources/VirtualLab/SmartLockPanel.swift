@@ -1,0 +1,190 @@
+import AppKit
+import LabCore
+import SwiftUI
+
+@MainActor
+final class SmartLockBench: ObservableObject {
+    @Published private(set) var image: SmartLockImage?
+    @Published private(set) var fixture = false
+    @Published private(set) var busy = false
+    @Published private(set) var result: SmartLockRun?
+    @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
+    @Published var index = 0
+    @Published var pulse = false
+    @Published var raisePC4 = false
+    @Published var duration = 1000
+
+    var sample: SmartLockSample? {
+        guard let rows = result?.samples, rows.indices.contains(index) else { return nil }
+        return rows[index]
+    }
+
+    func open(fixture: Bool) {
+        guard !busy else { return }
+        let url: URL?
+        if fixture {
+            url = Board.asset("SmartLockProbe", "elf")
+        } else {
+            let panel = NSOpenPanel()
+            panel.title = "打开 STM32F401RET6 的 Flash 启动固件"
+            panel.allowsMultipleSelection = false
+            guard panel.runModal() == .OK else { return }
+            url = panel.url
+        }
+        image = nil
+        self.fixture = false
+        raisePC4 = false
+        pulse = false
+        result = nil
+        index = 0
+        busy = true
+        message = "检查向量和加载范围…"
+        Task {
+            defer { busy = false }
+            do {
+                guard let url else { throw LabFailure("未找到 F401 自检固件。") }
+                let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
+                self.image = loaded
+                self.fixture = fixture
+                message = "映像校验通过，尚未运行。"
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    func run(_ install: RenodeInstallation) {
+        guard let image, !busy else { return }
+        let probe = fixture
+        let ms = probe ? 35 : duration
+        let inject = probe || pulse
+        let manual = !probe && raisePC4
+        result = nil
+        index = 0
+        busy = true
+        message = "Renode 冷启动 · \(ms) ms" + (inject ? "，随后输入 PA0 脉冲" : "")
+        Task {
+            defer { busy = false }
+            do {
+                let run = try await Task.detached(priority: .userInitiated) {
+                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject, raisePC4: manual)
+                }.value
+                result = run
+                if probe { try run.validateFixture() }
+                if run.samples.contains(where: { (3...6).contains($0.exception) }) {
+                    message = "采样发现处理器故障，请查看异常号和 PC。"
+                } else if run.pc4Injected {
+                    message = "已手动向 PC4 输入高电平。" + (run.warnings.isEmpty ? "" : "存在告警，见详情。")
+                } else if !run.warnings.isEmpty {
+                    message = "采样完成，存在 Renode 告警。"
+                } else {
+                    message = probe ? "时钟、节拍、EXTI0 和 LED 自检通过。" : "采样完成，仅反映启动窗口。"
+                }
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    func save() {
+        guard let result else { return }
+        let panel = NSSavePanel()
+        panel.title = "导出 PB8 / PB9 / PC5 · 可用 .stm32cap、.csv 或 .vcd"
+        panel.nameFieldStringValue = "SmartLock.stm32cap"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try result.saveTrace(to: url) }
+        catch { NSAlert(error: error).runModal() }
+    }
+
+    var report: String {
+        var lines = ["STM32F401RET6 · Flash 512 KB · SRAM 96 KB", message]
+        if let image {
+            lines += [image.name + " · " + image.format + " · \(image.count) B",
+                      "MSP \(hex(image.initialSP)) · Reset \(hex(image.reset))"]
+        }
+        if let result {
+            lines.append(result.version)
+            if result.pc4Injected { lines.append("最后一次采样前手动拉高 PC4 并推进 50 ms，未模拟语音模块应答。") }
+            if result.trace.overwritten > 0 { lines.append("波形已发生覆盖，跳过命令解码。") }
+            lines += result.voiceCommands.prefix(32).map(\.summary)
+            for row in result.samples {
+                lines.append(row.summary)
+                if fixture { lines.append("节拍 \(row.ram0) · EXTI0 次数 \(row.ram4)") }
+            }
+            for (port,data) in [(1,result.uart1),(6,result.uart6)] {
+                lines.append("USART\(port) TX · \(data.count) B（最多预览 256 B）")
+                if !data.isEmpty {
+                    lines.append(String(decoding: data.prefix(256), as: UTF8.self))
+                    lines.append(data.prefix(256).map { String(format: "%02X", $0) }.joined(separator: " "))
+                }
+            }
+            if !result.warnings.isEmpty { lines.append(result.warnings) }
+        }
+        lines.append("V2.51 实板 / V2.3 图纸。SysTick 固定 84 MHz。串口为 MCU 端收集，未接指纹、射频或锁体模型。每次运行重新启动，不改变主工作台目标。")
+        return lines.joined(separator: "\n")
+    }
+}
+
+struct SmartLockPanel: View {
+    @ObservedObject var model: LabModel
+    @ObservedObject var bench: SmartLockBench
+
+    var body: some View {
+        VStack(spacing: 5) {
+            SmartLockScene(sample: bench.sample).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Menu("F401 固件") {
+                    Button("打开 AXF / ELF / HEX…") { bench.open(fixture: false) }
+                    Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
+                        .disabled(bench.fixture)
+                    Button("载入内置自检") { bench.open(fixture: true) }
+                    Divider()
+                    Button("选择 Renode…") { model.chooseEngine() }
+                }.fixedSize()
+                if !bench.fixture {
+                    Picker("时长", selection: $bench.duration) {
+                        ForEach([10,100,500,1000], id: \.self) { Text("\($0) ms").tag($0) }
+                    }.labelsHidden().fixedSize()
+                    Toggle("PA0", isOn: $bench.pulse).help("启动后拉高 10 ms，再释放 10 ms")
+                }
+                Spacer(minLength: 0)
+                if bench.busy { ProgressView().controlSize(.small) }
+                if let install = model.install {
+                    Button("冷启动") { bench.run(install) }.disabled(bench.image == nil)
+                } else {
+                    Button("选择 Renode") { model.chooseEngine() }
+                }
+            }.disabled(bench.busy)
+            HStack {
+                Text((bench.raisePC4 && !bench.fixture ? "PC4 手动 · " : "") + bench.message).lineLimit(2).help(bench.message)
+                Spacer(minLength: 0)
+                if bench.result != nil { Button("波形") { bench.save() } }
+                Button("详情") {
+                    let alert = NSAlert()
+                    alert.messageText = "SmartLock · 启动记录"
+                    let scroll = NSScrollView(frame: NSRect(x: 0,y: 0,width: 490,height: 290))
+                    let text = NSTextView(frame: scroll.bounds)
+                    text.isEditable = false
+                    text.isVerticallyResizable = true
+                    text.textContainer?.widthTracksTextView = true
+                    text.string = bench.report
+                    scroll.documentView = text
+                    scroll.hasVerticalScroller = true
+                    alert.accessoryView = scroll
+                    alert.runModal()
+                }
+            }
+            if let image = bench.image {
+                Text("\(image.name) · \(image.count) B · Reset \(hex(image.reset))")
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            }
+            if let run = bench.result, let sample = bench.sample {
+                if run.samples.count > 1 {
+                    Picker("采样", selection: $bench.index) {
+                        ForEach(run.samples.indices, id: \.self) { i in
+                            Text("\(run.samples[i].milliseconds) ms").tag(i)
+                        }
+                    }.pickerStyle(.segmented)
+                }
+                if let cmd = run.voiceCommands.last { Text(cmd.summary).monospacedDigit() }
+                Text(sample.summary).monospacedDigit().textSelection(.enabled).lineLimit(3)
+            }
+        }.font(.caption).controlSize(.small).padding(.horizontal, 9).padding(.bottom, 7)
+    }
+}

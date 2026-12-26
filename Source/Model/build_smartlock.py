@@ -404,6 +404,8 @@ replace("rotation=name==='front'", """rotation=name==='side'?axis(1,0,0,-Math.PI
     name==='front'""")
 replace('w/158','w/(pose==="iso"?182:158)')
 replace('function tint(p){',"""function tint(p){
+  if(p.mat==='Lens' && p.name==='LED4' && observedLights.red===true)return [1,.09,.08];
+  if(p.mat==='Lens' && p.name==='LED3' && observedLights.green===true)return [.09,1,.32];
   if(selected===p.name)return [.99,.65,.18];""")
 replace('p.texture>=0);','p.texture>=0&&selected!==p.name);')
 replace('t=tex[p.texture]','t=selected===p.name?null:tex[p.texture]')

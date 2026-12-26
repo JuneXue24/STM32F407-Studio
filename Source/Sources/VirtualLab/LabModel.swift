@@ -215,7 +215,8 @@ final class LabModel: ObservableObject {
     var lastRX=Date.distantPast, lastTX=Date.distantPast
     @Published var cameraAction = ""
     @Published var cameraRevision = 0
-    // A visual inspection board has no Renode machine or firmware target.
+    // The independent F401 runner never changes the workbench firmware target.
+    let smartLock = SmartLockBench()
     @Published var inspectingSmartLock = false
     @Published var viewerBoardProfile: BoardProfile = .xyd407
     @Published var viewerPinSearch = ""

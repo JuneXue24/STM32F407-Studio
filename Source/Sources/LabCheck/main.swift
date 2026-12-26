@@ -104,6 +104,15 @@ func run(install: RenodeInstallation, firmware: Firmware, fixture: Bool) throws 
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let args = Array(CommandLine.arguments.dropFirst())
+if args.first == "--smartlock" {
+    do {
+        try checkSmartLock(Array(args.dropFirst()))
+        exit(0)
+    } catch {
+        fputs(error.localizedDescription + "\n", stderr)
+        exit(1)
+    }
+}
 if args.count == 2, args[0] == "--self-test" {
     do {
         try checkCore(fixture: URL(fileURLWithPath: args[1]))

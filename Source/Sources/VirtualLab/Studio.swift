@@ -51,9 +51,7 @@ struct BoardDock: View {
                 Button{if detached{model.detached=false;dismissWindow(id:"board-window")}else{model.detached=true;openWindow(id:"board-window")}} label:{Label(detached ? "停靠":"独立窗口",systemImage:detached ? "rectangle.inset.filled":"macwindow.on.rectangle")}.buttonStyle(.plain).font(.caption.weight(.medium)).padding(7)
             }.padding(8).studioGlass().padding(8)
             if model.inspectingSmartLock {
-                SmartLockScene().frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text("F401 · 实板 V2.51 / 图纸 V2.3 · 仅查看模型，固件目标不变")
-                    .font(.caption).padding(8)
+                SmartLockPanel(model: model, bench: model.smartLock)
             } else {
                 BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
                 if model.viewerBoardProfile == .xyd407 {

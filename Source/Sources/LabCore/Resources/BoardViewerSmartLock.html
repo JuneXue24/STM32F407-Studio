@@ -118,6 +118,8 @@ function decodeModel(){
 }
 function active(p){return (p.mat==='Indicator' && sim.leds[p.meta.led]) || (p.name==='B1 · buzzer' && p.mat==='Buzzer port' && sim.buzz)}
 function tint(p){
+  if(p.mat==='Lens' && p.name==='LED4' && observedLights.red===true)return [1,.09,.08];
+  if(p.mat==='Lens' && p.name==='LED3' && observedLights.green===true)return [.09,1,.32];
   if(selected===p.name)return [.99,.65,.18];
   if(p.mat==='Indicator'){
     if(p.name==='L6 · Power' && sim.power)return [.35,.98,.47];
@@ -218,6 +220,11 @@ function pick(x,y){
 }
 // A selection is never forwarded to the active MCU.
 let selected = null;
+let observedLights = {red:null,green:null};
+window.smartLockSample = (red,green)=>{
+  observedLights = {red,green};
+  redraw();
+};
 const components = new Map();
 function inspect(hit) {
   selected = hit?.name ?? null;

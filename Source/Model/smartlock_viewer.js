@@ -1,5 +1,10 @@
 // A selection is never forwarded to the active MCU.
 let selected = null;
+let observedLights = {red:null,green:null};
+window.smartLockSample = (red,green)=>{
+  observedLights = {red,green};
+  redraw();
+};
 const components = new Map();
 function inspect(hit) {
   selected = hit?.name ?? null;
