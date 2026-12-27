@@ -50,3 +50,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 前一提交 bbad327 远端一致。单文件[镜像编辑器](../smartlock/eeprom.html)按 32 个物理页显示合成数据。支持单字节修改、还原本页、最多 128 步撤销与重做、合成标志定位、下载副本。只用内存，不写回源文件。
 
 执行 `python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 两种外观均退出 0。复核后增加过长输入拒绝，再跑退出 0。覆盖 320–1440 px 五档宽度、C02 / C04A 末地址、越界与非法值、切换取消、坏文件保留、按键、撤销与三次下载逐字节比对。断网内存页，未测试原生 Mac 面板、Safari 或直接 file:// 访问。
+
+## 02:05 · 补齐工作流审核摘要、时间轴实跑
+
+前一检查点 347e1eb 已核对远端。单元测试通过后，首次执行 `--self-test` 退出 1，发现归档修复改变了 OfficialReleaseGovernance 中锁定工作流的 SHA-256。逐项复核 main / v* / 手动触发、Mac 编译与签名测试、归档和解压验证、release 的 needs: mac、同提交与摘要检查、不可覆盖已有发布以及重新下载核对。与 82d47a1 相比仅两处变更，分别是按 HEAD 归档以及复核解压锁文件。登记新摘要 17fda3c67e1da6c5ebae73a2a5c57e0b8120b03bf18ce7c96991ccc8b1ec501d，不放宽门禁。增加仓库级摘要一致性检查。未执行标签或发布动作。
+
+工作树包含进行中的 W25Q 支持。重建后 Linux Debug `swift test -j 2` 482 项 XCTest、89 项 Swift Testing，仓库根目录 `"$H" --self-test Source/Firmware/board-fixture.elf` 245 条，Python Headless 55 项均退出 0。单独运行 test_workflow.py 和 headless.yml YAML 解析也退出 0。此前一次查看尚未生成的 gate-self 日志时 tail 退出 1，与测试结果分开。
+
+用 EEPROM 阶段的独立 Debug 工具副本运行 `python3 -B Scripts/check-smartlock-io.py "$H" "$R" --timeline` 退出 0，九组 F401 合成场景逐一对比观测开关，GPIOB 时间轴和 Node 共 216 项检查，含基础 192 项。未使用实物或用户固件。
