@@ -24,6 +24,16 @@ const uintptr_t vectors[16] = {
 static StaticTask_t tasks[3];
 static StackType_t stacks[3][256];
 static TaskHandle_t second;
+
+#ifdef SMARTLOCK_TRACE
+/* Completion reason, minimum unused stack words per task, sends and takes. */
+volatile uint32_t lessonStats[6];
+#define REPORT(i, value) (lessonStats[i] = (value))
+#define STACK(i) REPORT(i, uxTaskGetStackHighWaterMark(NULL))
+#else
+#define REPORT(i, value) ((void)0)
+#define STACK(i) ((void)0)
+#endif
 void vApplicationIdleHook(void) { __asm__ volatile("wfi"); }
 
 static void line(const char *s) {
@@ -55,12 +65,15 @@ static void stop(const char *message) {
 void Task2(void *unused) {
     (void)unused;
     if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20)) != 1) stop("MissedNotify\n");
+    REPORT(5, 1);
+    STACK(3);
     stop("Task2\n");
 }
 void Task1(void *unused) {
     (void)unused;
     line("Task1\n");
-    xTaskNotifyGive(second);
+    if (xTaskNotifyGive(second) == pdPASS) REPORT(4, 1);
+    STACK(2);
     stop("");
 }
 void Start_TaskFunction(void *unused) {
@@ -70,18 +83,20 @@ void Start_TaskFunction(void *unused) {
     unsigned idle = pc4();
     NV400_SendCMD(0x12);
     for (unsigned i = 0; pc4() == idle; i++) {
-        if (i == 10) stop("NoBusy\n");
+        if (i == 10) { REPORT(0, 2); STACK(1); stop("NoBusy\n"); }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     line("Busy\n");
     for (unsigned i = 0; pc4() != idle; i++) {
-        if (i == 100) stop("Timeout\n");
+        if (i == 100) { REPORT(0, 3); STACK(1); stop("Timeout\n"); }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     line("Idle\n");
     second = xTaskCreateStatic(Task2, "Second", 256, NULL, 1, stacks[2], &tasks[2]);
     if (!second || !xTaskCreateStatic(Task1, "First", 256, NULL, 2, stacks[1], &tasks[1]))
         stop("CreateFailed\n");
+    REPORT(0, 1);
+    STACK(1);
     stop("");
 }
 void Reset_Handler(void) {

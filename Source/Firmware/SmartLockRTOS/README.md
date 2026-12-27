@@ -54,3 +54,17 @@ python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
 在相同的语音实验上另挂 W25Q64、AT24C04A、键盘逐键、MG200 正常与 MFRC522 虚拟卡。教学固件没有这些驱动。脚本要求它们的传输、请求及写入计数保持零，USART2 与 USART6 不发送数据，同时执行原有语音与任务检查。启动时自动启用 --observe-io，检查 TIM3 CH1 与 TIM2 CH2 的末态和内部输出活动。两路均应为零边沿、高电平时间为零。两路使能位、PSC 和 CCR 应为零，ARR 分别保持 16 位和 32 位复位值。任何报告缺项或重复均会导致该项检查失败。
 
 这些数据用来检查挂接模型时任务启动有没有变化。内部输出没有翻转仍不能排除中途改写寄存器的可能，多个驱动同时传输仍未验证。
+
+## 独立任务切入跟踪
+
+在 Source 目录使用上文的 K、R。只接受专用教学源码和内核路径。输出文件必须尚不存在，不含 TCB 指针、栈内容或串口原文。
+
+```sh
+python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv
+```
+
+省略 `--csv` 仅检查并打印摘要。可指定 `--case normal`、`inverted`、`silent` 或 `stuck`。脚本用 `build.sh "$K" "$out" --trace` 复用已有的 [StudioTrace](../FreeRTOS/StudioTrace.c)。普通构建不启用此钩子，仍用前述六组入口对照验时。带跟踪的构建会改变地址、RAM 占用和执行开销，不用于复现原课程的具体时刻。
+
+- 148 ms 窗口内每推进 4 ms 暂停一次，按本次 ELF 符号读取 784 字节 FRT1 区。每次最多保留最近 32 条，检查写入标志、累计计数及相邻快照重叠内容。遗漏、饱和、写入中或顺序冲突均报错，禁止用推测补齐。5 kHz 下同一节拍可能出现多次切入，按序号保序。
+- CSV 记录场景、切入序号、节拍、任务名和切入优先级。Start、First、Second、IDLE 的优先级分别为 3、2、1、0。First、Second 分别对应函数 Task1 和 Task2。在正常或反相仿真中另检查发送与接收各一次任务通知。无应答或持续忙时，两项都不能出现。
+- 摘要的三个栈数依次来自 Start、First、Second 在各自检查点执行的 uxTaskGetStackHighWaterMark，单位是 32 位字。它们表示截至检查点的最小剩余量，未运行任务用 0 占位。不能据此推断整个执行期间都不会溢出。任务切换记录也不能单独解释所有阻塞原因。

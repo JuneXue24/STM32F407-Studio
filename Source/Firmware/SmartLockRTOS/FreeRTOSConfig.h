@@ -19,3 +19,9 @@
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 0x50
 #define INCLUDE_vTaskDelay 1
 #define INCLUDE_vTaskSuspend 1
+
+/* Separate instrumented build. Leave the six-case timing reference unchanged. */
+#ifdef SMARTLOCK_TRACE
+#define INCLUDE_uxTaskGetStackHighWaterMark 1
+#include "../FreeRTOS/StudioTrace.h"
+#endif

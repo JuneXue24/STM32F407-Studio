@@ -151,3 +151,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 129b844。新增独立 F401 固件和四容量自动验收，复用 XYDNor 的 InjectPowerCut，未修改共用存储实现。首轮 W25Q16 退出 1。Renode 报告缺少 reset 宏，原检查还只预期 BUSY 位。核对 Begin / Complete 逻辑，写使能在完成或模拟掉电时才清除。注册宏让每次复位加载同一临时 ELF 并重读会话镜像，检查操作期间 SR1 为 3 而非 1，另核对全部 SPI 字节计数。未忽略复位警告。
 
 `python3 -B Scripts/check-smartlock-nor-cuts.py "$R"` 在 Source 复跑，07:22:54 退出 0。W25Q16/32/64/128 共 20 次独立固件启动，四份镜像全字节核对。明确注入 50% 的部分编程和擦除，中断的状态写不生效，完整设置全阵列保护后，复位 MCU 并尝试编程和擦除，介质保持原值。检查 CPU 的 JEDEC、状态和异常、每次动作后的模型计数，不从计数猜测读回结果。两项 Python 日志验证用例退出 0，覆盖截断、错误 JEDEC、计数、状态和警告负例。
+
+## 07:27 · FreeRTOS 任务切入记录
+
+已核对 da1f5ae。独立 F401 语音实验增加可选 --trace，复用现有 StudioTrace 和 32 条 FRT1 环形记录。Arm GCC 普通和带跟踪构建均退出 0，普通版 HEX 对比上轮留存文件 cmp 退出 0。只对带跟踪的教学 ELF 读取两个经过符号、大小和 SRAM 范围核对的缓冲区。以空白模拟内存验证 Renode ReadBytes 的返回格式，退出 0。
+
+首次实跑退出 1，遇到 FreeRTOS V11.1.0 GCC ARM_CM3 端口设置 0xFF、模拟 NVIC 实现 0xF0 所产生的 PendSV 与 SysTick 既有警告。复核 port.c 与六组入口测试，仅允许两条精确提示各一次。四项 Python 回归退出 0，含重复警告、环形覆盖、记录缺失、写入中、任务身份和通知失败等负例。
+
+从 Source 执行 `python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv` 复跑退出 0。每场景取 37 份暂停快照，累计 700 次切入。normal 和 inverted 各 202 次，First 和 Second 都在第 549 节拍，序号分别为 200 和 201。三个任务检查点的最小剩余栈均分别为 222、244、234 个 32 位字。silent 58 次，stuck 238 次，仅 Start 和 IDLE，Start 为 222 字。未运行的两个任务以 0 占位。仅合成实验，未获取原发 0x12 的同构建，也未推算实板时序。
