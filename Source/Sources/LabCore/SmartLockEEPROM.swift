@@ -64,3 +64,26 @@ public struct SmartEEPROMReport: Sendable {
         }
     }
 }
+
+/// Deterministic teaching outcomes at a stopped virtual-time boundary.
+public enum SmartEEPROMCut: String, Sendable {
+    case idle = "EE_CUT_IDLE"
+    case buffered = "EE_CUT_BUFFERED"
+    case pending = "EE_CUT_PENDING"
+
+    public init(response: String) throws {
+        let rows = response.components(separatedBy: .newlines).filter { $0.hasPrefix("EE_CUT_") }
+        guard rows.count == 1, let result = Self(rawValue: rows[0]) else {
+            throw LabFailure("EEPROM 掉电记录缺失或格式错误。")
+        }
+        self = result
+    }
+
+    public var summary: String {
+        switch self {
+        case .idle: "无待提交页"
+        case .buffered: "STOP 前，丢弃页缓冲"
+        case .pending: "写周期内，丢弃未完成页"
+        }
+    }
+}

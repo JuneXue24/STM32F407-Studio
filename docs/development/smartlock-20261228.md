@@ -66,3 +66,10 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - Linux Debug `swift test -j 2` 482 项 XCTest、89 项 Swift Testing，`check-smartlock-arguments.py` 41 组，均退出 0。
 - `python3 -B Scripts/check-smartlock-nor.py "$H" "$R"` 首轮退出 1，W25Q16 通过，W25Q32 第二次启动恰遇并行构建重链 CLI，系统在执行时返回 PermissionError 13。重链完成后确认文件可执行且自检通过，单独复制工具和资源并 cmp 比对，用这份固定副本完整复跑退出 0。四种容量各两次启动。第一轮逐字节检查内置探针编程、回绕及擦除后的文件；在测试副本另写扇区边界与末地址标志，第二轮合成读回程序读四处，检查串口容量码、零编程和擦除、源与结果均保持预期。
 - 新增分区只读脚本。首次直接执行测试文件没有运行用例，改用 unittest discover 发现两处 FF 字节转义错误（3 项中 2 项失败，退出 1）。改用整数 255 后三项通过，完整 Headless 58 项退出 0。命令行以相邻两扇区各 1 字节的变更验证差异统计，退出 0。
+
+## 02:12 · EEPROM 虚拟写周期
+
+核对 1fd4aa8。用 Renode LimitTimer 在 STOP 后 5 ms 提交独立页缓存，ACK 轮询不覆盖待提交地址。新增 `--eeprom-cut-ms` 仅在显式指定教学固件和输出镜像时工作，区分 STOP 前、写周期内与无待写页。掉电丢弃未完成页是可重复的教学规则，不模拟真实介质的部分位损坏。机内复位与供电结束分开处理。
+
+- 独立 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 先复验两种容量的正常写入和 machine Reset，随后加入三档边界再跑，两次均退出 0。固件部分运行虚拟 CPU，边界部分暂停 CPU，用仿真 GPIO 驱动模型。分别在 STOP 后 4999 / 5000 / 5001 µs 切断，观察到 pending / idle / idle。逐字节核对首笔不提交、后两笔分别按 8 B 或 16 B 页回绕，并保留先前的启动标志。
+- Linux Debug `swift test -j 2` 通过 482 项 XCTest 和 90 项 Swift Testing，命令行 47 组参数检查通过，均退出 0。Release 在编译，命令行冷启动与掉电仍在进行，待单记完整退出码。

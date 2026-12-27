@@ -334,6 +334,21 @@ python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H"
 - `--eeprom-out` 仅在命令行校验通过后另存快照。输入文件保持原样。只有输入时，当前会话的更改不会传回源文件。未指定文件参数时，报告仍只含计数。内置探针用于页回绕和跨界实验，与首次开机标志实验相互独立。
 - [合成开机探针](../../Source/Tests/Fixtures/SmartLock/EEPROMBoot.c) 在 c02 的 0x020 或 c04 的 0x120 读取两个字节。FF FF 才尝试写 A5 5A，读回成功报告 01，已有标志报告 02，其他内容报告 03 并保留，写保护报告 04。这是独立教学约定，不对应课程地址或凭证。测试将每次启动分为独立进程，并检查整个镜像。省略 `--helper` 仅运行同一 Renode 进程的 machine Reset。
 
+### EEPROM 写周期与掉电
+
+在教学固件启动后的指定时刻停止虚拟 CPU，并切断模拟 EEPROM 的供电。单次推进 1–1000 ms，需要连接型号、单独的教学固件和新输出文件，不能同时手动置高 PC4 或注入 KEY1。整个会话到此结束。只保存已提交字节，下一次启动需显式导入。
+
+```sh
+"$H" --smartlock "$R" teaching.elf --eeprom c04 --eeprom-cut-ms 1 --eeprom-out cut.bin
+python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H" --cut-only
+```
+
+- 「STOP 前」表示有尚未锁存的页缓冲。此时丢弃缓冲。
+- 「写周期内」表示已经接收 STOP、尚未完成写入。整个待提交页的旧值保留。
+- 「无待提交页」可能表示写入已完成，也可能根本没有写入。请核对写入次数和写保护拦截计数。
+
+该规则专用于可重复的教学对照，无法预测实际断电时哪个字节损坏。命令行毫秒数从启动计；独立脚本另以暂停 CPU 的模拟 GPIO 输入，从 STOP 计时复测 4999、5000、5001 µs。
+
 ### 离线编辑 EEPROM 副本
 
 在浏览器打开[镜像编辑器](eeprom.html)，选择合成 .bin。容量决定页宽。每行是一页，行首和列号均为十六进制。选中单元格后可用方向键移动，也可输入地址并定位。输入两位十六进制数后点「写入副本」。下划线标出改动，支持撤销、重做和还原本页。点击「下载副本」保存，用 `--eeprom-in` 开始下一轮教学启动。此操作直接改动离线字节，不能用来检验模拟写周期或 WP。页面不会连接设备。
@@ -353,7 +368,7 @@ python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H"
 
 [板卡元件表](Components.csv) 标注 U4 为 AT24C04A，课程驱动按 AT24C02 分页。[Atmel 数据手册](https://media.digikey.com/pdf/Data%20Sheets/Atmel%20PDFs/AT24C02A%2C04A%2C08A%2C16A.pdf) 给出两种器件的组织方式。模型假设地址脚接低。SCL 接 PA8，SDA 接 PC9，固件要把 PC9 设为开漏输出，释放后读 IDR。这里使用 GPIO 软件 I²C，和 PB6 / PB7 上的键盘分开。
 
-[模型](../../Source/Sources/LabCore/Resources/XYDSmartEEPROM.cs) 以 STOP 提交写入，单次写超出页尾会绕回本页开头。写入后固定忙 5 ms，期间寻址返回 NACK。写忙与地址不匹配分开计数。保护模式不提交也不进入写忙。默认每次冷启动从全 0xFF 的空白存储开始，结束后丢弃。命令行可显式导入和另存镜像，报告仍只统计次数和读取量。尚未模拟断电、写寿命、总线争用、时钟拉伸和真实上升沿。
+[模型](../../Source/Sources/LabCore/Resources/XYDSmartEEPROM.cs) 在 STOP 时锁存页地址与脏字节，单次写超出页尾会绕回本页开头。写周期固定为 5 ms 虚拟时间，期间寻址返回 NACK。定时结束才提交，报告只数已完成的写入。写忙与地址不匹配分开计数。保护模式不提交也不进入写忙。默认每次冷启动从全 0xFF 的空白存储开始，结束后丢弃。命令行可显式导入和另存镜像，报告仍只统计次数和读取量。仅模拟下述确定性掉电规则。写寿命、部分位损坏、总线争用、时钟拉伸和真实上升沿仍未模拟。
 
 用下文 H 和 R 的路径运行 [F401 探针](../../Source/Firmware/smartlock-eeprom.c) 或自有固件。
 

@@ -22,6 +22,15 @@ func checkSmartLock(_ input: [String]) throws {
     if let path = norMedia.destination, path.standardizedFileURL == eeMedia.destination?.standardizedFileURL {
         throw LabFailure("EEPROM 与 SPI Flash 必须使用不同的输出文件。")
     }
+    var cutMS: Int?
+    if let index = args.firstIndex(of: "--eeprom-cut-ms") {
+        guard index > 0, args.lastIndex(of: "--eeprom-cut-ms") == index,
+              args.indices.contains(index+1), let value = Int(args[index+1]), (1...1000).contains(value) else {
+            throw LabFailure("--eeprom-cut-ms 仅限指定一次，范围 1–1000 ms。")
+        }
+        cutMS = value
+        args.removeSubrange(index...index+1)
+    }
     let observeIO = args.contains("--observe-io")
     if observeIO {
         guard args.firstIndex(of: "--observe-io") == args.lastIndex(of: "--observe-io"), !bars else {
@@ -81,6 +90,11 @@ func checkSmartLock(_ input: [String]) throws {
             throw LabFailure("请使用未占用的 .csv 文件名导出复用记录。")
         }
     }
+    if cutMS != nil {
+        guard args.count > 1, eeMedia.destination != nil, eeprom.capacity != nil, !manual, !key1 else {
+            throw LabFailure("--eeprom-cut-ms 需要教学固件、已连接 EEPROM、--eeprom-out，不能叠加人工输入。")
+        }
+    }
     let eeSeed = try eeMedia.seed(capacity: eeprom.capacity, bundled: eeProbe)
     let norSeed = try norMedia.seed(capacity: nor.capacity, bundled: norProbe)
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
@@ -102,7 +116,7 @@ func checkSmartLock(_ input: [String]) throws {
         url = probe
     } else {
         url = URL(fileURLWithPath: args[1])
-        duration = 1000
+        duration = cutMS ?? 1000
     }
     let image = try SmartLockImage(url: url)
     print("\(image.name) · \(image.format) · \(image.count) B · MSP \(hex(image.initialSP)) · Reset \(hex(image.reset))")
@@ -113,8 +127,12 @@ func checkSmartLock(_ input: [String]) throws {
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
                                keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
-                               observeTasks: observe, observeIO: signals != nil || observeIO, eepromSeed: eeSeed, norSeed: norSeed)
+                               observeTasks: observe, observeIO: signals != nil || observeIO, eepromSeed: eeSeed,
+                               norSeed: norSeed, cutEEPROMPower: cutMS != nil)
     print(run.version)
+    if let cut = run.eepromCut {
+        print("EEPROM 模拟掉电 · \(duration) ms · " + cut.summary)
+    }
     for line in run.internalIO?.lines ?? [] { print(line) }
     for item in run.taskObservations { print(item.summary) }
     if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }

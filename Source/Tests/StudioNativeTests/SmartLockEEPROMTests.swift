@@ -5,6 +5,15 @@ import Testing
 struct SmartLockEEPROMTests {
     let valid = Data([1,0,0,0, 0,1,0,0, 2,0,0,0, 10,0,0,0, 1,0,0,0, 0,0,0,0])
 
+    @Test func powerCutOutcome() throws {
+        #expect(try SmartEEPROMCut(response: "EE_CUT_PENDING\r\n") == .pending)
+        #expect(try SmartEEPROMCut(response: "EE_CUT_IDLE") == .idle)
+        #expect(try SmartEEPROMCut(response: "EE_CUT_BUFFERED") == .buffered)
+        for reply in ["", "EE_CUT_UNKNOWN", "EE_CUT_IDLE\nEE_CUT_PENDING"] {
+            #expect(throws: LabFailure.self) { try SmartEEPROMCut(response: reply) }
+        }
+    }
+
     @Test func imageGeometry() {
         #expect(SmartEEPROMMode.c02.capacity == 256)
         #expect(SmartEEPROMMode.c04.capacity == 512)

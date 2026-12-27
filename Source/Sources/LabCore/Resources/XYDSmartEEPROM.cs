@@ -3,6 +3,8 @@ using System.IO;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.GPIOPort;
+using Antmicro.Renode.Peripherals.Timers;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
@@ -17,6 +19,10 @@ namespace Antmicro.Renode.Peripherals.Lab
             cells = new byte[scenario == "c02" ? 256 : 512];
             pageMask = cells.Length == 256 ? 7 : 15;
             Array.Fill(cells, (byte)0xFF);
+            timer = new LimitTimer(machine.ClockSource, 1000000, this, "smart-eeprom-write",
+                                   workMode: WorkMode.Periodic, eventEnabled: true);
+            timer.Enabled = false;
+            timer.LimitReached += Complete;
             Reset();
         }
 
@@ -49,7 +55,8 @@ namespace Antmicro.Renode.Peripherals.Lab
             state = State.Idle;
             clock = data = pullLow = false;
             dirty = pointer = 0;
-            readyAt = 0;
+            // Reset clears the serial interface. An accepted page write belongs
+            // to the external chip and survives an MCU reset while powered.
             openDrain = reads = writes = busy = rejected = blocked = 0;
         }
 
@@ -104,7 +111,7 @@ namespace Antmicro.Renode.Peripherals.Lab
                 next = State.Idle;
                 if(scenario == "absent" || (shift >> 1) < 0x50 || (shift >> 1) >= 0x50 + cells.Length / 256)
                     rejected++;
-                else if(Now < readyAt) busy++;
+                else if(pendingMask != 0) busy++;
                 else
                 {
                     bank = (shift & 2) << 7;
@@ -147,15 +154,41 @@ namespace Antmicro.Renode.Peripherals.Lab
                 if(scenario == "protected") blocked++;
                 else
                 {
-                    for(int i = 0; i <= pageMask; i++)
-                        if((dirty & (1 << i)) != 0) cells[(pointer & ~pageMask) | i] = page[i];
-                    writes++;
-                    readyAt = Now + 5000;
+                    // Latch independently of pointer, the next START and ACK polling.
+                    Array.Copy(page, pending, page.Length);
+                    pendingMask = dirty;
+                    pendingBase = pointer & ~pageMask;
+                    timer.Limit = 5000;
+                    timer.ResetValue();
+                    timer.Enabled = true;
                 }
             }
             dirty = 0;
             state = State.Idle;
             pullLow = false;
+        }
+
+        private void Complete()
+        {
+            timer.Enabled = false;
+            if(pendingMask == 0) return;
+            for(int i = 0; i <= pageMask; i++)
+                if((pendingMask & (1 << i)) != 0) cells[pendingBase | i] = pending[i];
+            pendingMask = 0;
+            writes++;
+        }
+
+        // Called only at the end of a stopped teaching run. The deterministic
+        // cut discards an unfinished page, without claiming physical tear behavior.
+        public string PowerCut()
+        {
+            var result = pendingMask != 0 ? "EE_CUT_PENDING" :
+                         dirty != 0 ? "EE_CUT_BUFFERED" : "EE_CUT_IDLE";
+            timer.Enabled = false;
+            pendingMask = dirty = 0;
+            state = State.Idle;
+            pullLow = false;
+            return result;
         }
 
         // Explicit simulation snapshots only. Host paths never enter the monitor.
@@ -190,7 +223,6 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
-        private double Now => machine.ClockSource.CurrentValue.TotalMicroseconds;
         private enum State { Idle, Address, Pointer, Write, Ack, Read, MasterAck }
         private const uint SDA = 1 << 9;
         private readonly IMachine machine;
@@ -202,6 +234,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private bool clock, data, pullLow, ackClock;
         private int bank, pointer, dirty, shift, bits;
         private uint openDrain, reads, writes, busy, rejected, blocked;
-        private double readyAt;
+        private readonly LimitTimer timer;
+        private readonly byte[] pending = new byte[16];
+        private int pendingMask, pendingBase;
     }
 }

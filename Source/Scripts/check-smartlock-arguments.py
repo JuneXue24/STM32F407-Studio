@@ -8,6 +8,12 @@ import tempfile
 
 
 CASES = [
+    ("--eeprom-cut-ms 0", "1–1000"),
+    ("--eeprom-cut-ms 1001", "1–1000"),
+    ("--eeprom-cut-ms 1 --eeprom-cut-ms 2", "仅限指定一次"),
+    ("--eeprom c04 --eeprom-cut-ms 1 sample.elf", "--eeprom-out"),
+    ("--eeprom c04 --eeprom-cut-ms 1 --eeprom-out a.bin", "教学固件"),
+    ("--eeprom c04 --eeprom-cut-ms 1 --eeprom-out a.bin --pc4-high sample.elf", "人工输入"),
     ("--nor w25q16 --nor-out", ".bin"),
     ("--nor w25q16 --nor-in input.bin", "空白介质"),
     ("--nor absent --nor-out a.bin", "对应型号"),

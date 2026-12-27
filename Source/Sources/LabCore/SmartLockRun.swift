@@ -32,6 +32,7 @@ public struct SmartLockRun: Sendable {
     public let taskObservations: [SmartLockEntry]
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
+    public let eepromCut: SmartEEPROMCut?
     /// Available only when an explicit teaching image was supplied.
     public let eepromImage, norImage: Data?
     public let keypad: KeypadReport?
@@ -49,7 +50,11 @@ public struct SmartLockRun: Sendable {
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
                 voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
-                eepromSeed: Data? = nil, norSeed: Data? = nil) throws {
+                eepromSeed: Data? = nil, norSeed: Data? = nil,
+                cutEEPROMPower: Bool = false) throws {
+        guard !cutEEPROMPower || (eepromSeed != nil && !pulsePA0 && !raisePC4 && !key1) else {
+            throw LabFailure("EEPROM 掉电实验要求单次推进并提供教学镜像。")
+        }
         if let seed = norSeed, seed.count != norMode.capacity {
             throw LabFailure("SPI Flash 镜像容量与所选型号不符，或设备未连接。")
         }
@@ -232,6 +237,9 @@ public struct SmartLockRun: Sendable {
         } else {
             keypad = nil
         }
+        if cutEEPROMPower {
+            eepromCut = try SmartEEPROMCut(response: monitor.command("sysbus.eeprom PowerCut"))
+        } else { eepromCut = nil }
         if eepromMode != .off {
             try send("sysbus.eeprom Snapshot")
             eeprom = try SmartEEPROMReport(mode: eepromMode, snapshot: Data(contentsOf: root.appendingPathComponent("eeprom.bin")))

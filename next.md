@@ -2,7 +2,7 @@
 
 ## 2026-12-28 云端接续
 
-从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV、归档锁文件及严格工作流摘要，245 项离线自检通过，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。EEPROM 跨进程七组通过，[离线编辑器](docs/smartlock/eeprom.html)两种外观已用 Chromium 验证。W25Q 四容量快照与分区检查通过。继续 EEPROM 写周期、掉电和首次开机对照。原课程同构建仍缺。未变更构建号。
+从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV、归档锁文件及严格工作流摘要，245 项离线自检通过，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。EEPROM 跨进程七组通过，[离线编辑器](docs/smartlock/eeprom.html)两种外观已用 Chromium 验证。W25Q 四容量快照与分区检查通过。EEPROM 5 ms 写周期与掉电边界已通过，继续 CLI 掉电、首次开机与合成登记复测。原课程同构建仍缺。未变更构建号。
 
 ## 当前接续入口
 

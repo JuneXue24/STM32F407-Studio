@@ -29,6 +29,9 @@ void reset(void) {
     if(BOUNDARY != 0xffff) outcome(3);
     seek(address);
     if(!send(0xa5) || !send(0x5a)) done(0xe6);
+#ifdef HOLD_BEFORE_STOP
+    done(5);
+#endif
     stop();
     if(probe(0xa0)) outcome(read_pair(address) == 0xffff ? 4 : 0xe7);
     wait_ready();

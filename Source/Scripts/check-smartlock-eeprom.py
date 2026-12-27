@@ -15,14 +15,41 @@ MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD", "XYDSmar
 MODES = {"c02": (256, 0x20), "c04": (512, 0x120)}
 
 
-def build(root):
+def build(root, buffered=False):
     ld = root / "boot.ld"
     ld.write_text("SECTIONS { .text 0x08000000 : { KEEP(*(.vectors)) *(.text*) *(.rodata*) } }\n")
     subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-Os", "-ffreestanding",
                     "-Wall", "-Wextra", "-Werror", "-nostdlib", "-ffunction-sections",
                     "-Wl,--gc-sections,-T,boot.ld,-e,reset,-z,max-page-size=256",
-                    SOURCE / "Tests/Fixtures/SmartLock/EEPROMBoot.c", "-o", "boot.elf"],
+                    *(["-DHOLD_BEFORE_STOP"] if buffered else []),
+                    SOURCE / "Tests/Fixtures/SmartLock/EEPROMBoot.c", "-o", "hold.elf" if buffered else "boot.elf"],
                    cwd=root, check=True)
+
+
+def page_write(address, values):
+    """Paused-CPU bus stimulus. Include every ninth clock without driving an ACK."""
+    commands = []
+
+    def line(which, value):
+        commands.append(f"sysbus.eeprom OnGPIO {which} {str(bool(value)).lower()}")
+
+    line(0, 0)
+    line(1, 1)
+    line(0, 1)
+    line(1, 0)
+    line(0, 0)
+    for byte in [0xa0, address, *values]:
+        for bit in range(7, -1, -1):
+            line(1, byte & (1 << bit))
+            line(0, 1)
+            line(0, 0)
+        line(1, 1)
+        line(0, 1)
+        line(0, 0)
+    line(1, 0)
+    line(0, 1)
+    line(1, 1)
+    return commands
 
 
 def reset_check(root, renode, mode):
@@ -48,6 +75,12 @@ gpioPortC:
         commands += ['emulation RunFor "0.020"',
                      "sysbus ReadDoubleWord 0x20000000", "sysbus ReadDoubleWord 0x20000004",
                      "sysbus ReadDoubleWord 0x20000018", "sysbus ReadDoubleWord 0xE000ED04"]
+    # Separate exact write-cycle checks from the firmware-driven reset above.
+    commands.append("sysbus.cpu IsHalted true")
+    for address, us in [(0x3f, 4999), (0x4f, 5000), (0x5f, 5001)]:
+        commands += page_write(address, [0x12, 0x34])
+        commands += [f'emulation RunFor "0.{us:06d}"', "sysbus.eeprom PowerCut"]
+    commands.append("sysbus.eeprom SaveImage")
     (root / "boot.resc").write_text("\n".join(commands) + "\n")
     result = subprocess.run([renode, "--disable-gui", "--console", "--plain", "-P", "-1"],
                             cwd=root, input="include @boot.resc\nquit\n", text=True,
@@ -64,7 +97,16 @@ gpioPortC:
     if (len(values) != 8 or values[:3] != [1, offset, 0xffff] or values[4:7] != [2, offset, 0xa55a]
             or values[3] & 511 or values[7] & 511):
         raise ValueError(f"{mode} reset or marker mismatch {values}, {log[-1400:]!r}")
-    print(f"PASS {mode} · first boot → machine reset → marker retained", flush=True)
+    cuts = [row.strip() for row in log.splitlines() if row.strip().startswith("EE_CUT_")]
+    expected = bytearray([255]) * MODES[mode][0]
+    expected[offset:offset + 2] = bytes([0xa5, 0x5a])
+    for address in [0x4f, 0x5f]:
+        expected[address] = 0x12
+        expected[address & ~(7 if mode == "c02" else 15)] = 0x34
+    if (cuts != ["EE_CUT_PENDING", "EE_CUT_IDLE", "EE_CUT_IDLE"]
+            or (root / "eeprom-result.bin").read_bytes() != expected):
+        raise ValueError(f"{mode} write-cycle or page wrap mismatch: {cuts}")
+    print(f"PASS {mode} · machine reset, page wrap and write cuts at 4999 / 5000 / 5001 us", flush=True)
 
 
 def cold_boot_check(root, renode, helper, mode):
@@ -101,21 +143,57 @@ def cold_boot_check(root, renode, helper, mode):
         print(f"PASS {scenario} · {output.stem} · {size} bytes checked", flush=True)
 
 
+def cut_check(root, renode, helper, mode):
+    size, offset = MODES[mode]
+    # Distinct untouched bytes catch unintended page or whole-image resets.
+    seed = bytearray([255]) * size
+    seed[offset - 1], seed[offset + 2] = 0x33, 0xcc
+    stored = seed.copy()
+    stored[offset:offset+2] = bytes([0xa5, 0x5a])
+    source = root / f"{mode} seed.bin"
+    source.write_bytes(seed)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SMARTLOCK_")}
+    cases = [("hold.elf", 1, "STOP 前，丢弃页缓冲", seed, 0),
+             ("boot.elf", 1, "写周期内，丢弃未完成页", seed, 0),
+             ("boot.elf", 10, "无待提交页", stored, 1)]
+    for i, (name, ms, state, expected, writes) in enumerate(cases):
+        output = root / f"{mode} cut-{i}.bin"
+        command = [helper, "--smartlock", renode, name, "--eeprom", mode,
+                   "--eeprom-in", source, "--eeprom-out", output, "--eeprom-cut-ms", str(ms)]
+        result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=600)
+        if result.returncode:
+            raise ValueError(f"{mode} {ms} ms: CLI {result.returncode}, {result.stderr[-500:]}")
+        lines = result.stdout.splitlines()
+        outcome = [row for row in lines if row.startswith("EEPROM 模拟掉电")]
+        reports = [row for row in lines if row.startswith("EEPROM ·")]
+        if (outcome != [f"EEPROM 模拟掉电 · {ms} ms · {state}"] or len(reports) != 1
+                or f"写入 {writes} 次" not in reports[0] or "[WARNING]" in result.stdout
+                or source.read_bytes() != seed or output.read_bytes() != expected):
+            raise ValueError(f"{mode} {ms} ms: cut mismatch {outcome} {reports}")
+        print(f"PASS {mode} · {ms} ms · {state} · {size} bytes checked", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("renode", type=Path)
     parser.add_argument("--helper", type=Path, help="also exercise separate Studio CLI cold boots")
-    parser.add_argument("--cold-only", action="store_true", help="skip the standalone reset check")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--cold-only", action="store_true", help="only run independent cold boots")
+    group.add_argument("--cut-only", action="store_true", help="only run the simulated power cuts")
     args = parser.parse_args()
-    if args.cold_only and not args.helper:
-        parser.error("--cold-only needs --helper")
+    if (args.cold_only or args.cut_only) and not args.helper:
+        parser.error("--cold-only / --cut-only needs --helper")
     with tempfile.TemporaryDirectory(prefix="studio-eeprom-") as temp:
         root = Path(temp)
         build(root)
+        if args.helper and not args.cold_only:
+            build(root, buffered=True)
         for mode in MODES:
-            if not args.cold_only:
+            if not (args.cold_only or args.cut_only):
                 reset_check(root, args.renode.resolve(strict=True), mode)
-            if args.helper:
+            if args.helper and not args.cold_only:
+                cut_check(root, args.renode.resolve(strict=True), args.helper.resolve(strict=True), mode)
+            if args.helper and not args.cut_only:
                 cold_boot_check(root, args.renode.resolve(strict=True), args.helper.resolve(strict=True), mode)
 
 
