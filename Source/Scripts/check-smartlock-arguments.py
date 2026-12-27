@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Reject incompatible probe settings before accessing Renode or loading an image."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,13 +38,29 @@ CASES = [
 
 def main(helper):
     with tempfile.TemporaryDirectory() as directory:
+        env = {key: value for key, value in os.environ.items() if not key.startswith("SMARTLOCK_")}
         # The nonexistent path makes accidental engine startup a different error.
         for flags, diagnostic in CASES:
             result = subprocess.run([helper, "--smartlock", "missing-renode", *flags.split()],
-                                    cwd=directory, capture_output=True, text=True, timeout=15)
+                                    cwd=directory, env=env, capture_output=True, text=True, timeout=15)
             if result.returncode != 1 or diagnostic not in result.stderr:
                 raise ValueError(f"{flags}: exit {result.returncode}, {result.stderr!r}")
             print("PASS", flags)
+        existing = Path(directory) / "taken.csv"
+        existing.write_bytes(b"preserve")
+        for flags, name, diagnostic in [
+            ("sample.hex", "new.csv", "导出复用记录需要"),
+            ("--signals switching", "taken.csv", "未占用的 .csv"),
+            ("sample.hex --observe-io", "output.txt", "未占用的 .csv"),
+        ]:
+            result = subprocess.run([helper, "--smartlock", "missing-renode", *flags.split()],
+                                    cwd=directory, capture_output=True, text=True, timeout=15,
+                                    env={**env, "SMARTLOCK_MUX_CSV": name})
+            if result.returncode != 1 or diagnostic not in result.stderr:
+                raise ValueError(f"mux export {flags}: {result.stderr!r}")
+            if existing.read_bytes() != b"preserve" or list(Path(directory).iterdir()) != [existing]:
+                raise ValueError("unexpected file creation or overwrite")
+            print("PASS mux export rejected", flags, name)
 
 
 if __name__ == "__main__":

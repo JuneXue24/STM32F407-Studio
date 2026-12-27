@@ -156,3 +156,45 @@ extension SmartLockIOTests {
         }
     }
 }
+
+extension SmartLockIOTests {
+    private func csv(_ trace: String, mode: UInt32 = 0x280, af: UInt32 = 0) throws -> [[String]] {
+        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_12345678",
+            "IOACT_1000000 100 2 200 0 2 100 0", trace, "[WARNING] private.elf AB CD EF"]).joined(separator: "\n")
+        let io = try SmartLockIO(response: response, milliseconds: 1, pbMode: mode, pbAFRL: af)
+        let text = try #require(String(data: io.muxCSV, encoding: .utf8))
+        #expect(text.hasSuffix("\n"))
+        #expect(!text.contains("private") && !text.contains("12345678"))
+        let table = text.split(separator: "\n").map { line in
+            line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        }
+        #expect(table.allSatisfy { $0.count == 17 })
+        return table
+    }
+
+    @Test func muxCSVWithoutChangesStillReportsWindow() throws {
+        let table = try csv("MUX_1000000 0 0 0 0 0")
+        #expect(table.count == 2)
+        #expect(table[1] == ["summary", "", "1000000", "2", "0", "0", "2", "0", "0",
+                             "0", "0", "0", "0", "0", "0", "0", "0"])
+    }
+
+    @Test func muxCSVPreservesWriteOrderAndChecksBothFields() throws {
+        let table = try csv("MUX_1000000 2 0 0 1000000 100;0,10,33;0,6,33", mode: 0x180, af: 0x21000)
+        #expect(table.count == 4)
+        #expect(Array(table[1].prefix(9)) == ["change", "1", "0", "2", "2", "1", "2", "1", "1"])
+        #expect(Array(table[2].prefix(9)) == ["change", "2", "0", "1", "2", "0", "2", "1", "1"])
+        #expect(table[2].dropFirst(9).allSatisfy { $0.isEmpty })
+        #expect(Array(table[3].suffix(8)) == ["2", "2", "0", "0", "0", "0", "1000000", "100"])
+    }
+
+    @Test func muxCSVRetainsOriginalSequenceAndFullTotals() throws {
+        let tail = String(repeating: ";100,10,33;100,10,0", count: 16)
+        let full = try csv("MUX_1000000 32 0 0 0 0" + tail)
+        #expect(full[1][1] == "1" && full[33][12] == "0")
+        let truncated = try csv("MUX_1000000 37 80 50 80 10" + tail)
+        #expect(truncated.count == 34)
+        #expect(truncated[1][1] == "6" && truncated[32][1] == "37")
+        #expect(Array(truncated[33].suffix(8)) == ["37", "32", "5", "1", "80", "50", "80", "10"])
+    }
+}

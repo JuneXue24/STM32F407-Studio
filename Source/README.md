@@ -76,8 +76,10 @@ python3 Scripts/check-smartlock-voice.py "$R"
 "$H" --smartlock "$R" --signals gpio
 "$H" --smartlock "$R" --signals mismatch
 "$H" --smartlock "$R" --signals switching
+# 导出复用变化与汇总，文件名必须未被占用
+SMARTLOCK_MUX_CSV=switching.csv "$H" --smartlock "$R" --signals switching
 # 仅重建上述六份探针时运行 bash Scripts/build-smartlock.sh --signals-only
-# 使用 Arm GCC 临时构建教学固件，对比九组实验开关观测前后的启动结果
+# 使用 Arm GCC 临时构建教学固件，对比九组实验开关观测前后的启动结果，逐行检查复用 CSV
 python3 Scripts/check-smartlock-io.py "$H" "$R"
 # 使用 Renode 监视器独立检查计时、通道隔离及复位
 python3 Scripts/check-smartlock-signals.py "$R"

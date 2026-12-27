@@ -165,6 +165,32 @@ node Tests/Headless/smartlock-startup.test.js "$out/Switching.tsv" "$out/Matched
 
 「自检通过」表示重现了所选条件，包括故意选错 AF 的场景。MODER 不为 2 时一律标为「未启用复用」。末态复用匹配无法说明先前所有脉冲都传到引脚，也无法推断 L9110S 的方向、锁舌行程或实际电平。双定时器自检不能叠加外部镜像、人工输入或其他模型。见[构建与运行](../../Source/README.md#f401-内部通道)。
 
+### 导出单次复用记录
+
+冷启动前启用「只读观测 TIM3、TIM2、PB4/PB3 与 USART2」，或直接载入任一双定时器自检。完成后点 PB4、PB3 末态右侧的「复用 CSV…」，也可打开「详情」选择「导出复用 CSV…」。保存窗口提示本次观测时长和保留范围。默认文件名为 `SmartLock-GPIOB.csv`。
+
+导出使用本次运行的所有观测时段，包括人工输入后的延长窗口。切换「采样」只改变当前显示的采样点。重新载入固件或开始下一次冷启动会清除上一次结果。未观测时没有导出入口。零变化时仍保留表头和一行汇总。
+
+命令行也能生成同一格式。使用未占用的 `.csv` 文件名，仅对本次命令设置变量。固件检查或运行失败时不导出。
+
+```sh
+SMARTLOCK_MUX_CSV=switching.csv "$H" --smartlock "$R" --signals switching
+SMARTLOCK_MUX_CSV=boot.csv "$H" --smartlock "$R" project.hex --observe-io
+```
+
+CSV 使用 UTF-8 和十进制整数。前面的 `change` 行记录写入后的字段，最后一行 `summary` 记录最终状态与整个窗口的统计。文件不含固件路径、串口内容或原始日志。若要在离线页对照多次启动，请另用 [25 列启动摘要](#离线查看场景差异)。
+
+| 字段 | 读法 |
+|---|---|
+| `record`、`sequence` | 变化行从 1 开始按原始写入顺序编号。相同时间的写入保留各自序号。汇总行序号留空。 |
+| `time_ns` | 自冷启动起的虚拟时间，汇总行是观测窗口结束时刻。 |
+| `pb4_moder`、`pb4_afrl`、`pb4_matched` | PB4 的模式、AF 编号和匹配标记。模式 2 且 AF2 时标记为 1。PB3 对应字段以 `pb3_` 开头，模式 2 且 AF1 时为 1。 |
+| `total_changes`、`retained_changes`、`omitted_changes`、`truncated` | 仅汇总行填写总数、保留数、省略数和截断标记。发生 37 次变化时保留第 6 至 37 条，四列依次为 37、32、5、1。 |
+| `pb4_matched_ns`、`tim3_ch1_high_while_matched_ns` | 全程 PB4 复用匹配时间和其中 TIM3 CH1 为高的时间。仅汇总行填写。 |
+| `pb3_matched_ns`、`tim2_ch2_high_while_matched_ns` | 全程 PB3 复用匹配时间和其中 TIM2 CH2 为高的时间。仅汇总行填写。 |
+
+例如 switching 的第 4、5 条记录均发生在 3000000 ns，按序号可看到先恢复 PB3，再恢复 PB4。截断时无法从保留行还原早期切换，累计值仍覆盖全程。上述时间仅描述内部配置和通道输出。
+
 ### 内部通道隔离实验
 
 在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，分别在持续输出、首周期后关闭和三种复用配置下对比开关观测前后的冷启动报告。另用测试专用固件等待人工 PC4 输入。在 1000 ms 暂停后拉高 PC4，再推进 50 ms，确认使用最后一次暂停的 MODER 与 AFRL。整个过程只使用虚拟 MCU。

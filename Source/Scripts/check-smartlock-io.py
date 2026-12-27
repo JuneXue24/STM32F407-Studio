@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compile an isolated F401 guest and compare Studio cold boots with observation off/on."""
 import argparse
+import csv
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -108,6 +110,35 @@ def compare(baseline, observed, expected=OBSERVED):
         raise ValueError(f"unexpected observations or changed boot output: {after[index:end]}")
 
 
+def check_csv(path, expected):
+    """Reconstruct the expected rows from the independent probe fixtures."""
+    rows = [["record", "sequence", "time_ns", "pb4_moder", "pb4_afrl", "pb4_matched",
+             "pb3_moder", "pb3_afrl", "pb3_matched", "total_changes", "retained_changes",
+             "omitted_changes", "truncated", "pb4_matched_ns", "tim3_ch1_high_while_matched_ns",
+             "pb3_matched_ns", "tim2_ch2_high_while_matched_ns"]]
+
+    def pins(line):
+        matches = re.findall(r"MODER=(\d+) AFRL=(\d+)", line)
+        assert len(matches) == 2
+        values = []
+        for (mode, af), target in zip(matches, ("2", "1")):
+            values.extend([mode, af, "1" if (mode, af) == ("2", target) else "0"])
+        return values
+
+    total = int(expected[9].split()[1])
+    events = expected[12:]
+    omitted = total - len(events)
+    for index, event in enumerate(events, omitted + 1):
+        rows.append(["change", str(index), event.split()[1].lstrip("+"), *pins(event), *([""] * 8)])
+    duration = int(expected[0].split()[2]) * 1_000_000
+    times = [value for line in expected[10:12] for value in re.findall(r"(\d+) ns", line)]
+    rows.append(["summary", "", str(duration), *pins(expected[7] + expected[8]), str(total),
+                 str(len(events)), str(omitted), str(int(omitted > 0)), *times])
+    with path.open(encoding="utf-8", newline="") as stream:
+        if list(csv.reader(stream, strict=True)) != rows:
+            raise ValueError("unexpected mux CSV contents, event order or totals")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
@@ -119,9 +150,15 @@ def main():
         command = [args.helper.resolve(strict=True), "--smartlock", args.renode.resolve(strict=True), elf, ihex]
         env = {key: value for key, value in os.environ.items() if not key.startswith("SMARTLOCK_")}
 
-        def boot(*flags):
+        def boot(*flags, export=None):
+            settings = env if export is None else {**env, "SMARTLOCK_MUX_CSV": str(export)}
             return subprocess.run([*command, *flags], check=True, cwd=root, timeout=600,
-                                  env=env, text=True, stdout=subprocess.PIPE).stdout
+                                  env=settings, text=True, stdout=subprocess.PIPE).stdout
+
+        def check_run(case, expected, *flags):
+            path = root / (case + ".csv")
+            compare(boot(*flags), boot(*flags, "--observe-io", export=path), expected)
+            check_csv(path, expected)
 
         for case, defines, expected in (
             ("continuous", [], OBSERVED), ("early stop", ["-DSTOP_EARLY"], STOPPED),
@@ -135,10 +172,10 @@ def main():
                             "-Wl,-Ttext=0x08000000,-e,reset,-z,max-page-size=256", SOURCE, "-o", elf],
                            check=True, cwd=root, timeout=60)
             subprocess.run(["arm-none-eabi-objcopy", "-O", "ihex", elf, ihex], check=True, cwd=root, timeout=60)
-            compare(boot(), boot("--observe-io"), expected)
-            print(f"PASS synthetic F401 · {case} · TIM3/2 activity · USART2 TX 4 · unchanged boot report", flush=True)
+            check_run(case, expected)
+            print(f"PASS synthetic F401 · {case} · TIM3/2 activity · GPIOB CSV · USART2 TX 4 · unchanged boot report", flush=True)
             if "-DMUX_AFTER_PC4" in defines:
-                compare(boot("--pc4-high"), boot("--pc4-high", "--observe-io"), AFTER_PC4)
+                check_run("manual", AFTER_PC4, "--pc4-high")
                 print("PASS manual PC4 · PB4 AF2 and PB3 output sampled together at 1050 ms", flush=True)
 
 

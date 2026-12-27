@@ -204,6 +204,22 @@ final class SmartLockBench: ObservableObject {
         catch { NSAlert(error: error).runModal() }
     }
 
+    func saveMux(_ io: SmartLockIO) {
+        let panel = NSSavePanel()
+        panel.title = "导出 PB4 / PB3 复用记录"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "SmartLock-GPIOB.csv"
+        let mux = io.mux
+        let retained = UInt64(mux.events.count)
+        let scope = mux.count == 0 ? "无变化，仅导出末态和汇总。" :
+            mux.count > retained ? "保留最近 \(retained) 次，已省略前 \(mux.count - retained) 次。" :
+            "包含全部 \(mux.count) 次变化。"
+        panel.message = "本次冷启动 \(io.milliseconds) ms。\(scope)累计时间覆盖整个观测窗口。"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try io.muxCSV.write(to: url, options: .atomic) }
+        catch { NSAlert(error: error).runModal() }
+    }
+
     var report: String {
         var lines = ["STM32F401RET6 · Flash 512 KB · SRAM 96 KB", message]
         if let image {
@@ -436,13 +452,23 @@ struct SmartLockPanel: View {
                     scroll.documentView = text
                     scroll.hasVerticalScroller = true
                     alert.accessoryView = scroll
-                    alert.runModal()
+                    let io = bench.result?.internalIO
+                    alert.addButton(withTitle: "关闭")
+                    if io != nil { alert.addButton(withTitle: "导出复用 CSV…") }
+                    if alert.runModal() == .alertSecondButtonReturn, let io {
+                        bench.saveMux(io)
+                    }
                 }
             }
             if let io = bench.result?.internalIO {
-                Text("末态 · PB4 \(io.pb4.status.rawValue) · PB3 \(io.pb3.status.rawValue)")
-                    .lineLimit(2).textSelection(.enabled)
-                    .help("仅检查 GPIOB 配置，未测引脚电平。详情中可查看 MODER、AFRL 与目标通道。")
+                HStack {
+                    Text("末态 · PB4 \(io.pb4.status.rawValue) · PB3 \(io.pb3.status.rawValue)")
+                        .lineLimit(2).textSelection(.enabled)
+                        .help("仅检查 GPIOB 配置，未测引脚电平。详情中可查看 MODER、AFRL 与目标通道。")
+                    Spacer(minLength: 0)
+                    Button("复用 CSV…") { bench.saveMux(io) }
+                        .help("导出本次冷启动最近 32 次配置变化、末态和全程汇总。")
+                }
                 Text(io.mux.summary)
                     .monospacedDigit().lineLimit(3).textSelection(.enabled)
                     .help("详情按写入顺序列出最近 32 次变化。统计覆盖全程，仅表示复用配置与内部通道高电平重合的时间。")

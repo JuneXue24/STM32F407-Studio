@@ -22,6 +22,23 @@ IO = load_script("io")
 
 
 class SmartLockMonitorTests(unittest.TestCase):
+    def test_mux_csv_requires_exact_rows_and_no_private_fields(self):
+        header = ("record,sequence,time_ns,pb4_moder,pb4_afrl,pb4_matched,pb3_moder,pb3_afrl,pb3_matched,"
+                  "total_changes,retained_changes,omitted_changes,truncated,pb4_matched_ns,"
+                  "tim3_ch1_high_while_matched_ns,pb3_matched_ns,tim2_ch2_high_while_matched_ns\n")
+        entry = "change,1,0,2,2,1,2,1,1,,,,,,,,\n"
+        summary = "summary,,1000000000,2,2,1,2,1,1,1,1,0,0,1000000000,250000000,1000000000,750000000\n"
+        content = header + entry + summary
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "observed.csv"
+            file.write_text(content)
+            IO.check_csv(file, IO.MATCHED)
+            for bad in [header + summary, header + entry, header + summary + entry,
+                        content + "private.elf\n", content.replace("change,1", "change,0"),
+                        content.replace("250000000,", "249500000,")]:
+                file.write_text(bad)
+                self.assertRaises(ValueError, IO.check_csv, file, IO.MATCHED)
+
     def test_io_observation_changes_only_expected_lines(self):
         baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · 异常号 0\n"
                     "USART1 TX 0 B · \nUSART6 TX 0 B · \n")

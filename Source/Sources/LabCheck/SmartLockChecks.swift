@@ -66,6 +66,16 @@ func checkSmartLock(_ input: [String]) throws {
     guard (1...3).contains(args.count) else {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
+    let muxPath = ProcessInfo.processInfo.environment["SMARTLOCK_MUX_CSV"]
+    if let muxPath {
+        guard signals != nil || observeIO else {
+            throw LabFailure("导出复用记录需要 --signals 或 --observe-io。")
+        }
+        guard (muxPath as NSString).pathExtension.lowercased() == "csv",
+              !FileManager.default.fileExists(atPath: muxPath) else {
+            throw LabFailure("请使用未占用的 .csv 文件名导出复用记录。")
+        }
+    }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let fixture = args.count == 1 && signals == nil && !bars && probeCount == 0
     let url: URL
@@ -195,5 +205,9 @@ func checkSmartLock(_ input: [String]) throws {
         guard let last = run.samples.last, last.exception != 3, last.exception != 4,
               last.exception != 5, last.exception != 6 else { throw LabFailure("采样时 MCU 处于故障异常。") }
         print("冷启动采样结束，未验证整锁业务。")
+    }
+    if let muxPath {
+        guard let io = run.internalIO else { throw LabFailure("未取得复用记录。") }
+        try io.muxCSV.write(to: URL(fileURLWithPath: muxPath), options: .withoutOverwriting)
     }
 }

@@ -83,3 +83,34 @@ public struct SmartLockMuxTrace: Sendable {
         pb3HighNS = high3
     }
 }
+
+extension SmartLockIO {
+    /// One row per retained write, then the final state and whole-window totals.
+    /// Only fixed labels and numeric values from the observer enter this file.
+    public var muxCSV: Data {
+        let totals = ["total_changes", "retained_changes", "omitted_changes", "truncated",
+                      "pb4_matched_ns", "tim3_ch1_high_while_matched_ns",
+                      "pb3_matched_ns", "tim2_ch2_high_while_matched_ns"]
+        let columns = ["record", "sequence", "time_ns",
+                       "pb4_moder", "pb4_afrl", "pb4_matched",
+                       "pb3_moder", "pb3_afrl", "pb3_matched"] + totals
+        func fields(_ pin: PinMux) -> [String] {
+            [String(pin.mode.rawValue), String(pin.af), pin.status == .matched ? "1" : "0"]
+        }
+
+        let omitted = mux.count - UInt64(mux.events.count)
+        let blanks = Array(repeating: "", count: totals.count)
+        var rows = [columns]
+        for (index, event) in mux.events.enumerated() {
+            let sequence = omitted + UInt64(index + 1)
+            let entry = ["change", String(sequence), String(event.timeNS)]
+            rows.append(entry + fields(event.pb4) + fields(event.pb3) + blanks)
+        }
+        let summary = ["summary", "", String(UInt64(milliseconds) * 1_000_000)]
+        let counts = [String(mux.count), String(mux.events.count), String(omitted), omitted > 0 ? "1" : "0"]
+        let times = [mux.pb4MatchedNS, mux.pb4HighNS, mux.pb3MatchedNS, mux.pb3HighNS].map { String($0) }
+        rows.append(summary + fields(pb4) + fields(pb3) + counts + times)
+        let text = rows.map { $0.joined(separator: ",") }.joined(separator: "\n") + "\n"
+        return Data(text.utf8)
+    }
+}
