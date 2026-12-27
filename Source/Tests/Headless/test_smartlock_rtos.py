@@ -18,15 +18,21 @@ def sample(mode):
     task2 = "首次到达 109.100 ms" if success else "本次未观测到"
     action = "无应答" if mode == "silent" else "开始模拟播放"
     end = "模型 · 108.800 ms · 0x12 · 模拟播放结束" if success else ""
+    event = "" if mode in ("off", "manual") else f"模型 · 28.800 ms · 0x12 · {action}"
+    extra = """人工输入 PC4 高电平 50 ms，未模拟语音应答
+1050 ms · PC 0x08000186 · HCLK 84000 kHz · PA0 0 · PC4 1 · SysTick LOAD 16799 · 异常号 0""" if mode == "manual" else ""
     return f"""PASS 两份固件的 Flash 镜像一致
+函数入口 · vTaskStartScheduler · 首次到达 0.001 ms
+函数入口 · xPortStartScheduler · 首次到达 0.003 ms
 函数入口 · Start_TaskFunction · 首次到达 0.010 ms
 函数入口 · NV400_SendCMD · 首次到达 1.000 ms
 函数入口 · Task1 · {task1}
 函数入口 · Task2 · {task2}
-模型 · 28.800 ms · 0x12 · {action}
+{event}
 {end}
 PC5 · 1.000 ms · 起始低 15.000 ms · 命令 0x12
 1000 ms · PC 0x08000186 · HCLK 84000 kHz · PA0 0 · PC4 {pc4} · SysTick LOAD 16799 · 异常号 0
+{extra}
 USART1 TX {len(output)} B · {output.hex(" ")}
 """
 
@@ -36,6 +42,17 @@ class SmartLockRTOSLogTests(unittest.TestCase):
         for mode in RTOS.EXPECTED:
             with self.subTest(mode=mode):
                 self.assertTrue(RTOS.check_output(sample(mode), mode).startswith("PASS "))
+
+    def test_scheduler_and_unconnected_controls(self):
+        log = sample("manual")
+        for bad in [log.replace("0.001 ms", "0.006 ms"), log.replace("0.003 ms", "0.011 ms"),
+                    log.replace("xPortStartScheduler", "Task1"), log.replace("PC4 1", "PC4 0"),
+                    log.replace("1050 ms", "1100 ms"), log.replace("人工输入", "模型输入"),
+                    log + "NV400F · 模拟播放", log + "模型 · 28.800 ms · 0x12 · 无应答",
+                    log.replace("PC5 · 1.000", "PC5 · 2.000"), log.replace("15.000", "5.000")]:
+            self.assertRaises(ValueError, RTOS.check_output, bad, "manual")
+        self.assertRaises(ValueError, RTOS.check_output, log, "off")
+        self.assertRaises(ValueError, RTOS.check_output, sample("off"), "manual")
 
     def test_unused_models_must_be_present_and_quiet(self):
         lines = [

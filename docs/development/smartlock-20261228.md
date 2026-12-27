@@ -15,3 +15,11 @@ Debian 13 x86_64、Git 2.56.1、Python 3.12.14、Node 24.22.3。工作树外安�
 上一检查点 82b6d5a 已核对远端。首次 Chromium 直接打开 file:// 页面被管理员策略拒绝（ERR_BLOCKED_BY_ADMINISTRATOR，退出 1），未重试该访问。增加[独立浏览器回归](../../Source/Scripts/check-smartlock-browser.py)，断网环境以内存中的 HTML 和合成 File 测试，不请求外部资源。运行 `python3 -B Source/Scripts/check-smartlock-browser.py --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 浅深色均通过，退出 0。屏宽 320、390、760、1280 CSS px，打印媒体宽度 600 px。确认双表参照、同刻两条记录定位、37 留 32、错误文件不替换和返回后的双表内容。只检查溢出和交互，尚未验收实际打印分页、Safari、系统文件选择、Mac 应用、Liquid Glass 和板型切换。
 
 将现有 Node 回归加入 headless 工作流，解析 YAML 与执行 Node 192 项均退出 0。未为测试触发 main 或发布任务。
+
+## 01:54 · Build 191 启动入口与离线负例
+
+前一检查点 cbc71db 已核对远端。增加 vTaskStartScheduler、xPortStartScheduler 两个只读函数入口，Renode 上限同步为六个。新增 `compare-smartlock-startup.py --scheduler`，单独输出 10 列，不移动旧表字段。独立教学检查新增 off、manual，区分后加的 PC4 电平和模型应答。启动函数命中不代表启动成功。
+
+- `python3 -B -m unittest discover -s Tests/Headless -v` 54 项和 `node Tests/Headless/smartlock-startup.test.js` 192 项均退出 0。此前单跑 SmartLock 23 项和 Node 后，查看多个日志时误用 tail 参数，外层命令退出 1。已用完整命令链重新验证。
+- 从 Source 运行 `python3 -B Scripts/check-smartlock-timing.py "$R"` 和 `python3 -B Scripts/check-smartlock-signals.py "$R"` 均退出 0。341 个 PC5 边沿、37 个 PC4 采样、9 个接受和 9 个拒绝帧，BUSY 边界 ±1 µs 和同刻顺序通过。另验证内部通道 14 次统计、20 次定时器快照、GPIOB 截断与复位和串口隔离。这两项为独立监视器检查，不含调度器。
+- Arm GCC 成功构建独立实验，nm 核对六个符号。此检查点尚未完成新 Swift 和六组 CPU 实跑，勿据此判定课程问题已复现。

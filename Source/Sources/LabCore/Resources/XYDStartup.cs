@@ -24,7 +24,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public void Watch(uint address)
         {
             if(address < 0x08000008 || address >= 0x08080000 || (address & 1) != 0
-                || first.Count >= 4 || first.ContainsKey(address))
+                || first.Count >= 6 || first.ContainsKey(address))
                 throw new ArgumentException("Invalid F401 startup address");
             if(cpu == null)
             {

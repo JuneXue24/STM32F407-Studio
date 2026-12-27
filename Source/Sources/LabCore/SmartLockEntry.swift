@@ -10,7 +10,9 @@ public struct SmartLockEntry: Sendable, Equatable {
         return "函数入口 · \(name) · " + text
     }
 
-    static let names = ["Start_TaskFunction", "Task1", "Task2", "NV400_SendCMD"]
+    // Keep in sync with the bounded observer in XYDStartup.cs.
+    static let names = ["vTaskStartScheduler", "xPortStartScheduler", "Start_TaskFunction",
+                        "Task1", "Task2", "NV400_SendCMD"]
 
     static func symbols(_ raw: [UInt8], loaded: [Bool]) -> [String: UInt32] {
         var found = [String: UInt32]()

@@ -12,6 +12,8 @@ BUILD = Path(__file__).resolve().parents[1] / "Firmware/SmartLockRTOS/build.sh"
 OTHER_MODELS = ["--nor", "w25q64", "--eeprom", "c04", "--keypad", "sweep",
                 "--mg200", "normal", "--rc522", "card", "--observe-io"]
 EXPECTED = {
+    "off": (0, "Start NoBusy"),
+    "manual": (0, "Start NoBusy"),
     "normal": (0, "Start Busy Idle Task1 Task2"),
     "inverted": (1, "Start Busy Idle Task1 Task2"),
     "stuck": (1, "Start Busy Timeout"),
@@ -31,9 +33,20 @@ def check_output(log, mode):
     serial = re.findall(r"^USART1 TX (\d+) B · (.*)$", log, re.M)
     require(len(serial) == 1 and int(serial[0][0]) == len(expected)
             and bytes.fromhex(serial[0][1]) == expected, "unexpected USART1")
-    require(re.search(rf"^1000 ms .* HCLK 84000 kHz .* PC4 {pc4} .* SysTick LOAD 16799 · 异常号 0$", log, re.M),
-            "wrong feedback, tick or final exception")
-    require(re.findall(r"^PC5 .*命令 (\S+)$", log, re.M) == ["0x12"], "PC5 decode")
+    lines = log.splitlines()
+    manual = mode == "manual"
+    require(lines.count("人工输入 PC4 高电平 50 ms，未模拟语音应答") == int(manual),
+            "missing or unexpected manual PC4")
+    samples = [row for row in lines if re.match(r"^\d+ ms · PC ", row)]
+    expected_samples = [(1000, pc4)] + ([(1050, 1)] if manual else [])
+    require(len(samples) == len(expected_samples), "missing or duplicate sample")
+    for row, (ms, level) in zip(samples, expected_samples):
+        require(re.fullmatch(rf"{ms} ms .* HCLK 84000 kHz .* PC4 {level} .* SysTick LOAD 16799 · 异常号 0", row),
+                "wrong feedback, tick or final exception")
+    frames = [row for row in lines if row.startswith("PC5 ·")]
+    require(len(frames) == 1, "expected one PC5 frame")
+    frame = re.fullmatch(r"PC5 · (\d+\.\d{3}) ms · 起始低 (\d+\.\d{3}) ms · 命令 0x12", frames[0])
+    require(frame and 14.7 <= float(frame[2]) <= 15.1, "PC5 decode or lead time")
     for line in log.splitlines():
         if "[WARNING]" in line:
             require(re.search(r"nvic: Trying to set the priority for interrupt (PendSV|SysTick) "
@@ -47,17 +60,25 @@ def check_output(log, mode):
             match = re.fullmatch(r"首次到达 (\d+\.\d+) ms", when)
             require(match, "entry record")
             entries[name] = float(match[1])
-    require(set(entries) == {"Start_TaskFunction", "Task1", "Task2", "NV400_SendCMD"}, "entry set")
+    require(set(entries) == {"vTaskStartScheduler", "xPortStartScheduler",
+                             "Start_TaskFunction", "Task1", "Task2", "NV400_SendCMD"}, "entry set")
     start, send = entries["Start_TaskFunction"], entries["NV400_SendCMD"]
-    require(start is not None and send is not None and 0 <= start < send, "boot order")
+    kernel, port = entries["vTaskStartScheduler"], entries["xPortStartScheduler"]
+    require(None not in (kernel, port, start, send) and 0 <= kernel <= port <= start < send,
+            "scheduler or boot order")
+    require(send <= float(frame[1]) <= send + 0.1, "PC5 outside send window")
     events = re.findall(r"^模型 · ([\d.]+) ms · (\S+) · (.*)$", log, re.M)
-    actions = ["无应答"] if mode == "silent" else ["开始模拟播放"]
+    actions = [] if mode in ("off", "manual") else ["无应答" if mode == "silent" else "开始模拟播放"]
+    require(len(events) == sum(row.startswith("模型 ·") for row in lines), "malformed model event")
+    if not actions:
+        require(not any(row.startswith("NV400F") for row in lines), "unexpected voice model")
     if mode in ("normal", "inverted"):
         actions.append("模拟播放结束")
     require([(command, action) for _, command, action in events] ==
             [("0x12", action) for action in actions], "model events")
-    accepted = float(events[0][0])
-    require(27 < accepted - send < 29, "frame duration")
+    if events:
+        accepted = float(events[0][0])
+        require(27 < accepted - send < 29, "frame duration")
     task1, task2 = entries["Task1"], entries["Task2"]
     if mode in ("normal", "inverted"):
         end = float(events[1][0])
@@ -66,10 +87,12 @@ def check_output(log, mode):
                 "tasks must follow idle")
     else:
         require(task1 is None and task2 is None, "unexpected task entry on timeout")
-    return f"PASS {mode} · PC4 {pc4} · {words} · Task1 {task1} · Task2 {task2}"
+    pins = "0→1" if manual else str(pc4)
+    return (f"PASS {mode} · PC4 {pins} · {words} · 首次入口 ms · vTaskStartScheduler {kernel}"
+            f" · xPortStartScheduler {port} · Start {start} · Send {send} · Task1 {task1} · Task2 {task2}")
 
 
-def check_idle_models(log):
+def check_idle_models(log, mode="normal"):
     # The teaching image has no driver for the other five devices.
     for prefix, fragment in [
         ("SPI1", "片选期间 0 B · 读取 0 B · 编程 0 次 · 擦除 0 次"),
@@ -82,7 +105,7 @@ def check_idle_models(log):
         require(len(rows) == 1 and rows[0].endswith(fragment), f"unexpected activity or missing {prefix}")
     # Reset ARR depends on timer width. Check every pertinent row exactly once.
     for prefix, expected in [
-        ("内部通道", "1000 ms 末态 · 未模拟引脚选路或外接设备"),
+        ("内部通道", f"{1050 if mode == 'manual' else 1000} ms 末态 · 未模拟引脚选路或外接设备"),
         ("TIM3 CH1", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=65535 CCR=0"),
         ("TIM2 CH2", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0"),
         ("USART2 TX", "本次累计 0 字节"),
@@ -114,15 +137,16 @@ def main():
         out = Path(root) / "demo"
         subprocess.run(["bash", BUILD, args.kernel.resolve(strict=True), out], check=True, env=env)
         for mode in ([args.case] if args.case else EXPECTED):
+            flags = [] if mode == "off" else ["--pc4-high"] if mode == "manual" else ["--voice", mode]
             result = subprocess.run([args.helper.resolve(strict=True), "--smartlock",
                                      args.renode.resolve(strict=True), out / "teaching.elf",
-                                     out / "teaching.hex", "--voice", mode, "--observe-tasks", *extra],
+                                     out / "teaching.hex", *flags, "--observe-tasks", *extra],
                                     env=env, cwd=root, capture_output=True, text=True, timeout=600)
             try:
                 result.check_returncode()
                 report = check_output(result.stdout, mode)
                 if args.with_peripherals:
-                    check_idle_models(result.stdout)
+                    check_idle_models(result.stdout, mode)
                     report += " · five unused models idle · timer outputs inactive · USART2/6 silent"
                 print(report, flush=True)
             except (ValueError, subprocess.CalledProcessError):

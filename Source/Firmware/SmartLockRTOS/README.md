@@ -15,7 +15,7 @@ R=/path/to/renode
 python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"
 ```
 
-脚本在临时目录编译，比较同一次生成的 ELF 和 HEX，再分别冷启动四种场景。可在末尾加 `--case normal` 单跑。若要在窗口载入同一示例，可自行保留输出，第二个参数为尚不存在的目录。
+脚本在临时目录编译，比较同一次生成的 ELF 和 HEX，再分别冷启动六种场景。可在末尾加 `--case normal` 单跑。若要在窗口载入同一示例，可自行保留输出，第二个参数为尚不存在的目录。
 
 ```sh
 out="$(mktemp -d)/voice"
@@ -23,10 +23,10 @@ bash Firmware/SmartLockRTOS/build.sh "$K" "$out"
 "$H" --smartlock "$R" "$out/teaching.elf" "$out/teaching.hex" --voice normal --observe-tasks
 ```
 
-如需增加未接模型与手动 PC4 两组，使用同一对文件运行 [启动对照](../../../docs/smartlock/README.md#本地启动对照)。默认推进至 1000 ms 后才手动置高 PC4，该时刻已经超过此程序的等待窗口。
+如需只打印六组调度器和函数入口摘要，使用同一对文件运行 [启动对照](../../../docs/smartlock/README.md#本地启动对照)。默认推进至 1000 ms 后才手动置高 PC4，该时刻已经超过此程序的等待窗口。
 
 ```sh
-python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex"
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex" --scheduler
 ```
 
 ## 预期行为
@@ -39,15 +39,15 @@ Start_TaskFunction 上电采样 PC4 的空闲电平后发送 0x12。若 10 ms �
 |---|---|---|
 | normal、inverted | Start、Busy、Idle、Task1、Task2 | 两个任务入口均在模拟播放结束后 |
 | stuck | Start、Busy、Timeout | 两个后续入口均未命中 |
-| silent | Start、NoBusy | 两个后续入口均未命中 |
+| off、manual、silent | Start、NoBusy | 两个后续入口均未命中 |
 
-脚本也检查 PC5 独立解码、模型事件及时间、PC4 最终电平、时钟和异常号。内核把 PendSV 与 SysTick 优先级设置为 0xFF 时，仿真器会提示掩码为 0xF0。检查仅容许这两类已知优先级提示。仿真结果不证明原板的忙闲极性、原课程任务策略或实际音频输出。
+脚本检查 vTaskStartScheduler、xPortStartScheduler 与启动任务的首次到达顺序（允许模拟时钟同刻），以及 PC5 独立解码、模型事件及时间、PC4 最终电平、时钟和异常号。内核把 PendSV 与 SysTick 优先级设置为 0xFF 时，仿真器会提示掩码为 0xF0。检查仅容许这两类已知优先级提示。仿真结果不证明原板的忙闲极性、原课程任务策略或实际音频输出。
 
 ## 同时挂接其他模型
 
 ```sh
 python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --case normal --with-peripherals
-# 依次复测 normal、inverted、stuck、silent
+# 依次复测 off、manual、normal、inverted、stuck、silent
 python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
 ```
 

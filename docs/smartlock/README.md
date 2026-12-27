@@ -50,7 +50,7 @@ python3 Scripts/check-smartlock-timing.py /path/to/renode
 "$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks
 ```
 
-只读取 AXF / ELF 的 Start_TaskFunction、Task1、Task2、NV400_SendCMD 四个函数符号。要求有长度、所在节为已分配的可执行代码、范围全部落在载入的 F401 Flash。重名或共用同一入口的目标不参与观测。仅传 HEX 或没有可用函数符号时，关闭此选项仍能运行。标为「本次未观测到」表示有可识别符号且本次时间窗没有命中。没有列出的函数缺少可用符号。
+只读取 AXF / ELF 的 vTaskStartScheduler、xPortStartScheduler、Start_TaskFunction、Task1、Task2、NV400_SendCMD 六个函数符号。要求有长度、所在节为已分配的可执行代码、范围全部落在载入的 F401 Flash。重名或共用同一入口的目标不参与观测。仅传 HEX 或没有可用函数符号时，关闭此选项仍能运行。标为「本次未观测到」表示有可识别符号且本次时间窗没有命中。没有列出的函数缺少可用符号。
 
 Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写来宾内存或寄存器。时间受模拟时钟更新粒度影响。到达入口只能说明控制流到过该地址，不能证明函数已返回、每个任务均正确调度、语音播放成功或业务完成。请与串口、PC5、PC4 和异常号分开对照。
 
@@ -60,11 +60,15 @@ Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写�
 
 ```sh
 python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex
+# 只看调度器调用、移植层、启动任务、发送函数和后续任务入口
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --scheduler
 # 只比较两个条件
 python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --case normal --case stuck
 # ELF 中没有可识别的函数符号时
 python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex --no-symbols
 ```
+
+`--scheduler` 单独输出 10 列文本，保留 PC4、PC5 和模型计数，列出六个函数的首次到达时间。它不能与 `--no-symbols`、`--pins` 或 `--mux-time` 合用。离线页继续使用原 18、20、25 列格式。先核对两个调度器入口，再查看启动任务是否实际进入。如果入口存在且未命中，只能缩小排查范围。缺少符号、内联或改名时，不能判断相应阶段是否运行。即使调度器入口命中，也不证明已经切换任务。
 
 每次运行一个独立虚拟 MCU。off 不接模型，manual 在 1000 ms 手动置高 PC4 并推进 50 ms，normal 与 inverted 分别为高忙与低忙，stuck 在接收后持续忙，silent 无应答。默认不启用其他外设。脚本以制表符分隔输出，在全部场景完成后打印。不写原目录，不展开串口内容、原始警告、文件名和地址。失败时请用单次命令在本机看详情。
 

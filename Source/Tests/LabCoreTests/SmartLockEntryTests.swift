@@ -37,6 +37,18 @@ final class SmartLockEntryTests: XCTestCase {
         XCTAssertTrue(try SmartLockImage(data: noExec, name: "data only").taskEntries.isEmpty)
     }
 
+    func testSchedulerEntriesAreIndependentOfTasks() throws {
+        let entries: [String: UInt32] = ["vTaskStartScheduler": 0x08000010,
+                                         "xPortStartScheduler": 0x08000020,
+                                         "Start_TaskFunction": 0x08000030]
+        let reply = "ENTRY_08000030_-1\nENTRY_08000020_100\nENTRY_08000010_100"
+        let result = try SmartLockEntry.parse(reply, entries: entries, milliseconds: 1)
+        XCTAssertEqual(result.map(\.name), ["vTaskStartScheduler", "xPortStartScheduler", "Start_TaskFunction"])
+        XCTAssertEqual(result.map(\.timeNS), [100, 100, nil])
+        XCTAssertThrowsError(try SmartLockEntry.parse(reply + "\nENTRY_08000020_101",
+                                                      entries: entries, milliseconds: 1))
+    }
+
     func testSnapshotIsCompleteAndBounded() throws {
         let entries: [String: UInt32] = ["Task1": 0x08000010, "Task2": 0x08000020]
         let first = "ENTRY_08000010_0"

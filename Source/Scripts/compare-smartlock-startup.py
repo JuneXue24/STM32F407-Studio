@@ -17,6 +17,7 @@ MODES = {
     "silent": "无应答 · PC4 低",
 }
 NAMES = ("Start_TaskFunction", "NV400_SendCMD", "Task1", "Task2")
+SCHEDULER = ("vTaskStartScheduler", "xPortStartScheduler")
 HEADER = ("场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束", *NAMES,
           "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数",
           "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns")
@@ -31,7 +32,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def summarize(log, mode, symbols=True, pins=False, mux_time=False):
+def summarize(log, mode, symbols=True, pins=False, mux_time=False, scheduler=False):
     """Keep the source name, raw UART contents, program counters and warning texts out of the table."""
     lines = log.splitlines()
     require(lines.count("PASS 两份固件的 Flash 镜像一致") == 1, "缺少 Flash 一致性证据")
@@ -115,12 +116,15 @@ def summarize(log, mode, symbols=True, pins=False, mux_time=False):
         match = re.fullmatch(r"函数入口 · (\w+) · (?:本次未观测到|首次到达 (\d+\.\d{3}) ms)", row)
         require(match, "函数记录格式不符")
         name, when = match.groups()
-        require(name in NAMES and name not in entries, "未知或重复的函数入口")
+        require(name in NAMES + SCHEDULER and name not in entries, "未知或重复的函数入口")
         require(when is None or float(when) <= limit, "函数时刻越界")
         entries[name] = when or "未命中"
     require(bool(entries) == symbols, "缺少函数入口记录，去符号镜像请使用 --no-symbols")
-    return (mode, "→".join(row[1] for row in samples), decoded, model,
-            *(entries.get(name, "无符号" if symbols else "未启用") for name in NAMES),
+    prefix = (mode, "→".join(row[1] for row in samples), decoded, model)
+    if scheduler:
+        require(symbols, "调度器对照需要函数符号")
+        return (*prefix, *(entries.get(name, "无符号") for name in SCHEDULER + NAMES))
+    return (*prefix, *(entries.get(name, "无符号" if symbols else "未启用") for name in NAMES),
             timer("TIM3 CH1"), timer("TIM2 CH2"), f"{tx1}/{tx2}/{tx6}", samples[-1][2], str(log.count("[WARNING]")),
             *pin_fields, *timing, e3, h3, e2, h2, overlap)
 
@@ -141,7 +145,10 @@ def main():
     parser.add_argument("--no-symbols", action="store_true", help="跳过函数入口观测")
     parser.add_argument("--pins", action="store_true", help="增加 PB4、PB3 的末态 MODER/AFRL 两列")
     parser.add_argument("--mux-time", action="store_true", help="导出 25 列，含引脚末态、复用变化次数及匹配时长")
+    parser.add_argument("--scheduler", action="store_true", help="单独输出调度器、语音与任务入口对照，不用于离线复用页")
     args = parser.parse_args()
+    if args.scheduler and (args.no_symbols or args.pins or args.mux_time):
+        parser.error("--scheduler 是独立的带符号对照表，不能与 --no-symbols、--pins 或 --mux-time 合用")
     cases = args.case or list(MODES)
     if len(cases) != len(set(cases)):
         parser.error("同一场景仅需指定一次")
@@ -167,12 +174,18 @@ def main():
                     if "任务入口观测需要带有可识别函数符号" in result.stderr:
                         raise ValueError("缺少可识别函数符号，请核对镜像或使用 --no-symbols")
                     raise ValueError(f"{mode} 失败，请用 Studio 单独核对该场景")
-                rows.append(summarize(result.stdout, mode, not args.no_symbols, pins=args.pins, mux_time=args.mux_time))
+                rows.append(summarize(result.stdout, mode, not args.no_symbols, pins=args.pins,
+                                      mux_time=args.mux_time, scheduler=args.scheduler))
     except (OSError, subprocess.TimeoutExpired):
         parser.error("无法读取镜像、启动辅助工具或等待超时")
     except ValueError as error:
         parser.error(str(error))
     print("两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。")
+    if args.scheduler:
+        print("仅观测函数首次进入，不能单凭调用调度器判定调度成功、任务阻塞原因或业务完成。")
+        for row in [HEADER[:4] + SCHEDULER + NAMES, *rows]:
+            print("\t".join(row))
+        return
     print("TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。")
     print("仅列出解码记录，0 条不能排除波形缺失。函数入口和模型反馈不能证明业务完成。")
     header = MUX_HEADER if args.mux_time else PIN_HEADER if args.pins else HEADER

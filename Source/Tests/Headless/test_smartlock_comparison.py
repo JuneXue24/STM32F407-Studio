@@ -52,6 +52,21 @@ class SmartLockComparisonTests(unittest.TestCase):
             for value in ("private", "AB CD", "0x0800"):
                 self.assertNotIn(value, str(row))
 
+    def test_scheduler_table_does_not_shift_existing_columns(self):
+        original = example("manual")
+        kernel = "函数入口 · vTaskStartScheduler · 首次到达 0.010 ms"
+        port = "函数入口 · xPortStartScheduler · 本次未观测到"
+        full = "\n".join((original, port, kernel))
+        for options in ({}, {"scheduler": False}):
+            self.assertEqual(COMPARE.summarize(full, "manual", **options), COMPARE.summarize(original, "manual"))
+        row = COMPARE.summarize(full, "manual", scheduler=True)
+        self.assertEqual(row, ("manual", "0→1", "1/1", "未接入", "0.010", "未命中",
+                               "无符号", "无符号", "201.510", "未命中"))
+        self.assertEqual(COMPARE.summarize(original, "manual", scheduler=True)[4:6], ("无符号", "无符号"))
+        for bad in [full + "\n" + kernel, full.replace("0.010 ms", "1050.001 ms"),
+                    full.replace("xPortStartScheduler", "unrecognized")]:
+            self.assertRaises(ValueError, COMPARE.summarize, bad, "manual", scheduler=True)
+
     def test_symbol_opt_out_and_mismatched_pc4(self):
         text = "\n".join(line for line in example("normal").splitlines() if not line.startswith("函数入口"))
         text = text.replace("模型 PC4 0", "模型 PC4 1")
