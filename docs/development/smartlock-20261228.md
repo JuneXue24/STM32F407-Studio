@@ -73,3 +73,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 
 - 独立 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 先复验两种容量的正常写入和 machine Reset，随后加入三档边界再跑，两次均退出 0。固件部分运行虚拟 CPU，边界部分暂停 CPU，用仿真 GPIO 驱动模型。分别在 STOP 后 4999 / 5000 / 5001 µs 切断，观察到 pending / idle / idle。逐字节核对首笔不提交、后两笔分别按 8 B 或 16 B 页回绕，并保留先前的启动标志。
 - Linux Debug `swift test -j 2` 通过 482 项 XCTest 和 90 项 Swift Testing，命令行 47 组参数检查通过，均退出 0。Release 在编译，命令行冷启动与掉电仍在进行，待单记完整退出码。
+
+## 02:16 · 合成首次开机实验
+
+已核对远端 9a1f80b。新版 CLI 冷启动七组复测退出 0。掉电六组日志逐项 PASS，首次会话结束后未能复取退出码，已安排独立复跑。Release 和 F401 全量探针仍在运行。
+
+增加独立开机、保存示例和清空三个程序，使用不同页的两对合成字节。Arm GCC 三个目标启用警告即错误。Linux 下 unittest discover 指定 test_firmware.py 的 record 用例通过，检查 ARM ELF 可载入段、初始 SP、Thumb 入口与三份代码互异。未安装交叉编译器时该项显式跳过。27 次虚拟 CPU 重启验收进行中，尚未计为通过。
