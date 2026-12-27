@@ -57,3 +57,9 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 10:10 在 8c5a4f6 之后完成四种语音反馈的六外设同挂验证。新增串口计数、内部通道末态和报告缺项、重复项检查。四组与单接语音的任务入口结果相同。继续核对边界重测、另一课程样本的六场景表及新版 Linux Release 与旧板回归。详见[交接](docs/development/smartlock-20261227.md)。
 
 10:17 直接监视器的 BUSY 边界已通过。0x34 最后上升沿早于 0x12 完成 1 µs 时被拒，先运行至完成再同刻写入或晚 1 µs 时接收。参见[执行顺序与边界](docs/smartlock/ACCEPTANCE.md#接收窗口与坏帧恢复)。固件自检仍独立执行 CPU。
+
+10:35 旧板 core 与 storage 在新版 Linux Debug 下 376 条通过。暂停虚拟 CPU 的独立 PC5 边界脚本连续两次通过。以[第三轮交接](docs/development/smartlock-20261227.md)区分旧板核心、存储、F401 内置场景与 Linux Swift 测试结果。
+
+10:52 F401 内置 27 个冷启动场景、最终版 43 项无界面测试全部通过。内置镜像与课程样本的结果单独记录。新版 Linux Release 尚在编译。
+
+11:03 新版 Linux Debug 与 Release 各通过 481 项 XCTest、79 项 Swift Testing。Release 工具另验离线 245 条、参数 19 组和 --observe-io 的 ELF / HEX 双启动对照。测试命令与范围见[交接末节](docs/development/smartlock-20261227.md)。接续基线为 bbb699a 后的独立分支最新文档提交。原课程同构建、Mac GUI 与 Xcode、原板时序和真实器件资料仍待补。

@@ -153,3 +153,32 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 基于 9da88b0。在保留告警检查的情况下，临时加入执行标记后原 WFI 实验无告警通过一次。正式的直接 GPIO 实验改为保持 CPU 暂停，避免在每个 RunFor 边界调度空闲来宾线程。该修改仅用于独立监视器脚本。Studio 及所有运行固件的实验未做此变动。
 
 `python3 -B Scripts/check-smartlock-timing.py "$R"` 实跑通过。341 个边沿、37 次反馈、9 次接收，9 个坏帧被忽略，另一次忙时拒绝。模型快照逐个事件核对，含早 1 µs、同刻与晚 1 µs 的接收顺序。边界由最后上升沿定义。时间相同的两条记录须先结束后开始。此实验未验证真实 NV400F 的命令时序。原脚本中前三次线程告警失败记录保留。
+
+### 第三轮 10:35 旧板核心与存储
+
+第三轮 Debug 使用 5428d1e 的 Swift 与 Renode 模型，后续提交未改该二进制的源码。Source 下执行 `python3 -B Scripts/check-legacy-boards.py "$H" "$R" --group core --group storage`，退出码 0，按以 PASS 开头的日志计 376 条。core 已包含单独跑过的 245 条离线检查，不重复累计。
+
+| 组 | 实际通过 |
+|---|---|
+| core | 离线 245、F103 最小板 2、F103 外设 9、F407 板卡 32、仪器 26、双板 5，共 319 |
+| storage | NOR 9、保护 12、页编程 9、擦除 13、跨页 6、W25Q128 3、断电 5，共 57 |
+
+bbb699a 的暂停 CPU 版本已直接连续两次通过 `python3 -B Scripts/check-smartlock-timing.py "$R"`，第二次另核对五项 SmartLockMonitorTests。未重现此前 WFI 条件下的宿主线程告警。第三轮仍在执行 Linux Release 和 F401 内置场景，完成后单列。
+
+### 第三轮 10:52 F401 复跑
+
+以 bbb699a 的工作树执行 `python3 -B -m unittest discover -s Tests/Headless -v`，最终版本 43 项通过。执行 `bash Scripts/check-smartlock.sh "$H" "$R"` 退出码 0，27 个内置冷启动场景通过，含基础启动、LCD、NV400F 四种反馈、MG200 五组、MFRC522 四组、键盘三组、EEPROM 四组、四容量 NOR 和断开。未传外部固件参数，使用默认关闭的两项只读观测。另用真实 CLI 单独运行了 --observe-io 与 --observe-tasks 对照。
+
+### 第三轮 11:03 收尾与接续
+
+北京时间 2026-12-27 09:44:01 开始，11:03 完成实跑。云端 Debian 13 x86_64，Swift 6.2.3，Renode 1.17.1 portable，Arm GCC 15.2.1。仍无法读取精确模型细分版本或推理档位。本轮从 937b48b 恢复，提交 5e5c33c、5428d1e、8c5a4f6、90ef3de、9da88b0、bbb699a，随后仅追加回归与交接记录。接续时核对独立分支最新 SHA 和工作区状态。
+
+新版 Linux Release 以本文件 09:44 节的相同命令完成构建，耗时 4080.57 秒。XCTest 481 项零失败，Swift Testing 16 组共 79 项通过，退出码 0。Debug 与 Release 数量相同，未加总。将 H 改为本次构建的 release/stm32-lab-check，依次复核如下入口。
+
+```sh
+(cd .. && "$H" --self-test Source/Firmware/board-fixture.elf)
+python3 -B Scripts/check-smartlock-arguments.py "$H"
+python3 -B Scripts/check-smartlock-io.py "$H" "$R"
+```
+
+依次通过 245 条、19 组、两次真实 CLI 冷启动对照。启用观测只增加四行输出，TIM3 CH1 与 TIM2 CH2 的 CCR 依次为 250 和 750，USART2 为 4 字节。以上仅限 Renode 教学仿真。下一步需要此前发出 0x12 的原课程同构建文件进行六组对照，另需 Mac 与 Xcode 验证 GUI、窗口、原生测试和打包。未确认原板极性与时序、U10 实际型号、GPIO 复用或开关矩阵。本轮未操作任何物理设备，未发布或合并。
