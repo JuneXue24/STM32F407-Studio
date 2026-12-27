@@ -62,7 +62,7 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 ### F401 启动对照
 
-`python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex` 使用同一对本机文件对照未接入、手动 PC4 和四种 NV400F 反馈。参见[输入要求与列说明](../docs/smartlock/README.md#本地启动对照)。仅输出观测摘要。加 `--pins` 可以额外记录 PB4、PB3 的末态 MODER/AFRL 字段，供离线对照页读取。
+`python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex` 使用同一对本机文件对照未接入、手动 PC4 和四种 NV400F 反馈。参见[输入要求与列说明](../docs/smartlock/README.md#本地启动对照)。仅输出观测摘要。加 `--pins` 可以额外记录 PB4、PB3 的末态 MODER/AFRL 字段，供离线对照页读取。使用 `--mux-time` 输出含这两列及全程复用统计的 25 列表格，可[按同名场景对照两次运行](../docs/smartlock/README.md#离线查看场景差异)。
 
 ### F401 内部通道
 

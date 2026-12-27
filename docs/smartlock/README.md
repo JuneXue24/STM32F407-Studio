@@ -77,6 +77,7 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 | TIM3 CH1 与 TIM2 CH2 | 分别列出 CEN、CCxE、CCR 末态，含义见下方内部通道说明 |
 | USART1/2/6、异常与告警 | 累计发送字节数、最终异常号和可见告警数。不自动判定任务成功或硬件响应 |
 | PB4、PB3 末态（可选） | 加 `--pins` 在第 14、15 列记录各引脚的 MODER/AFRL。默认仍输出 18 列，旧表不显示复用配置。 |
+| 复用时长（可选） | 加 `--mux-time` 输出 25 列，包含上述末态字段。第 16 列是改变目标字段的写入次数，第 17 至 20 列依次为 PB4 匹配时长、匹配期间 TIM3 CH1 为高的时长、PB3 匹配时长、匹配期间 TIM2 CH2 为高的时长，单位为 ns。统计覆盖全程，不导出逐次写入记录。 |
 | 两路边沿与高电平时间、同时为高时间 | 最后五列使用整个观测区间，时间单位为 ns。需使用包含全程统计的辅助工具，缺失记录会中止对照 |
 
 ### 离线查看场景差异
@@ -84,15 +85,34 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 在 Source 目录运行以下命令，把同一轮的表格保存在本机。在浏览器中打开 [startup.html](startup.html)，点「打开对照表」选择输出文件。只用这一份 HTML 即可离线查看。初次打开显示人工构造的示例，页面顶部会标明数据来源。
 
 ```sh
-python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --pins > "$HOME/SmartLock-startup.tsv"
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --mux-time > "$HOME/SmartLock-startup.tsv"
 open ../docs/smartlock/startup.html
 ```
 
 - 默认以 normal 为参照，未包含 normal 时采用第一行。在「参照场景」中切换，只有双方均命中时才计算首次进入时间差。排查启动阻塞时，可对照 NV400_SendCMD、Task1 和 Task2，再核对 PC4 和模型完成次数。
 - 「曾翻转，末态未使能」意味着观察期间出现过边沿，末态的 CEN 或 CCxE 已关闭。manual 多观察 50 ms，横条按各组自己的窗口计算。没有采集外部引脚电平。
-- 接受原脚本输出或从表头开始的完整 18 列、20 列表格，支持单个场景、部分场景、六场景及 `--no-symbols`。文件上限 64 KiB。请勿拼接不同运行，表格没有镜像身份信息。导入失败会保留之前的显示。
+- 25 列表格可在第 05 节比较同一轮的复用时长，参照场景与第 01 节同步。manual 的窗口为 1050 ms，和其他组对照时不计算复用差值。旧表不显示时长，缺失信息不会被当成零。
+- 要比较两版固件，请分别运行导出命令，为每版使用同一次构建的 ELF / HEX，并把结果存为不同文件。先「打开对照表」载入当前版本，再在第 05 节「载入参照表」选择旧版本。仅第 05 节使用第二份表，按场景名称配对，无需行序一致。下行显示当前值减参照值。没有同名场景的行不显示差值。移除参照表即可恢复本表对照，打开新主表会清除旧参照。
+- 接受原脚本输出或从表头开始的完整 18、20 或 25 列表格，支持单个场景、部分场景、六场景及 `--no-symbols`。文件上限 64 KiB。请勿拼接不同运行，表格没有镜像身份信息。导入失败会保留之前的显示。
 
 在仓库根目录用 Node.js 18 或更高版本运行 `node Source/Tests/Headless/smartlock-startup.test.js`。测试对照 Python 输出格式，使用简化 DOM 验证读表与交互逻辑，不覆盖浏览器布局。
+
+#### 复现末态相同的两组实验
+
+直接点页面顶部「复用示例」即可查看构造数据。要用 Renode 产生实测的仿真摘要，在 Source 目录执行以下命令。需要 Arm GNU 工具链及含动态复用观测的辅助工具，H 和 R 同上。将 Switching.tsv 作为主表、Matched.tsv 作为参照表。
+
+```sh
+out=$(mktemp -d)
+for name in Matched Switching; do
+    elf="Sources/LabCore/Resources/SmartLock${name}Probe.elf"
+    arm-none-eabi-objcopy -O ihex "$elf" "$out/$name.hex"
+    python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$elf" "$out/$name.hex" \
+        --case off --no-symbols --mux-time > "$out/$name.tsv"
+done
+node Tests/Headless/smartlock-startup.test.js "$out/Switching.tsv" "$out/Matched.tsv"
+```
+
+两组末态均为 PB4 2/2、PB3 2/1。切换组多 4 次变化，PB4 和 PB3 匹配时间分别少 2 ms 和 1 ms，匹配期间 TIM3 和 TIM2 为高的时间分别少 500 µs 和 750 µs。详见[切换过程](#pb4-与-pb3-复用排查)。
 
 ### 独立 FreeRTOS 调度实验
 

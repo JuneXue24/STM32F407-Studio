@@ -17,7 +17,7 @@ async function test(html, producer) {
   }
   function element() {
     return {
-      children: [], style: {}, textContent: "",
+      children: [], style: {}, textContent: "", scrollIntoView() {},
       append(...children) { this.children.push(...children); },
       replaceChildren() { this.children = []; }
     };
@@ -26,8 +26,8 @@ async function test(html, producer) {
   const get = id => ids.get(id);
   const script = html.split("<script>")[1].split("</script>")[0];
   const run = new Function("document", script +
-    "\nreturn {header, preamble, parseTable, example, duration, delta};");
-  const {header, preamble, parseTable, example, duration, delta} =
+    "\nreturn {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample};");
+  const {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample} =
     run({getElementById: get, createElement: element});
   const strings = s => [...s.matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const names = strings(producer.match(/^NAMES = (.+)$/m)[1]);
@@ -131,6 +131,92 @@ async function test(html, producer) {
   await pending;
   equal(get("tasks").children.length, 6, "ignore stale import");
   equal(get("error").textContent, "", "clear old error");
+  const muxFields = strings(producer.match(/^MUX_COLUMNS = \(([^)]+)\)/m)[1]);
+  const columns = pinTable("2/2", "2/1").split("\n")[0].split("\t");
+  columns.splice(15, 0, ...muxFields);
+  equal(columns.join("\t"), muxHeader, "mux header");
+  const loadRef = text => get("referenceFile").onchange({target: {files: [{text, size: 500}]}});
+  const entry = (r, c) => at("intervals", r, c);
+  const note = (r, c) => entry(r, c).children[0].textContent;
+  const series = (switched, mode) => {
+    const fields = muxExample(switched).split("\n")[1].split("\t");
+    fields[0] = mode;
+    if (mode === "manual") fields[1] = "0→1";
+    else if (mode !== "off") fields[3] = "0/0";
+    return fields.join("\t");
+  };
+  get("muxDemo").onclick();
+  assert(!get("timing").hidden && get("referenceLoad").hidden, "demo is separate from imports");
+  equal(note(0, 1), "+4 次", "same-time changes included");
+  equal(note(0, 2), "−2 ms", "PB4 difference");
+  equal(note(0, 3), "−500 µs", "TIM3 difference");
+  equal(note(0, 4), "−1 ms", "PB3 difference");
+  equal(note(0, 5), "−750 µs", "TIM2 difference");
+  const multiple = [muxHeader, series(true, "off"), series(false, "normal"), series(true, "manual")].join("\n");
+  await load(async () => multiple);
+  assert(!get("referenceLoad").hidden && get("clearReference").hidden, "file controls");
+  equal(note(0, 2), "−2 ms", "same table reference");
+  assert(note(2, 0).includes("窗口不同") && !entry(2, 2).children.length, "no mixed windows");
+  assert(!get("timingPicker").hidden, "inline picker for multiple cases");
+  equal(get("timingBase").value, base.value, "picker follows default");
+  get("timingBase").onchange({target: {value: "off"}});
+  equal(base.value, "off", "inline picker updates global reference");
+  equal(note(1, 3), "+500 µs", "change same-table reference");
+  const reversed = [muxHeader, series(true, "normal"), series(false, "off")].join("\n");
+  await loadRef(async () => reversed);
+  assert(get("timingPicker").hidden, "hide local selector during external comparison");
+  equal(note(0, 2), "−2 ms", "paired by name");
+  equal(note(1, 2), "+2 ms", "paired by name, swapped order");
+  equal(entry(0, 3).children[1].textContent, "参照 250 ms", "external reference value");
+  assert(note(2, 0).includes("无同名") && !entry(2, 1).children.length, "missing case");
+  assert(get("timingStatus").textContent.includes("2 / 3"), "matched cases");
+  base.value = "manual";
+  base.onchange();
+  equal(note(1, 2), "+2 ms", "external comparison independent of base");
+  for (const invalid of [data, pinTable("2/2", "2/1"), muxHeader + "\n" + series(true, "silent")]) {
+    await loadRef(async () => invalid);
+    assert(get("timingError").textContent.includes("未替换"), "reject incompatible reference");
+    equal(note(1, 2), "+2 ms", "keep reference on error");
+  }
+  get("clearReference").onclick();
+  assert(get("clearReference").hidden && !get("timingError").textContent, "clear reference");
+  assert(!entry(0, 2).children.length, "restore different-window guard");
+  equal(get("timingBase").value, "manual", "global selection retained after clearing comparison");
+  await load(async () => muxExample(true));
+  await loadRef(async () => muxExample(true).replace("249500000", "249499999"));
+  equal(note(0, 3), "+1 ns", "positive nanosecond difference");
+  equal(note(0, 4), "0 ns", "equal times");
+  const stale = loadRef(() => new Promise(resolve => { finish = resolve; }));
+  await load(async () => muxExample(true));
+  finish(muxExample(false));
+  await stale;
+  assert(get("clearReference").hidden && !entry(0, 2).children.length, "ignore stale reference");
+  await loadRef(async () => muxExample(false));
+  await load(async () => pinTable("2/2", "2/1"));
+  assert(get("timing").hidden && !get("intervals").children.length, "clear timing for old tables");
+  for (const [i, value] of [[15, "-1"], [15, "0"], [16, "1000000001"], [16, "249499999"],
+                           [17, "250000001"], [17, "0"], [18, "1e6"], [19, ""]]) {
+    const fields = series(true, "off").split("\t");
+    fields[i] = value;
+    rejects(muxHeader + "\n" + fields.join("\t"));
+  }
+  rejects(muxExample(true).replace("PB4 匹配 ns", "PB3 匹配 ns"));
+  rejects(muxExample(true) + "\n" + normal.join("\t"));
+  const zero = series(true, "off").split("\t");
+  zero.splice(13, 7, "2/0", "2/0", 0, 0, 0, 0, 0);
+  equal(parseTable(muxHeader + "\n" + zero.join("\t"))[0].timing[0], 0, "AF0 with running timers");
+
+  // Optional end-to-end input from the two --case off synthetic probe exports.
+  if (process.argv.length > 2) {
+    const [current, reference] = process.argv.slice(2).map(file => fs.readFileSync(file, "utf8"));
+    for (const [text, switched] of [[current, true], [reference, false]]) {
+      equal(JSON.stringify(parseTable(text)), JSON.stringify(parseTable(muxExample(switched))), "actual probe");
+    }
+    await load(async () => current);
+    await loadRef(async () => reference);
+    equal(note(0, 3), "−500 µs", "observed TIM3 delta");
+    equal(note(0, 5), "−750 µs", "observed TIM2 delta");
+  }
   return checks;
 }
 

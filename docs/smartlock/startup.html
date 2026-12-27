@@ -8,7 +8,14 @@
 <style>
 :root{color-scheme:light dark;--bg:#f2f5f9;--paper:white;--ink:#14283c;--sub:#52647a;--line:#dce4ec;--brand:#006b64;--tint:#e3f5ef;--warn:#9c4a07;--muted:#e4ebf3}
 @media(prefers-color-scheme:dark){:root{--bg:#0d1520;--paper:#152230;--ink:#edf4ff;--sub:#aebed0;--line:#314459;--brand:#77dfcb;--tint:#183c3e;--warn:#ffc080;--muted:#304256}}
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
+#timing .controls{font-size:13px}
+#timing td span{font-size:12px}
+#timing .changed span{font-weight:600;color:var(--brand)}
+#timing .ref>*{background:var(--tint)}
+#timingStatus{padding-top:0}
+#timingError{padding:0 20px;color:var(--warn)}
+#timingError:empty{display:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1220px;padding:clamp(14px,3vw,38px);margin:auto}
 header,.controls,.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
@@ -41,6 +48,7 @@ footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
 <div class="controls">
 <label class="load">打开对照表<input id="file" type="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label>
 <button id="demo" type="button">查看示例</button>
+<button id="muxDemo" type="button">复用示例</button>
 </div>
 </header>
 <p id="status" role="status"></p>
@@ -65,7 +73,21 @@ footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
 <div class="scroll" tabindex="0"><table aria-label="PB4 和 PB3 的复用配置"><thead><tr><th>场景</th><th>PB4 · TIM3 CH1 · AF2</th><th>PB3 · TIM2 CH2 · AF1</th></tr></thead><tbody id="pins"></tbody></table></div>
 <p>仅在复用模式下检查 AF 编号。匹配表示采样时的寄存器配置符合目标，无法据此还原先前的引脚电平或判断电机动作。</p>
 </section>
-<footer>在本机打开 <code>compare-smartlock-startup.py</code> 输出的制表符分隔文件，最多 64 KiB。文件仅在此页内存中解析。请勿选择固件或原始日志。</footer>
+<section id="timing" hidden>
+<div class="head"><h2>05　复用匹配时长</h2>
+<div class="controls">
+<label id="timingPicker">参照场景　<select id="timingBase"></select></label>
+<label id="referenceLoad" class="load">载入参照表<input id="referenceFile" type="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label>
+<button id="clearReference" type="button" hidden>移除参照表</button>
+</div></div>
+<p id="timingStatus" role="status"></p>
+<div id="timingError" role="alert"></div>
+<div class="scroll" tabindex="0"><table aria-label="配置匹配时长、期间高电平时长和相对参照的差值">
+<thead><tr><th>场景 / 窗口</th><th>复用变化</th><th>PB4 匹配</th><th>TIM3 CH1<span>匹配期间为高</span></th><th>PB3 匹配</th><th>TIM2 CH2<span>匹配期间为高</span></th></tr></thead>
+<tbody id="intervals"></tbody></table></div>
+<p>下行差值为当前值减参照值。一次写入改变一个或两个目标引脚的配置均计一次。匹配期间为高只统计配置匹配与内部通道为高重合的时间，不能推断引脚实际电平。</p>
+</section>
+<footer>通过 <code>--mux-time</code> 导出含复用时长的对照表。每次重新打开主表会清除参照表。在本机打开 <code>compare-smartlock-startup.py</code> 输出的制表符分隔文件，最多 64 KiB。文件仅在此页内存中解析。请勿选择固件或原始日志。</footer>
 </main>
 <script>
 "use strict";
@@ -82,6 +104,9 @@ const header = [
 const pinColumns = header.split("\t");
 pinColumns.splice(13, 0, "PB4 MODER/AFRL", "PB3 MODER/AFRL");
 const pinHeader = pinColumns.join("\t");
+const muxColumns = pinColumns.slice();
+muxColumns.splice(15, 0, "复用变化次数", "PB4 匹配 ns", "PB4 匹配期间 TIM3 高 ns", "PB3 匹配 ns", "PB3 匹配期间 TIM2 高 ns");
+const muxHeader = muxColumns.join("\t");
 const preamble = [
   "两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。",
   "TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。",
@@ -96,8 +121,9 @@ function parseTable(text) {
   const lines = text.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, "").split(/\r?\n/);
   if (preamble.every((s, i) => lines[i] === s)) lines.splice(0, 3);
   const title = lines.shift();
-  const withPins = title === pinHeader;
-  requireValue(withPins || title === header, "需要 18 列或含引脚信息的 20 列启动对照表。");
+  const withTiming = title === muxHeader;
+  const withPins = withTiming || title === pinHeader;
+  requireValue(withPins || title === header, "需要 18、20 或 25 列启动对照表。");
   requireValue(lines.length >= 1 && lines.length <= 6, "请选择一次运行生成的 1 至 6 个场景。");
   const seen = new Set();
   let symbolLayout;
@@ -105,8 +131,12 @@ function parseTable(text) {
     const fields = line.split("\t");
     const [mode, pc4, pc5, model] = fields;
     const check = (ok, msg) => requireValue(ok, "数据第 " + (index + 1) + " 行 · " + msg);
-    check(fields.length === (withPins ? 20 : 18), "列数不符。");
+    check(fields.length === (withTiming ? 25 : withPins ? 20 : 18), "列数不符。");
     // Normalize the remaining fields to the original 18-column layout.
+    const timing = withTiming ? fields.splice(15, 5).map(value => {
+      check(/^\d{1,10}$/.test(value), "复用次数或时长无效。");
+      return Number(value);
+    }) : null;
     const pins = withPins ? fields.splice(13, 2).map((field, i) => {
       check(/^[0-3]\/(?:[0-9]|1[0-5])$/.test(field), "GPIOB 复用字段无效。");
       const [mode, af] = field.split("/").map(Number);
@@ -139,7 +169,16 @@ function parseTable(text) {
     const [e3, h3, e2, h2, both] = fields.slice(13).map(Number);
     check((e3 || !h3) && (e2 || !h2) && both <= Math.min(h3, h2) &&
           h3 + h2 - both <= limit * 1e6, "内部通道统计相互矛盾。");
-    return {mode, limit, fields, pins, tasks, e3, h3, e2, h2, both};
+    if (timing) {
+      const [count, m4, a4, m3, a3] = timing;
+      for (const [matched, active, high] of [[m4, a4, h3], [m3, a3, h2]]) {
+        check(active <= Math.min(matched, high) && high - active <= limit * 1e6 - matched,
+              "复用匹配时长与内部高电平统计不符。");
+      }
+      check(count || (pins.every(pin => pin.field === "2/0") && !m4 && !m3),
+            "无复用变化时应保持 AF0。");
+    }
+    return {mode, limit, fields, pins, timing, tasks, e3, h3, e2, h2, both};
   });
 }
 
@@ -158,6 +197,15 @@ function example() {
       4, 250000, 4, 750000, 250000].join("\t");
   });
   return [header, ...rows].join("\n");
+}
+
+function muxExample(switched) {
+  const totals = switched ? [5, 998000000, 249500000, 999000000, 749250000] :
+                            [1, 1000000000, 250000000, 1000000000, 750000000];
+  const row = ["off", "0", "0/0", "未接入", ...Array(4).fill("未启用"),
+    "1/1/250", "1/1/750", "0/4/0", 0, 0, "2/2", "2/1", ...totals,
+    2001, 250000000, 2001, 750000000, 250000000];
+  return muxHeader + "\n" + row.join("\t");
 }
 
 function delta(value, baseline) {
@@ -192,9 +240,55 @@ function activity(row, ns, limit, edges) {
   td.append(bar);
 }
 let rows = [];
+let reference = null;
+let isDemo = true;
+
+function renderTiming(ref) {
+  const body = byId("intervals");
+  body.replaceChildren();
+  const visible = Boolean(rows[0].timing);
+  byId("timing").hidden = !visible;
+  byId("timingPicker").hidden = Boolean(reference) || rows.length < 2;
+  byId("timingBase").value = ref.mode;
+  byId("referenceLoad").hidden = isDemo;
+  byId("clearReference").hidden = !reference || isDemo;
+  const status = byId("timingStatus");
+  status.textContent = "";
+  if (!visible) return;
+  if (reference) {
+    const shared = rows.filter(row => reference.has(row.mode)).length;
+    status.textContent = isDemo ? "示例 · 当前为中途切换，参照为持续匹配。两组末态相同。" :
+      "仅本节使用第二份表的同名场景作参照，已匹配 " + shared + " / " + rows.length + " 组。";
+  } else {
+    status.textContent = rows.length === 1 ? "载入另一份 25 列表格，比较同名场景的复用时长。" :
+      "参照场景与第 01 节同步。观测窗口不同时，仅显示原值。";
+  }
+  for (const row of rows) {
+    const other = reference ? reference.get(row.mode) : ref;
+    const tr = node("tr", "", other === row ? "ref" : "");
+    const th = node("th", labels[row.mode]);
+    th.scope = "row";
+    const reason = !other ? "无同名参照" : other === row ? "参照" : other.limit !== row.limit ? "窗口不同" : "";
+    th.append(node("span", row.limit + " ms" + (reason ? " · " + reason : "")));
+    tr.append(th);
+    row.timing.forEach((value, i) => {
+      const format = n => i === 0 ? n + " 次" : duration(n);
+      const td = cell(tr, format(value));
+      if (!reason) {
+        const diff = value - other.timing[i];
+        const sign = diff > 0 ? "+" : diff < 0 ? "−" : "";
+        td.append(node("span", sign + format(Math.abs(diff))));
+        if (diff) td.className = "changed";
+        if (reference) td.append(node("small", "参照 " + format(other.timing[i])));
+      }
+    });
+    body.append(tr);
+  }
+}
 const base = byId("base");
 function render() {
   const ref = rows.find(row => row.mode === base.value);
+  renderTiming(ref);
   byId("mux").hidden = !rows[0].pins;
   for (const id of ["tasks", "voice", "timers", "pins"]) byId(id).replaceChildren();
   for (const row of rows) {
@@ -231,14 +325,19 @@ function render() {
     }
   }
 }
-function display(text, demo) {
+function display(text, demo, comparison = null) {
   const parsed = parseTable(text);
+  isDemo = demo;
+  reference = comparison;
+  byId("timingError").textContent = "";
   rows = parsed;
-  base.replaceChildren();
-  for (const {mode} of rows) {
-    const option = node("option", labels[mode] + " · " + mode);
-    option.value = mode;
-    base.append(option);
+  for (const select of [base, byId("timingBase")]) {
+    select.replaceChildren();
+    for (const {mode} of rows) {
+      const option = node("option", labels[mode] + " · " + mode);
+      option.value = mode;
+      select.append(option);
+    }
   }
   base.value = rows.some(row => row.mode === "normal") ? "normal" : rows[0].mode;
   byId("status").textContent = (demo ? "示例数据 · 人工构造，仅演示读表" : "已载入本地对照表") +
@@ -248,11 +347,26 @@ function display(text, demo) {
 }
 let selection = 0;
 base.onchange = render;
+byId("timingBase").onchange = event => {
+  base.value = event.target.value;
+  render();
+};
 byId("demo").onclick = () => {
   selection++;
   display(example(), true);
 };
-byId("file").onchange = async event => {
+byId("muxDemo").onclick = () => {
+  selection++;
+  display(muxExample(true), true, new Map([["off", parseTable(muxExample(false))[0]]]));
+  byId("timing").scrollIntoView({block: "nearest"});
+};
+byId("clearReference").onclick = () => {
+  selection++;
+  reference = null;
+  byId("timingError").textContent = "";
+  render();
+};
+async function loadTable(event, asReference) {
   const file = event.target.files[0];
   if (!file) return;
   const id = ++selection;
@@ -260,11 +374,26 @@ byId("file").onchange = async event => {
   try {
     requireValue(file.size <= maxBytes, "文件超过 64 KiB。");
     const text = await file.text().catch(() => { throw new Error("无法读取文件。"); });
-    if (id === selection) display(text, false);
+    if (id !== selection) return;
+    if (!asReference) {
+      display(text, false);
+      if (rows[0].timing) byId("timing").scrollIntoView({block: "nearest"});
+      return;
+    }
+    const parsed = parseTable(text);
+    requireValue(parsed[0].timing, "参照表需要用 --mux-time 导出。");
+    const next = new Map(parsed.map(row => [row.mode, row]));
+    requireValue(rows.some(row => next.has(row.mode)), "两份表没有同名场景。");
+    reference = next;
+    byId("timingError").textContent = "";
+    render();
   } catch (error) {
-    if (id === selection) byId("error").textContent = "未替换当前数据。" + error.message;
+    if (id === selection) byId(asReference ? "timingError" : "error").textContent =
+      "未替换当前数据。" + error.message;
   }
-};
+}
+byId("file").onchange = event => loadTable(event, false);
+byId("referenceFile").onchange = event => loadTable(event, true);
 display(example(), true);
 </script>
 </body>

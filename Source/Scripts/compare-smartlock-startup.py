@@ -22,6 +22,8 @@ HEADER = ("场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束
           "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns")
 
 PIN_HEADER = HEADER[:13] + ("PB4 MODER/AFRL", "PB3 MODER/AFRL") + HEADER[13:]
+MUX_COLUMNS = ("复用变化次数", "PB4 匹配 ns", "PB4 匹配期间 TIM3 高 ns", "PB3 匹配 ns", "PB3 匹配期间 TIM2 高 ns")
+MUX_HEADER = PIN_HEADER[:15] + MUX_COLUMNS + PIN_HEADER[15:]
 
 
 def require(ok, message):
@@ -29,7 +31,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def summarize(log, mode, symbols=True, pins=False):
+def summarize(log, mode, symbols=True, pins=False, mux_time=False):
     """Keep the source name, raw UART contents, program counters and warning texts out of the table."""
     lines = log.splitlines()
     require(lines.count("PASS 两份固件的 Flash 镜像一致") == 1, "缺少 Flash 一致性证据")
@@ -66,12 +68,28 @@ def summarize(log, mode, symbols=True, pins=False):
         require(status == expected, f"PB{pin} 复用结论与寄存器不符")
         return f"{mode_bits}/{actual}"
 
-    pin_fields = (mux(4, "TIM3 CH1", 2), mux(3, "TIM2 CH2", 1)) if pins else ()
+    pin_fields = (mux(4, "TIM3 CH1", 2), mux(3, "TIM2 CH2", 1)) if pins or mux_time else ()
     e3, h3 = activity("TIM3 CH1")
     e2, h2 = activity("TIM2 CH2")
     overlap, = one("两路同时为高", r"两路同时为高 · 累计 (\d+) ns")
     require(int(overlap) <= min(int(h3), int(h2)) and int(h3) + int(h2) - int(overlap) <= limit * 1_000_000,
             "内部通道累计时间超出观测范围")
+
+    def matched_times(pin, channel, high):
+        prefix = f"PB{pin} 匹配"
+        matched, active = one(prefix, prefix + rf" ([0-9]{{1,10}}) ns · 其中 {channel} 为高 ([0-9]{{1,10}}) ns")
+        window = limit * 1_000_000
+        require(int(active) <= min(int(matched), int(high)) and
+                int(high) - int(active) <= window - int(matched), f"PB{pin} 匹配时间与通道统计不符")
+        return matched, active
+
+    timing = ()
+    if mux_time:
+        count, scope = one("复用变化共", r"复用变化共 ([0-9]{1,10}) 次 · (按写入顺序|仅列最近 32 次，统计覆盖全程)")
+        require((int(count) > 32) == scope.startswith("仅列"), "复用变化次数与截断标记不符")
+        timing = (count, *matched_times(4, "TIM3 CH1", h3), *matched_times(3, "TIM2 CH2", h2))
+        if not int(count):
+            require(pin_fields == ("2/0", "2/0") and not any(map(int, timing)), "无复用变化时应保持 AF0")
 
     tx1, = one("USART1 TX", r"USART1 TX (\d+) B · .*")
     tx2, = one("USART2 TX", r"USART2 TX · 本次累计 (\d+) 字节")
@@ -104,7 +122,7 @@ def summarize(log, mode, symbols=True, pins=False):
     return (mode, "→".join(row[1] for row in samples), decoded, model,
             *(entries.get(name, "无符号" if symbols else "未启用") for name in NAMES),
             timer("TIM3 CH1"), timer("TIM2 CH2"), f"{tx1}/{tx2}/{tx6}", samples[-1][2], str(log.count("[WARNING]")),
-            *pin_fields, e3, h3, e2, h2, overlap)
+            *pin_fields, *timing, e3, h3, e2, h2, overlap)
 
 
 def stage(source, destination, signature):
@@ -122,6 +140,7 @@ def main():
     parser.add_argument("--case", action="append", choices=MODES, help="可重复指定，默认运行六种场景")
     parser.add_argument("--no-symbols", action="store_true", help="跳过函数入口观测")
     parser.add_argument("--pins", action="store_true", help="增加 PB4、PB3 的末态 MODER/AFRL 两列")
+    parser.add_argument("--mux-time", action="store_true", help="导出 25 列，含引脚末态、复用变化次数及匹配时长")
     args = parser.parse_args()
     cases = args.case or list(MODES)
     if len(cases) != len(set(cases)):
@@ -148,7 +167,7 @@ def main():
                     if "任务入口观测需要带有可识别函数符号" in result.stderr:
                         raise ValueError("缺少可识别函数符号，请核对镜像或使用 --no-symbols")
                     raise ValueError(f"{mode} 失败，请用 Studio 单独核对该场景")
-                rows.append(summarize(result.stdout, mode, not args.no_symbols, pins=args.pins))
+                rows.append(summarize(result.stdout, mode, not args.no_symbols, pins=args.pins, mux_time=args.mux_time))
     except (OSError, subprocess.TimeoutExpired):
         parser.error("无法读取镜像、启动辅助工具或等待超时")
     except ValueError as error:
@@ -156,7 +175,8 @@ def main():
     print("两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。")
     print("TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。")
     print("仅列出解码记录，0 条不能排除波形缺失。函数入口和模型反馈不能证明业务完成。")
-    for row in [PIN_HEADER if args.pins else HEADER, *rows]:
+    header = MUX_HEADER if args.mux_time else PIN_HEADER if args.pins else HEADER
+    for row in [header, *rows]:
         print("\t".join(row))
 
 

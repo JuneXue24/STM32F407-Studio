@@ -96,6 +96,42 @@ class SmartLockComparisonTests(unittest.TestCase):
                     log.replace("AFRL=2", "AFRL=16"), log.replace("AFRL=1", "AFRL=0")):
             self.assertRaises(ValueError, COMPARE.summarize, bad, "normal", pins=True)
 
+    def test_mux_time_includes_pins_and_preserves_existing_columns(self):
+        for mode in COMPARE.MODES:
+            window = 1_050_000_000 if mode == "manual" else 1_000_000_000
+            log = "\n".join([example(mode),
+                             "PB4 末态 · MODER=2 AFRL=2 · TIM3 CH1 需要 AF2 · 复用匹配",
+                             "PB3 末态 · MODER=2 AFRL=1 · TIM2 CH2 需要 AF1 · 复用匹配",
+                             "复用变化共 37 次 · 仅列最近 32 次，统计覆盖全程",
+                             f"PB4 匹配 {window} ns · 其中 TIM3 CH1 为高 250000 ns",
+                             "PB3 匹配 950000000 ns · 其中 TIM2 CH2 为高 500000 ns",
+                             "复用变化 +123 ns · PB4 MODER=2 AFRL=2 · PB3 MODER=2 AFRL=1"])
+            row = COMPARE.summarize(log, mode, mux_time=True)
+            self.assertEqual(len(row), len(COMPARE.MUX_HEADER))
+            self.assertEqual(row[15:20], ("37", str(window), "250000", "950000000", "500000"))
+            self.assertEqual(row, COMPARE.summarize(log, mode, pins=True, mux_time=True))
+            self.assertEqual(row[:15] + row[20:], COMPARE.summarize(log, mode, pins=True))
+            self.assertEqual(row[:13] + row[20:], COMPARE.summarize(log, mode))
+            self.assertNotIn("private", str(row))
+
+    def test_mux_time_rejects_contradictory_intersections_and_truncation(self):
+        log = "\n".join([example("off"),
+                         "PB4 末态 · MODER=2 AFRL=0 · TIM3 CH1 需要 AF2 · 复用不匹配",
+                         "PB3 末态 · MODER=2 AFRL=0 · TIM2 CH2 需要 AF1 · 复用不匹配",
+                         "复用变化共 0 次 · 按写入顺序",
+                         "PB4 匹配 0 ns · 其中 TIM3 CH1 为高 0 ns",
+                         "PB3 匹配 0 ns · 其中 TIM2 CH2 为高 0 ns"])
+        self.assertEqual(COMPARE.summarize(log, "off", mux_time=True)[15:20], ("0",) * 5)
+        changed = log.replace("共 0 次", "共 2 次")
+        for bad in [log.replace("PB4 匹配 0", "PB4 匹配 1"), log.replace("共 0", "共 33"),
+                    log.replace("按写入顺序", "仅列最近 32 次，统计覆盖全程"),
+                    log.replace("AFRL=0", "AFRL=5"), log.replace("PB3 匹配", "旧版"),
+                    changed.replace("PB4 匹配 0", "PB4 匹配 999999999"),
+                    changed.replace("TIM2 CH2 为高 0", "TIM2 CH2 为高 1"),
+                    changed.replace("PB4 匹配 0", "PB4 匹配 1000000001"),
+                    changed.replace("共 2", "共 -1"), changed + "\n" + changed.splitlines()[-1]]:
+            self.assertRaises(ValueError, COMPARE.summarize, bad, "off", mux_time=True)
+
     def test_stage_keeps_one_copy_and_rejects_swapped_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dest = Path(tmp) / "source", Path(tmp) / "image"
