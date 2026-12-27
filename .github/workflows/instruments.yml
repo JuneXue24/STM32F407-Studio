@@ -114,8 +114,8 @@ jobs:
           cp README.md CHANGELOG.md 使用说明.md AGENTS.md agent.md "$dist/"
           cp -R docs "$dist/"
           cp -R Modules "$dist/"
-          mkdir "$dist/Source"
-          git ls-files -z Source | tar -cf "$RUNNER_TEMP/source.tar" --null -T -
+          # macOS 上 SwiftPM 可能移除仅 Linux 使用的锁文件。打包已检出的提交。
+          git archive --format=tar -o "$RUNNER_TEMP/source.tar" HEAD -- Source
           tar -xf "$RUNNER_TEMP/source.tar" -C "$dist"
           mkdir "$dist/BoardModel"
           viewer=Source/Sources/LabCore/Resources/BoardViewer.html
@@ -145,6 +145,7 @@ jobs:
           for file in Source/VERSION README.md CHANGELOG.md 使用说明.md "docs/releases/v$version.md"; do
             cmp "$GITHUB_WORKSPACE/$file" "verified/studio/$file"
           done
+          git -C "$GITHUB_WORKSPACE" show HEAD:Source/Package.resolved | cmp - verified/studio/Source/Package.resolved
           shasum -a 256 "$name.zip" | tee "$name.sha256"
           echo "digest=$(cut -d ' ' -f1 "$name.sha256")" >> "$GITHUB_OUTPUT"
           app="verified/studio/STM32F407 Studio.app"

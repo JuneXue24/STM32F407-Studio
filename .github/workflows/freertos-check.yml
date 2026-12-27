@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['Source/**', 'Modules/**', '.github/workflows/freertos-check.yml']
+    paths: ['Source/**', 'Modules/**', 'docs/smartlock/NV400F-start.csv', '.github/workflows/freertos-check.yml']
 permissions:
   contents: read
 jobs:
@@ -70,6 +70,9 @@ jobs:
           mkdir -p "$root"
           cp -R Source/Sources Source/Tests Source/Examples Source/Firmware "$root/"
           cp -R Modules "$RUNNER_TEMP/"
+          # SmartLockVoiceTests 从测试源码的上四级查找仓库内的仿真样例。
+          mkdir -p "$RUNNER_TEMP/docs/smartlock"
+          cp docs/smartlock/NV400F-start.csv "$RUNNER_TEMP/docs/smartlock/"
           cd "$root"
           cat > Package.swift <<'SWIFT'
           // swift-tools-version: 5.10

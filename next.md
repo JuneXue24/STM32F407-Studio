@@ -1,5 +1,9 @@
 # SmartLock 后续开发
 
+## 2026-12-28 云端接续
+
+从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV 和归档锁文件，待 Mac CI 复核。先做 Linux 浏览器及 Swift 回归，再推进独立教学启动对照和 EEPROM。未变更构建号。
+
 ## 当前接续入口
 
 从开发分支 [v1.1.1 · Build 189](docs/releases/v1.1.1.md) 接续。main 仍为 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。原开发分支 `codex/smartlock-nightly-20261227` 的合入点为 `5c55a2a`。先读[云端交接](docs/development/smartlock-20261227.md)和[验收记录](docs/smartlock/ACCEPTANCE.md)。下文按时间保留历史记录，同一测试以最后一次完成的结果为准。云端工作仅限隔离教学仿真。硬件核对项为资料缺口，不在本轮授权范围内。
