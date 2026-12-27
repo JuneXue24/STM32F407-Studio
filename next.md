@@ -63,3 +63,7 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 10:52 F401 内置 27 个冷启动场景、最终版 43 项无界面测试全部通过。内置镜像与课程样本的结果单独记录。新版 Linux Release 尚在编译。
 
 11:03 新版 Linux Debug 与 Release 各通过 481 项 XCTest、79 项 Swift Testing。Release 工具另验离线 245 条、参数 19 组和 --observe-io 的 ELF / HEX 双启动对照。测试命令与范围见[交接末节](docs/development/smartlock-20261227.md)。接续基线为 bbb699a 后的独立分支最新文档提交。原课程同构建、Mac GUI 与 Xcode、原板时序和真实器件资料仍待补。
+
+## 第四轮 13:54 接续
+
+从 09f23d6 恢复。新增独立内部通道观察器，按模拟时钟累计 TIM3 CH1 与 TIM2 CH2 的边沿、高电平时间和两路同时为高时间。14 次统计快照、20 次定时器快照和 USART2 隔离实跑通过。下一步接入 --observe-io，验证工作过又停止的通道。J3、无线选路与实物均未接入。

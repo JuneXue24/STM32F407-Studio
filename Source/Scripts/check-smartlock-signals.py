@@ -10,7 +10,7 @@ import tempfile
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "Sources/LabCore/Resources"
-MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD", "XYDTransmitCount")
+MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD", "XYDTransmitCount", "XYDSmartActivity")
 DROPPED = ("[WARNING] usart2: Trying to transmit a character, "
            "but the transmitter is not enabled. dropping.")
 TIMER2, TIMER3 = 0x40000000, 0x40000400
@@ -48,7 +48,7 @@ def program(capture):
 
     def snapshot(index):
         return [f'console_log "SAMPLE_{index}"', "sysbus.timer3 ChannelSnapshot",
-                "sysbus.timer2 ChannelSnapshot"]
+                "sysbus.timer2 ChannelSnapshot", "sysbus.activity Snapshot"]
 
     for index, delta in enumerate((100, 300, 400, 300)):
         commands += [f'emulation RunFor "0.{delta:06d}"', *snapshot(index)]
@@ -59,12 +59,46 @@ def program(capture):
     commands += [write(TIMER3 + 0x20, 1), write(TIMER2 + 0x20, 0x10), *snapshot(6),
                  "sysbus.timer3 Reset", *snapshot(7), 'emulation RunFor "0.001000"', *snapshot(8),
                  "sysbus.timer2 Reset", 'emulation RunFor "0.001000"', *snapshot(9),
+                 "sysbus.activity Snapshot", "sysbus.activity Reset", "sysbus.activity Snapshot",
+                 # A reset of just the observer must retain a driven high level.
+                 write(TIMER3 + 0x18, 0x50), write(TIMER3 + 0x20, 1), write(TIMER3, 1),
+                 "sysbus.activity Reset", 'emulation RunFor "0.000100"', "sysbus.activity Snapshot",
+                 "sysbus.timer3 Reset", "sysbus.activity Snapshot",
                  "sysbus.usart2 Reset", "sysbus ReadDoubleWord 0x4000440C",
                  write(0x40004404, 0xA5), "sysbus.txCount Snapshot",
                  "sysbus.txCount Reset", "sysbus.txCount Snapshot"]
     commands += [f"sysbus.usart2 CloseFileBackend @{capture}",
                  "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer"]
     return "\n".join(commands) + "\n"
+
+
+def check_activity(log):
+    # Virtual microseconds. Both timers start high at t=0. At 1100 us they
+    # toggle several times while stopped, adding edges but no high time.
+    expected = [
+        # elapsed, overlap, TIM3 (edges, high, level), TIM2 (edges, high, level)
+        (100, 100, 1, 100, 1, 1, 100, 1),
+        (400, 250, 2, 250, 0, 1, 400, 1),
+        (800, 250, 2, 250, 0, 2, 750, 0),
+        (1100, 350, 3, 350, 1, 3, 850, 1),
+        (1100, 350, 4, 350, 0, 3, 850, 1),
+        (1100, 350, 4, 350, 0, 4, 850, 0),
+        (1100, 350, 5, 350, 1, 5, 850, 1),
+        (1100, 350, 6, 350, 0, 5, 850, 1),
+        (2100, 350, 6, 350, 0, 7, 1600, 1),
+        (3100, 350, 6, 350, 0, 8, 1600, 0),
+        (3100, 350, 6, 350, 0, 8, 1600, 0),
+        (0, 0, 0, 0, 0, 0, 0, 0),
+        (100, 0, 0, 100, 1, 0, 0, 0),
+        (100, 0, 1, 100, 0, 0, 0, 0),
+    ]
+    rows = [line.strip() for line in log.splitlines() if line.strip().startswith("IOACT_")]
+    if len(rows) != len(expected):
+        raise ValueError(f"expected {len(expected)} activity records, received {len(rows)}")
+    for index, (row, values) in enumerate(zip(rows, expected)):
+        ns = [value * 1000 if i in (0, 1, 3, 6) else value for i, value in enumerate(values)]
+        if row != "IOACT_" + " ".join(map(str, ns)):
+            raise ValueError(f"activity sample {index}: {row} != {ns}")
 
 
 def check(log, payload):
@@ -84,6 +118,7 @@ def check(log, payload):
     counts = [line.strip() for line in log.splitlines() if line.strip().startswith("TXCOUNT_")]
     if counts != ["TXCOUNT_0", "TXCOUNT_4", "TXCOUNT_4", "TXCOUNT_0"]:
         raise ValueError(f"unexpected USART2 byte counts: {counts}")
+    check_activity(log)
     tags = re.findall(r"\b(?:SAMPLE|TIMCH)_\d+\b", log)
     sequence = [tag for step in range(10) for tag in (f"SAMPLE_{step}", "TIMCH_3", "TIMCH_2")]
     if tags != sequence:
@@ -110,6 +145,7 @@ def check(log, payload):
         if observed != samples:
             raise ValueError(f"TIM{timer} CH{channel} {observed} != {samples}")
         print(f"PASS TIM{timer} CH{channel} · {width} µs / 1000 µs · internal samples {observed}")
+    print("PASS activity · 14 snapshots · 350/1600 us high · 350 us overlap · reset while high")
     print("PASS synthetic USART2 TX · LAB + LF · 0xA5 dropped after reset · USART1/6 silent")
 
 
@@ -123,6 +159,13 @@ def main():
             shutil.copy(ASSETS / name, root)
         with (root / "SmartLockF401.repl").open("a") as platform:
             platform.write("\ntxCount: Lab.XYDTransmitCount @ sysbus\n    uart: usart2\n")
+            platform.write("""
+activity: Lab.XYDSmartActivity @ sysbus
+timer3:
+    Channel1 -> activity@0
+timer2:
+    Channel2 -> activity@1
+""")
         capture = root / "uart2.bin"
         # Batch commands avoid interactive echo interleaved with virtual-time logs.
         # Keep warnings enabled, including the one expected disabled TX diagnostic.

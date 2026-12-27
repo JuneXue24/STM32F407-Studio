@@ -182,3 +182,9 @@ python3 -B Scripts/check-smartlock-io.py "$H" "$R"
 ```
 
 依次通过 245 条、19 组、两次真实 CLI 冷启动对照。启用观测只增加四行输出，TIM3 CH1 与 TIM2 CH2 的 CCR 依次为 250 和 750，USART2 为 4 字节。以上仅限 Renode 教学仿真。下一步需要此前发出 0x12 的原课程同构建文件进行六组对照，另需 Mac 与 Xcode 验证 GUI、窗口、原生测试和打包。未确认原板极性与时序、U10 实际型号、GPIO 复用或开关矩阵。本轮未操作任何物理设备，未发布或合并。
+
+### 第四轮 13:54 内部通道全程统计
+
+北京时间 2026-12-27 13:54:50 从 09f23d6 接续，远端一致，工作树干净。云端 Debian 13 x86_64、Swift 6.2.3、Arm GCC 15.2.1、Renode 1.17.1。精确模型细分版本与推理档位未知。
+
+独立实验将 XYDTimer 内部 Channel1 和 Channel2 输出连接至被动观察器，使用虚拟时钟和固定数量的计数器，不存储原始边沿。执行 `python3 -B Scripts/check-smartlock-signals.py "$R"` 通过。3100 µs 时两路都已复位，TIM3 CH1 与 TIM2 CH2 曾分别出现 6 与 8 个边沿，高电平累计 350 与 1600 µs，同时为高 350 µs。重复读数不重复计时。同刻开关只增加边沿计数。TIM3 强制为高时单独复位观察器，100 µs 后高电平时间 100 µs、边沿为零，再复位 TIM3 新增一个下降沿。检查 14 次统计、20 次通道快照与串口隔离。执行 `python3 -B -m unittest discover -s Tests/Headless -k SmartLockMonitorTests -v` 五项通过，含丢行、重行、错误高电平时长和伪边沿等负例。

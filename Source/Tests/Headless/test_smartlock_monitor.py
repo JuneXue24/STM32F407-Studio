@@ -87,6 +87,21 @@ class SmartLockMonitorTests(unittest.TestCase):
     def test_timer_snapshots_and_uart_guard(self):
         rows = [SIGNALS.DROPPED, "0x00000000", "BUFFER_0 0", "BUFFER_0 0"]
         rows.extend(["TXCOUNT_0", "TXCOUNT_4", "TXCOUNT_4", "TXCOUNT_0"])
+        # Synthetic internal timer data only, including repeated reads at 3100 us.
+        rows.extend("""IOACT_100000 100000 1 100000 1 1 100000 1
+IOACT_400000 250000 2 250000 0 1 400000 1
+IOACT_800000 250000 2 250000 0 2 750000 0
+IOACT_1100000 350000 3 350000 1 3 850000 1
+IOACT_1100000 350000 4 350000 0 3 850000 1
+IOACT_1100000 350000 4 350000 0 4 850000 0
+IOACT_1100000 350000 5 350000 1 5 850000 1
+IOACT_1100000 350000 6 350000 0 5 850000 1
+IOACT_2100000 350000 6 350000 0 7 1600000 1
+IOACT_3100000 350000 6 350000 0 8 1600000 0
+IOACT_3100000 350000 6 350000 0 8 1600000 0
+IOACT_0 0 0 0 0 0 0 0
+IOACT_100000 0 0 100000 1 0 0 0
+IOACT_100000 0 1 100000 0 0 0 0""".splitlines())
         snapshots = [[] for _ in range(10)]
         for timer, selected, width, levels in [(3, 1, 250, "1001001000"), (2, 2, 750, "1101101110")]:
             for step, level in enumerate(levels):
@@ -106,7 +121,13 @@ class SmartLockMonitorTests(unittest.TestCase):
             self.assertRaises(ValueError, SIGNALS.check, log + "\n" + rows[-1], b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace("SAMPLE_8", "SAMPLE_7"), b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace("TXCOUNT_4", "TXCOUNT_5"), b"LAB\n")
-            for extra in ("[WARNING] other device", SIGNALS.DROPPED):
+            self.assertRaises(ValueError, SIGNALS.check, log.replace("IOACT_", "MISSING_", 1), b"LAB\n")
+            for before, after in [("IOACT_3100000 350000", "IOACT_3100000 349999"),
+                                  ("6 350000 0 8", "6 350000 0 9"),
+                                  ("0 100000 1 0", "1 100000 1 0")]:
+                self.assertIn(before, log)
+                self.assertRaises(ValueError, SIGNALS.check, log.replace(before, after, 1), b"LAB\n")
+            for extra in ("[WARNING] other device", SIGNALS.DROPPED, "IOACT_0 0 0 0 0 0 0 0"):
                 self.assertRaises(ValueError, SIGNALS.check, log + "\n" + extra, b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace(SIGNALS.DROPPED, ""), b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log, b"LAB")
