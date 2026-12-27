@@ -80,7 +80,16 @@ gpioPortC:
     for address, us in [(0x3f, 4999), (0x4f, 5000), (0x5f, 5001)]:
         commands += page_write(address, [0x12, 0x34])
         commands += [f'emulation RunFor "0.{us:06d}"', "sysbus.eeprom PowerCut"]
-    commands.append("sysbus.eeprom SaveImage")
+    # A powered MCU reset must preserve a STOP-accepted write and its deadline.
+    # At 4999 us it can still be cut. At 5000 us it must have committed.
+    for address, remaining in [(0x6f, 2999), (0x7f, 3000)]:
+        commands += page_write(address, [0x12, 0x34])
+        commands += ['emulation RunFor "0.002"', "machine Reset", "sysbus.cpu IsHalted true",
+                     f'emulation RunFor "0.{remaining:06d}"', "sysbus.eeprom PowerCut"]
+    # Without a STOP, reset clears the serial buffer and no future write appears.
+    commands += page_write(0x8f, [0x56, 0x78])[:-3]
+    commands += ["machine Reset", "sysbus.cpu IsHalted true", 'emulation RunFor "0.006"',
+                 "sysbus.eeprom PowerCut", "sysbus.eeprom SaveImage"]
     (root / "boot.resc").write_text("\n".join(commands) + "\n")
     result = subprocess.run([renode, "--disable-gui", "--console", "--plain", "-P", "-1"],
                             cwd=root, input="include @boot.resc\nquit\n", text=True,
@@ -100,13 +109,14 @@ gpioPortC:
     cuts = [row.strip() for row in log.splitlines() if row.strip().startswith("EE_CUT_")]
     expected = bytearray([255]) * MODES[mode][0]
     expected[offset:offset + 2] = bytes([0xa5, 0x5a])
-    for address in [0x4f, 0x5f]:
+    for address in [0x4f, 0x5f, 0x7f]:
         expected[address] = 0x12
         expected[address & ~(7 if mode == "c02" else 15)] = 0x34
-    if (cuts != ["EE_CUT_PENDING", "EE_CUT_IDLE", "EE_CUT_IDLE"]
-            or (root / "eeprom-result.bin").read_bytes() != expected):
-        raise ValueError(f"{mode} write-cycle or page wrap mismatch: {cuts}")
-    print(f"PASS {mode} · machine reset, page wrap and write cuts at 4999 / 5000 / 5001 us", flush=True)
+    actual = (root / "eeprom-result.bin").read_bytes()
+    if cuts != ["EE_CUT_PENDING", "EE_CUT_IDLE", "EE_CUT_IDLE"] * 2 or actual != expected:
+        changed = [i for i, (a, b) in enumerate(zip(expected, actual)) if a != b]
+        raise ValueError(f"{mode} write-cycle or page wrap mismatch: {cuts}, offsets {changed[:10]}")
+    print(f"PASS {mode} · reset before STOP and at 2 ms, page wrap and 4999 / 5000 / 5001 us cuts", flush=True)
 
 
 def cold_boot_check(root, renode, helper, mode):

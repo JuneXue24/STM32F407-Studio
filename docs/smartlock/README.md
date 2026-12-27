@@ -356,6 +356,8 @@ python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H"
 
 ### EEPROM 写周期与掉电
 
+用 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 对照仅复位 MCU 和模拟介质掉电。STOP 前复位，串行缓存被清除。STOP 后 2 ms 复位且继续给模拟存储器供电，写入仍以原 STOP 为计时起点，4999 µs 仍待提交，5000 µs 已完成。这是该仿真模型的行为。
+
 在教学固件启动后的指定时刻停止虚拟 CPU，并切断模拟 EEPROM 的供电。单次推进 1–1000 ms，需要连接型号、单独的教学固件和新输出文件，不能同时手动置高 PC4 或注入 KEY1。整个会话到此结束。只保存已提交字节，下一次启动需显式导入。
 
 ```sh

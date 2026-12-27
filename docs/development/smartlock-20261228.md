@@ -133,3 +133,7 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - `python3 -B Source/Model/smartlock_html.py --check` 与 `python3 -B Source/Model/check_smartlock.py --no-write` 退出 0。软件渲染 184 节点、42298 三角形、五个视角、LCD、元件拾取及引脚测试，并验证 499 和 500 ms、取消、退格、示例输入、故障清空。此前还在临时目录跑过带图片输出的检查，退出 0。
 - `python3 -B Source/Scripts/check-smartlock-touch-browser.py --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 断网内存页 WebGL2，真实指针事件验证长按、拖动、搜索、退格、连续输入和恢复，320–1120 px。没有访问实体设备或验证 WKWebView。原 `node Source/Model/check_smartlock_keypad.mjs` 的 4096 种掩码、12 键和 CSV 也通过，退出 0。
 - Python Headless 全部 62 项、复制新页面后的 Linux Release 482 项 XCTest 和 90 项 Swift Testing，均退出 0。headless.yml 增加生成一致性和软件渲染检查。YAML 解析及工作流摘要单测退出 0。Mac 打包、Safari 仍待验。
+
+## 07:18 · EEPROM 写入中复位
+
+已核对 4954503。在 Source 执行 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 退出 0。两种型号在 STOP 后 2 ms 执行 machine Reset 并保持供电，随后分别再推进 2999 和 3000 µs。前者仍有待写页且断电丢弃，后者已经提交并发生预期页内回绕。另在未送 STOP 时复位，等待 6 ms 后未发现写入。均检查完整镜像。复位时序段暂停 CPU 并驱动模型引脚，早先启动标志段运行 F401 固件。与真实掉电损坏分布无关。
