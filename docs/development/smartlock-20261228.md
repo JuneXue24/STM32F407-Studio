@@ -23,3 +23,17 @@ Debian 13 x86_64、Git 2.56.1、Python 3.12.14、Node 24.22.3。工作树外安�
 - `python3 -B -m unittest discover -s Tests/Headless -v` 54 项和 `node Tests/Headless/smartlock-startup.test.js` 192 项均退出 0。此前单跑 SmartLock 23 项和 Node 后，查看多个日志时误用 tail 参数，外层命令退出 1。已用完整命令链重新验证。
 - 从 Source 运行 `python3 -B Scripts/check-smartlock-timing.py "$R"` 和 `python3 -B Scripts/check-smartlock-signals.py "$R"` 均退出 0。341 个 PC5 边沿、37 个 PC4 采样、9 个接受和 9 个拒绝帧，BUSY 边界 ±1 µs 和同刻顺序通过。另验证内部通道 14 次统计、20 次定时器快照、GPIOB 截断与复位和串口隔离。这两项为独立监视器检查，不含调度器。
 - Arm GCC 成功构建独立实验，nm 核对六个符号。此检查点尚未完成新 Swift 和六组 CPU 实跑，勿据此判定课程问题已复现。
+
+## 02:00 · 调度器实跑、同一机器复位
+
+核对远端 f6a733f。Linux Debug 首轮 `swift test -j 2` 为 481 项 XCTest、88 项 Swift Testing，退出 0。首轮编译期间已开始开发，以下列重新构建、重新测试为准。以 `swift build --product stm32-lab-check -j 2` 重建后，`swift test -j 2` 通过 482 项 XCTest 和 88 项 Swift Testing（含新增入口测试），命令均退出 0。命令行参数 28 项退出 0。Linux 使用 STUDIO_RENODE_TIMEOUT_SCALE=6，H 指向 Debug 工具，R 为 Renode，K 为上述内核。
+
+```sh
+python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
+bash Firmware/SmartLockRTOS/build.sh "$K" "$out"
+python3 -B Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex" --scheduler
+```
+
+两轮独立合成实验各六组，均退出 0。第二条构建命令实际先于第一轮进行。分别同挂其余五模型、只做启动对照，首次入口相同。见[六组验收](../smartlock/ACCEPTANCE.md#调度器与任务入口对照)。缺原发 0x12 课程同构建 AXF / HEX。
+
+EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 KEEP。第二次 machine Reset 未定义重置宏触发警告，补上同一 ELF 与 VTOR 重载。随后两次 C04 读数不全，日志确认 INFO 插在 0x00000002 中间。以上四次各退出 1。按既有信号脚本设 logLevel 2 保留告警及错误，最终 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 退出 0。C02 与 C04 均从 FF FF 写入，machine Reset 后经同一软件 I²C 读回 A5 5A，分别检查地址 0x020、0x120 和异常号。此项只验同一进程复位。跨进程镜像另记。

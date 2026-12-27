@@ -2,7 +2,7 @@
 
 ## 2026-12-28 云端接续
 
-从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV 和归档锁文件，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。已加入 `--scheduler` 与六场景检查，接续 Swift、独立教学 CPU 实跑和 EEPROM。未变更构建号。
+从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV 和归档锁文件，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。接续 EEPROM 跨进程镜像检查与离线编辑器。原课程同构建仍缺。未变更构建号。
 
 ## 当前接续入口
 

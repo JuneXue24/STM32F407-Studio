@@ -1,5 +1,20 @@
 # SmartLock 模型验收记录
 
+## 调度器与任务入口对照
+
+2026-12-28 · f6a733f · Debian 13 · Linux Debug · Renode 1.17.1。使用[独立 FreeRTOS 教学程序](../../Source/Firmware/SmartLockRTOS/README.md)。六组 PC5 均解出一次 0x12。vTaskStartScheduler 首次到达 0.366 ms，xPortStartScheduler 和启动任务均为 0.371 ms，发送函数为 1.372 ms。时间按千分之一毫秒显示，同一显示时刻不能细分先后。
+
+| 场景 | PC4 采样 | 模型启动 / 结束 | 教学程序结果 | Task1 / Task2 首次进入（ms） |
+|---|---|---|---|---|
+| off | 0 | 未接入 | NoBusy | 均未命中 |
+| manual | 0 → 1 | 未接入 | NoBusy，手动置高已晚于等待窗口 | 均未命中 |
+| normal | 0 | 1 / 1 | Busy → Idle | 110.178 / 110.180 |
+| inverted | 1 | 1 / 1 | Busy → Idle | 110.178 / 110.180 |
+| stuck | 1 | 1 / 0 | Timeout | 均未命中 |
+| silent | 0 | 0 / 0 | NoBusy | 均未命中 |
+
+[两轮实跑](../development/smartlock-20261228.md)结果一致。调度器入口在后续任务未运行的场景中同样命中。上述超时来自独立实验设计，无法据此判定课程原故障。原始同构建文件、Xcode、Mac GUI 和硬件仍待验。
+
 ## 第十阶段 · 单次复用时间轴
 
 2026-12-27 · v1.1.1 Build 189 · 基线 923b682 · Apple Silicon · Renode 1.17.1。使用合成固件。离线页的内联脚本由 Node 运行，使用简化 DOM，未测试真实窗口。
