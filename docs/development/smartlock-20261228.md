@@ -115,3 +115,13 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 仓库根目录 `node Source/Tests/Headless/smartlock-cards.test.js` 分别不带参数及带默认导出路径运行，均退出 0。回放 1839 个事件，校验 457 次寄存器访问，包含同刻顺序。headless.yml 增加 Node 步骤，YAML 解析退出 0。
 - `python3 -B Source/Scripts/check-smartlock-cards-browser.py <默认导出的合成 CSV> --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 断网内存页浅深色，320、390、720、768、1280 px。验证换卡、移出、休眠、撤销、32 次上限、查看防冲突、错误文件保留与返回练习，未观察到网络请求或页面报错。
 - 用第二轮 F401 的五份新 MG200 事件执行 `node Source/Tests/Headless/smartlock-mg200.test.js <导出目录>` 退出 0。完整探针命令退出码另记。
+
+## 07:13 · 上轮五项待验收已补齐退出码
+
+核对 55eb062。以下命令从 Source 执行，Debian 13，Renode 1.17.1。第二轮 Linux Release 和掉电六组分别见 07:03、07:04 段。以下三项也均退出 0。
+
+- 07:04:32–07:12:33，`python3 -B Scripts/check-smartlock-records.py "$H" "$R"` 用固定 Debug 工具运行 27 次虚拟 CPU 独立启动，C02 13 次、C04 14 次。首启、登记中断、空槽、重启与重复登记、损坏保护、清空中断恢复、再次首启与完整清空，以及 C04 写保护，逐次核对整个输出、源未变化、提交数和 USART1 结果。首次开机和登记均为合成状态机。
+- 07:03:13–07:13:05，`bash Scripts/check-smartlock.sh "$H" "$R"` 用固定 Release 副本通过 33 组，检查完整输出未发现 WARNING 或 ERROR。基础 1、LCD 1、定时器 6、NV400F 4、MG200 5、MFRC522 4、键盘 3、EEPROM 4、W25Q 5。含 61eeef7 的新读卡模型，仍用旧三维页面。未传外部固件。H 经测试包装器为五次 MG200 调用分别指定 SMARTLOCK_MG200_CSV，随后 exec 同一工具，保留 CLI 退出码。
+- 07:13:05，`node Tests/Headless/smartlock-mg200.test.js <五个新导出所在目录>`。静态样例和正常、无手指、残留、校验错、丢弃应答五组虚拟 CPU 导出再验通过。回归结束前曾查看尚未落盘的退出码文件，查看命令退出 1。之后已核对退出码文件和两个外层命令会话的实际退出码。
+
+上轮缺失的进程退出码未推断或补写。这里以第二轮实跑结果验收。仍缺原始课程同构建、Mac 桌面与硬件证据，未变更发布状态。
