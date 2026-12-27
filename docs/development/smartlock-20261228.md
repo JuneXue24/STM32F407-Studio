@@ -86,3 +86,12 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 
 - Node 解码器首跑退出 1，预留字节非零样例同时带有校验错误。将样例校验从 16 改为 17 后通过，退出 0。覆盖现有两份合成 CSV、错误帧、残帧重同步、模块忙、乱序、截断与长度上限。接入 headless.yml 的 Node 步骤。YAML 解析、启动报告 192 项、归档工作流摘要回归均退出 0。
 - Linux Chromium 156.0.8078.79 离线内存页浅深色两轮退出 0，覆盖四种注册应答、掉电与重置、异常 CSV 保留、返回练习、410 次搜索及翻页、320 至 1280 px 页面宽度。未观察到网络请求或页面异常。该项不运行 CPU，五种新导出的探针 CSV 另验。
+
+## 07:02–07:03 北京时间 · 第二轮接续
+
+07:02:36 首次读取工作区时间。核对远端与本地均为 47f7371691a8f8ecdfb746ab798801d77a3f3205，main 42d637d、旧开发分支 82d47a1。保留上轮未提交的 XYDMFRC522.cs 和 CardLesson.c。复核 Debian 13 x86_64，2 个 CPU 配额，8 GiB 内存，Swift 6.2.3、Arm GNU 15.2.1、Renode 1.17.1、Python 3.12.14、Node 24.22.3、Git 2.56.1 和原 FreeRTOS 内核提交。请求配置为 GPT-6.3 Astra High，执行环境不能独立核实实际模型细分版本、推理或服务档位。
+
+第一轮结束后保留下来的日志中，Linux Release 显示 482 项 XCTest 与 90 项 Swift Testing 通过，F401 有 33 条 PASS，CLI 掉电 6 条，合成首次开机 27 条，MG200 有五份合成 CSV。旧进程会话已结束，无法恢复退出码。下述第二轮验收另在工作树外保存每条命令的退出码和起止时间，不提交原始输出。
+
+- 仓库根目录执行 `node Source/Tests/Headless/smartlock-mg200.test.js <五个样例所在目录>` 退出 0。旧探针导出的五种事件均通过，正常匹配编号 7、无手指 B2、残留应答 51、预期校验 44、主动丢弃 0/8。新一轮虚拟 CPU 退出码另外核对。
+- 从 Source 执行 `swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1`，07:03:13 结束，退出 0。Linux 482 项 XCTest 和 90 项 Swift Testing 均通过。本次增量编译复制了进行中的多卡模型，已逐字节核对资源，Swift 测试本身不执行 C#。已用固定 Release 工具副本开始 33 组探针复跑，MG200 五种场景同时导出事件。另用上轮固定 Debug 副本复跑 CLI 掉电和合成首次开机。

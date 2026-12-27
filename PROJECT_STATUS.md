@@ -1,5 +1,7 @@
 # STM32F407 Studio 项目状态
 
+2026-12-28　独立开发分支 `codex/smartlock-nightly-20261228` 延续 Build 189，未发布新构建。新增[EEPROM 持久化与掉电实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)、[离线编辑副本](docs/smartlock/eeprom.html)和[MG200 练习](docs/smartlock/mg200.html)。[开发记录](docs/development/smartlock-20261228.md)列出 Linux 验证结果。原发 0x12 的同构建 AXF/HEX、Mac 桌面和 Safari 仍待验。
+
 2026-12-27　主线源码已更新至 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。已发布的 Mac 安装包仍为 v1.0.0 · Build 187。
 
 开发分支 [v1.1.1 · Build 189](docs/releases/v1.1.1.md) 支持[单次复用时间轴](docs/smartlock/README.md#查看单次复用时间轴)。可在本机导入 17 列 CSV，按序号定位同刻写入，区分匹配、未匹配和未知区间。详见[本轮验收](docs/smartlock/ACCEPTANCE.md#第十阶段--单次复用时间轴)。
