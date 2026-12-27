@@ -38,6 +38,10 @@ bash Scripts/smoke-ui.sh "Build/STM32F407 Studio.app"
 更新示例时可运行 python3 Scripts/build-fixture.py 或 python3 Scripts/build-fixture.py Firmware/peripheral-demo.elf Firmware/peripheral-demo.S。生成三维资产的 Python 脚本需要 Pillow 和 NumPy。
 
 
+## SmartLock 离线页回归
+
+从 Source 目录运行 `node Tests/Headless/smartlock-startup.test.js`（Node 18+）。如有 Python Playwright 与 Chromium，可另跑 `python3 -B Scripts/check-smartlock-browser.py --chromium /usr/bin/chromium`，使用 Playwright 自带浏览器时省略路径参数。浏览器上下文断网，直接载入 HTML 内容并向输入控件传入合成文件。覆盖两份 25 列表、17 列时间轴、截断、损坏输入、返回后参照保留、浅深色以及窄屏与打印样式的水平溢出检查。仍需在 Mac 验证 Safari 本地文件、系统对话框和实际分页。
+
 ## Linux 命令行与 SmartLock
 
 Linux 下 SwiftPM 构建 LabCore、stm32-lab-check 和测试。首次构建需要下载 Apple Swift Crypto 3.12.3 及依赖，用于与 macOS 相同的 SHA-256 校验。macOS 继续使用系统 CryptoKit 和 ImageIO，不引入网络包。Linux 可核对 LCD 显存和色带，PNG 编码与原生窗口需在 Mac 上验收。Renode 进程需可写的 HOME 和临时目录。

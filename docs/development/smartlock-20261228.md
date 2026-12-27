@@ -9,3 +9,9 @@ Debian 13 x86_64、Git 2.56.1、Python 3.12.14、Node 24.22.3。工作树外安�
 - 临时克隆执行原 freertos-check 隔离复制，检查上级 docs/smartlock/NV400F-start.csv 退出 1。现按 Swift 测试相对位置复制该文件，并将其纳入路径过滤。工作流复制片段与 cmp 退出 0。
 - 在副本移走 Source/Package.resolved 模拟 Mac 构建后缺失，原 tar 退出 2。改为 git archive HEAD -- Source，解压包再与 HEAD 锁文件比较。执行两份工作流 YAML 解析、各运行块 bash -n、新归档及 cmp 片段，再逐字节核对 759 个文件，合并退出 0。没有运行 GitHub macOS 作业、签名或发布。
 - 仓库根目录执行 `python3 -B -m unittest discover -s Source/Tests/Headless -v`，52 项退出 0，含 Arm 探针重建。执行 `node Source/Tests/Headless/smartlock-startup.test.js`，192 项退出 0。Swift 测试另记。
+
+## 01:51 · Build 190 离线报告检查
+
+上一检查点 82b6d5a 已核对远端。首次 Chromium 直接打开 file:// 页面被管理员策略拒绝（ERR_BLOCKED_BY_ADMINISTRATOR，退出 1），未重试该访问。增加[独立浏览器回归](../../Source/Scripts/check-smartlock-browser.py)，断网环境以内存中的 HTML 和合成 File 测试，不请求外部资源。运行 `python3 -B Source/Scripts/check-smartlock-browser.py --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 浅深色均通过，退出 0。屏宽 320、390、760、1280 CSS px，打印媒体宽度 600 px。确认双表参照、同刻两条记录定位、37 留 32、错误文件不替换和返回后的双表内容。只检查溢出和交互，尚未验收实际打印分页、Safari、系统文件选择、Mac 应用、Liquid Glass 和板型切换。
+
+将现有 Node 回归加入 headless 工作流，解析 YAML 与执行 Node 192 项均退出 0。未为测试触发 main 或发布任务。
