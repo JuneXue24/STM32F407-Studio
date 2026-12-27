@@ -1,5 +1,5 @@
 import Foundation
-import LabCore
+@testable import LabCore
 import Testing
 
 struct SmartLockKeypadTests {
@@ -17,6 +17,32 @@ struct SmartLockKeypadTests {
         }
         for mode in [KeypadMode.off, .absent] {
             #expect(throws: LabFailure.self) { try KeypadReport(mode: mode, snapshot: bytes) }
+        }
+    }
+
+    @Test func heldKeyLessonRequiresRecoveryAndExactResults() throws {
+        #expect(KeypadMode.lesson.probeDurationMS == 900)
+        for mode in [KeypadMode.sweep, .combo, .absent] {
+            #expect(mode.probeDurationMS == 160)
+        }
+        func sample(_ result: UInt32 = 0x3117, sequence: UInt32 = 0x20427b2f,
+                    releases: UInt32 = 8, exception: UInt32 = 0) -> SmartLockSample {
+            SmartLockSample(milliseconds: 900, pc: 0, paIDR: 0, pbMode: 0, pbODR: 0,
+                            reload: 83999, ram0: result, ram4: sequence, exception: exception,
+                            hclk: nil, lcd: SmartLockLCD(), pc4: false, ram18: releases)
+        }
+        let counters = Data([1,0,0,0, 53,3,0,0, 3,0,0,0, 2,0,0,0])
+        let report = try KeypadReport(mode: .lesson, snapshot: counters)
+        try report.validateProbe(sample(), warnings: "")
+        for invalid in [sample(0x3116), sample(sequence: 0), sample(releases: 9), sample(exception: 3)] {
+            #expect(throws: LabFailure.self) { try report.validateProbe(invalid, warnings: "") }
+        }
+        #expect(throws: LabFailure.self) { try report.validateProbe(sample(), warnings: "warning") }
+        for i in [4,8,12] {
+            var bad = counters
+            bad[i] -= 1
+            let partial = try KeypadReport(mode: .lesson, snapshot: bad)
+            #expect(throws: LabFailure.self) { try partial.validateProbe(sample(), warnings: "") }
         }
     }
 }

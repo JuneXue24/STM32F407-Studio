@@ -418,7 +418,13 @@ USART1 单字节结果仅用于这三个探针。10 表示首次初始化，11 �
 
 [教学模型](../../Source/Sources/LabCore/Resources/XYDKeypad.cs) 仅挂在独立 F401 会话的 0x40005400。支持轮询式指针写入、重复起始、读取 0xAA / 0xAB 和 STOP。读取时锁存两个字节，按低、高顺序返回。首次读状态时开始一次演示，每个按键占 10 ms 虚拟时间，前 5 ms 按下，后 5 ms 释放。PA1 拉低会清除指针并复位序列。该模型不检查 RCC 门控和引脚复用，不模拟开漏电平、GPIO 软件 I²C、DMA、中断、配置写入和实物去抖。
 
-使用下文 H、R 路径运行 `"$H" --smartlock "$R" --keypad sweep`，将 `sweep` 替换成 `combo` 或 `absent` 可切换场景。运行 `"$H" --smartlock "$R" project.axf --keypad sweep` 可观察自有固件。详见[验收记录](ACCEPTANCE.md)。
+使用下文 H、R 路径运行 `"$H" --smartlock "$R" --keypad sweep`，将 `sweep` 替换成 `combo`、`absent` 或 `lesson` 可切换场景。运行 `"$H" --smartlock "$R" project.axf --keypad sweep` 可观察自有固件。详见[验收记录](ACCEPTANCE.md)。
+
+#### 长按与复位自检
+
+在 Source 目录运行 `"$H" --smartlock "$R" --keypad lesson`。内置探针的采样窗口为 900 ms。模型从首次状态读取开始按住 2 共 520 ms，之后依次输入 5、*、5、8、0、# 和 7+9。各短按和松开均为 20 ms。固件按 SysTick 中断每毫秒读取一次，只在松开后接受新输入，检查退格后得到合成示例 2580，拒绝双键，再拉低并释放 XRES，确认重新读到第一个键。该固定序列只用于自检，不会接收页面输入。
+
+预期结果为 0x3117，顺序校验 0x20427B2F，8 次释放。820 次按时读取加复位后的单次读取共 821 次，NACK 3 次、XRES 拉低 2 次。前三种场景继续用 160 ms 窗口。面板选择同一场景时也会使用较长窗口，Mac 尚待实测。
 
 ### 离线触摸键盘实验
 

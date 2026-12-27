@@ -107,7 +107,7 @@ final class SmartLockBench: ObservableObject {
         case .voice: ms = 260
         case .nor: ms = 60
         case .eeprom: ms = 40
-        case .keypad: ms = 160
+        case .keypad: ms = keypad.probeDurationMS
         case .gpio: ms = 35
         case .lcd, .signals: ms = 1000
         case .mg200, .rc522: ms = 100

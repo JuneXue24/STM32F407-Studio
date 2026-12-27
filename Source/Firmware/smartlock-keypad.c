@@ -9,12 +9,18 @@
 #define RESULT REG(0x20000000)
 #define SEQUENCE REG(0x20000004)
 #define RELEASES REG(0x20000018)
-__asm__(".section .vectors,\"a\"\n.word 0x20018000,reset\n.previous\n");
+#define TICKS REG(0x20000008)
+__asm__(".section .vectors,\"a\"\n.word 0x20018000,reset\n"
+        ".rept 13\n.word trap\n.endr\n.word tick\n.previous\n");
 
 __attribute__((noreturn)) static void done(uint32_t status) {
     RESULT = status;
+    REG(0xe000e010) = 0;
     for(;;) __asm__ volatile("wfi");
 }
+
+void tick(void) { TICKS++; }
+void trap(void) { done(0xdead); }
 
 static void wait_flag(uint16_t flag) {
     for(int i=0; i<500; i++) if(SR1 & flag) return;
@@ -70,16 +76,47 @@ void reset(void) {
 
     REG(0xe000e014) = 83999;
     REG(0xe000e018) = 0;
-    REG(0xe000e010) = 5;
+    TICKS = 0;
+    REG(0xe000e010) = 7;
     uint16_t last = 0;
-    for(int i=0; i<130; i++) {
+    unsigned end = 130, held = 0, length = 0, example = 0, confirmed = 0, combinations = 0;
+    for(unsigned i=0; i<end; i++) {
         uint16_t current = scan();
+        // An uninterrupted 2 across the original probe window identifies the lesson.
+        if(current == 16 && held == i) held++;
+        if(i == 129 && held == 130) end = 820;
         if(current != last) {
+            if(current && !last) {
+                if(current & (current-1)) combinations++;
+                else if(current == 2) {
+                    if(length) { length--; example >>= 4; }
+                } else if(current == 1024) {
+                    if(length == 4 && example == 0x2580) confirmed++;
+                    example = length = 0;
+                } else if(length < 4) {
+                    static const uint8_t digits[12] = {7,0,4,1,2,5,0,8,3,6,0,9};
+                    unsigned channel = __builtin_ctz((unsigned)current);
+                    if(channel >= 12) done(0xe7);
+                    example = (example << 4) | digits[channel];
+                    length++;
+                }
+            }
             if(current) SEQUENCE = SEQUENCE * 31u + current;
             else RELEASES++;
             last = current;
         }
-        while(!(REG(0xe000e010) & 0x10000)) {}
+        // Sleep between scans instead of busy-reading COUNTFLAG across a long hold.
+        __asm__ volatile("wfi");
+        if(TICKS != i+1) done(0xeb);
     }
-    done(last ? 0xe6 : 0x3116);
+    if(last) done(0xe6);
+    if(end == 820) {
+        if(held < 519 || held > 521 || confirmed != 1 || combinations != 1 || length) done(0xe8);
+        REG(0x40020018) = 2u << 16;
+        if(address(0x6e)) done(0xe9);
+        REG(0x40020018) = 2;
+        if(scan() != 16) done(0xea);
+        done(0x3117);
+    }
+    done(0x3116);
 }

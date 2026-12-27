@@ -137,3 +137,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 ## 07:18 · EEPROM 写入中复位
 
 已核对 4954503。在 Source 执行 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 退出 0。两种型号在 STOP 后 2 ms 执行 machine Reset 并保持供电，随后分别再推进 2999 和 3000 µs。前者仍有待写页且断电丢弃，后者已经提交并发生预期页内回绕。另在未送 STOP 时复位，等待 6 ms 后未发现写入。均检查完整镜像。复位时序段暂停 CPU 并驱动模型引脚，早先启动标志段运行 F401 固件。与真实掉电损坏分布无关。
+
+## 07:21 · CY8CMBR3116 虚拟 CPU 长按与复位
+
+已核对 1310b89。新入口 `"$H" --smartlock "$R" --keypad lesson`，使用固定合成输入。CLI 与面板共用自检时长，原三种场景 160 ms，练习 900 ms。Mac 面板只改时长选择，未在本机运行。真实电气和去抖仍待核。
+
+- 从 Source 执行 `swift build --product stm32-lab-check -j 2` 和 `swift test -j 2` 退出 0，482 项 XCTest、91 项 Swift Testing。新增测试拒绝结果码、计数、顺序、释放、异常和告警不匹配。命令行参数回归 47 组退出 0。首版用忙轮询等待的探针，独立 lesson 退出 0，云端该次耗时约 80 秒。已启动的 34 组全量回归与 Release 编译复制的也是这一版，另记结果。
+- 为减少对计数寄存器的重复访问，改为 SysTick 中断和 WFI 唤醒，并逐次核对节拍。工作树外使用 `bash Scripts/build-smartlock.sh` 构建合成探针，复制到固定 Debug 工具资源副本，依次执行 `--keypad lesson`、`sweep`、`combo`、`absent`，四次均退出 0。lesson 运行得到 0x3117、0x20427B2F、释放 8 次、读取 821 次、NACK 3 次、复位 2 次。其余三种的结果码依次为 0x3116、0x3116、0xAF。将通过的源码和同一 ELF 纳入仓库，入口 0x0800013F。两项固件链接与结构检查退出 0。
+- 最终资源的 SwiftPM 重打包等待当前 Release 完成。上述四场景使用已编译工具配独立资源副本，未宣称本机桌面或最终发布包通过。

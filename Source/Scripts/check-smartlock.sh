@@ -19,7 +19,7 @@ done
 for mode in card absent bcc timeout; do
     "$1" --smartlock "$2" --rc522 "$mode"
 done
-for mode in sweep combo absent; do
+for mode in sweep combo absent lesson; do
     "$1" --smartlock "$2" --keypad "$mode"
 done
 for mode in c04 c02 protected absent; do

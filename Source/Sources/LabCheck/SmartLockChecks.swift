@@ -107,7 +107,7 @@ func checkSmartLock(_ input: [String]) throws {
         else if voiceProbe { (name, duration) = ("SmartLockVoiceProbe", 260) }
         else if norProbe { (name, duration) = ("SmartLockNORProbe", 60) }
         else if eeProbe { (name, duration) = ("SmartLockEEPROMProbe", 40) }
-        else if keyProbe { (name, duration) = ("SmartLockKeypadProbe", 160) }
+        else if keyProbe { (name, duration) = ("SmartLockKeypadProbe", keypad.probeDurationMS) }
         else if rfProbe { (name, duration) = ("SmartLockRC522Probe", 100) }
         else if mgProbe { (name, duration) = ("SmartLockMG200Probe", 100) }
         else if bars { (name, duration) = ("SmartLockLCDProbe", 1000) }

@@ -52,6 +52,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             ulong now = (ulong)machine.ClockSource.CurrentValue.TotalMicroseconds;
             if(!origin.HasValue) origin = now;
             ulong elapsed = now - origin.Value;
+            if(scenario == "lesson")
+            {
+                // Hold 2 for 520 ms, then alternate release/press every 20 ms.
+                if(elapsed < 520000) return 1u << 4;
+                ulong phase = (elapsed - 520000) / 20000;
+                return phase < (ulong)lesson.Length ? lesson[phase] : 0;
+            }
             if(elapsed % 10000 >= 5000) return 0;
             ulong slot = elapsed / 10000;
             if(scenario == "combo") return slot == 0 ? 0x801u : 0;
@@ -166,6 +173,8 @@ namespace Antmicro.Renode.Peripherals.Lab
         private readonly uint[] regs = new uint[10];
         // 1 2 3 / 4 5 6 / 7 8 9 / * 0 #
         private static readonly int[] channels = {3,4,8,2,5,9,0,7,11,1,6,10};
+        // Release, 5, *, 5, 8, 0, #, then a two-key input to reject.
+        private static readonly uint[] lesson = {0,32,0,2,0,32,0,128,0,64,0,1024,0,0x801,0};
         private bool sawAddr, released;
         private ulong? origin;
         private uint sr1, sr2, pending, buttons, reads, nacks, resets;
