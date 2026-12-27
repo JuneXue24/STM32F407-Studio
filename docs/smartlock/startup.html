@@ -60,6 +60,11 @@ footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
 <div class="scroll" tabindex="0"><table aria-label="内部通道累计时间与末态"><thead><tr><th>场景</th><th>TIM3 CH1 高电平</th><th>TIM3 末态</th><th>TIM2 CH2 高电平</th><th>TIM2 末态</th><th>同时为高</th></tr></thead><tbody id="timers"></tbody></table></div>
 <p>横条表示累计时长占本组观测窗口的比例。末态关断时仍可能有过输出。边沿包括上升沿和下降沿，内部信号不能证明电机动作。</p>
 </section>
+<section id="mux" hidden>
+<div class="head"><h2>04　GPIOB 复用配置</h2><small>最后一次暂停时的 MODER / AFRL</small></div>
+<div class="scroll" tabindex="0"><table aria-label="PB4 和 PB3 的复用配置"><thead><tr><th>场景</th><th>PB4 · TIM3 CH1 · AF2</th><th>PB3 · TIM2 CH2 · AF1</th></tr></thead><tbody id="pins"></tbody></table></div>
+<p>仅在复用模式下检查 AF 编号。匹配表示采样时的寄存器配置符合目标，无法据此还原先前的引脚电平或判断电机动作。</p>
+</section>
 <footer>在本机打开 <code>compare-smartlock-startup.py</code> 输出的制表符分隔文件，最多 64 KiB。文件仅在此页内存中解析。请勿选择固件或原始日志。</footer>
 </main>
 <script>
@@ -74,6 +79,9 @@ const header = [
   "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数",
   "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns"
 ].join("\t");
+const pinColumns = header.split("\t");
+pinColumns.splice(13, 0, "PB4 MODER/AFRL", "PB3 MODER/AFRL");
+const pinHeader = pinColumns.join("\t");
 const preamble = [
   "两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。",
   "TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。",
@@ -87,7 +95,9 @@ function parseTable(text) {
   requireValue(text.length <= maxBytes, "对照表过大。");
   const lines = text.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, "").split(/\r?\n/);
   if (preamble.every((s, i) => lines[i] === s)) lines.splice(0, 3);
-  requireValue(lines.shift() === header, "需要当前版本的 18 列启动对照表。");
+  const title = lines.shift();
+  const withPins = title === pinHeader;
+  requireValue(withPins || title === header, "需要 18 列或含引脚信息的 20 列启动对照表。");
   requireValue(lines.length >= 1 && lines.length <= 6, "请选择一次运行生成的 1 至 6 个场景。");
   const seen = new Set();
   let symbolLayout;
@@ -95,7 +105,14 @@ function parseTable(text) {
     const fields = line.split("\t");
     const [mode, pc4, pc5, model] = fields;
     const check = (ok, msg) => requireValue(ok, "数据第 " + (index + 1) + " 行 · " + msg);
-    check(fields.length === 18, "列数不符。");
+    check(fields.length === (withPins ? 20 : 18), "列数不符。");
+    // Normalize the remaining fields to the original 18-column layout.
+    const pins = withPins ? fields.splice(13, 2).map((field, i) => {
+      check(/^[0-3]\/(?:[0-9]|1[0-5])$/.test(field), "GPIOB 复用字段无效。");
+      const [mode, af] = field.split("/").map(Number);
+      const status = mode !== 2 ? "未启用复用" : af === [2, 1][i] ? "复用匹配" : "复用不匹配";
+      return {field, status};
+    }) : null;
     check(Object.hasOwn(labels, mode) && !seen.has(mode), "未知或重复的场景。");
     seen.add(mode);
     const limit = mode === "manual" ? 1050 : 1000;
@@ -122,7 +139,7 @@ function parseTable(text) {
     const [e3, h3, e2, h2, both] = fields.slice(13).map(Number);
     check((e3 || !h3) && (e2 || !h2) && both <= Math.min(h3, h2) &&
           h3 + h2 - both <= limit * 1e6, "内部通道统计相互矛盾。");
-    return {mode, limit, fields, tasks, e3, h3, e2, h2, both};
+    return {mode, limit, fields, pins, tasks, e3, h3, e2, h2, both};
   });
 }
 
@@ -178,7 +195,8 @@ let rows = [];
 const base = byId("base");
 function render() {
   const ref = rows.find(row => row.mode === base.value);
-  for (const id of ["tasks", "voice", "timers"]) byId(id).replaceChildren();
+  byId("mux").hidden = !rows[0].pins;
+  for (const id of ["tasks", "voice", "timers", "pins"]) byId(id).replaceChildren();
   for (const row of rows) {
     function addRow(id) {
       const tr = node("tr", "", row === ref ? "ref" : "");
@@ -207,6 +225,10 @@ function render() {
       cell(timers, f[i], stopped ? "曾翻转，末态未使能" : "", stopped);
     }
     activity(timers, row.both, row.limit);
+    if (row.pins) {
+      const tr = addRow("pins");
+      for (const pin of row.pins) cell(tr, pin.status, pin.field, pin.status !== "复用匹配");
+    }
   }
 }
 function display(text, demo) {

@@ -11,14 +11,14 @@ struct SmartLockIOTests {
 
     @Test func selectOnlyTwoChannels() throws {
         let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_4294967296", "IOACT_1050000000 350000 6 350000 0 8 1600000 0"]).joined(separator: "\r\n")
-        let io = try SmartLockIO(response: response, milliseconds: 1050)
+        let io = try SmartLockIO(response: response, milliseconds: 1050, pbMode: 0x280, pbAFRL: 0)
         #expect(io.usart2Bytes == 4_294_967_296)
         #expect(io.tim3ch1.edges == 6)
         #expect(io.tim2ch2.edges == 8)
         #expect(io.tim3ch1.highNS == 350_000)
         #expect(io.tim2ch2.highNS == 1_600_000)
         #expect(io.bothHighNS == 350_000)
-        #expect(io.lines.last == "两路同时为高 · 累计 350000 ns")
+        #expect(io.lines[6] == "两路同时为高 · 累计 350000 ns")
         #expect(io.tim3ch1.state.ccr == 1)
         #expect(io.tim2ch2.state.ccr == 2)
         #expect(io.tim3ch1.timer.arr == 999)
@@ -29,7 +29,7 @@ struct SmartLockIOTests {
     @Test func rejectImpossibleActivity() throws {
         let prefix = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0"]).joined(separator: "\n") + "\nIOACT_"
         let quiet = "1000000000 0 0 0 0 0 0 0"
-        let io = try SmartLockIO(response: prefix + quiet, milliseconds: 1000)
+        let io = try SmartLockIO(response: prefix + quiet, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
         #expect(io.tim3ch1.edges == 0)
         for invalid in ["", quiet + "\nIOACT_" + quiet, "999999999 0 0 0 0 0 0 0",
                         "1000000000 0 2 800000000 0 2 300000000 0",
@@ -37,7 +37,7 @@ struct SmartLockIOTests {
                         "1000000000 0 2 18446744073709551615 0 0 0 0",
                         "1000000000 0 0 1 0 0 0 0", "1000000000 0 1 1 0 0 0 0",
                         "1000000000 0 1 1 1 0 0 0", "1000000000 0 0 0 0 2 3 1"] {
-            #expect(throws: LabFailure.self) { try SmartLockIO(response: prefix + invalid, milliseconds: 1000) }
+            #expect(throws: LabFailure.self) { try SmartLockIO(response: prefix + invalid, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0) }
         }
     }
 
@@ -45,7 +45,7 @@ struct SmartLockIOTests {
         let third = rows(3, 16).map { $0.replacingOccurrences(of: "|1,0,6,1,0,", with: "|1,0,6,1,1,") }
         let response = (third + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 100 1 1000000 1 2 100 0"])
             .joined(separator: "\n")
-        let io = try SmartLockIO(response: response, milliseconds: 1)
+        let io = try SmartLockIO(response: response, milliseconds: 1, pbMode: 0x280, pbAFRL: 0)
         #expect(io.tim3ch1.highNS == 1_000_000)
         #expect(io.tim3ch1.state.outputLevel)
         #expect(io.bothHighNS == 100)
@@ -58,7 +58,7 @@ struct SmartLockIOTests {
                     complete.replacingOccurrences(of: "TIMCH_2", with: "TIMCH_3"),
                     complete.replacingOccurrences(of: ";2,", with: ";1,"),
                     complete.replacingOccurrences(of: "TIM_3", with: "TIM_2")] {
-            #expect(throws: LabFailure.self) { try SmartLockIO(response: bad, milliseconds: 1000) }
+            #expect(throws: LabFailure.self) { try SmartLockIO(response: bad, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0) }
         }
     }
 }
@@ -69,23 +69,54 @@ extension SmartLockIOTests {
             .replacingOccurrences(of: "84000000 1", with: "84000000 0")
             .replacingOccurrences(of: ",0,6,1,0,0000000[1-4],", with: ",0,6,0,0,00000000,", options: .regularExpression)
         let response = timers + "\nTXCOUNT_4\nIOACT_1000000000 250000 4 250000 0 4 750000 0"
-        let io = try SmartLockIO(response: response, milliseconds: 1000)
+        let io = try SmartLockIO(response: response, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
         try SmartLockSignalProbe.stopped.validate(io)
         #expect(throws: LabFailure.self) { try SmartLockSignalProbe.continuous.validate(io) }
         for bad in [response.replacingOccurrences(of: "TXCOUNT_4", with: "TXCOUNT_0"),
                     response.replacingOccurrences(of: "4 750000", with: "2 750000"),
                     response.replacingOccurrences(of: "250000 4 250000 0 4 750000", with: "0 0 0 0 0 0")] {
-            let changed = try SmartLockIO(response: bad, milliseconds: 1000)
+            let changed = try SmartLockIO(response: bad, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
             #expect(throws: LabFailure.self) { try SmartLockSignalProbe.stopped.validate(changed) }
         }
     }
 
-    @Test func bothSignalProbesAreLoadableAndDistinct() throws {
+    @Test func signalProbesAreLoadableAndDistinct() throws {
         let images = try SmartLockSignalProbe.allCases.map { mode in
             let url = try #require(Board.asset(mode.asset, "elf"))
             return try SmartLockImage(url: url).bytes
         }
-        #expect(images.count == 2)
-        #expect(images.first != images.last)
+        #expect(images.count == 5)
+        #expect(Set(images).count == images.count)
+    }
+
+    @Test func muxRequiresAlternateModeAndCorrectAFOnEachPin() throws {
+        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 0 0 0 0 0 0 0"])
+            .joined(separator: "\n")
+        func snapshot(_ mode: UInt32, _ af: UInt32) throws -> SmartLockIO {
+            try SmartLockIO(response: response, milliseconds: 1, pbMode: mode, pbAFRL: af)
+        }
+        let reset = try snapshot(0x280, 0)
+        #expect(reset.pb4.status == .differentAF)
+        #expect(reset.pb3.status == .differentAF)
+        // Fill all adjacent fields to catch wrong mask widths or offsets.
+        let matched = try snapshot(0xFFFF_FEBF, 0xFFF2_1FFF)
+        #expect(matched.pb4.status == .matched)
+        #expect(matched.pb3.status == .matched)
+        #expect(matched.pb4.af == 2)
+        #expect(matched.pb3.af == 1)
+        let mixed = try snapshot(0x280, 0x51000)
+        #expect(mixed.pb4.status == .differentAF)
+        #expect(mixed.pb3.status == .matched)
+        let other = try snapshot(0x280, 0x2F000)
+        #expect(other.pb4.status == .matched)
+        #expect(other.pb3.status == .differentAF)
+        for mode: UInt32 in [0, 1, 3] {
+            let pb4Only = try snapshot(0x200 | (mode << 6), 0x21000)
+            #expect(pb4Only.pb4.status == .matched)
+            #expect(pb4Only.pb3.status == .notAlternate)
+            let pb3Only = try snapshot(0x80 | (mode << 8), 0x21000)
+            #expect(pb3Only.pb3.status == .matched)
+            #expect(pb3Only.pb4.status == .notAlternate)
+        }
     }
 }

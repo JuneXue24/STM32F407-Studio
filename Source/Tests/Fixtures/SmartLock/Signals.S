@@ -1,4 +1,4 @@
-// Synthetic Renode-only F401 probe. No GPIO alternate functions or external links.
+// Synthetic Renode-only F401 probe. No external links. Optional GPIOB mux settings only.
 .syntax unified
 .cpu cortex-m4
 .thumb
@@ -41,6 +41,46 @@ reset:
     .endr
     configure 0x40000400, 0x60, 1, 0x34, 250
     configure 0x40000000, 0x6000, 0x10, 0x38, 750
+#if defined(MUX_MATCHED) || defined(MUX_GPIO) || defined(MUX_MISMATCH) || defined(MUX_AFTER_PC4)
+    // Configure only PB3 and PB4. Leave the two internal PWM streams unchanged.
+    ldr r0, =0x40023830
+    ldr r1, [r0]
+    orr r1, r1, #2
+#ifdef MUX_AFTER_PC4
+    // Regression only: wait for manual PC4 after the first paused sample.
+    orr r1, r1, #4
+#endif
+    str r1, [r0]
+#ifdef MUX_AFTER_PC4
+    ldr r0, =0x40020810
+3:  movw r2, #20000
+4:  subs r2, #1
+    bne 4b
+    ldr r1, [r0]
+    tst r1, #16
+    beq 3b
+#endif
+    ldr r0, =0x40020400
+    ldr r1, [r0, #0x20]
+    bic r1, r1, #0xff000
+#ifdef MUX_MISMATCH
+    ldr r2, =0x51000  // PB4 AF5, PB3 AF1
+#else
+    ldr r2, =0x21000  // PB4 AF2, PB3 AF1
+#endif
+    orrs r1, r2
+    str r1, [r0, #0x20]
+    ldr r1, [r0]
+    bic r1, r1, #0x3c0
+#ifdef MUX_GPIO
+    orr r1, r1, #0x140  // Output mode: the AFRL fields must be ignored.
+#elif defined(MUX_AFTER_PC4)
+    orr r1, r1, #0x240  // PB4 AF2, PB3 ordinary output.
+#else
+    orr r1, r1, #0x280
+#endif
+    str r1, [r0]
+#endif
 #ifdef STOP_EARLY
     // Let the first PWM cycle finish, then disable both channels and clear
     // the compare values. The final register snapshot alone hides activity.

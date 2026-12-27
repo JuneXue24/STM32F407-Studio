@@ -2,7 +2,7 @@
 
 2026-12-27　主线源码已更新至 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。已发布的 Mac 安装包仍为 v1.0.0 · Build 187。
 
-开发分支新增[双定时器与串口自检](docs/smartlock/README.md#内置双定时器与串口自检)及[离线启动对照页](docs/smartlock/startup.html)。Mac 已验证两种内置探针、报告内容和切换时清除观测结果。未验证窗口与实板，见[本轮验收](docs/smartlock/ACCEPTANCE.md#第十阶段--mac-内置双定时器自检)。
+开发分支新增[双定时器与串口自检](docs/smartlock/README.md#内置双定时器与串口自检)及[离线启动对照页](docs/smartlock/startup.html)。Mac 已验证五种内置双定时器探针，支持 PB4、PB3 复用检查与可选的 20 列启动对照。未验证窗口与实板，见[本轮验收](docs/smartlock/ACCEPTANCE.md#第十阶段--pb4-与-pb3-复用检查)。
 
 三维查看器已接入 XYD SmartLock V2.3，实物丝印 V2.51。支持独立查看器、元件搜索、64 引脚选择及引脚网络查看。F407 和 F103 保留原有固件路径。SmartLock 可在独立 Renode 进程冷启动 F401 固件，采样 GPIO、串口和语音命令。模型点选不会向固件注入输入。
 

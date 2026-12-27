@@ -89,6 +89,8 @@ def check_idle_models(log):
         ("全程统计 · TIM3 CH1", "边沿 0 次，高 0 ns"),
         ("全程统计 · TIM2 CH2", "边沿 0 次，高 0 ns"),
         ("两路同时为高", "累计 0 ns"),
+        ("PB4 末态", "MODER=2 AFRL=0 · TIM3 CH1 需要 AF2 · 复用不匹配"),
+        ("PB3 末态", "MODER=2 AFRL=0 · TIM2 CH2 需要 AF1 · 复用不匹配"),
     ]:
         rows = [line for line in log.splitlines() if line.startswith(prefix + " ")]
         separator = " " if prefix.startswith("全程统计") else " · "

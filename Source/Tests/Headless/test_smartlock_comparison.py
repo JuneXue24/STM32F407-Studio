@@ -81,6 +81,21 @@ class SmartLockComparisonTests(unittest.TestCase):
         manual = example("manual").replace("高 750000 ns", "高 1050000000 ns")
         self.assertEqual(COMPARE.summarize(manual, "manual")[-2], "1050000000")
 
+    def test_optional_mux_fields_are_consistent_and_preserve_legacy_schema(self):
+        base = example("normal")
+        pb4 = "PB4 末态 · MODER=1 AFRL=2 · TIM3 CH1 需要 AF2 · 未启用复用"
+        pb3 = "PB3 末态 · MODER=2 AFRL=1 · TIM2 CH2 需要 AF1 · 复用匹配"
+        log = "\n".join([base, pb4, pb3])
+        current = COMPARE.summarize(log, "normal", pins=True)
+        legacy = COMPARE.summarize(base, "normal")
+        self.assertEqual(len(current), len(COMPARE.PIN_HEADER))
+        self.assertEqual(current[13:15], ("1/2", "2/1"))
+        self.assertEqual(current[:13] + current[15:], legacy)
+        self.assertEqual(COMPARE.summarize(log, "normal"), legacy)
+        for bad in (base, log + "\n" + pb3, log.replace("未启用复用", "复用匹配"),
+                    log.replace("AFRL=2", "AFRL=16"), log.replace("AFRL=1", "AFRL=0")):
+            self.assertRaises(ValueError, COMPARE.summarize, bad, "normal", pins=True)
+
     def test_stage_keeps_one_copy_and_rejects_swapped_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dest = Path(tmp) / "source", Path(tmp) / "image"

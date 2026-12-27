@@ -21,13 +21,15 @@ HEADER = ("场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束
           "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数",
           "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns")
 
+PIN_HEADER = HEADER[:13] + ("PB4 MODER/AFRL", "PB3 MODER/AFRL") + HEADER[13:]
+
 
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 
 
-def summarize(log, mode, symbols=True):
+def summarize(log, mode, symbols=True, pins=False):
     """Keep the source name, raw UART contents, program counters and warning texts out of the table."""
     lines = log.splitlines()
     require(lines.count("PASS 两份固件的 Flash 镜像一致") == 1, "缺少 Flash 一致性证据")
@@ -56,6 +58,15 @@ def summarize(log, mode, symbols=True):
         require(int(edges) > 0 or int(high) == 0, "无边沿时不应累计高电平")
         return edges, high
 
+    def mux(pin, channel, af):
+        prefix = f"PB{pin} 末态"
+        mode_bits, actual, status = one(prefix, prefix + r" · MODER=([0-3]) AFRL=([0-9]|1[0-5]) · "
+                                        + f"{channel} 需要 AF{af} · (复用匹配|未启用复用|复用不匹配)")
+        expected = "未启用复用" if mode_bits != "2" else ("复用匹配" if int(actual) == af else "复用不匹配")
+        require(status == expected, f"PB{pin} 复用结论与寄存器不符")
+        return f"{mode_bits}/{actual}"
+
+    pin_fields = (mux(4, "TIM3 CH1", 2), mux(3, "TIM2 CH2", 1)) if pins else ()
     e3, h3 = activity("TIM3 CH1")
     e2, h2 = activity("TIM2 CH2")
     overlap, = one("两路同时为高", r"两路同时为高 · 累计 (\d+) ns")
@@ -93,7 +104,7 @@ def summarize(log, mode, symbols=True):
     return (mode, "→".join(row[1] for row in samples), decoded, model,
             *(entries.get(name, "无符号" if symbols else "未启用") for name in NAMES),
             timer("TIM3 CH1"), timer("TIM2 CH2"), f"{tx1}/{tx2}/{tx6}", samples[-1][2], str(log.count("[WARNING]")),
-            e3, h3, e2, h2, overlap)
+            *pin_fields, e3, h3, e2, h2, overlap)
 
 
 def stage(source, destination, signature):
@@ -110,6 +121,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--case", action="append", choices=MODES, help="可重复指定，默认运行六种场景")
     parser.add_argument("--no-symbols", action="store_true", help="跳过函数入口观测")
+    parser.add_argument("--pins", action="store_true", help="增加 PB4、PB3 的末态 MODER/AFRL 两列")
     args = parser.parse_args()
     cases = args.case or list(MODES)
     if len(cases) != len(set(cases)):
@@ -136,7 +148,7 @@ def main():
                     if "任务入口观测需要带有可识别函数符号" in result.stderr:
                         raise ValueError("缺少可识别函数符号，请核对镜像或使用 --no-symbols")
                     raise ValueError(f"{mode} 失败，请用 Studio 单独核对该场景")
-                rows.append(summarize(result.stdout, mode, not args.no_symbols))
+                rows.append(summarize(result.stdout, mode, not args.no_symbols, pins=args.pins))
     except (OSError, subprocess.TimeoutExpired):
         parser.error("无法读取镜像、启动辅助工具或等待超时")
     except ValueError as error:
@@ -144,7 +156,7 @@ def main():
     print("两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。")
     print("TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。")
     print("仅列出解码记录，0 条不能排除波形缺失。函数入口和模型反馈不能证明业务完成。")
-    for row in [HEADER, *rows]:
+    for row in [PIN_HEADER if args.pins else HEADER, *rows]:
         print("\t".join(row))
 
 

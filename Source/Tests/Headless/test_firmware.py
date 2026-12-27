@@ -11,8 +11,9 @@ SOURCE = Path(__file__).resolve().parents[2]
 SCRIPTS = SOURCE / "Scripts"
 # These two vector tables contain relocations, resolved by build-smartlock.sh.
 F401_ASSEMBLY = {"smartlock-f401.S", "smartlock-lcd.S"}
+SIGNALS = {"Continuous", "Stopped", "Matched", "GPIO", "Mismatch"}
 F401_PROBES = {"SmartLock" + kind + "Probe.elf"
-               for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice", "Continuous", "Stopped")}
+               for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice", *SIGNALS)}
 
 
 class FirmwareBuildTests(unittest.TestCase):
@@ -83,7 +84,7 @@ class FirmwareBuildTests(unittest.TestCase):
         self.check_smartlock(resources)
         # Detect even byte-identical accidental rebuilds of unrelated probes.
         original = {name: (resources / name).read_bytes() for name in F401_PROBES}
-        signals = {"SmartLockContinuousProbe.elf", "SmartLockStoppedProbe.elf"}
+        signals = {"SmartLock" + kind + "Probe.elf" for kind in SIGNALS}
         # ELF metadata is toolchain-specific. Compare only bytes loaded into F401 Flash.
         payloads = set()
         for name in signals:
@@ -91,7 +92,7 @@ class FirmwareBuildTests(unittest.TestCase):
             bundled = SOURCE / "Sources/LabCore/Resources" / name
             self.assertEqual(payload, self.check_elf(bundled, 0x20018000), name)
             payloads.add(payload)
-        self.assertEqual(len(payloads), 2)
+        self.assertEqual(len(payloads), len(SIGNALS))
         for flag, chosen in [("--voice-only", {"SmartLockVoiceProbe.elf"}), ("--signals-only", signals)]:
             for name in F401_PROBES:
                 (resources / name).write_bytes(b"previous output")

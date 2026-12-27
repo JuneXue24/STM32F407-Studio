@@ -229,7 +229,14 @@ public struct SmartLockRun: Sendable {
         }
         samples = rows
         if observeIO {
-            internalIO = try SmartLockIO(response: monitor.command(SmartLockIO.command), milliseconds: elapsed)
+            // Reuse GPIOB_MODER from the same stopped instant. AFRL is read
+            // only on request, without reading an input or consuming data.
+            guard let last = rows.last, last.milliseconds == elapsed else {
+                throw LabFailure("F401 缺少同一时刻的 GPIOB 采样。")
+            }
+            let afrl = try read(["sysbus ReadDoubleWord 0x40020420"])[0]
+            internalIO = try SmartLockIO(response: monitor.command(SmartLockIO.command), milliseconds: elapsed,
+                                         pbMode: last.pbMode, pbAFRL: afrl)
         } else { internalIO = nil }
         if observeTasks {
             let response = try monitor.command("sysbus.startup Snapshot")

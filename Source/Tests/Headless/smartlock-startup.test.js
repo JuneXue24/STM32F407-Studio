@@ -95,7 +95,25 @@ async function test(html, producer) {
   equal(at("tasks", 0, 3).children.length, 0, "no false delta");
 
   const load = (text, size = 100) => get("file").onchange({target: {files: [{text, size}]}});
+  const pinTable = (pb4, pb3) => {
+    const columns = header.split("\t"), row = normal.slice();
+    columns.splice(13, 0, "PB4 MODER/AFRL", "PB3 MODER/AFRL");
+    row.splice(13, 0, pb4, pb3);
+    return columns.join("\t") + "\n" + row.join("\t");
+  };
+  assert(get("mux").hidden, "no inferred GPIO state in old tables");
+  await load(async () => pinTable("2/5", "2/1"));
+  assert(!get("mux").hidden, "mux section visible");
+  equal(at("pins", 0, 1).textContent, "复用不匹配", "wrong PB4");
+  equal(at("pins", 0, 2).textContent, "复用匹配", "right PB3");
+  equal(at("timers", 0, 1).textContent, "250 µs", "unchanged activity column");
+  await load(async () => pinTable("1/2", "0/1"));
+  equal(at("pins", 0, 1).textContent, "未启用复用", "output mode");
+  equal(at("pins", 0, 2).textContent, "未启用复用", "input mode");
+  for (const bad of ["2/16", "4/1", "2/-1", "<b>", "2/01"]) rejects(pinTable(bad, "2/1"));
+  rejects(pinTable("2/2", "2/1") + "\n" + normal.join("\t"));
   await load(async () => table(stripped));
+  assert(get("mux").hidden && get("pins").children.length === 0, "clear old pin rows");
   equal(base.value, "normal", "new default");
   equal(get("voice").children.length, 1, "replaced");
   await load(async () => "malformed");

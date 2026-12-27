@@ -43,6 +43,30 @@ class SmartLockMonitorTests(unittest.TestCase):
                               ("累计 250000 ns", "累计 0 ns")]:
             self.assertRaises(ValueError, IO.compare, baseline, observed.replace(before, after), IO.STOPPED)
 
+    def test_mux_reports_cannot_be_interchanged_for_identical_pwm(self):
+        baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · 异常号 0\n"
+                    "USART1 TX 0 B · \nUSART6 TX 0 B · \n")
+        for expected in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH):
+            report = baseline + "\n".join(expected)
+            IO.compare(baseline, report, expected)
+            for other in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH):
+                if other is not expected:
+                    self.assertRaises(ValueError, IO.compare, baseline, report, other)
+            for pin in expected[-2:]:
+                self.assertRaises(ValueError, IO.compare, baseline, report.replace(pin, ""), expected)
+                self.assertRaises(ValueError, IO.compare, baseline, report + "\n" + pin, expected)
+
+    def test_last_pause_must_use_the_new_mux_and_both_samples(self):
+        baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · PC4 0 · 异常号 0\n"
+                    "1050 ms · PC4 1 · 异常号 0\nUSART1 TX 0 B · \nUSART6 TX 0 B · \n")
+        block = "\n".join(IO.AFTER_PC4)
+        IO.compare(baseline, baseline + block, IO.AFTER_PC4)
+        stale = block.replace(IO.GPIO[-1], IO.MATCHED[-1])
+        self.assertRaises(ValueError, IO.compare, baseline, baseline + stale, IO.AFTER_PC4)
+        for bad in [baseline.replace("PC4 1", "PC4 0"), baseline.replace("1050", "1000"),
+                    baseline.replace("PC4 1 · 异常号 0", "PC4 1 · 异常号 3")]:
+            self.assertRaises(ValueError, IO.compare, bad, bad + block, IO.AFTER_PC4)
+
     def test_pc5_requires_exact_trace_and_independent_pc4(self):
         seq = TIMING.Sequence()
         seq.frame(0x12, True)

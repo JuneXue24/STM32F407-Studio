@@ -76,6 +76,7 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 | 四个函数 | 首次达到入口的虚拟毫秒数。无符号表示没有可用的唯一地址，未命中表示已观察但未到达，未启用表示跳过了入口观测 |
 | TIM3 CH1 与 TIM2 CH2 | 分别列出 CEN、CCxE、CCR 末态，含义见下方内部通道说明 |
 | USART1/2/6、异常与告警 | 累计发送字节数、最终异常号和可见告警数。不自动判定任务成功或硬件响应 |
+| PB4、PB3 末态（可选） | 加 `--pins` 在第 14、15 列记录各引脚的 MODER/AFRL。默认仍输出 18 列，旧表不显示复用配置。 |
 | 两路边沿与高电平时间、同时为高时间 | 最后五列使用整个观测区间，时间单位为 ns。需使用包含全程统计的辅助工具，缺失记录会中止对照 |
 
 ### 离线查看场景差异
@@ -83,13 +84,13 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 在 Source 目录运行以下命令，把同一轮的表格保存在本机。在浏览器中打开 [startup.html](startup.html)，点「打开对照表」选择输出文件。只用这一份 HTML 即可离线查看。初次打开显示人工构造的示例，页面顶部会标明数据来源。
 
 ```sh
-python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex > "$HOME/SmartLock-startup.tsv"
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --pins > "$HOME/SmartLock-startup.tsv"
 open ../docs/smartlock/startup.html
 ```
 
 - 默认以 normal 为参照，未包含 normal 时采用第一行。在「参照场景」中切换，只有双方均命中时才计算首次进入时间差。排查启动阻塞时，可对照 NV400_SendCMD、Task1 和 Task2，再核对 PC4 和模型完成次数。
 - 「曾翻转，末态未使能」意味着观察期间出现过边沿，末态的 CEN 或 CCxE 已关闭。manual 多观察 50 ms，横条按各组自己的窗口计算。没有采集外部引脚电平。
-- 接受原脚本输出或从表头开始的完整 18 列，支持单个场景、部分场景、六场景及 `--no-symbols`。文件上限 64 KiB。请勿拼接不同运行，表格没有镜像身份信息。导入失败会保留之前的显示。
+- 接受原脚本输出或从表头开始的完整 18 列、20 列表格，支持单个场景、部分场景、六场景及 `--no-symbols`。文件上限 64 KiB。请勿拼接不同运行，表格没有镜像身份信息。导入失败会保留之前的显示。
 
 在仓库根目录用 Node.js 18 或更高版本运行 `node Source/Tests/Headless/smartlock-startup.test.js`。测试对照 Python 输出格式，使用简化 DOM 验证读表与交互逻辑，不覆盖浏览器布局。
 
@@ -99,7 +100,7 @@ open ../docs/smartlock/startup.html
 
 ### 只读观测内部通道
 
-在「F401 固件」打开自己的 AXF、ELF 或 HEX，勾选「只读观测 TIM3、TIM2 与 USART2」，点击「冷启动」，从「详情」查看结果。默认关闭，重新打开文件会清除勾选。双定时器自检会自动开启观测，其他内置探针保持关闭。命令行可单独使用 HEX，若要同时观测函数入口，第一份镜像需含可识别符号。
+在「F401 固件」打开自己的 AXF、ELF 或 HEX，勾选「只读观测 TIM3、TIM2、PB4/PB3 与 USART2」，点击「冷启动」，从「详情」查看结果。默认关闭，重新打开文件会清除勾选。双定时器自检会自动开启观测，其他内置探针保持关闭。命令行可单独使用 HEX，若要同时观测函数入口，第一份镜像需含可识别符号。
 
 ```sh
 "$H" --smartlock "$R" project.hex --observe-io
@@ -110,7 +111,7 @@ open ../docs/smartlock/startup.html
 - 从冷启动至最后一次暂停，分别统计两路定时器内部输出的电平变化次数和高电平累计时间，另列两路同时为高的累计时间。采用 Renode 虚拟时间，单位为 ns。上升沿和下降沿各计一次，包括同一时刻的切换。尚未结束的高电平计至暂停时刻。没有保存波形，无法从累计值还原每个脉冲的位置或宽度。
 - 例如，TIM3 CH1 最后显示 CEN=0、CCxE=0、CCR=0，但统计显示 4 个边沿、高 250000 ns，说明此前内部输出曾为高。无法由此推断真实引脚上的脉冲。
 - USART2 TX 仅统计此次仿真发出的字节数。观察器不保存字节内容，不读取数据寄存器，也不注入接收数据。USART1 和 USART6 沿用原有采集。
-- 这些数据只描述 MCU 内部状态。GPIO 复用、J3 和无线选路均未接入，不能据此断定外部设备有响应。
+- 引脚观测只读取最后一次暂停时的 GPIOB 配置。J3 和无线选路均未接入，不能据此断定外部设备有响应。
 
 ### 内置双定时器与串口自检
 
@@ -121,13 +122,25 @@ open ../docs/smartlock/startup.html
 | 持续输出 | 250 / 750 | 2001 次 | 250 ms / 750 ms | 250 ms |
 | 首次更新后关闭 | 0 / 0 | 4 次 | 250 µs / 750 µs | 250 µs |
 
-第二组关闭通道并清零比较值后，寄存器不再显示先前输出。全程计数仍能发现短暂活动。两组都要求 USART2 发送 4 字节、USART1 和 USART6 静默。实验未配置 GPIO 复用，不推断 L9110S 或锁舌状态。
+第二组关闭通道并清零比较值后，寄存器不再显示先前输出。全程计数仍能发现短暂活动。两组都要求 USART2 发送 4 字节、USART1 和 USART6 静默。这两组沿用 GPIOB 复位配置，两个引脚均为 AF0，出现「复用不匹配」符合预期。
 
-命令行使用 `--signals continuous` 或 `--signals stopped`，不能叠加外部镜像、人工输入或其他模型。见[构建与运行](../../Source/README.md#f401-内部通道)。
+### PB4 与 PB3 复用排查
+
+当定时器有边沿但预期的引脚没有输出时，先核对通道是否使能，再看 GPIO 模式和 AF 编号。根据 [ST 数据手册 DS10086 的 Port B 复用表](https://www.st.com/resource/en/datasheet/stm32f401ce.pdf#page=46)，PB4 的 TIM3 CH1 使用 AF2，PB3 的 TIM2 CH2 使用 AF1。此处只检查 MCU 配置，[板上 U6 的 IA、IB 接线](Components.csv)仍待实板核对。
+
+在「载入双定时器与串口自检」中依次选择后三项并冷启动。三组的内部 PWM 与「持续输出」相同，只有复用配置变化。下表按 MODER/AFRL 列出各引脚的字段值。
+
+| 自检参数 | PB4 · TIM3 CH1 | PB3 · TIM2 CH2 | 预期现象 |
+|---|---|---|---|
+| `--signals matched` | 2/2 | 2/1 | 两路复用匹配 |
+| `--signals gpio` | 1/2 | 1/1 | 两路均为普通输出，AF 编号没有生效 |
+| `--signals mismatch` | 2/5 | 2/1 | 仅 PB4 复用不匹配 |
+
+「自检通过」表示重现了所选条件，包括故意选错 AF 的场景。MODER 不为 2 时一律标为「未启用复用」。末态复用匹配无法说明先前所有脉冲都传到引脚，也无法推断 L9110S 的方向、锁舌行程或实际电平。双定时器自检不能叠加外部镜像、人工输入或其他模型。见[构建与运行](../../Source/README.md#f401-内部通道)。
 
 ### 内部通道隔离实验
 
-在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，分别在持续输出、首周期后关闭两种条件下对比开关观测前后的冷启动报告。整个过程只使用虚拟 MCU。
+在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，分别在持续输出、首周期后关闭和三种复用配置下对比开关观测前后的冷启动报告。另用测试专用固件等待人工 PC4 输入。在 1000 ms 暂停后拉高 PC4，再推进 50 ms，确认使用最后一次暂停的 MODER 与 AFRL。整个过程只使用虚拟 MCU。
 
 `python3 Scripts/check-smartlock-signals.py /path/to/renode` 单独检查 TIM3 CH1、TIM2 CH2 的数字输出快照、累计时间、观察器复位与 USART2 TX 留存。只使用模拟监视器和本机临时文件，不输入用户镜像。结果见[验收记录](ACCEPTANCE.md)。此实验没有接入 GPIO 复用、J3、无线模块或外部网络。
 

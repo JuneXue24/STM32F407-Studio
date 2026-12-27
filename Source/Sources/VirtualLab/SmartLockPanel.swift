@@ -291,7 +291,7 @@ struct SmartLockPanel: View {
                     Button("打开 AXF / ELF / HEX…") { bench.open() }
                     Toggle("启动后手动拉高 PC4（+50 ms）", isOn: $bench.raisePC4)
                         .disabled(bench.probe != nil || bench.voice != .off)
-                    Toggle("只读观测 TIM3、TIM2 与 USART2", isOn: $bench.observeIO)
+                    Toggle("只读观测 TIM3、TIM2、PB4/PB3 与 USART2", isOn: $bench.observeIO)
                         .disabled(bench.probe != nil || bench.image == nil)
                     Toggle("只读观测课程函数入口", isOn: $bench.observeTasks)
                         .disabled(bench.probe != nil || bench.image?.taskEntries.isEmpty != false)
@@ -440,6 +440,9 @@ struct SmartLockPanel: View {
                 }
             }
             if let io = bench.result?.internalIO {
+                Text("末态 · PB4 \(io.pb4.status.rawValue) · PB3 \(io.pb3.status.rawValue)")
+                    .lineLimit(2).textSelection(.enabled)
+                    .help("仅检查 GPIOB 配置，未测引脚电平。详情中可查看 MODER、AFRL 与目标通道。")
                 Text("TIM3 CH1 \(io.tim3ch1.edges) 次边沿 · TIM2 CH2 \(io.tim2ch2.edges) 次边沿 · USART2 \(io.usart2Bytes) B")
                     .monospacedDigit().lineLimit(2).textSelection(.enabled)
             }

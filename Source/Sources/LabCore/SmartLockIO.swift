@@ -14,6 +14,38 @@ public struct SmartLockIO: Sendable {
         }
     }
 
+    /// GPIOB configuration at the last pause. The fields do not describe past
+    /// routing or electrical levels. STM32F401xD/E DS10086, Port B AF table.
+    public struct PinMux: Equatable, Sendable {
+        public enum Status: String, Sendable {
+            case matched = "复用匹配"
+            case notAlternate = "未启用复用"
+            case differentAF = "复用不匹配"
+        }
+
+        public let pin: Int
+        public let mode: PinMode
+        public let af: Int
+        public var expectedAF: Int { pin == 4 ? 2 : 1 }
+        public var status: Status {
+            guard mode == .alternate else { return .notAlternate }
+            return af == expectedAF ? .matched : .differentAF
+        }
+
+        fileprivate init(pin: Int, moder: UInt32, afrl: UInt32) {
+            self.pin = pin
+            // The two-bit field covers exactly the four PinMode cases.
+            mode = PinMode(rawValue: Int((moder >> (2 * pin)) & 3))!
+            af = Int((afrl >> (4 * pin)) & 15)
+        }
+
+        var summary: String {
+            let target = pin == 4 ? "TIM3 CH1" : "TIM2 CH2"
+            return "PB\(pin) 末态 · MODER=\(mode.rawValue) AFRL=\(af) · \(target) 需要 AF\(expectedAF) · \(status.rawValue)"
+        }
+    }
+
+    public let pb4, pb3: PinMux
     public let milliseconds: Int
     public let tim3ch1, tim2ch2: Channel
     public let usart2Bytes: UInt64
@@ -24,7 +56,7 @@ public struct SmartLockIO: Sendable {
          tim3ch1.summary, tim2ch2.summary, "USART2 TX · 本次累计 \(usart2Bytes) 字节",
          "全程统计 · TIM3 CH1 边沿 \(tim3ch1.edges) 次，高 \(tim3ch1.highNS) ns",
          "全程统计 · TIM2 CH2 边沿 \(tim2ch2.edges) 次，高 \(tim2ch2.highNS) ns",
-         "两路同时为高 · 累计 \(bothHighNS) ns"]
+         "两路同时为高 · 累计 \(bothHighNS) ns", pb4.summary, pb3.summary]
     }
 
     static let platform = """
@@ -41,7 +73,9 @@ public struct SmartLockIO: Sendable {
 
     static let command = "sysbus.timer3 Snapshot; sysbus.timer3 ChannelSnapshot; sysbus.timer2 Snapshot; sysbus.timer2 ChannelSnapshot; sysbus.txCount Snapshot; sysbus.activity Snapshot"
 
-    init(response: String, milliseconds: Int) throws {
+    init(response: String, milliseconds: Int, pbMode: UInt32, pbAFRL: UInt32) throws {
+        pb4 = PinMux(pin: 4, moder: pbMode, afrl: pbAFRL)
+        pb3 = PinMux(pin: 3, moder: pbMode, afrl: pbAFRL)
         let rows = response.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { $0.hasPrefix("TIM_") || $0.hasPrefix("TIMCH_") || $0.hasPrefix("TXCOUNT_") || $0.hasPrefix("IOACT_") }
@@ -85,16 +119,28 @@ public struct SmartLockIO: Sendable {
     }
 }
 
-/// Two builds of Signals.S. Both leave GPIO routing and external devices disconnected.
+/// Signals.S only configures virtual registers. No external device is connected.
 public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
-    case continuous, stopped
+    case continuous, stopped, matched, gpio, mismatch
 
     public var asset: String {
-        self == .continuous ? "SmartLockContinuousProbe" : "SmartLockStoppedProbe"
+        switch self {
+        case .continuous: "SmartLockContinuousProbe"
+        case .stopped: "SmartLockStoppedProbe"
+        case .matched: "SmartLockMatchedProbe"
+        case .gpio: "SmartLockGPIOProbe"
+        case .mismatch: "SmartLockMismatchProbe"
+        }
     }
 
     public var title: String {
-        self == .continuous ? "持续输出" : "首次更新后关闭"
+        switch self {
+        case .continuous: "持续输出"
+        case .stopped: "首次更新后关闭"
+        case .matched: "PB4 与 PB3 复用匹配"
+        case .gpio: "AF 编号匹配，但处于 GPIO 输出模式"
+        case .mismatch: "PB4 误选 AF5，PB3 匹配"
+        }
     }
 
     public func validate(_ run: SmartLockRun) throws {
@@ -106,7 +152,18 @@ public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
     }
 
     func validate(_ io: SmartLockIO) throws {
-        let running = self == .continuous
+        let expected: (PinMode, Int, Int)
+        switch self {
+        case .continuous, .stopped: expected = (.alternate, 0, 0)
+        case .matched: expected = (.alternate, 2, 1)
+        case .gpio: expected = (.output, 2, 1)
+        case .mismatch: expected = (.alternate, 5, 1)
+        }
+        guard io.pb4.mode == expected.0, io.pb3.mode == expected.0,
+              io.pb4.af == expected.1, io.pb3.af == expected.2 else {
+            throw LabFailure("PB4 / PB3 复用配置与所选实验不符，请查看详情。")
+        }
+        let running = self != .stopped
         let cycles: UInt64 = running ? 1_000 : 1
         guard io.milliseconds == 1_000, io.usart2Bytes == 4,
               io.bothHighNS == 250_000 * cycles else {
