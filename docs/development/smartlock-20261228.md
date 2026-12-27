@@ -95,3 +95,7 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 
 - 仓库根目录执行 `node Source/Tests/Headless/smartlock-mg200.test.js <五个样例所在目录>` 退出 0。旧探针导出的五种事件均通过，正常匹配编号 7、无手指 B2、残留应答 51、预期校验 44、主动丢弃 0/8。新一轮虚拟 CPU 退出码另外核对。
 - 从 Source 执行 `swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1`，07:03:13 结束，退出 0。Linux 482 项 XCTest 和 90 项 Swift Testing 均通过。本次增量编译复制了进行中的多卡模型，已逐字节核对资源，Swift 测试本身不执行 C#。已用固定 Release 工具副本开始 33 组探针复跑，MG200 五种场景同时导出事件。另用上轮固定 Debug 副本复跑 CLI 掉电和合成首次开机。
+
+## 07:04 · CLI 掉电验收
+
+核对远端 095936a。07:03:09–07:04:32 从 Source 执行 `python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H" --cut-only`，六组全部通过，复跑退出 0。H 为 9a1f80b 阶段保留的 Debug 工具与资源副本。对 C02 的 256 字节和 C04 的 512 字节分别检查 STOP 前（1 ms）、已 STOP 写忙中（1 ms）、写入完成（10 ms）。以两种固件控制第一个毫秒处的阶段，核对写入计数 0 / 0 / 1、完整输出镜像、输入不变及断电说明。
