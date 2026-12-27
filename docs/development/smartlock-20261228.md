@@ -159,3 +159,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 首次实跑退出 1，遇到 FreeRTOS V11.1.0 GCC ARM_CM3 端口设置 0xFF、模拟 NVIC 实现 0xF0 所产生的 PendSV 与 SysTick 既有警告。复核 port.c 与六组入口测试，仅允许两条精确提示各一次。四项 Python 回归退出 0，含重复警告、环形覆盖、记录缺失、写入中、任务身份和通知失败等负例。
 
 从 Source 执行 `python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv` 复跑退出 0。每场景取 37 份暂停快照，累计 700 次切入。normal 和 inverted 各 202 次，First 和 Second 都在第 549 节拍，序号分别为 200 和 201。三个任务检查点的最小剩余栈均分别为 222、244、234 个 32 位字。silent 58 次，stuck 238 次，仅 Start 和 IDLE，Start 为 222 字。未运行的两个任务以 0 占位。仅合成实验，未获取原发 0x12 的同构建，也未推算实板时序。
+
+## 07:28 · 任务切换离线时间轴
+
+核对 8f3974b。默认八条手工示例用于说明同一节拍内的排序。导入独立跟踪 CSV 后可选场景、时间或序号、首次及下次切入。末行不补时长。文件不离开页面。
+
+在仓库根目录执行 `node Source/Tests/Headless/smartlock-schedule.test.js`，不带参数及带第二轮跟踪 CSV 分别退出 0。四组共 700 次切入通过。新增 headless.yml 回放步骤，YAML 解析退出 0。运行 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py <四组合成 CSV> --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 断网内存页浅深色均退出 0。验证同刻切换、滑块、无目标场景、切换数据源、损坏文件保留、320 至 1280 px。未验证 Safari 和 WKWebView。

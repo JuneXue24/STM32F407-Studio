@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Exercise tick and sequence navigation on all four synthetic FRT1 scenarios."""
+import argparse
+from pathlib import Path
+from playwright.sync_api import expect, sync_playwright
+
+
+PAGE = Path(__file__).resolve().parents[2] / "docs/smartlock/schedule.html"
+
+
+def exercise(page, sample):
+    page.set_content(PAGE.read_text(encoding="utf-8"))
+    click = page.click
+    focus = page.locator("#focus")
+
+    def load(data):
+        page.locator("#file").set_input_files({"name": "trace.csv", "mimeType": "text/csv", "buffer": data})
+
+    expect(page.locator("#chart .tick")).to_have_count(8)
+    page.select_option("#find", "First")
+    click("#jump")
+    expect(focus).to_contain_text("#6")
+    click("#next")
+    expect(focus).to_contain_text("Second")
+    expect(focus).to_contain_text("12 节拍")
+    page.select_option("#axis", "order")
+    click("#rows tr:nth-child(2) button")
+    expect(focus).to_contain_text("#2")
+    load(sample)
+    expect(page.locator("#source")).to_contain_text("本地 CSV")
+    expect(page.locator("#mode option")).to_have_count(4)
+    for mode in ("normal", "inverted", "silent", "stuck"):
+        page.select_option("#mode", mode)
+        page.select_option("#find", "First")
+        click("#jump")
+        if mode in ("normal", "inverted"):
+            expect(focus).to_contain_text("First")
+            click("#again")
+            expect(page.locator("#notice")).to_contain_text("此后未记录")
+        else:
+            expect(page.locator("#notice")).to_contain_text("此场景未记录")
+        page.select_option("#find", "Start")
+        click("#jump")
+        expect(focus).to_contain_text("#1")
+        click("#again")
+        expect(focus).to_contain_text("Start")
+        page.press("#slider", "End")
+        expect(page.locator("#next")).to_be_disabled()
+        expect(focus).to_contain_text("IDLE")
+    page.select_option("#axis", "time")
+    load(sample.replace(b"Start,3", b"Start,2", 1))
+    expect(page.locator("#error")).to_contain_text("保留当前记录")
+    expect(page.locator("#mode")).to_have_value("stuck")
+    expect(focus).to_contain_text("IDLE")
+    for width in (320, 390, 768, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        if page.evaluate("document.documentElement.scrollWidth") > width:
+            raise AssertionError(f"page overflow at {width}px")
+    click("#demo")
+    expect(page.locator("#chart .tick")).to_have_count(8)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv", type=Path)
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    with sync_playwright() as runner:
+        browser = runner.chromium.launch(executable_path=args.chromium)
+        for scheme in ("light", "dark"):
+            page = browser.new_page(offline=True, color_scheme=scheme)
+            page.set_default_timeout(6000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("request", lambda request: errors.append(request.url))
+            exercise(page, args.csv.read_bytes())
+            if errors:
+                raise AssertionError(errors)
+            print(f"Chromium {browser.version} schedule {scheme} passed")
+            page.close()
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>任务切换时间轴 · SmartLock</title>
+<style>
+:root{color-scheme:light dark;--bg:#edf3f6;--card:#fff;--ink:#19314a;--muted:#52687a;--line:#d1dee7;--accent:#07685e;--soft:#dcf2ec;--warn:#984202;--t1:#2968ba;--t2:#a35208;--idle:#8498a9}
+@media(prefers-color-scheme:dark){:root{--bg:#101c28;--card:#182a3a;--ink:#f0f6fc;--muted:#b3c6d5;--line:#374e61;--accent:#90e5c9;--soft:#133f3e;--warn:#ffcb84;--t1:#94beff;--t2:#ffc077;--idle:#98adbc}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:clamp(12px,3vw,34px)}
+header,.row,.group{display:flex;gap:10px;flex-wrap:wrap;align-items:center}header,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,34px)}h2{font-size:18px}
+p,footer{font-size:14px;color:var(--muted)}footer{padding:18px 0}small,#source{font-weight:700;color:var(--accent)}
+#source{margin-top:16px}#error{color:var(--warn)}
+button,select,.load{font:inherit;color:inherit;background:var(--card);padding:7px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+button:disabled{cursor:default;opacity:.45}button:enabled:hover,.load:hover{border-color:var(--accent)}
+.load{position:relative;overflow:hidden}.load input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+:focus-visible,.load:focus-within{outline:3px solid var(--warn);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:14px;padding:16px}
+section>*+*{margin-top:12px}
+#summary{font-size:14px;font-weight:600;background:var(--soft);color:var(--accent);padding:10px;border-radius:8px}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:9px}
+#chart{display:grid;min-width:480px;grid-template-columns:85px 1fr;gap:5px 0;padding:8px 14px;align-items:center}
+.track{position:relative;height:38px;background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 10%),var(--bg)}
+.tick{position:absolute;display:block;top:7px;bottom:7px;width:3px;background:var(--tone);border-radius:2px}
+.marker{position:absolute;top:0;bottom:0;border-left:2px dotted var(--warn)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#focus{font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+table{border-spacing:0;text-align:left;white-space:nowrap;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 14px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:13px}
+tbody button{padding:2px 8px;font-size:14px;color:var(--accent)}tr[aria-current=true]{background:var(--soft)}
+@media(max-width:540px){section{padding:12px}button,select,.load{font-size:14px;padding:6px 9px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>SMARTLOCK　/　F401　·　FREERTOS</small><h1>任务切换时间轴</h1></div>
+<div class="group"><label class="load">导入调度 CSV<input id="file" type="file" accept=".csv,text/csv"></label>
+<button id="demo">查看示例</button></div></header>
+<p id="source" role="status"></p><p id="error" role="alert"></p>
+<section>
+<div class="row"><h2>切入事件</h2><div class="group"><label>场景 <select id="mode"></select></label>
+<label>横轴 <select id="axis"><option value="time">节拍</option><option value="order">序号</option></select></label></div></div>
+<div id="summary"></div>
+<div class="scroll" tabindex="0" aria-label="任务切入分布"><div id="chart"></div></div>
+<p>每根短线表示一次切入。节拍相同的线可能重叠，切到序号可逐项查看。虚线标记当前记录。</p>
+<input type="range" id="slider" min="1" value="1" aria-label="按序号定位切入">
+<div class="row"><span id="focus" role="status"></span><div class="group"><button id="prev">上一条</button><button id="next">下一条</button></div></div>
+<div class="group"><label>查找任务 <select id="find"></select></label><button id="jump">定位首次切入</button><button id="again">下一次切入</button></div>
+<p id="notice" role="status"></p>
+</section>
+<section><div class="row"><h2>相邻记录</h2><p>5 kHz · 每节拍 0.2 ms</p></div>
+<div class="scroll" tabindex="0" aria-label="事件明细"><table>
+<thead><tr><th>序号</th><th>任务</th><th>优先级</th><th>节拍</th><th>内核时间 / ms</th><th>距下次切入 / 节拍</th></tr></thead>
+<tbody id="rows"></tbody></table></div></section>
+<footer>仅处理独立教学固件的五列合成 CSV，数据留在本页。内核时间从节拍计数换算，和上电时间原点不同。切入间隔可含中断和等待，同一节拍内无法细分占用时间。最后一条没有后继记录。</footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const labels={normal:"正常",inverted:"反相",stuck:"持续忙",silent:"无应答"};
+const priorities={Start:3,First:2,Second:1,IDLE:0};
+const tones={Start:"--accent",First:"--t1",Second:"--t2",IDLE:"--idle"};
+const header="mode,sequence,tick_5000hz,task,priority";
+function decode(text){
+  if(text.length>262144) throw Error("文件超过 256 KiB。");
+  const lines=text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  if(lines.shift()!==header || !lines.length || lines.length>4*37*32) throw Error("需要独立跟踪脚本导出的五列 CSV。");
+  const result=new Map();
+  let previous;
+  for(const [i,line] of lines.entries()){
+    const fail=()=>{throw Error("第 "+(i+2)+" 行格式、序号、节拍或优先级无效。");};
+    const m=/^(normal|inverted|stuck|silent),([1-9]\d{0,3}),(0|[1-9]\d{0,2}),(Start|First|Second|IDLE),([0-3])$/.exec(line);
+    if(!m)fail();
+    const [,mode,id,time,task,p]=m;
+    if(mode!==previous){
+      if(result.has(mode))fail();
+      result.set(mode,[]);
+      previous=mode;
+    }
+    const list=result.get(mode);
+    if(+id!==list.length+1 || +id>37*32 || +time>740 || +time<(list.at(-1)?.tick||0) || priorities[task]!==+p)fail();
+    list.push({seq:+id,tick:+time,task,priority:+p});
+  }
+  for(const [mode,list] of result){
+    const first=list.findIndex(r=>r.task==="First"),second=list.findIndex(r=>r.task==="Second");
+    const ok=mode==="normal" || mode==="inverted";
+    if(list[0].task!=="Start" || list.at(-1).task!=="IDLE" ||
+        (ok ? first<0 || second<=first : first>=0 || second>=0))
+      throw Error("任务组合与教学场景不符。");
+  }
+  return result;
+}
+let groups,selected=0,version=0;
+const data=()=>groups.get($("mode").value);
+const ms=t=>(t/5).toFixed(1);
+function render(){
+  const list=data(),item=list[selected],byTime=$("axis").value==="time";
+  const limit=byTime?Math.max(1,list.at(-1).tick):list.length-1;
+  const fraction=r=>100*(byTime?r.tick:r.seq-1)/limit+"%";
+  $("slider").max=list.length;
+  $("slider").value=item.seq;
+  $("prev").disabled=selected===0;
+  $("next").disabled=selected===list.length-1;
+  $("summary").textContent=list.length+" 次切入　·　"+Object.keys(priorities).map(k=>k+" "+list.filter(r=>r.task===k).length).join("　");
+  $("focus").textContent="#"+item.seq+"　"+item.task+" · P"+item.priority+"　"+item.tick+" 节拍 · "+ms(item.tick)+" ms";
+  const chart=$("chart");
+  chart.replaceChildren();
+  for(const [name,p] of Object.entries(priorities)){
+    const track=document.createElement("div");
+    track.className="track";
+    track.style.setProperty("--tone","var("+tones[name]+")");
+    for(const row of list.filter(r=>r.task===name)){
+      const bar=document.createElement("span");
+      bar.className="tick";
+      bar.style.left=fraction(row);
+      bar.title="#"+row.seq+" · "+row.tick+" 节拍";
+      track.append(bar);
+    }
+    const marker=document.createElement("span");
+    marker.className="marker";
+    marker.style.left=fraction(item);
+    track.append(marker);
+    chart.append(name+" · P"+p,track);
+  }
+  const scale=document.createElement("div");
+  scale.className="axis";
+  for(let i=0;i<=4;i++){
+    const span=document.createElement("span");
+    span.textContent=Math.round(i*limit/4)+(byTime?0:1);
+    scale.append(span);
+  }
+  chart.append(byTime?"节拍":"序号",scale);
+  const start=Math.max(0,Math.min(selected-4,list.length-9));
+  const rows=$("rows");
+  rows.replaceChildren();
+  for(let i=start;i<Math.min(start+9,list.length);i++){
+    const r=list[i],tr=rows.insertRow(),button=document.createElement("button");
+    tr.setAttribute("aria-current",String(i===selected));
+    button.textContent=r.seq;
+    button.onclick=()=>{choose(i);document.querySelector("#rows [aria-current=true] button").focus({preventScroll:true});};
+    tr.insertCell().append(button);
+    for(const value of [r.task,r.priority,r.tick,ms(r.tick),list[i+1]?list[i+1].tick-r.tick:"—"])
+      tr.insertCell().textContent=value;
+  }
+}
+function choose(index){
+  version++;
+  selected=index;
+  $("notice").textContent=$("error").textContent="";
+  render();
+}
+function openData(map,source){
+  groups=map;
+  $("mode").replaceChildren(...Array.from(map.keys(),key=>new Option(labels[key],key)));
+  $("source").textContent=source;
+  choose(0);
+}
+function demo(){
+  const records=["Start","IDLE","Start","IDLE","Start","First","Second","IDLE"];
+  const values=records.map((name,i)=>["normal",i+1,[0,0,5,5,12,12,12,12][i],name,priorities[name]].join(","));
+  openData(decode([header,...values].join("\n")),"操作示例 · 8 条手工合成记录，仅用于演示同刻排序");
+}
+function find(start){
+  const name=$("find").value;
+  const index=data().findIndex((r,i)=>i>=start && r.task===name);
+  if(index>=0)choose(index);
+  else $("notice").textContent=start?"此后未记录 "+name+" 切入。":"此场景未记录 "+name+" 切入。";
+}
+$("find").replaceChildren(...Object.keys(priorities).map(name=>new Option(name,name)));
+$("jump").onclick=()=>find(0);
+$("again").onclick=()=>find(selected+1);
+$("prev").onclick=()=>choose(selected-1);
+$("next").onclick=()=>choose(selected+1);
+$("slider").oninput=e=>choose(+e.target.value-1);
+$("mode").onchange=()=>choose(0);
+$("axis").onchange=()=>choose(selected);
+$("demo").onclick=demo;
+$("file").onchange=async e=>{
+  const file=e.target.files[0];
+  e.target.value="";
+  if(!file)return;
+  const id=++version;
+  try{
+    if(file.size>262144)throw Error("文件超过 256 KiB。");
+    const parsed=decode(await file.text());
+    if(id===version)openData(parsed,"本地 CSV · 独立教学跟踪");
+  }catch(error){
+    if(id===version)$("error").textContent="保留当前记录。"+error.message;
+  }
+};
+demo();
+</script>
+</body>
+</html>

@@ -63,6 +63,8 @@ python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
 python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv
 ```
 
+打开[离线时间轴](../../../docs/smartlock/schedule.html)，选择「导入调度 CSV」，定位 First 后点「下一条」观察同一节拍内的切换。切换到持续忙场景再找 First，确认显示未记录。
+
 省略 `--csv` 仅检查并打印摘要。可指定 `--case normal`、`inverted`、`silent` 或 `stuck`。脚本用 `build.sh "$K" "$out" --trace` 复用已有的 [StudioTrace](../FreeRTOS/StudioTrace.c)。普通构建不启用此钩子，仍用前述六组入口对照验时。带跟踪的构建会改变地址、RAM 占用和执行开销，不用于复现原课程的具体时刻。
 
 - 148 ms 窗口内每推进 4 ms 暂停一次，按本次 ELF 符号读取 784 字节 FRT1 区。每次最多保留最近 32 条，检查写入标志、累计计数及相邻快照重叠内容。遗漏、饱和、写入中或顺序冲突均报错，禁止用推测补齐。5 kHz 下同一节拍可能出现多次切入，按序号保序。
