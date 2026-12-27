@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>换卡与 SPI3 · SmartLock</title>
+<style>
+:root{color-scheme:light dark;--bg:#eff4f7;--paper:white;--line:#ccd8e1;--text:#182e43;--dim:#50677c;--green:#08695f;--soft:#dbf1eb;--warn:#914700}
+@media(prefers-color-scheme:dark){:root{--bg:#101c28;--paper:#182a3a;--line:#374e61;--text:#f0f6fc;--dim:#b3c6d5;--green:#90e5c9;--soft:#133f3e;--warn:#ffcb84}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:1160px;margin:auto;padding:clamp(12px,3vw,34px)}
+header,.flex,.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}header,.bar{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px)}h2{font-size:18px}
+p,footer{font-size:14px;color:var(--dim)}footer{padding:18px 0}
+small,#source{font-weight:700;color:var(--green)}#source{margin-top:16px}#error{color:var(--warn)}
+section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px;min-width:0}
+section>*+*{margin-top:12px}
+button,.load{background:var(--paper);color:inherit;font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button:disabled{cursor:default;opacity:.48}
+button:enabled:hover,.load:hover{border-color:var(--green)}
+[aria-pressed="true"]{background:var(--green);color:var(--paper);border-color:transparent}
+.load{position:relative;overflow:hidden}.load input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+:focus-visible,.load:focus-within{outline:3px solid var(--warn);outline-offset:2px}
+code,td{font:14px/1.6 ui-monospace,Menlo,monospace}
+code{display:block;background:var(--bg);padding:8px;border-radius:6px;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:minmax(210px,30%) minmax(0,1fr);gap:14px}
+#stages{display:grid;gap:8px}#stages button{text-align:left}#status{font-weight:600;border-radius:8px;color:var(--green);background:var(--soft);padding:10px 12px}
+#scans button{min-width:60px;padding:6px}#scans{gap:6px}
+.scroll{max-height:410px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{white-space:nowrap;width:100%;text-align:left;border-spacing:0}
+th,td{padding:9px 13px;border-bottom:1px solid var(--line)}th{position:sticky;top:0;background:var(--paper);color:var(--dim);font-size:13px}
+tr:nth-child(odd) td{background:var(--bg)}td:nth-child(4){font-family:system-ui,sans-serif}
+@media(max-width:720px){.layout{display:block}section{padding:12px}#stages{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}button,.load{font-size:14px;padding:6px 10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>SMARTLOCK　/　F401　·　MFRC522</small><h1>换卡与 SPI3</h1></div>
+<div class="flex"><label class="load">导入换卡 CSV<input type="file" id="file" accept=".csv,text/csv"></label><button id="back" hidden>返回练习</button></div></header>
+<p id="source" role="status"></p><p id="error" role="alert"></p>
+<section id="practice">
+<div class="bar"><h2>安排下一次扫描</h2><div class="flex"><button id="undo">撤销</button><button id="reset">清空</button><button id="sample">示例序列</button></div></div>
+<div class="flex" id="deck"><button data-slot="A">A　12 34 56 78</button><button data-slot="B">B　20 26 12 28</button><button data-slot="C">C　40 71 18 89</button><button data-slot="-">移出 · 空场</button></div>
+<p>点击一次追加一次扫描，最多 32 次。同卡留在场内会保持休眠。移出再放回可重新选卡。每次只放一张合成卡。</p>
+</section>
+<section><div class="bar"><h2>扫描顺序</h2><p id="summary"></p></div>
+<div id="scans" class="flex"></div><code id="command"></code>
+<p>在 Source 目录运行上方命令可用虚拟 CPU 核对序列。导出文件名必须未被占用。</p></section>
+<div class="layout">
+<section><h2>协议步骤</h2><div id="status" role="status"></div><div id="stages"></div></section>
+<section><div class="bar"><h2 id="phase"></h2><p id="total"></p></div>
+<p id="note"></p>
+<div class="scroll" tabindex="0" aria-label="寄存器访问列表">
+<table><thead><tr><th>顺序</th><th>CS 低 → 高 / µs</th><th>寄存器</th><th>方向</th></tr></thead><tbody id="rows"></tbody></table>
+</div></section>
+</div>
+<footer>练习按内置固件推演，不运行 CPU。仅接受换卡脚本生成的合成表。导入后按寄存器顺序定位协议步骤，不读取 FIFO 内容，也无法仅凭时序表核实响应数据。时间相同仍保留文件顺序。这里没有射频波形或真实设备连接。</footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const registers={1:"Command",4:"ComIrq",5:"DivIrq",6:"Error",9:"FIFOData",10:"FIFOLevel",12:"Control",13:"BitFraming",17:"Mode",20:"TxControl",33:"CRCResultH",34:"CRCResultL",42:"TMode"};
+function plan(slots){
+  const load=n=>[-1,-4,-10,...Array(n).fill(-9),10];
+  const crc=n=>[...load(n),-5,-1,5,34,33];
+  const exchange=(n,r)=>[...load(n),-13,-1,4,-13,4,...(r?[10,6,12,...Array(r).fill(9),10]:[])];
+  let order=0;
+  function phase(name,note,list){
+    return {name,note,visits:list.map(reg=>({reg,order:++order}))};
+  }
+  const result=[{slot:"",status:"初始化读卡器",stages:[phase("配置","写入模式、定时器与天线控制寄存器。",[-17,-42,-20])]}];
+  let last="-";
+  for(const slot of slots){
+    const found=slot!=="-" && last!==slot;
+    const status=slot==="-"?"空场 · 无应答":found?slot+" 卡 · 选卡后休眠":slot+" 卡 · 休眠中，无应答";
+    const stages=[phase("REQA 寻卡",found?"读取两个 ATQA 字节，进入防冲突步骤。":"检查计时标志，结束本次扫描。",exchange(1,found?2:0))];
+    if(found){
+      stages.push(phase("防冲突","读出四个标识字节和一个 BCC 字节，固件检查 BCC。",exchange(2,5)),
+        phase("选卡校验","提交 7 字节供模型计算 CRC_A。",crc(7)),
+        phase("SELECT 选卡","固件检查 3 字节应答。",exchange(9,3)),
+        phase("休眠校验","提交两个字节计算 HLTA 的 CRC_A。",crc(2)),
+        phase("HLTA 休眠","发送休眠请求，预期没有应答。",exchange(4,0)));
+    }
+    result.push({slot,status,stages});
+    last=slot;
+  }
+  return result;
+}
+function decode(text){
+  if(text.length>2097152) throw Error("文件超过 2 MiB。");
+  const lines=text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  if(lines.shift()!=="time_us,event,register_or_slot" || lines.length>65536) throw Error("请选择换卡实验导出的 CSV。");
+  let time=0,slots="";
+  const events=lines.map((line,i)=>{
+    const m=/^(\d{1,9}),(cs_low|cs_high|place|address|read|write),(\d{1,2})$/.exec(line);
+    if(!m || +m[1]<time || +m[3]>63 || (m[2]==="place" && +m[3]>3)) throw Error("第 "+(i+2)+" 行格式或顺序无效。");
+    if(m[2]==="place") slots+="-ABC"[+m[3]];
+    time=+m[1];
+    return [time,m[2],+m[3]];
+  });
+  if(!slots || slots.length>32) throw Error("需要 1 至 32 次扫描。");
+  const scans=plan(slots);
+  let pos=0;
+  function consume(name,value){
+    const row=events[pos++];
+    if(!row || row[1]!==name || row[2]!==value) throw Error("第 "+(pos+1)+" 行与预期寄存器顺序不符。");
+    return row[0];
+  }
+  const pulse=events[0][0]===0 && events[1]?.[0]===0 && events[1][1]==="cs_high";
+  if(pulse){ consume("cs_low",0); consume("cs_high",0); }
+  for(const [i,scan] of scans.entries()){
+    const start=i?1000+5000*(i-1):0;
+    if(i && consume("place","-ABC".indexOf(scan.slot))!==start) throw Error("扫描时刻无效。");
+    for(const stage of scan.stages){
+      for(const visit of stage.visits){
+        const id=Math.abs(visit.reg);
+        visit.begin=consume("cs_low",0);
+        consume("address",id);
+        consume(visit.reg>0?"read":"write",id);
+        visit.end=consume("cs_high",0);
+        if(visit.end>start+(i?5000:1000)) throw Error("寄存器访问超出扫描时间。");
+      }
+    }
+  }
+  if(pos!==events.length) throw Error("末尾有未配对的访问。");
+  return {scans,slots,pulse};
+}
+let slots="-AA-BCCA-",imported=null,scanIndex=2,phaseIndex=0,version=0;
+function buttons(id,items,active,change){
+  const box=$(id);
+  box.replaceChildren();
+  items.forEach((name,i)=>{
+    const b=document.createElement("button");
+    b.textContent=name;
+    b.setAttribute("aria-pressed",String(i===active));
+    b.onclick=()=>{change(i);render();$(id).children[i].focus({preventScroll:true});};
+    box.append(b);
+  });
+}
+function render(){
+  const sequence=imported?.slots ?? slots;
+  const scans=imported?.scans ?? plan(sequence);
+  const scan=scans[scanIndex], stage=scan.stages[phaseIndex];
+  $("practice").hidden=!!imported;
+  $("back").hidden=!imported;
+  $("source").textContent=imported?"本地换卡 CSV · 步骤按寄存器顺序推断"+(imported.pulse?" · 含初始化空片选":""):"独立推演 · 无实测时间";
+  $("undo").disabled=!slots.length;
+  document.querySelectorAll("[data-slot]").forEach(b=>b.disabled=slots.length>=32);
+  $("summary").textContent=sequence.length+" 次扫描 · "+scans.filter(s=>s.stages.length===6).length+" 次选卡流程";
+  $("command").textContent=sequence?'python3 -B Scripts/check-smartlock-cards.py "$R" --slots='+sequence+' --csv cards.csv':"请先添加一次扫描。";
+  buttons("scans",scans.map((s,i)=>i?i+" · "+(s.slot==="-"?"空":s.slot):"初始化"),scanIndex,i=>{scanIndex=i;phaseIndex=0;});
+  $("status").textContent=scan.status;
+  buttons("stages",scan.stages.map(s=>s.name),phaseIndex,i=>phaseIndex=i);
+  $("phase").textContent=stage.name;
+  $("note").textContent=stage.note;
+  const reads=stage.visits.filter(v=>v.reg>0).length;
+  $("total").textContent=reads+" 读 · "+(stage.visits.length-reads)+" 写";
+  const rows=$("rows");
+  rows.replaceChildren();
+  for(const {order,reg,begin,end} of stage.visits){
+    const tr=rows.insertRow(),id=Math.abs(reg);
+    for(const item of [order,imported?begin+" → "+end:"—","0x"+id.toString(16).toUpperCase().padStart(2,"0")+" "+registers[id],reg>0?"读":"写"])
+      tr.insertCell().textContent=item;
+  }
+  rows.closest(".scroll").scrollTop=0;
+}
+function practice(next){
+  version++;
+  imported=null;
+  slots=next;
+  scanIndex=slots.length;
+  phaseIndex=0;
+  $("error").textContent="";
+  render();
+}
+$("deck").onclick=e=>{if(e.target.dataset.slot && slots.length<32) practice(slots+e.target.dataset.slot);};
+$("back").onclick=()=>practice(slots);
+$("reset").onclick=()=>practice("");
+$("sample").onclick=()=>practice("-AA-BCCA-");
+$("undo").onclick=()=>practice(slots.slice(0,-1));
+$("file").onchange=async e=>{
+  const file=e.target.files[0];
+  e.target.value="";
+  if(!file) return;
+  const id=++version;
+  try{
+    if(file.size>2097152) throw Error("文件超过 2 MiB。");
+    const parsed=decode(await file.text());
+    if(version!==id) return;
+    imported=parsed;
+    scanIndex=1;phaseIndex=0;
+    $("error").textContent="";
+    render();
+  }catch(error){
+    if(version===id) $("error").textContent="保留当前内容。"+error.message;
+  }
+};
+render();
+</script>
+</body>
+</html>

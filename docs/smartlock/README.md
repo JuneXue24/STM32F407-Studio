@@ -264,6 +264,8 @@ Source/Scripts/check-smartlock.sh "$H" "$R"
 
 ### MFRC522 合成换卡实验
 
+在[换卡与 SPI3](cards.html)点选 A、B、C 或移出，按扫描编号切换寻卡、防冲突、选卡和休眠步骤。练习只推演寄存器顺序，不显示虚构时间。将页面生成的命令用于下面的独立实验，随后选择「导入换卡 CSV」。导入时检查每次片选的地址、方向、时间顺序和整组扫描的寄存器访问。时序表不含响应内容，固件是否实际选中以脚本的 CPU 检查为准。返回练习会保留先前编排。
+
 在 Source 目录运行下列命令。需要 Arm GNU Toolchain 与 Renode。脚本只编译[内置教学程序](../../Source/Tests/Fixtures/SmartLock/CardLesson.c)，不接收外部镜像或自定卡号。
 
 ```bash

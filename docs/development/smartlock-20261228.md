@@ -107,3 +107,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 首轮指令退出 1，9 次 CPU 扫描通过，但检查器将 0 µs 初始化阶段无字节的片选脉冲判为缺失传输。单独复取合成轨迹退出 0，确认开头为低、高，随后才进入三笔配置。保留该脉冲，只允许在记录起点出现一次，同时增加按扫描检查完整寄存器访问顺序。
 - Source 下 `python3 -B Scripts/check-smartlock-cards.py "$R" --csv cards.csv` 退出 0。默认 -AA-BCCA- 共 9 次扫描、183 读、274 写、1839 条事件。`--slots=CB-C-B-AAA` 退出 0，共 10 次扫描、225 读、333 写、2244 条事件。无卡、休眠后再次寻卡均无应答，移入、切换、移出重放按预期完成。格式非法、超过 32 项、输出已存在均得到预期退出码 2，原文件摘要不变。
 - 三项离线校验测试退出 0。工作流 YAML 解析及 `python3 -B -m unittest discover -s Source/Tests/Headless -p 'test_smartlock_*.py' -v` 共 29 项退出 0，已将便携检查接入 headless.yml。尚未在 GitHub Actions 运行。未更改 GUI 和构建号。
+
+## 07:10 · 换卡序列推演与回放
+
+已核对 61eeef7。新增离线 cards.html。练习与导入保持分离，按实际访问顺序定位协议阶段，空片选单独标记。出现不匹配时保留上一次结果。仅从寄存器访问推断步骤，无法据此验证卡片应答内容。
+
+- 仓库根目录 `node Source/Tests/Headless/smartlock-cards.test.js` 分别不带参数及带默认导出路径运行，均退出 0。回放 1839 个事件，校验 457 次寄存器访问，包含同刻顺序。headless.yml 增加 Node 步骤，YAML 解析退出 0。
+- `python3 -B Source/Scripts/check-smartlock-cards-browser.py <默认导出的合成 CSV> --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 断网内存页浅深色，320、390、720、768、1280 px。验证换卡、移出、休眠、撤销、32 次上限、查看防冲突、错误文件保留与返回练习，未观察到网络请求或页面报错。
+- 用第二轮 F401 的五份新 MG200 事件执行 `node Source/Tests/Headless/smartlock-mg200.test.js <导出目录>` 退出 0。完整探针命令退出码另记。

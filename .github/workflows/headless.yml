@@ -6,6 +6,7 @@ on:
     paths:
       - 'docs/smartlock/startup.html'
       - 'docs/smartlock/mg200.html'
+      - 'docs/smartlock/cards.html'
       - 'docs/smartlock/MG200-*.csv'
       - 'Source/Tests/Fixtures/SmartLock/**'
       - 'Source/Scripts/**'
@@ -40,6 +41,8 @@ jobs:
         run: node Source/Tests/Headless/smartlock-startup.test.js
       - name: Check MG200 offline frame decoding
         run: node Source/Tests/Headless/smartlock-mg200.test.js
+      - name: Check card lesson SPI3 replay
+        run: node Source/Tests/Headless/smartlock-cards.test.js
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
