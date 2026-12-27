@@ -61,6 +61,21 @@ class SmartLockMonitorTests(unittest.TestCase):
             voice.write_bytes(record[:-1] + b"\x00")
             self.assertRaises(ValueError, seq.verify, root, log)
 
+    def test_final_rise_on_either_side_of_busy_deadline(self):
+        for offset in (-1, 0, 1):
+            seq = TIMING.Sequence()
+            seq.busy_boundary(offset)
+            self.assertEqual(len(seq.edges), 37)
+            self.assertEqual(seq.edges[-1], (108_800_000 + offset * 1000, 37, 1))
+            end = (108_800_000, 1, 0x12)
+            if offset < 0:
+                self.assertEqual(seq.events[1:], [(108_799_000, 2, 0x34), end])
+                self.assertEqual(seq.feedback, [1, 1, 0])
+            else:
+                start = 108_800_000 + offset * 1000
+                self.assertEqual(seq.events[1:], [end, (start, 0, 0x34), (start + 80_000_000, 1, 0x34)])
+                self.assertEqual(seq.feedback, [1, 1, 1, 0])
+
     def test_serial_backend_path_is_private_and_absolute(self):
         capture = Path("/tmp/studio-signals-abc_123/uart2.bin")
         commands = SIGNALS.program(capture)

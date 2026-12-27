@@ -147,3 +147,9 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 从 90ef3de 继续。第三轮在 Linux Debug 以含 TIM 末态的完整 compare-smartlock-startup.py 执行六组 14,008 字节样本对照，退出码 0。入口、末态和告警数量见[验收记录](../smartlock/ACCEPTANCE.md)。另用 Signals.elf 和 Signals.hex 执行 --case off --no-symbols，函数列为未启用，TIM3、TIM2 的 CCR 为 250、750，USART2 独立累计 4 字节。仅保存文字结论，未提交用户镜像、路径或原始日志。
 
 另一项 PC5 边界验证仍在排障。第二次及第三次运行的 PC5 边沿、模型事件及 PC4 采样全部匹配，但均有 Renode 的 Thread has been woken up 2 times 提示。调整结束后的二次采样间隔没有解决告警。参考上游 [MonitorCondition.Wait](https://github.com/renode/renode-infrastructure/blob/f3a36df7829e8f1baa034663cce561ef88c31ca9/src/Emulator/Main/Utilities/MonitorCondition.cs#L36-L73) 与 TimeHandle，属于宿主线程等待逻辑。该链接是参考源码，未将其当作本机二进制的构建证明。下一步只对直接写模拟 GPIO 的监视器脚本停用空闲 CPU，并保留原有告警检查。实际固件与任务实验照常运行 CPU。
+
+### 第三轮 10:17 忙闲交界实跑
+
+基于 9da88b0。在保留告警检查的情况下，临时加入执行标记后原 WFI 实验无告警通过一次。正式的直接 GPIO 实验改为保持 CPU 暂停，避免在每个 RunFor 边界调度空闲来宾线程。该修改仅用于独立监视器脚本。Studio 及所有运行固件的实验未做此变动。
+
+`python3 -B Scripts/check-smartlock-timing.py "$R"` 实跑通过。341 个边沿、37 次反馈、9 次接收，9 个坏帧被忽略，另一次忙时拒绝。模型快照逐个事件核对，含早 1 µs、同刻与晚 1 µs 的接收顺序。边界由最后上升沿定义。时间相同的两条记录须先结束后开始。此实验未验证真实 NV400F 的命令时序。原脚本中前三次线程告警失败记录保留。
