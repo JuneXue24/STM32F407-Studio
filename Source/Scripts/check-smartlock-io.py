@@ -143,6 +143,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path)
     parser.add_argument("renode", type=Path)
+    parser.add_argument("--timeline", action="store_true",
+                        help="also check all nine CSV exports with the offline page parser (Node 18+)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="studio-io-") as directory:
         root = Path(directory)
@@ -177,6 +179,11 @@ def main():
             if "-DMUX_AFTER_PC4" in defines:
                 check_run("manual", AFTER_PC4, "--pc4-high")
                 print("PASS manual PC4 · PB4 AF2 and PB3 output sampled together at 1050 ms", flush=True)
+
+        if args.timeline:
+            test = Path(__file__).resolve().parents[1] / "Tests/Headless/smartlock-startup.test.js"
+            subprocess.run(["node", test], check=True, timeout=60, cwd=root,
+                           env={**env, "SMARTLOCK_TRACE_DIR": str(root)})
 
 
 if __name__ == "__main__":

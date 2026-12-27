@@ -39,18 +39,82 @@ td span,th span{display:block;font-size:12px;color:var(--sub)}
 .warn,#error{color:var(--warn)}#status{margin-top:22px;font-weight:600;color:var(--brand)}
 footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
 @media print{.controls,.head label{display:none}.scroll{overflow:visible}th,td{padding:5px;font-size:10px}section{break-inside:avoid}main{padding:0}}
+#traceView{--miss:#b55b19;--hit:#00776d;--hatch:repeating-linear-gradient(135deg,var(--muted) 0 5px,var(--sub) 5px 6px)}
+@media(prefers-color-scheme:dark){#traceView{--miss:#f5b467;--hit:#64d4bf}}
+#traceView .controls{font-size:14px}
+#traceView button{padding:6px 12px}
+#traceView button:disabled{opacity:.45;cursor:default}
+#traceView h2{font-size:19px}
+#traceView p{padding-top:0}
+#traceView .legend{display:flex;gap:16px;flex-wrap:wrap;padding:0 20px 14px;color:var(--sub);font-size:13px}
+.legend i{display:inline-block;width:12px;height:12px;margin-right:5px;vertical-align:-1px;border-radius:3px}
+.hit{background:var(--hit)}.miss{background:var(--miss)}.unknown{background:var(--hatch)}
+#tracks{margin:0 20px 14px;display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:center;font-size:13px}
+#tracks small{display:block;letter-spacing:0}
+.lane{position:relative;height:36px;background:var(--muted);border-radius:6px;overflow:hidden}
+.lane i{position:absolute;height:100%}
+.lane b{position:absolute;top:0;bottom:0;width:2px;transform:translateX(-50%);background:var(--paper);box-shadow:0 0 0 1px var(--ink)}
+#ruler{display:grid;grid-template-columns:1fr auto 1fr;color:var(--sub);font-size:12px;grid-column:2}
+#ruler span:last-child{text-align:right}
+#ruler span:nth-child(2){text-align:center}
+#inspect{min-height:44px;font-variant-numeric:tabular-nums}
+#events .ref th:first-child,#events .ref td{background:var(--tint)}
+#traceView .scroll{max-height:420px}
+#traceView td,#traceView th{padding:8px 15px}
+#traceView button[aria-pressed=true]{background:var(--brand);color:var(--paper)}
+#traceError{color:var(--warn)}
+#traceStatus{margin-top:20px;font-weight:600;color:var(--brand)}
+@media(max-width:600px){#ruler{grid-template-columns:1fr 1fr}#ruler span:nth-child(2){display:none}#tracks{margin:0 12px 14px;gap:8px}}
+@media print{#traceView .scroll{max-height:none;overflow:visible}#traceView section{break-inside:auto}#traceView tr{break-inside:avoid}#tracks,.legend{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
 </head>
 <body>
 <main>
 <header>
-<div><div class="tag">STM32F407 STUDIO　/　SMARTLOCK · F401</div><h1>冷启动对照</h1></div>
-<div class="controls">
+<div><div class="tag">STM32F407 STUDIO　/　SMARTLOCK · F401</div><h1 id="title">冷启动对照</h1></div>
+<div id="tableActions" class="controls">
 <label class="load">打开对照表<input id="file" type="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label>
 <button id="demo" type="button">查看示例</button>
 <button id="muxDemo" type="button">复用示例</button>
+<button id="openTrace">复用时间轴</button>
+</div>
+<div class="controls" id="traceActions" hidden>
+<label class="load">打开复用 CSV<input type="file" id="traceFile" accept=".csv,text/csv"></label>
+<button id="traceDemo">切换示例</button>
+<button id="back">返回对照表</button>
 </div>
 </header>
+<div id="traceView" hidden>
+<p id="traceStatus" role="status"></p>
+<p id="traceError" role="alert"></p>
+<section>
+<div class="head"><h2>PB4 / PB3 复用时间轴</h2>
+<div class="controls">
+<button id="earlier" aria-label="向前平移">←</button><button id="later" aria-label="向后平移">→</button>
+<button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
+<button id="fitEvents">聚焦变化</button><button id="fitAll">全程</button>
+</div></div>
+<div class="legend"><span><i class="hit"></i>匹配</span><span><i class="miss"></i>未匹配</span><span><i class="unknown"></i>未知</span><span id="range"></span></div>
+<div id="tracks">
+<strong>PB4<small>TIM3 CH1 · AF2</small></strong><div class="lane" id="track4"></div>
+<strong>PB3<small>TIM2 CH2 · AF1</small></strong><div class="lane" id="track3"></div>
+<div id="ruler"></div>
+</div>
+<p id="inspect" role="status"></p>
+</section>
+<section>
+<div class="head"><h2>全程统计</h2><small id="traceWindow"></small></div>
+<div class="scroll" tabindex="0"><table aria-label="整个启动窗口的匹配统计"><thead><tr><th>引脚</th><th>配置匹配</th><th>匹配期间通道为高</th><th>末态</th></tr></thead><tbody id="totals"></tbody></table></div>
+<p>缩放不影响全程统计。色带显示引脚配置，累计时间无法还原 PWM 脉冲的位置或真实引脚电平。</p>
+</section>
+<section>
+<div class="head"><h2>写入顺序</h2><small>选择序号定位，配置为写入后的状态</small></div>
+<p id="retention"></p>
+<div class="scroll" id="eventList" tabindex="0"><table aria-label="复用配置变化明细"><thead><tr><th>序号</th><th>时刻</th><th>PB4</th><th>PB3</th><th>至下一变化或结束</th></tr></thead><tbody id="events"></tbody></table></div>
+</section>
+<footer>打开 Studio 导出的 17 列复用 CSV，最大 64 KiB。单次记录与启动对照表独立，文件只在本机解析。</footer>
+</div>
+<div id="reportView">
 <p id="status" role="status"></p>
 <p id="error" role="alert"></p>
 <section>
@@ -88,6 +152,7 @@ footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
 <p>下行差值为当前值减参照值。一次写入改变一个或两个目标引脚的配置均计一次。匹配期间为高只统计配置匹配与内部通道为高重合的时间，不能推断引脚实际电平。</p>
 </section>
 <footer>通过 <code>--mux-time</code> 导出含复用时长的对照表。每次重新打开主表会清除参照表。在本机打开 <code>compare-smartlock-startup.py</code> 输出的制表符分隔文件，最多 64 KiB。文件仅在此页内存中解析。请勿选择固件或原始日志。</footer>
+</div>
 </main>
 <script>
 "use strict";
@@ -395,6 +460,216 @@ async function loadTable(event, asReference) {
 byId("file").onchange = event => loadTable(event, false);
 byId("referenceFile").onchange = event => loadTable(event, true);
 display(example(), true);
+// The Studio exporter writes fixed labels and decimal integers only.
+const traceHeader = "record,sequence,time_ns,pb4_moder,pb4_afrl,pb4_matched,pb3_moder,pb3_afrl,pb3_matched," +
+  "total_changes,retained_changes,omitted_changes,truncated,pb4_matched_ns,tim3_ch1_high_while_matched_ns," +
+  "pb3_matched_ns,tim2_ch2_high_while_matched_ns";
+function traceExample() {
+  return [traceHeader,
+    "change,1,0,2,2,1,2,1,1,,,,,,,,",
+    "change,2,1000000,2,5,0,2,1,1,,,,,,,,",
+    "change,3,2000000,2,5,0,1,1,0,,,,,,,,",
+    "change,4,3000000,2,5,0,2,1,1,,,,,,,,",
+    "change,5,3000000,2,2,1,2,1,1,,,,,,,,",
+    "summary,,1000000000,2,2,1,2,1,1,5,5,0,0,998000000,249500000,999000000,749250000"
+  ].join("\n");
+}
+function parseTrace(text) {
+  requireValue(text.length <= maxBytes, "复用记录过大。");
+  const lines = text.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, "").split(/\r?\n/);
+  requireValue(lines.shift() === traceHeader && lines.length >= 1 && lines.length <= 33,
+    "请选择 Studio 导出的 17 列复用 CSV，含末行汇总及最多 32 次变化。");
+  const number = value => {
+    requireValue(/^(0|[1-9]\d{0,15})$/.test(value) && Number.isSafeInteger(+value), "需要有效的十进制整数。");
+    return +value;
+  };
+  function read(line, summary) {
+    const f = line.split(",");
+    requireValue(f.length === 17 && (summary ? f[0] === "summary" && f[1] === "" :
+      f[0] === "change" && f.slice(9).every(v => v === "")), "变化行或汇总行格式错误。");
+    const pins = [3, 6].map((offset, i) => {
+      const [mode, af, hit] = f.slice(offset, offset + 3).map(number);
+      requireValue(mode <= 3 && af <= 15 && hit === Number(mode === 2 && af === 2 - i),
+        "复用标记与 MODER / AFRL 不符。");
+      return {mode, af, hit};
+    });
+    return {time: number(f[2]), pins, seq: summary ? null : number(f[1]),
+      totals: summary ? f.slice(9).map(number) : null};
+  }
+  const end = read(lines.pop(), true);
+  const [total, kept, omitted, truncated, m4, h4, m3, h3] = end.totals;
+  requireValue(end.time > 0 && end.time % 1e6 === 0 && kept === lines.length && kept === Math.min(32, total)
+    && omitted === total - kept && truncated === Number(omitted > 0), "观测窗口或截断计数错误。");
+  const events = lines.map(line => read(line, false));
+  const spans = [];
+  const reset = {mode: 2, af: 0, hit: 0};
+  let state = {time: 0, pins: omitted ? null : [reset, reset]};
+  const same = pins => state.pins && pins.every((p, i) =>
+    p.mode === state.pins[i].mode && p.af === state.pins[i].af);
+  for (const [i, next] of [...events, end].entries()) {
+    requireValue(next.time >= state.time && next.time <= end.time, "时刻倒退或超出观测窗口。");
+    if (next === end) requireValue(same(next.pins), "汇总末态不符。");
+    else requireValue(next.seq === omitted + i + 1 && !same(next.pins), "序号不连续或配置重复。");
+    // Zero-length states remain in the event list but never acquire visible width.
+    if (next.time > state.time) spans.push({start: state.time, stop: next.time, pins: state.pins});
+    state = next;
+  }
+  const unknown = omitted ? events[0].time : 0;
+  const totals = [[m4, h4], [m3, h3]];
+  totals.forEach(([matched, high], i) => {
+    const known = spans.reduce((sum, s) => sum + (s.pins?.[i].hit ? s.stop - s.start : 0), 0);
+    requireValue(matched >= known && matched <= known + unknown && high <= matched,
+      "匹配时长或通道高电平时间与记录不符。");
+  });
+  return {events, spans, end, total, omitted, unknown, totals};
+}
+
+let trace, left, width, selected, traceSelection = 0;
+function pinText(pin) {
+  const mode = ["输入", "输出", "AF" + pin.af, "模拟"][pin.mode];
+  return mode + (pin.hit ? " · 匹配" : " · 未匹配") + " (" + pin.mode + "/" + pin.af + ")";
+}
+function viewTrace(show) {
+  byId("traceView").hidden = !show;
+  byId("reportView").hidden = show;
+  byId("tableActions").hidden = show;
+  byId("traceActions").hidden = !show;
+  byId("title").textContent = show ? "复用时间轴" : "冷启动对照";
+}
+function inspect(span) {
+  byId("inspect").textContent = duration(span.start) + " – " + duration(span.stop) +
+    "　/　" + (span.pins ? "PB4 " + pinText(span.pins[0]) + "　 PB3 " + pinText(span.pins[1]) : "配置未知，早期记录已省略");
+}
+function draw(start, size) {
+  const limit = trace.end.time;
+  width = Math.min(limit, Math.max(1, Math.round(size)));
+  left = Math.max(0, Math.min(Math.round(start), limit - width));
+  const right = left + width;
+  const percent = ns => (ns - left) / width * 100 + "%";
+  byId("earlier").disabled = left === 0;
+  byId("later").disabled = right === limit;
+  byId("zoomOut").disabled = width === limit;
+  byId("zoomIn").disabled = width === 1;
+  byId("range").textContent = "当前跨度 " + duration(width);
+  const ruler = byId("ruler");
+  ruler.replaceChildren();
+  ruler.append(node("span", duration(left)),
+    node("span", width % 2 ? "" : duration(left + width / 2)), node("span", duration(right)));
+  for (const [i, id] of ["track4", "track3"].entries()) {
+    const lane = byId(id);
+    lane.replaceChildren();
+    for (const span of trace.spans) {
+      const a = Math.max(left, span.start), b = Math.min(right, span.stop);
+      if (a >= b) continue;
+      const bar = node("i", "", !span.pins ? "unknown" : span.pins[i].hit ? "hit" : "miss");
+      bar.style.left = percent(a);
+      bar.style.width = (b - a) / width * 100 + "%";
+      bar.onmouseenter = bar.onclick = () => inspect(span);
+      lane.append(bar);
+    }
+    if (selected && selected.time >= left && selected.time <= right) {
+      const marker = node("b");
+      marker.style.left = percent(selected.time);
+      lane.append(marker);
+    }
+  }
+  byId("inspect").textContent = selected && selected.time >= left && selected.time <= right ?
+    "#" + selected.seq + " · " + duration(selected.time) + " 写入后　PB4 " + pinText(selected.pins[0]) +
+    "　 PB3 " + pinText(selected.pins[1]) : "悬停或点按色带查看区间。选择下方序号可定位到每一次写入。";
+}
+function fitEvents() {
+  const first = trace.events[0].time, last = trace.events.at(-1).time;
+  const pad = Math.max(1, Math.ceil((last - first || trace.end.time / 100) / 4));
+  draw(first - pad, last - first + 2 * pad);
+}
+function zoom(scale) {
+  const center = selected && selected.time >= left && selected.time <= left + width ?
+    selected.time : left + width / 2;
+  const size = Math.max(1, Math.round(width * scale));
+  draw(center - size / 2, size);
+}
+function displayTrace(text, demo) {
+  trace = parseTrace(text);
+  selected = null;
+  const {total, events, end, unknown, omitted} = trace;
+  byId("traceStatus").textContent = (demo ? "示例数据 · 暂时切换后恢复" : "本地 CSV · 单次启动") +
+    "　/　" + duration(end.time) + "　/　" + total + " 次变化";
+  byId("traceError").textContent = "";
+  byId("traceWindow").textContent = "0 – " + duration(end.time);
+  byId("fitEvents").disabled = !events.length;
+  const info = byId("retention");
+  info.className = omitted ? "warn" : "";
+  info.textContent = omitted ? "仅保留最近 32 次变化，省略前 " + omitted + " 次。" +
+    (unknown ? "从启动到 " + duration(unknown) + " 的配置未知。" : "被省略的写入均发生在启动时刻。") :
+    total ? "全部变化已保留。同一时刻按原序号排列，仅最后一次写入延续到下个时刻。" :
+    "无变化。两个引脚全程保持复位配置 AF0。";
+  const totals = byId("totals");
+  totals.replaceChildren();
+  trace.totals.forEach(([match, high], i) => {
+    const tr = node("tr");
+    tr.append(node("th", i ? "PB3 · TIM2 CH2" : "PB4 · TIM3 CH1"));
+    cell(tr, duration(match));
+    cell(tr, duration(high));
+    cell(tr, pinText(end.pins[i]));
+    totals.append(tr);
+  });
+  const body = byId("events");
+  body.replaceChildren();
+  byId("eventList").scrollTop = 0;
+  const choices = [];
+  events.forEach((event, i) => {
+    const tr = node("tr"), th = node("th"), button = node("button", "#" + event.seq);
+    choices.push({tr, button});
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", "定位第 " + event.seq + " 次写入，" + duration(event.time));
+    button.onclick = () => {
+      selected = event;
+      for (const item of choices) {
+        item.tr.className = item.tr === tr ? "ref" : "";
+        item.button.setAttribute("aria-pressed", String(item.tr === tr));
+      }
+      const size = Math.min(width, Math.ceil(end.time / 100));
+      draw(event.time - size / 2, size);
+      byId("tracks").scrollIntoView({block: "nearest"});
+    };
+    th.append(button);
+    tr.append(th);
+    cell(tr, duration(event.time));
+    for (const pin of event.pins) cell(tr, pinText(pin), "", !pin.hit);
+    cell(tr, duration((events[i + 1] || end).time - event.time));
+    body.append(tr);
+  });
+  if (events.length) fitEvents();
+  else draw(0, end.time);
+}
+byId("openTrace").onclick = () => {
+  if (!trace) displayTrace(traceExample(), true);
+  viewTrace(true);
+};
+byId("back").onclick = () => viewTrace(false);
+byId("traceDemo").onclick = () => {
+  traceSelection++;
+  displayTrace(traceExample(), true);
+};
+byId("fitEvents").onclick = fitEvents;
+byId("fitAll").onclick = () => draw(0, trace.end.time);
+byId("zoomIn").onclick = () => zoom(0.5);
+byId("zoomOut").onclick = () => zoom(2);
+byId("earlier").onclick = () => draw(left - Math.ceil(width / 2), width);
+byId("later").onclick = () => draw(left + Math.ceil(width / 2), width);
+byId("traceFile").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = "";
+  const id = ++traceSelection;
+  try {
+    requireValue(file.size <= maxBytes, "文件超过 64 KiB。");
+    const text = await file.text().catch(() => { throw new Error("无法读取文件。"); });
+    if (id === traceSelection) displayTrace(text, false);
+  } catch (error) {
+    if (id === traceSelection) byId("traceError").textContent = "未替换当前数据。" + error.message;
+  }
+};
 </script>
 </body>
 </html>

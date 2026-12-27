@@ -1,5 +1,30 @@
 # SmartLock 模型验收记录
 
+## 第十阶段 · 单次复用时间轴
+
+2026-12-27 · v1.1.1 Build 189 · 基线 923b682 · Apple Silicon · Renode 1.17.1。使用合成固件。离线页的内联脚本由 Node 运行，使用简化 DOM，未测试真实窗口。
+
+| 输入 | 验收结果 |
+|---|---|
+| 无变化 | 保持复位状态 AF0，原有选择与事件行清空 |
+| switching | 5 条写入形成 4 个非零区间。3 ms 时先恢复 PB3 再恢复 PB4。全程匹配分别为 PB4 998 ms、PB3 999 ms |
+| history overflow | 37 次变化保留第 6 到 37 条。前 3 ms 未知，全程汇总不变 |
+| manual | 1050 ms 窗口，1000.1 ms 同时刻两次写入，PB4 匹配 49.9 ms，PB3 匹配 0 ns |
+| 损坏文件及并发读取 | 拒绝错误序号、非法模式、时刻倒退、末态冲突及矛盾的时长。较早读取不会覆盖新选择 |
+
+从 Source 目录运行以下检查。第二条需要 Node 18+、Arm GCC、Renode 和编译好的命令行工具。每个场景分别关闭和打开观测，检查启动结果一致，随后把九份 CSV 交给页面脚本。
+
+```sh
+node Tests/Headless/smartlock-startup.test.js
+python3 -B Scripts/check-smartlock-io.py "$H" "$R" --timeline
+```
+
+- Node 基础 192 项，加入九组 CSV 后共 216 项。另以六份内置探针新导出的 CSV 和已有两份 TSV 复核共 203 项。三次共享基础检查，不累加。
+- Swift Release 通过 88 项 Swift Testing，Python 无界面通过 52 项，命令行参数通过 28 组。使用 Command Line Tools 和工程已有的 `STUDIO_SWIFT_TESTING_ONLY=1`，关闭调试符号生成。未运行完整 Xcode 的 XCTest。
+- 临时签名严格校验通过，包内版本 1.1.1、构建号 189。包内工具通过 245 项离线自检及 33 个 F401 冷启动场景。单文件时间轴位于源码 docs/smartlock 目录，独立于应用包。
+
+待验收项包括真实浏览器文件选择、窄窗口、打印、浅深色外观和 Mac 应用交互。未测试原课程启动镜像、实板电平或电机动作。
+
 ## 第十阶段 · 单次复用记录导出
 
 2026-12-27 · 开发基线 6103cff · Apple Silicon · Renode 1.17.1。使用[单次复用 CSV](README.md#导出单次复用记录)检查整个冷启动窗口，未使用个人固件或实板。复现脚本为 `check-smartlock-io.py` 和 `check-smartlock-arguments.py`。

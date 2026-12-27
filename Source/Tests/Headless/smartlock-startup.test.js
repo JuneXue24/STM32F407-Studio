@@ -18,6 +18,7 @@ async function test(html, producer) {
   function element() {
     return {
       children: [], style: {}, textContent: "", scrollIntoView() {},
+      setAttribute(name, value) { this[name] = value; },
       append(...children) { this.children.push(...children); },
       replaceChildren() { this.children = []; }
     };
@@ -26,8 +27,8 @@ async function test(html, producer) {
   const get = id => ids.get(id);
   const script = html.split("<script>")[1].split("</script>")[0];
   const run = new Function("document", script +
-    "\nreturn {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample};");
-  const {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample} =
+    "\nreturn {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample, parseTrace, traceExample};");
+  const {header, preamble, parseTable, example, duration, delta, muxHeader, muxExample, parseTrace, traceExample} =
     run({getElementById: get, createElement: element});
   const strings = s => [...s.matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const names = strings(producer.match(/^NAMES = (.+)$/m)[1]);
@@ -205,6 +206,118 @@ async function test(html, producer) {
   const zero = series(true, "off").split("\t");
   zero.splice(13, 7, "2/0", "2/0", 0, 0, 0, 0, 0);
   equal(parseTable(muxHeader + "\n" + zero.join("\t"))[0].timing[0], 0, "AF0 with running timers");
+
+  // Mux CSV remains independent from the current comparison and its baseline.
+  const demoCSV = traceExample();
+  const parsedTrace = parseTrace("\uFEFF" + demoCSV.replace(/\n/g, "\r\n") + "\r\n");
+  equal(parsedTrace.events.length, 5, "all writes retained");
+  equal(parsedTrace.spans.length, 4, "no zero-width or phantom intervals");
+  equal(parsedTrace.spans[2].pins[1].mode, 1, "PB3 GPIO output");
+  equal(parsedTrace.spans[3].pins[0].hit, 1, "last write wins");
+  equal(parsedTrace.totals[1][1], 749250000, "whole window high time");
+  const [csvHeader, first, second, third, fourth, fifth, last] = demoCSV.split("\n");
+  const noChange = csvHeader + "\nsummary,,1000000000,2,0,0,2,0,0,0,0,0,0,0,0,0,0";
+  const burst = [csvHeader, ...Array.from({length:32}, (_, i) =>
+    (i % 2 ? fifth : fourth).replace(/^change,\d+/, "change," + (i + 6))),
+    last.replace(",5,5,0,0,", ",37,32,5,1,")].join("\n");
+  const partial = parseTrace(burst);
+  equal(partial.unknown, 3000000, "no reset assumption before retained writes");
+  equal(partial.spans[0].pins, null, "unknown prefix");
+  equal(partial.events[0].seq, 6, "keep original sequence");
+  equal(partial.spans.length, 2, "one known span after burst");
+  const manual = [csvHeader, first.replace(",1,0,", ",1,1000100000,"),
+    "change,2,1000100000,2,2,1,1,1,0,,,,,,,,",
+    "summary,,1050000000,2,2,1,1,1,0,2,2,0,0,49900000,12400000,0,0"].join("\n");
+  equal(parseTrace(manual).totals[0][0], 49900000, "manual timing");
+  const ns = [csvHeader, first.replace(",1,0,", ",1,999999999,"),
+    "summary,,1000000000,2,2,1,2,1,1,1,1,0,0,1,1,1,0"].join("\n");
+  equal(parseTrace(ns).spans[1].start, 999999999, "nanosecond resolution");
+  const changeField = (line, index, value) => {
+    const f = line.split(",");
+    f[index] = value;
+    return demoCSV.replace(line, f.join(","));
+  };
+  for (const bad of ["", data, csvHeader, demoCSV + "\n" + last, demoCSV + ",", "x".repeat(65537),
+    demoCSV.replace(second, ""), demoCSV.replace(first, "change,1,0,2,0,0,2,0,0,,,,,,,,"),
+    demoCSV.replace(second, first.replace(",1,0,", ",2,1000000,")),
+    burst.replace("998000000","996999999"), burst.replace(",37,32,5,1,", ",37,32,5,0,"),
+    burst.replace(",37,32,5,1,", ",37,32,4,1,"), burst.replace("change,6,", "change,1,"),
+    ...[[first,0,"summary"],[first,1,"2"],[first,2,"-1"],[first,3,"4"],[first,4,"16"],
+      [first,5,"0"],[second,2,"1e6"],[third,2,"999999"],[fifth,2,"1000000001"],
+      [first,9,"0"],[last,1,"1"],[last,2,"0"],[last,9,"9007199254740992"],[last,10,"4"],
+      [last,13,"998000001"],[last,14,"998000001"],[last,15,"999000001"],[last,16,""],
+      [last,6,"<img>"]].map(args => changeField(...args)),
+      demoCSV.replace(last, last.replace(",2,2,1,", ",2,5,0,"))]) {
+    let rejected = false;
+    try { parseTrace(bad); } catch { rejected = true; }
+    assert(rejected, "invalid CSV accepted: " + bad.slice(-100));
+  }
+  const importCSV = (text, size = 500) => get("traceFile").onchange({target:{files:[{text,size}]}});
+  const before = get("status").textContent;
+  get("openTrace").onclick();
+  assert(!get("traceView").hidden && get("reportView").hidden, "open isolated CSV view");
+  const writes = () => get("events").children;
+  const choose = i => writes()[i].children[0].children[0].onclick();
+  equal(writes()[3].children[4].textContent, "0 ns", "same timestamp shown");
+  choose(3);
+  assert(get("inspect").textContent.includes("#4") && get("inspect").textContent.includes("AF5"), "locate first write");
+  choose(4);
+  assert(get("inspect").textContent.includes("#5") && get("inspect").textContent.includes("AF2"), "locate second write");
+  get("fitAll").onclick();
+  equal(get("range").textContent, "当前跨度 1000 ms", "full window");
+  get("zoomIn").onclick();
+  equal(get("range").textContent, "当前跨度 500 ms", "zoom");
+  get("later").onclick();
+  equal(get("ruler").children[0].textContent, "250 ms", "pan right");
+  get("earlier").onclick();
+  assert(get("earlier").disabled, "left boundary");
+  await importCSV(async () => burst);
+  equal(get("track4").children[0].className, "unknown", "hatch unknown interval");
+  get("track4").children[0].onmouseenter();
+  assert(get("inspect").textContent.includes("未知"), "gap information");
+  equal(get("totals").children[0].children[1].textContent, "998 ms", "keep truncated totals");
+  equal(writes().length, 32, "burst rows");
+  await importCSV(async () => noChange);
+  assert(get("fitEvents").disabled && !writes().length, "clear timeline selection");
+  equal(get("track3").children[0].className, "miss", "reset status");
+  for (const read of [async () => data, async () => {throw new Error("private");}]) {
+    await importCSV(read);
+    assert(get("traceError").textContent.startsWith("未替换") && !writes().length, "invalid import preserves CSV");
+  }
+  await importCSV(async () => demoCSV, 65537);
+  assert(get("traceError").textContent.includes("64 KiB"), "reject oversized CSV");
+  const delayed = importCSV(() => new Promise(resolve => { finish = resolve; }));
+  await importCSV(async () => manual);
+  finish(demoCSV);
+  await delayed;
+  equal(writes().length, 2, "stale file ignored");
+  get("traceDemo").onclick();
+  equal(writes().length, 5, "restore CSV demo");
+  get("back").onclick();
+  equal(get("status").textContent, before, "preserve TSV");
+  assert(get("traceView").hidden && !get("reportView").hidden, "return to TSV");
+
+  if (process.env.SMARTLOCK_PROBE_DIR) {
+    for (const [name, count] of Object.entries({continuous:0, stopped:0, matched:1, gpio:2, mismatch:1, switching:5})) {
+      const csv = fs.readFileSync(path.join(process.env.SMARTLOCK_PROBE_DIR, name + ".csv"), "utf8");
+      const trace = parseTrace(csv);
+      equal(trace.total, count, name + " exported changes");
+      if (name === "switching") equal(JSON.stringify(trace), JSON.stringify(parsedTrace), "export matches CSV demo");
+    }
+  }
+
+  if (process.env.SMARTLOCK_TRACE_DIR) {
+    const exports = {continuous:noChange, "early stop":noChange, "waiting for PC4":noChange,
+      "history overflow":burst, manual, switching:demoCSV, matched:null, GPIO:null, mismatch:null};
+    for (const [name, sample] of Object.entries(exports)) {
+      const csv = fs.readFileSync(path.join(process.env.SMARTLOCK_TRACE_DIR, name + ".csv"), "utf8");
+      await importCSV(async () => csv);
+      equal(get("traceError").textContent, "", name + " imported");
+      const current = parseTrace(csv);
+      equal(writes().length, current.events.length, name + " all event rows");
+      if (sample) equal(JSON.stringify(current), JSON.stringify(parseTrace(sample)), name + " expected timeline");
+    }
+  }
 
   // Optional end-to-end input from the two --case off synthetic probe exports.
   if (process.argv.length > 2) {

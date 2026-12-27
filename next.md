@@ -2,12 +2,13 @@
 
 ## 当前接续入口
 
-从 main 的 [v1.1.0 · Build 188](docs/releases/v1.1.0.md) 接续。原开发分支 `codex/smartlock-nightly-20261227` 的合入点为 `5c55a2a`。先读[云端交接](docs/development/smartlock-20261227.md)和[验收记录](docs/smartlock/ACCEPTANCE.md)。下文按时间保留历史记录，同一测试以最后一次完成的结果为准。云端工作仅限隔离教学仿真。硬件核对项为资料缺口，不在本轮授权范围内。
+从开发分支 [v1.1.1 · Build 189](docs/releases/v1.1.1.md) 接续。main 仍为 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。原开发分支 `codex/smartlock-nightly-20261227` 的合入点为 `5c55a2a`。先读[云端交接](docs/development/smartlock-20261227.md)和[验收记录](docs/smartlock/ACCEPTANCE.md)。下文按时间保留历史记录，同一测试以最后一次完成的结果为准。云端工作仅限隔离教学仿真。硬件核对项为资料缺口，不在本轮授权范围内。
 
 - 原来发送 0x12 的课程同构建 AXF 与 HEX 仍缺。拿到对应文件后，用[本地启动对照](docs/smartlock/README.md#本地启动对照)区分 PC4、PC5、任务入口与模型反馈。不要上传固件或原始日志。
 - 独立 FreeRTOS 语音实验、六外设空闲对照和 TIM3、TIM2、USART2 只读观测已有 Linux 实跑。Mac 开发分支已通过双定时器自检和切换到语音探针时的控制层清理测试。下一步在图形桌面复核 F401 菜单、详情窗口、切换用户镜像及浅深色外观。保留 J3 空置与开关矩阵待核。
-- [离线启动对照页](docs/smartlock/README.md#离线查看场景差异)已支持 18、20、25 列，含 `--mux-time` 双表对照。127 项 Node 检查及两份合成固件导出的 4 项附加检查通过。下一步在有桌面的 Mac 上核对 Safari 文件选择、两表切换、窄窗口横向滚动、打印和浅深色外观。
-- [双定时器与串口自检](docs/smartlock/README.md#内置双定时器与串口自检)已记录复用变化和匹配期间的通道高电平时间。已支持[导出单次复用记录](docs/smartlock/README.md#导出单次复用记录)。下一步为离线页增加单次 CSV 的 PB4、PB3 配置时间轴。区分无变化、同一时刻多次写入和已截断的记录，省略区间显示未知，保留独立的全程统计。不能从累计值推断每个脉冲的位置，继续保持 J3 断开。
+- Build 189 已接入[单次复用时间轴](docs/smartlock/README.md#查看单次复用时间轴)。保留 J3 断开。记录累计高电平时间，不推算实际输出波形。
+- Build 190 在 Mac 桌面核对应用保存窗口与 Safari 文件选择。依次载入两份 25 列表、切换到时间轴、导入单次 CSV、返回双表。检查同刻写入、截断显示、窄窗口、打印和两种外观。使用完整 Xcode 运行 XCTest。
+- Build 191 对照课程固件的语音等待与任务入口。缺少对应镜像时保留待验收状态。随后推进 SmartLock EEPROM 跨重启持久化，分别验证复位、断电和清空存储后的首次开机逻辑。
 
 ## 长期验收清单
 
