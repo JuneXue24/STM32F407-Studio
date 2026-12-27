@@ -60,6 +60,10 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 没有 Swift 时可单独执行最后一行。它直接调用 Renode，检查四种反馈与两次外设复位。脚本读取仓库内置的合成 ELF。重建语音探针使用 `bash Scripts/build-smartlock.sh --voice-only`，需要 arm-none-eabi-gcc。完整场景与边界见[SmartLock 说明](../docs/smartlock/README.md)。
 
+### F401 启动对照
+
+`python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex` 使用同一对本机文件对照未接入、手动 PC4 和四种 NV400F 反馈。参见[输入要求与列说明](../docs/smartlock/README.md#本地启动对照)。仅输出观测摘要。
+
 ### F401 内部通道
 
 指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态与 USART2 TX 累计字节数。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。

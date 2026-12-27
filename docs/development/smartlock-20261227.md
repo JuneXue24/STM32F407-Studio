@@ -127,3 +127,11 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 - Source 下运行 `swift build --product stm32-lab-check --scratch-path "$scratch" -j 2` 和 `swift test --scratch-path "$scratch" -j 2`，Linux Debug 481 项 XCTest、16 组 79 项 Swift Testing 全过。新增两项检查定时器选择、计数范围及缺失、错位、重复快照。SwiftUI 文件用 `swiftc -frontend -parse -target arm64-apple-macosx27.0 Sources/VirtualLab/SmartLockPanel.swift` 通过语法检查，未跑 GUI。
 - 首次等待编译时间估计不足，参数检查误调用旧版工具，随后等待实际成功构建并以新版重跑 `python3 Scripts/check-smartlock-arguments.py "$H"`，19 项通过。共享 Linux 主机设 STUDIO_RENODE_TIMEOUT_SCALE=6。
 - `python3 -B Scripts/check-smartlock-io.py "$H" "$R"` 通过。独立合成固件通过 Studio 运行，校验两种格式及两次报告，仅多出四行内部通道记录。另跑 `python3 -B Scripts/check-smartlock-signals.py "$R"` 验证 USART2 计数 0、4、4、0，定时器仍各十次采样，详见[结果](../smartlock/ACCEPTANCE.md)。临时机器另验证计数器重置后可继续接收事件。
+
+### 第三轮 10:01 同镜像启动对照
+
+基于 5428d1e。单 HEX + --observe-io 实跑通过。分别以教学程序和 14,008 B 的另一课程镜像执行 `"$H" --smartlock "$R" "$elf" "$hex" --voice normal --observe-tasks --observe-io`，任务时刻与前轮相同。教学程序的 USART2 无发送，两路计数器与通道关闭。课程样本的两路 PWM1 启用，比较值均为零。仓库根目录执行 `"$H" --self-test Source/Firmware/board-fixture.elf` 通过 245 条。38 项无界面通过。
+
+新增 `python3 -B Scripts/compare-smartlock-startup.py "$H" "$R" "$elf" "$hex"`，使用同一组临时副本。仅当所有选定场景完成并逐次通过 Flash 对比才打印摘要。实测错误顺序、重复场景、错误配对、缺失函数符号均退出 2，无结果表。用单 HEX 旧日志检查解析时按预期因无 Flash 对比记录被拒。第三轮 11 项 SmartLock 离线测试通过，含 4 项新对照测试。
+
+教学 ELF + HEX 六组实跑完成。首轮脚本尚未增加 TIM 两列，另用两组 normal 实跑日志验证新列。详见[验收表](../smartlock/ACCEPTANCE.md)。Linux Release 新版仍在构建。未将旧版结果计入新版本。

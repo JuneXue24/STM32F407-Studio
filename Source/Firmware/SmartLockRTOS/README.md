@@ -23,6 +23,12 @@ bash Firmware/SmartLockRTOS/build.sh "$K" "$out"
 "$H" --smartlock "$R" "$out/teaching.elf" "$out/teaching.hex" --voice normal --observe-tasks
 ```
 
+如需增加未接模型与手动 PC4 两组，使用同一对文件运行 [启动对照](../../../docs/smartlock/README.md#本地启动对照)。默认推进至 1000 ms 后才手动置高 PC4，该时刻已经超过此程序的等待窗口。
+
+```sh
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex"
+```
+
 ## 预期行为
 
 使用 Cortex-M4 整数模式和 GCC ARM_CM3 端口。HSE 25 MHz 经 PLL 得 84 MHz，与此平台固定的 SysTick 输入一致。5 kHz 的内核节拍提供 200 µs 分辨率。PC5 以 75 个节拍起始，再按位延迟 2 或 6 个节拍。等待期间调用 vTaskDelay，空闲任务执行 WFI。

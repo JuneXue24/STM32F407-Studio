@@ -42,3 +42,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 从 937b48b 继续。已核对第二轮后台的 Linux Release 481 项 XCTest、77 项 Swift Testing 与仪器 26 项通过。独立通道测试改为批量运行带序号的脚本，连续三次收齐全部快照，37 项无界面通过。下一步在 Studio 的 F401 固件入口增加可选的内部通道观测。保持 J3 空置、无线选路未知。原课程同构建、Mac GUI 与实板验证仍缺。
 
 09:54 从 5e5c33c 接入可选的 --observe-io 和 F401 固件菜单。Linux Debug 481 项 XCTest、79 项 Swift Testing 通过。Studio 两次冷启动验证合成 ELF / HEX，开关观测前后的原报告一致。详见[操作说明](docs/smartlock/README.md#只读观测内部通道)。继续检查单 HEX 和任务入口联合观测。外部选路仍未连接。
+
+10:01 已核对单 HEX 和 normal 双观测。14,008 字节构建的两路定时器在 1000 ms 均为 PWM1、CCR=0，USART2 无发送，NV400_SendCMD 未命中。新增[六场景启动对照](docs/smartlock/README.md#本地启动对照)，独立教学程序已跑完六组。原始等待 PC4 的课程同构建 AXF 与 HEX 到位后，用该命令先核对 Flash，再逐场景定位任务入口，勿用其他构建替代。

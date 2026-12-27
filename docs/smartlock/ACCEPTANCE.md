@@ -52,6 +52,8 @@ USART2 TX 单独写入合成 LAB 和 LF，记录 4C 41 42 0A。复位后 CR1 为
 
 另用独立 Renode 和 Studio 命令行 --observe-tasks 复测 normal。开启观测与关闭观测的完整 CSV 逐字节一致，USART1/6、1000 ms 采样及语音摘要无差异。首次到达 Start_TaskFunction、Task1、Task2 的虚拟时间约为 602.492、602.516、603.401 ms，NV400_SendCMD 未命中。Task2 的入口命中与串口没有 Task2 文本可同时成立。这个样本只能核对任务入口，缺少上轮同一语音等待构建，无法推断那份镜像在模拟反馈下的结果。仓库不含课程固件、路径或本地原始日志。
 
+第三轮 Linux Debug 另在 normal 同时启用 --observe-io 和 --observe-tasks，三个首次入口时刻同上。1000 ms 时 TIM3 CH1、TIM2 CH2 均为 CEN=1、CCxE=1、PWM1、PSC=83、ARR=99、CCR=0，USART2 发送 0 字节。未采集整个启动过程中的 CCR 变化，不能推断全程无输出。NVIC 三条提示涉及中断 16、PendSV 和 SysTick。
+
 ### FreeRTOS 独立教学固件
 
 在 Linux 上按[实验说明](../../Source/Firmware/SmartLockRTOS/README.md)构建同一对 ELF 和 HEX。3,664 B Flash 一致。Studio Debug 命令行以 --observe-tasks 冷启动 1000 ms，均解出 PC5 的 0x12，HCLK 84 MHz、SysTick LOAD 16799、末次异常号 0。下表时间为 CPU 入口首次命中的虚拟毫秒数。
@@ -64,6 +66,8 @@ USART2 TX 单独写入合成 LAB 和 LF，记录 4C 41 42 0A。复位后 CR1 为
 | silent | 0 | Start、NoBusy | 未命中 | 未命中 |
 
 前两组中，两个入口均在模型释放忙信号后的 2 ms 内命中。后两组的启动任务在自己的等待上限内结束等待，没有创建后续任务。这个结论取决于本实验明确写出的任务创建策略。原课程固件仍须独立复测。保留 PendSV、SysTick 优先级掩码提示，未验证实板时序、音频或 Mac 窗口。
+
+第三轮在 [启动对照脚本](../../Source/Scripts/compare-smartlock-startup.py) 中增加 off、manual 两组。相同 3,664 B 教学构建六次均解出一次 0x12，Start_TaskFunction 与 NV400_SendCMD 首次命中约 0.371 与 1.372 ms。四种模型情形的 Task1 与 Task2 同上。off 和 manual 均未命中两个后续入口，USART1 均为 13 字节，异常号 0。manual 在 1000 ms 才手动置高，已超过该示例等待忙信号的 10 ms 上限，1050 ms 采样确认 PC4 已为高。此结果不代表早期人工输入的行为。
 
 ### 接收窗口与坏帧恢复
 

@@ -54,6 +54,29 @@ python3 Scripts/check-smartlock-timing.py /path/to/renode
 
 Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写来宾内存或寄存器。时间受模拟时钟更新粒度影响。到达入口只能说明控制流到过该地址，不能证明函数已返回、每个任务均正确调度、语音播放成功或业务完成。请与串口、PC5、PC4 和异常号分开对照。
 
+### 本地启动对照
+
+在 Source 下准备同一次构建的 AXF 或 ELF 以及 Intel HEX。以下命令依次使用同一份副本进行六次冷启动，逐次验证两份文件加载后的 Flash 数据一致。此核对只涉及 Flash 内容，构建来源仍需自行确认。H 指向本地 stm32-lab-check，R 指向 Renode。
+
+```sh
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex
+# 只比较两个条件
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex --case normal --case stuck
+# ELF 中没有可识别的函数符号时
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex --no-symbols
+```
+
+每次运行一个独立虚拟 MCU。off 不接模型，manual 在 1000 ms 手动置高 PC4 并推进 50 ms，normal 与 inverted 分别为高忙与低忙，stuck 在接收后持续忙，silent 无应答。默认不启用其他外设。脚本以制表符分隔输出，在全部场景完成后打印。不写原目录，不展开串口内容、原始警告、文件名和地址。失败时请用单次命令在本机看详情。
+
+| 列 | 如何判断 |
+|---|---|
+| PC4 采样 | 1000 ms 的 GPIO 采样，manual 箭头右侧为 1050 ms |
+| PC5 解出 0x12/总数 | 独立波形解码的命令计数。最多展示前 32 条，零条时仍需核对波形是否有覆盖或缺失 |
+| 模型启动/结束 | 模拟播放次数，不代表真实音频。未接入与模型零事件分开记录 |
+| 四个函数 | 首次达到入口的虚拟毫秒数。无符号表示没有可用的唯一地址，未命中表示已观察但未到达，未启用表示跳过了入口观测 |
+| TIM3 CH1 与 TIM2 CH2 | 分别列出 CEN、CCxE、CCR 末态，含义见下方内部通道说明 |
+| USART1/2/6、异常与告警 | 累计发送字节数、最终异常号和可见告警数。不自动判定任务成功或硬件响应 |
+
 ### 独立 FreeRTOS 调度实验
 
 执行 `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"`，K 指向外部 FreeRTOS-Kernel V11.1.0。参见[构建步骤与实验原理](../../Source/Firmware/SmartLockRTOS/README.md)。该教学程序使用静态任务和通知，验证正常、反相、持续忙和无应答。原有的 260 ms 无内核探针用于独立验证忙时拒收和复位。两组实验与原课程构建分开验收。
