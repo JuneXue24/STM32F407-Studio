@@ -41,5 +41,22 @@ reset:
     .endr
     configure 0x40000400, 0x60, 1, 0x34, 250
     configure 0x40000000, 0x6000, 0x10, 0x38, 750
+#ifdef STOP_EARLY
+    // Let the first PWM cycle finish, then disable both channels and clear
+    // the compare values. The final register snapshot alone hides activity.
+    ldr r0, =0x40000400
+    movs r1, #0
+    str r1, [r0, #0x10]
+2:  ldr r2, [r0, #0x10]
+    tst r2, #1
+    beq 2b
+    str r1, [r0, #0x20]
+    str r1, [r0]
+    str r1, [r0, #0x34]
+    ldr r0, =0x40000000
+    str r1, [r0, #0x20]
+    str r1, [r0]
+    str r1, [r0, #0x38]
+#endif
 1:  wfi
     b 1b

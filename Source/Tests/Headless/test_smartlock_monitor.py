@@ -33,6 +33,16 @@ class SmartLockMonitorTests(unittest.TestCase):
             self.assertRaises(ValueError, IO.compare, baseline, broken)
         self.assertRaises(ValueError, IO.compare, observed, observed)
 
+    def test_early_stop_cannot_pass_as_idle_or_continuous(self):
+        baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · 异常号 0\n"
+                    "USART1 TX 0 B · \nUSART6 TX 0 B · \n")
+        observed = baseline + "\n".join(IO.STOPPED)
+        IO.compare(baseline, observed, IO.STOPPED)
+        self.assertRaises(ValueError, IO.compare, baseline, observed)
+        for before, after in [("边沿 4 次", "边沿 0 次"), ("高 750000 ns", "高 0 ns"),
+                              ("累计 250000 ns", "累计 0 ns")]:
+            self.assertRaises(ValueError, IO.compare, baseline, observed.replace(before, after), IO.STOPPED)
+
     def test_pc5_requires_exact_trace_and_independent_pc4(self):
         seq = TIMING.Sequence()
         seq.frame(0x12, True)

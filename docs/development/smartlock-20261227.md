@@ -188,3 +188,17 @@ python3 -B Scripts/check-smartlock-io.py "$H" "$R"
 北京时间 2026-12-27 13:54:50 从 09f23d6 接续，远端一致，工作树干净。云端 Debian 13 x86_64、Swift 6.2.3、Arm GCC 15.2.1、Renode 1.17.1。精确模型细分版本与推理档位未知。
 
 独立实验将 XYDTimer 内部 Channel1 和 Channel2 输出连接至被动观察器，使用虚拟时钟和固定数量的计数器，不存储原始边沿。执行 `python3 -B Scripts/check-smartlock-signals.py "$R"` 通过。3100 µs 时两路都已复位，TIM3 CH1 与 TIM2 CH2 曾分别出现 6 与 8 个边沿，高电平累计 350 与 1600 µs，同时为高 350 µs。重复读数不重复计时。同刻开关只增加边沿计数。TIM3 强制为高时单独复位观察器，100 µs 后高电平时间 100 µs、边沿为零，再复位 TIM3 新增一个下降沿。检查 14 次统计、20 次通道快照与串口隔离。执行 `python3 -B -m unittest discover -s Tests/Headless -k SmartLockMonitorTests -v` 五项通过，含丢行、重行、错误高电平时长和伪边沿等负例。
+
+### 第四轮 16:24 接续 Studio 入口
+
+北京时间 16:24:25 核对远端 2fa2c17，保留同一工作区尚未提交的 SmartLockIO、SmartLockRun、Signals.S 及 Swift 测试修改。复核前段后台日志。Swift 6.2.3 在 Source 下执行下列命令，Debug 和 Release 各有 481 项 XCTest、16 组 81 项 Swift Testing 通过。Release 构建日志记录 2077.78 秒。scratch 为工作树外的 SwiftPM 缓存。
+
+```sh
+swift build --scratch-path "$scratch" --product stm32-lab-check -j 2
+swift test --scratch-path "$scratch" -j 2
+swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1
+```
+
+观察器只在指定 --observe-io 或勾选同一选项时接入。CLI 和 Mac 详情复用同一组报告行。Swift 交叉检查虚拟时长、两个通道的高电平并集、边沿奇偶性和定时器末态，缺失或异常时拒绝结果。首次启动默认为低电平，此检查仅适用于完整冷启动。单独复位观察器的行为由独立监视器测试核对。
+
+Release 工具执行 `python3 -B Scripts/check-smartlock-arguments.py "$H"` 通过 19 项。仓库根目录执行 `"$H" --self-test Source/Firmware/board-fixture.elf` 通过 245 条。执行 `python3 -B Scripts/check-smartlock-io.py "$H" "$R"`，持续输出和提前停止两组共四次冷启动，通过 ELF / HEX 及原始报告一致性检查。实际数值见[验收表](../smartlock/ACCEPTANCE.md)。未让真实设备或其他仓库参与测试。

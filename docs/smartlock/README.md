@@ -90,15 +90,17 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 "$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks --observe-io
 ```
 
-- TIM3 CH1、TIM2 CH2 只显示本次最后一次暂停时的运行状态。CEN 为计数器使能，CCxE 为通道使能。PSC、ARR、CCR 是模型当前的分频、自动重装和比较或捕获寄存器值。PWM1 或 PWM2 表示配置模式，仍需检查使能位。一次末态无法反映启动中途已关闭的脉冲。
+- TIM3 CH1、TIM2 CH2 的寄存器行显示最后一次暂停时的运行状态。CEN 为计数器使能，CCxE 为通道使能。PSC、ARR、CCR 是模型当前的分频、自动重装和比较或捕获寄存器值。PWM1 或 PWM2 表示配置模式，仍需检查使能位。即使两路已经关闭，也可继续查看全程统计。
+- 从冷启动至最后一次暂停，分别统计两路定时器内部输出的电平变化次数和高电平累计时间，另列两路同时为高的累计时间。采用 Renode 虚拟时间，单位为 ns。上升沿和下降沿各计一次，包括同一时刻的切换。尚未结束的高电平计至暂停时刻。没有保存波形，无法从累计值还原每个脉冲的位置或宽度。
+- 例如，TIM3 CH1 最后显示 CEN=0、CCxE=0、CCR=0，但统计显示 4 个边沿、高 250000 ns，说明此前内部输出曾为高。无法由此推断真实引脚上的脉冲。
 - USART2 TX 仅统计此次仿真发出的字节数。观察器不保存字节内容，不读取数据寄存器，也不注入接收数据。USART1 和 USART6 沿用原有采集。
 - 这些数据只描述 MCU 内部状态。GPIO 复用、J3 和无线选路均未接入，不能据此断定外部设备有响应。
 
 ### 内部通道隔离实验
 
-在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，比较开关观测前后的冷启动报告。整个过程只使用虚拟 MCU。
+在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，分别在持续输出、首周期后关闭两种条件下对比开关观测前后的冷启动报告。整个过程只使用虚拟 MCU。
 
-`python3 Scripts/check-smartlock-signals.py /path/to/renode` 单独检查 TIM3 CH1、TIM2 CH2 的数字输出快照与 USART2 TX 留存。只使用模拟监视器和本机临时文件，不输入用户镜像。结果见[验收记录](ACCEPTANCE.md)。此实验没有接入 GPIO 复用、J3、无线模块或外部网络。
+`python3 Scripts/check-smartlock-signals.py /path/to/renode` 单独检查 TIM3 CH1、TIM2 CH2 的数字输出快照、累计时间、观察器复位与 USART2 TX 留存。只使用模拟监视器和本机临时文件，不输入用户镜像。结果见[验收记录](ACCEPTANCE.md)。此实验没有接入 GPIO 复用、J3、无线模块或外部网络。
 
 ### LCD 六色条与用户固件
 

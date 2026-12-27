@@ -2,7 +2,7 @@
 
 ## 第十阶段 · Studio 内部通道只读观测
 
-2026-12-27 云端 Linux，Renode 1.17.1。执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，由虚拟 F401 运行 [Signals.S](../../Source/Tests/Fixtures/SmartLock/Signals.S)。辅助工具验证 ELF 与 Intel HEX 的 Flash 字节一致，默认和启用 `--observe-io` 各启动一次。两次均在 1000 ms 采样，异常号 0，USART1 和 USART6 均无数据，原报告逐行相同。启用后增加末态说明和以下三条。
+2026-12-27 云端 Linux，Renode 1.17.1。执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，由虚拟 F401 运行 [Signals.S](../../Source/Tests/Fixtures/SmartLock/Signals.S)。辅助工具验证 ELF 与 Intel HEX 的 Flash 字节一致，默认和启用 `--observe-io` 各启动一次。两次均在 1000 ms 采样，异常号 0，USART1 和 USART6 均无数据，原报告逐行相同。第三轮启用后增加末态说明和以下三条。第四轮另增加了全程统计。
 
 | 内部观测 | 实际记录 | 解释范围 |
 |---|---|---|
@@ -11,6 +11,17 @@
 | USART2 TX | 累计 4 字节 | 仅计数，不记录内容 |
 
 下方监视器实验另将计数器与临时文件比对。初值 0，写入后 4，USART2 复位并丢弃禁发字节后仍为 4，独立重置计数器后回到 0。该观测不要求存在函数符号，不接入接收端。
+
+### 第四轮 · 捕捉启动中途结束的输出
+
+使用同一份汇编源构建持续输出与 STOP_EARLY 两个版本。分别校验 ELF 与 HEX 的 Flash 数据一致，在 Studio 的 --observe-io 下运行 1000 ms。两者都只写定时器与虚拟串口，未配置 GPIO 复用。TIM3 CH1 与 TIM2 CH2 的 PSC=83、ARR=999。两路边沿分别计数，上升与下降均计入，同刻变化不会增加时长。
+
+| 合成固件 | TIM3 / TIM2 末态 CCR | 边沿次数 | 两路各自为高的累计时间 | 两路同时为高 |
+|---|---|---|---|---|
+| 持续输出 | 250 / 750 | 2001 / 2001 | 250 ms / 750 ms | 250 ms |
+| 首次更新后关闭并清零 | 0 / 0 | 4 / 4 | 250 µs / 750 µs | 250 µs |
+
+第二组末态 CEN、CCxE 均为零。只看末态无法识别运行过的通道。第一组在采样边界仍有上升沿，边沿数不能直接当作完整周期数。两组的 USART2 发送均为 4 字节。计时基于内部模拟输出，不包含引脚、电机或外部负载。
 
 ## 第十阶段准备 · F401 内部通道隔离
 

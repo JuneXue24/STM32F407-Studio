@@ -10,9 +10,15 @@ struct SmartLockIOTests {
     }
 
     @Test func selectOnlyTwoChannels() throws {
-        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_4294967296"]).joined(separator: "\r\n")
+        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_4294967296", "IOACT_1050000000 350000 6 350000 0 8 1600000 0"]).joined(separator: "\r\n")
         let io = try SmartLockIO(response: response, milliseconds: 1050)
         #expect(io.usart2Bytes == 4_294_967_296)
+        #expect(io.tim3ch1.edges == 6)
+        #expect(io.tim2ch2.edges == 8)
+        #expect(io.tim3ch1.highNS == 350_000)
+        #expect(io.tim2ch2.highNS == 1_600_000)
+        #expect(io.bothHighNS == 350_000)
+        #expect(io.lines.last == "两路同时为高 · 累计 350000 ns")
         #expect(io.tim3ch1.state.ccr == 1)
         #expect(io.tim2ch2.state.ccr == 2)
         #expect(io.tim3ch1.timer.arr == 999)
@@ -20,10 +26,35 @@ struct SmartLockIOTests {
         #expect(io.lines[2].contains("PWM1"))
     }
 
+    @Test func rejectImpossibleActivity() throws {
+        let prefix = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0"]).joined(separator: "\n") + "\nIOACT_"
+        let quiet = "1000000000 0 0 0 0 0 0 0"
+        let io = try SmartLockIO(response: prefix + quiet, milliseconds: 1000)
+        #expect(io.tim3ch1.edges == 0)
+        for invalid in ["", quiet + "\nIOACT_" + quiet, "999999999 0 0 0 0 0 0 0",
+                        "1000000000 0 2 800000000 0 2 300000000 0",
+                        "1000000000 100 2 50 0 2 200 0",
+                        "1000000000 0 2 18446744073709551615 0 0 0 0",
+                        "1000000000 0 0 1 0 0 0 0", "1000000000 0 1 1 0 0 0 0",
+                        "1000000000 0 1 1 1 0 0 0", "1000000000 0 0 0 0 2 3 1"] {
+            #expect(throws: LabFailure.self) { try SmartLockIO(response: prefix + invalid, milliseconds: 1000) }
+        }
+    }
+
+    @Test func acceptOpenHighInterval() throws {
+        let third = rows(3, 16).map { $0.replacingOccurrences(of: "|1,0,6,1,0,", with: "|1,0,6,1,1,") }
+        let response = (third + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 100 1 1000000 1 2 100 0"])
+            .joined(separator: "\n")
+        let io = try SmartLockIO(response: response, milliseconds: 1)
+        #expect(io.tim3ch1.highNS == 1_000_000)
+        #expect(io.tim3ch1.state.outputLevel)
+        #expect(io.bothHighNS == 100)
+    }
+
     @Test func rejectAmbiguousSnapshots() {
         let timers = (rows(3, 16) + rows(2, 32)).joined(separator: "\n")
-        let complete = timers + "\nTXCOUNT_4"
-        for bad in [timers, complete + "\nTXCOUNT_4", timers + "\nTXCOUNT_-1",
+        let complete = timers + "\nTXCOUNT_4\nIOACT_1000000000 0 0 0 0 0 0 0"
+        for bad in [timers, complete + "\nTXCOUNT_4", complete.replacingOccurrences(of: "TXCOUNT_4", with: "TXCOUNT_-1"),
                     complete.replacingOccurrences(of: "TIMCH_2", with: "TIMCH_3"),
                     complete.replacingOccurrences(of: ";2,", with: ";1,"),
                     complete.replacingOccurrences(of: "TIM_3", with: "TIM_2")] {

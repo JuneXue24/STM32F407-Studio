@@ -66,10 +66,10 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 ### F401 内部通道
 
-指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态与 USART2 TX 累计字节数。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。
+指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态、边沿数、高电平时长、同时为高的时长与 USART2 TX 累计字节数。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。
 
 ```sh
-# 使用 Arm GCC 临时构建教学固件，对比 Studio 的两次启动
+# 使用 Arm GCC 临时构建教学固件，分别对比持续输出与提前停止的两组启动
 python3 Scripts/check-smartlock-io.py "$H" "$R"
 # 使用 Renode 监视器独立检查计时、通道隔离及复位
 python3 Scripts/check-smartlock-signals.py "$R"

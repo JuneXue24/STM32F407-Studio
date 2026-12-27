@@ -62,7 +62,7 @@ public struct SmartLockRun: Sendable {
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: root) }
         var models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
-        if observeIO { models.append("XYDTransmitCount") }
+        if observeIO { models += ["XYDTransmitCount", "XYDSmartActivity"] }
         if observeTasks { models.append("XYDStartup") }
         if fingerprint != .off { models.append("XYDMG200") }
         if reader != .off { models.append("XYDMFRC522") }
@@ -126,7 +126,7 @@ public struct SmartLockRun: Sendable {
         }
         platform += norMode.platform
         platform += voiceMode.platform
-        if observeIO { platform += "\ntxCount: Lab.XYDTransmitCount @ sysbus\n    uart: usart2\n" }
+        if observeIO { platform += SmartLockIO.platform }
         if observeTasks { platform += "\nstartup: Lab.XYDStartup @ sysbus\n" }
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
