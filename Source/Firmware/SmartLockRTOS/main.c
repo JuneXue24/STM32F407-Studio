@@ -122,8 +122,17 @@ void Reset_Handler(void) {
     extern void createSyncTasks(void);
     createSyncTasks();
 #else
-    if (!xTaskCreateStatic(Start_TaskFunction, "Start", 256, NULL, 3, stacks[0], &tasks[0]))
-        fault();
+    TaskHandle_t start = xTaskCreateStatic(Start_TaskFunction, "Start", 256, NULL, 3, stacks[0], &tasks[0]);
+    if (!start) fault();
+#ifdef SMARTLOCK_HOLD
+    /* Keep the scheduler symbols linked, but never pass this gate in the fixture. */
+    static volatile unsigned hold = 1;
+    line("BeforeScheduler\n");
+    while (hold) __asm__ volatile("wfi");
+#elif defined(SMARTLOCK_SUSPENDED)
+    vTaskSuspend(start);
+    line("StartSuspended\n");
+#endif
 #endif
     vTaskStartScheduler();
     fault();

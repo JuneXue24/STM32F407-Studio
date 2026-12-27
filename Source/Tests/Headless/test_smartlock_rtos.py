@@ -43,6 +43,38 @@ class SmartLockRTOSLogTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertTrue(RTOS.check_output(sample(mode), mode).startswith("PASS "))
 
+    def test_partial_symbol_requires_complete_normal_path(self):
+        full = sample("normal")
+        start = "函数入口 · Start_TaskFunction · 首次到达 0.010 ms\n"
+        missing = full.replace(start, "")
+        self.assertIn("Start 无符号", RTOS.check_output(missing, "normal", partial=True))
+        self.assertRaises(ValueError, RTOS.check_output, missing, "normal")
+        for bad in (full, full.replace(start, "函数入口 · Start_TaskFunction · 本次未观测到\n"),
+                    missing.replace("Task2", "Task1"), missing.replace("0x12", "0x34"),
+                    missing.replace("0.003 ms", "1.100 ms"), missing + "[ERROR] unexpected"):
+            self.assertRaises(ValueError, RTOS.check_output, bad, "normal", partial=True)
+
+    def test_startup_control_markers_and_entries(self):
+        for mode, marker, reload in (("hold", b"BeforeScheduler\n", 0),
+                                     ("suspended", b"StartSuspended\n", 16799)):
+            lines = ["PASS 两份固件的 Flash 镜像一致",
+                     "NV400F · 模拟播放 · 高忙低闲 · 启动 0 次 · 完成 0 次 · 模型 PC4 0",
+                     f"1000 ms · PC 0x08000186 · HCLK 84000 kHz · PC4 0 · SysTick LOAD {reload} · 异常号 0",
+                     f"USART1 TX {len(marker)} B · {marker.hex(' ')}"]
+            for i, task in enumerate(("vTaskStartScheduler", "xPortStartScheduler", "Start_TaskFunction",
+                                      "NV400_SendCMD", "Task1", "Task2")):
+                when = f"首次到达 0.00{i+1} ms" if i < 2 and mode == "suspended" else "本次未观测到"
+                lines.append(f"函数入口 · {task} · {when}")
+            log = "\n".join(lines)
+            self.assertIn("Start 有符号未命中", RTOS.check_blocked(log, mode))
+            for bad in (log.replace("本次未观测到", "首次到达 0.004 ms", 1),
+                        log.replace("SysTick LOAD ", "SysTick LOAD 1"), log.replace("启动 0", "启动 1"),
+                        log.replace("0a", "0b"), log.replace("异常号 0", "异常号 3"),
+                        log + "\nPC5 · 1.000 ms · 起始低 15.000 ms · 命令 0x12", log + "\n" + lines[0],
+                        log.replace(lines[6], ""), log + "\n函数入口 · broken"):
+                with self.subTest(mode=mode, bad=bad):
+                    self.assertRaises(ValueError, RTOS.check_blocked, bad, mode)
+
     def test_scheduler_and_unconnected_controls(self):
         log = sample("manual")
         for bad in [log.replace("0.001 ms", "0.006 ms"), log.replace("0.003 ms", "0.011 ms"),

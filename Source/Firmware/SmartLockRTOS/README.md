@@ -90,3 +90,22 @@ python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv sync.csv
 | 11 | Consume 等待五个节拍后超时，观察到 Produce 已挂起。 |
 
 记录字段依次为序号、5 kHz 节拍、当前任务、当前优先级、对端任务状态、事件名和该事件对应的值。对端状态来自 eTaskGetState。阻塞对象由本实验固定的操作顺序识别，不能用这些数据推断任意其他固件的阻塞原因。任务在观察点进入短临界区写入 USART1，记录开销会影响执行时间。
+
+## 启动异常对照
+
+在 Source 目录沿用上面的三个路径，运行四次隔离冷启动。
+
+```sh
+python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --diagnostics
+```
+
+四组都选正常语音反馈。脚本只在临时目录创建教学固件，逐一比较同构建 ELF 和 HEX，采样至模拟时间 1000 ms。先看调度器和移植层，再看 Start，最后核对 PC5 和串口。
+
+| 对照 | 两个调度入口 | SysTick LOAD | Start 入口 | 其他证据 |
+| --- | --- | --- | --- | --- |
+| normal | 均到达 | 16799 | 到达 | 语音应答后运行 Task1 和 Task2 |
+| hold | 均未命中 | 0 | 未命中 | 创建任务后停在调度前，串口输出 BeforeScheduler |
+| suspended | 均到达 | 16799 | 未命中 | 调用调度器前挂起 Start，串口输出 StartSuspended |
+| partial | 均到达 | 16799 | 无符号 | 从 normal 的 ELF 副本只去掉 Start_TaskFunction 符号，Flash 字节不变，串口和后续任务仍与 normal 一致 |
+
+单独构建前两种异常时在 build.sh 末尾加 `--hold` 或 `--suspended`。这些受控原因仅适用于本实验。其他程序出现相似入口记录时，应先检查符号和观测时窗，不能由未命中认定任务被挂起，也不能由调度器函数被调用认定调度成功。

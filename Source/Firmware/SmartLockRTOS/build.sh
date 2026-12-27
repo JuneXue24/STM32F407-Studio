@@ -1,7 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-if [[ $# != 2 && ( $# != 3 || ( ${3:-} != --trace && ${3:-} != --sync ) ) ]]; then
-    echo "Usage: $0 /path/to/FreeRTOS-Kernel-V11.1.0 new-output-dir [--trace|--sync]" >&2
+case ${3:-} in
+    --trace|--sync|--hold|--suspended) valid=3 ;;
+    *) valid=2 ;;
+esac
+if [[ $# != "$valid" ]]; then
+    echo "Usage: $0 /path/to/FreeRTOS-Kernel-V11.1.0 new-output-dir [--trace|--sync|--hold|--suspended]" >&2
     exit 2
 fi
 kernel="$(cd "$1" && pwd)"
@@ -14,6 +18,10 @@ if [[ ${3:-} == --trace ]]; then
     extra=(-DSMARTLOCK_TRACE ../FreeRTOS/StudioTrace.c)
 elif [[ ${3:-} == --sync ]]; then
     extra=(-DSMARTLOCK_SYNC sync.c "$kernel/event_groups.c")
+elif [[ ${3:-} == --hold ]]; then
+    extra=(-DSMARTLOCK_HOLD)
+elif [[ ${3:-} == --suspended ]]; then
+    extra=(-DSMARTLOCK_SUSPENDED)
 fi
 arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -ffreestanding \
     -ffunction-sections -fdata-sections -nostdlib -Wl,--gc-sections -Tflash.ld \

@@ -177,3 +177,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 a7ade9e。离线时间轴按表头切换五列切入记录和七列同步记录。完整性或顺序错误保留当前视图，演示数据故意让第 4 条优先级偏低。逐项说明持锁、对端等待、事件位和超时，不能据此推断其他程序的阻塞原因。
 
 仓库根目录运行 `node Source/Tests/Headless/smartlock-schedule.test.js`，无参数及附加两个合成导出路径均退出 0。运行 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --chromium /usr/bin/chromium` 退出 0。收紧输入上限后再次用这两份导出执行 Node 和浏览器脚本，均退出 0。Chromium 156 断网内存页浅深两色，700 条切入、11 条同步观察，覆盖导入替换、手工偏差定位、损坏文件保留及窄屏。Safari 待验。
+
+## 07:38 · 入口缺失的三种对照
+
+核对 c38ebd4。用 WFI 资源的 Debug 副本直接执行 `--smartlock "$R" <elf> <hex> --voice normal --observe-tasks`，hold、suspended、partial 三次分别退出 0。随后在 Source 运行 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --diagnostics` 退出 0。四组含正常启动。停在调度器之前时 SysTick LOAD 为 0，预挂起时两个调度入口在 0.368 和 0.373 ms 到达，LOAD 为 16799。两者的 Start 均有符号但未命中。只移除 Start 符号后，同一 Flash 内容仍在 110.178 和 110.180 ms 进入 Task1 和 Task2。已知 NVIC 两类提示按原规则核对。不能用这三种人为设置推断课程固件原因。
+
+在仓库根运行 `python3 -B -m unittest discover -s Source/Tests/Headless -v` 73 项退出 0。限定 test_smartlock_rtos.py 时原 4 项与扩展后 6 项各退出 0。核对编译产物时有两次无效比较，首次引用不存在的 trace 路径退出 1，另一次使用 07:29 的旧 sync（第 10 项修正之前）与新产物比较退出 1。改从 c38ebd4 的 git archive 现场构建，普通、--trace、--sync 三份 HEX 与修改后分别 cmp，三次均退出 0。未上传生成物和日志。
