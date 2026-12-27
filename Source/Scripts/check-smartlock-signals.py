@@ -25,7 +25,7 @@ def program(capture):
     # Construct the monitor token only from the generated private path.
     if not re.fullmatch(r"/tmp/studio-signals-[a-z0-9_]+/uart2[.]bin", str(capture)):
         raise ValueError("unexpected temporary file path")
-    commands = [f"include @{name}.cs" for name in MODELS] + [
+    commands = ["logLevel 2"] + [f"include @{name}.cs" for name in MODELS] + [
         'mach create "studio_signals"', "machine LoadPlatformDescription @SmartLockF401.repl",
         # WFI, branch back to WFI. Only the isolated monitor drives the experiment.
         write(0x08000000, 0x20018000), write(0x08000004, 0x08000009),
@@ -43,20 +43,24 @@ def program(capture):
             (0x28, 83), (0x2C, 999), (0x18, mode), (compare, width),
             (0x14, 1), (0x20, enable), (0, 1)
         )]
-    snapshot = ["sysbus.timer3 ChannelSnapshot", "sysbus.timer2 ChannelSnapshot"]
-    for delta in (100, 300, 400, 300):
-        commands += [f'emulation RunFor "0.{delta:06d}"', *snapshot]
-    for base in (TIMER3, TIMER2):
-        commands += [write(base + 0x20, 0), *snapshot]
+
+    def snapshot(index):
+        return [f'console_log "SAMPLE_{index}"', "sysbus.timer3 ChannelSnapshot",
+                "sysbus.timer2 ChannelSnapshot"]
+
+    for index, delta in enumerate((100, 300, 400, 300)):
+        commands += [f'emulation RunFor "0.{delta:06d}"', *snapshot(index)]
+    for index, base in enumerate((TIMER3, TIMER2), 4):
+        commands += [write(base + 0x20, 0), *snapshot(index)]
     # Restore both at 1100 us, reset one, then span a full timer period.
     # Pending compare callbacks must not undo a reset or affect the other timer.
-    commands += [write(TIMER3 + 0x20, 1), write(TIMER2 + 0x20, 0x10), *snapshot,
-                 "sysbus.timer3 Reset", *snapshot, 'emulation RunFor "0.001000"', *snapshot,
-                 "sysbus.timer2 Reset", 'emulation RunFor "0.001000"', *snapshot,
+    commands += [write(TIMER3 + 0x20, 1), write(TIMER2 + 0x20, 0x10), *snapshot(6),
+                 "sysbus.timer3 Reset", *snapshot(7), 'emulation RunFor "0.001000"', *snapshot(8),
+                 "sysbus.timer2 Reset", 'emulation RunFor "0.001000"', *snapshot(9),
                  "sysbus.usart2 Reset", "sysbus ReadDoubleWord 0x4000440C",
                  write(0x40004404, 0xA5)]
     commands += [f"sysbus.usart2 CloseFileBackend @{capture}",
-                 "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer", "quit"]
+                 "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer"]
     return "\n".join(commands) + "\n"
 
 
@@ -74,6 +78,10 @@ def check(log, payload):
         raise ValueError(f"isolated USART2 {payload!r} or USART1/6 {buffers} mismatch")
     if re.findall(r"^0x[0-9A-Fa-f]+$", log, re.M) != ["0x00000000"]:
         raise ValueError("USART2 CR1 did not return to its reset value")
+    tags = re.findall(r"\b(?:SAMPLE|TIMCH)_\d+\b", log)
+    sequence = [tag for step in range(10) for tag in (f"SAMPLE_{step}", "TIMCH_3", "TIMCH_2")]
+    if tags != sequence:
+        raise ValueError(f"incomplete or reordered timer samples: {tags}")
     expected = {
         3: (1, 250, [(1, 1), (1, 0), (1, 0), (1, 1), (0, 0), (0, 0)]),
         2: (2, 750, [(1, 1), (1, 1), (1, 0), (1, 1), (1, 1), (0, 0)]),
@@ -108,8 +116,11 @@ def main():
         for name in [model + ".cs" for model in MODELS] + ["SmartLockF401.repl"]:
             shutil.copy(ASSETS / name, root)
         capture = root / "uart2.bin"
+        # Batch commands avoid interactive echo interleaved with virtual-time logs.
+        # Keep warnings enabled, including the one expected disabled TX diagnostic.
+        (root / "signals.resc").write_text(program(capture))
         result = subprocess.run([args.renode.resolve(strict=True), "--disable-gui", "--console", "--plain", "-P", "-1"],
-                                cwd=root, input=program(capture), text=True, check=True, timeout=360,
+                                cwd=root, input="include @signals.resc\nquit\n", text=True, check=True, timeout=360,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 env={**os.environ, "TMPDIR": temp, "XYD_SESSION_ROOT": temp})
         check(result.stdout, capture.read_bytes() if capture.is_file() else None)

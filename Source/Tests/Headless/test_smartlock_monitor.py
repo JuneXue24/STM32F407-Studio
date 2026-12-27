@@ -59,6 +59,7 @@ class SmartLockMonitorTests(unittest.TestCase):
 
     def test_timer_snapshots_and_uart_guard(self):
         rows = [SIGNALS.DROPPED, "0x00000000", "BUFFER_0 0", "BUFFER_0 0"]
+        snapshots = [[] for _ in range(10)]
         for timer, selected, width, levels in [(3, 1, 250, "1001001000"), (2, 2, 750, "1101101110")]:
             for step, level in enumerate(levels):
                 reset = step >= (7 if timer == 3 else 9)
@@ -66,13 +67,16 @@ class SmartLockMonitorTests(unittest.TestCase):
                 channels = [f"{n},0,0,0,0,00000000,00000000,0,0,0,0" for n in range(1, 5)]
                 if not reset:
                     channels[selected - 1] = f"{selected},0,6,{enabled},{level},{width:08X},00000000,0,0,0,0"
-                rows.append(f"TIMCH_{timer} 0 0 0 0 0|" + ";".join(channels))
+                snapshots[step].append(f"TIMCH_{timer} 0 0 0 0 0|" + ";".join(channels))
+        for index, pair in enumerate(snapshots):
+            rows.extend([f"SAMPLE_{index}", *pair])
         log = "\n".join(rows)
         # Synthetic parser fixtures must not print live hardware-model PASS lines.
         with redirect_stdout(StringIO()):
             SIGNALS.check(log, b"LAB\n")
             SIGNALS.check(log.replace("TIMCH_3", "[INFO] cpu: TIMCH_3", 1), b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log + "\n" + rows[-1], b"LAB\n")
+            self.assertRaises(ValueError, SIGNALS.check, log.replace("SAMPLE_8", "SAMPLE_7"), b"LAB\n")
             for extra in ("[WARNING] other device", SIGNALS.DROPPED):
                 self.assertRaises(ValueError, SIGNALS.check, log + "\n" + extra, b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace(SIGNALS.DROPPED, ""), b"LAB\n")

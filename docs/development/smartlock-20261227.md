@@ -109,3 +109,13 @@ Linux Swift 6.2.3 对从 a05b648 到 595e2ed 改动的 40 个 Swift 文件逐个
 基于 af4321c。独立通道脚本扩展为每路十次快照。复位第一路后另一通道保持使能，跨过一个周期后未出现复位通道自行恢复。USART2 复位后 CR1 为零，额外的 0xA5 被丢弃，文件保持四字节。首跑把预期的发送器关闭提示判作失败，现要求恰好出现一次。复测一度只识别九行 TIM3，将解析改为按 TIMCH 标记定位，仍要求全部二十条快照。通过本地日志记录器调用同一脚本 main 实跑，二十条完整且次序正确。离线补测缺行、重复行、日志前缀、告警和错误发送均符合预期。
 
 F407 `python3 Scripts/check-legacy-boards.py "$H" "$R" --group examples` 退出码 0。--peripherals、--lessons、--analog 分别 28、9、10 条通过。第二轮 --instruments 在外部临时脚本的 600 秒限时内完成 23 项，进程退出 124，未完成最后三项，已安排去掉外层限时后复跑。仓库内分组脚本没有此限时。第二轮 36 项无界面整套通过，之后增补的多模型及监视器解析测试分别单跑通过。
+
+### 第三轮 09:44 起复核
+
+北京时间 2026-12-27 09:44:01 从 937b48b 接续，云端 Debian 13 x86_64、Swift 6.2.3、Arm GCC 15.2.1、Renode 1.17.1。模型细分版本与推理档位不可读。第二轮后台的 Linux 构建使用共享的 SwiftPM 缓存目录，在 Source 执行如下命令，核对完成日志中 481 项 XCTest 零失败、15 组共 77 项 Swift Testing 通过。仪器去掉外层 600 秒限时后 526 秒完成 26 条，退出码 0。以上为第二轮结果。
+
+```sh
+swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1
+```
+
+第二轮末尾直接执行内部通道脚本又漏了 TIM3 快照。第三轮将命令集中在临时 resc 中，保留告警和错误，每组快照增加序号，要求十组各按 TIM3、TIM2 排列。未放宽对丢样、重复、错序或额外告警的判定。直接执行 `python3 -B Scripts/check-smartlock-signals.py "$R"` 连续三次均通过。第三轮 `python3 -B -m unittest discover -s Tests/Headless -v` 共 37 项通过。
