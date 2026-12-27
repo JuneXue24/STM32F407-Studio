@@ -1,10 +1,21 @@
 # STM32F407 Studio 更新日志
 
-[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v0.10.5 与 v0.11.0](https://github.com/JuneXue24/STM32F407-Studio/compare/v0.10.5...v0.11.0)
+[下载最新版](https://github.com/JuneXue24/STM32F407-Studio/releases/latest) · [项目首页](README.md) · [中文手册](使用说明.md) · [比较 v1.0.0 与 main](https://github.com/JuneXue24/STM32F407-Studio/compare/v1.0.0...main)
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
-## 未发布 · XYD SmartLock 开发预览
+## [v1.1.0 · Build 188](docs/releases/v1.1.0.md) · 2026-12-27 · 主线源码
+
+新增 XYD SmartLock 独立教学仿真。原有 Mac 下载包仍为 v1.0.0。下列功能可从 main 构建使用。
+
+### 固件启动与观测
+
+- 接入 NV400F 忙闲反馈，提供高忙、低忙、持续忙和无应答四组场景。支持 PC5 命令解码、手动 PC4 对照和波形导出，不输出音频。
+- 支持观测带符号 AXF / ELF 的函数入口。新增同一对镜像的六场景启动对照和独立 FreeRTOS 调度实验。
+- 新增 TIM3 CH1、TIM2 CH2 全程统计，记录边沿数、高电平时间与两路同时为高时间。USART2 只统计发送字节数。两项观测默认关闭。
+- 在 Linux 上支持 SwiftPM 命令行工具与测试，修复非空工程目录替换、Renode 超时清理和监视器采样丢行问题。
+
+### 板卡与外设
 
 - SmartLock 新增 SPI1 外置 Flash 仿真。可选 W25Q16、W25Q32、W25Q64、W25Q128 或设备断开，查看 JEDEC 自检、页编程、扇区擦除和命令拒绝计数。U10 实物型号仍待核对。
 - 支持 PA8 / PC9 软件 I²C 的 EEPROM 仿真。新增 AT24C04A、AT24C02、写保护和断开四种自检场景。可查看固件读取量、写入次数、写忙与地址无应答计数。
@@ -14,7 +25,10 @@
 - 新增 SPI2 屏幕采样、三维贴图和 PNG 导出。内置六色条自检逐点验证 57,600 个像素。
 - 新增 V2.51 实板三维模型与 V2.3 图纸引脚查询，支持元件与 64 根 MCU 引脚选择。
 - 独立加载 F401 AXF、ELF、Intel HEX，回读启动向量并采样 PB8/PB9、PA0、PC4、USART1/6。
-- 支持 PC5 语音命令解码、可选 PC4 手动输入和波形导出。[使用说明](docs/smartlock/README.md) · [验收记录](docs/smartlock/ACCEPTANCE.md)
+
+### 验证范围
+
+Linux Debug 与 Release 各通过 481 项 XCTest 和 81 项 Swift Testing。45 项无界面检查通过。原语音等待构建、macOS 原生界面与实板时序仍待验证。[操作说明](docs/smartlock/README.md) · [验收记录](docs/smartlock/ACCEPTANCE.md)
 
 ## [v1.0.0 · Build 187](docs/releases/v1.0.0.md) · 正式发布（Ad-Hoc 临时签名，未公证）
 

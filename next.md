@@ -2,7 +2,7 @@
 
 ## 当前接续入口
 
-在独立分支 codex/smartlock-nightly-20261227 上核对最新提交。先读[云端交接](docs/development/smartlock-20261227.md)和[验收记录](docs/smartlock/ACCEPTANCE.md)。下文按时间保留历史记录，同一测试以最后一次完成的结果为准。云端工作仅限隔离教学仿真。硬件核对项为资料缺口，不在本轮授权范围内。
+从 main 的 [v1.1.0 · Build 188](docs/releases/v1.1.0.md) 接续。原开发分支 `codex/smartlock-nightly-20261227` 的合入点为 `5c55a2a`。先读[云端交接](docs/development/smartlock-20261227.md)和[验收记录](docs/smartlock/ACCEPTANCE.md)。下文按时间保留历史记录，同一测试以最后一次完成的结果为准。云端工作仅限隔离教学仿真。硬件核对项为资料缺口，不在本轮授权范围内。
 
 - 原来发送 0x12 的课程同构建 AXF 与 HEX 仍缺。拿到对应文件后，用[本地启动对照](docs/smartlock/README.md#本地启动对照)区分 PC4、PC5、任务入口与模型反馈。不要上传固件或原始日志。
 - 独立 FreeRTOS 语音实验、六外设空闲对照和 TIM3、TIM2、USART2 只读观测已有 Linux 实跑。下一步在 Mac 核对 F401 固件菜单、详情与换镜像清除选项。保留 J3 空置与开关矩阵待核。

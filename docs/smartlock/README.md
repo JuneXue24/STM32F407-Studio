@@ -232,7 +232,7 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 ### 离线触摸键盘实验
 
-下载 [SmartLock-Keypad.html](../../Source/Sources/LabCore/Resources/SmartLock-Keypad.html) 后在浏览器打开。开发版源码也在「F401 固件」菜单中提供离线入口。页面不启动 Renode，不会向正在运行的固件发送按键。请仅使用示例码，CSV 内的状态值可以还原按键。
+下载 [SmartLock-Keypad.html](../../Source/Sources/LabCore/Resources/SmartLock-Keypad.html) 后在浏览器打开。主线源码也在「F401 固件」菜单中提供离线入口。页面不启动 Renode，不会向正在运行的固件发送按键。请仅使用示例码，CSV 内的状态值可以还原按键。
 
 1. 点按 2、5、8、0、#，验证练习码。* 退格。长按时反复读取不会追加数字。
 2. 勾选锁定，依次按 7 和 9。两键分别对应 TK12 / CS0 和 TK11 / CS11，合并状态 0x0801，低字节 01、高字节 08。全部松开后应归零。
@@ -247,7 +247,7 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 将以下路径替换为本机应用和固件路径。省略固件参数运行探针。第二份固件可选，提供时会先逐字节比较 Flash 镜像。导出文件必须使用新文件名。
 
 ```bash
-H="/path/to/SmartLock-F401.app/Contents/Helpers/stm32-lab-check"
+H="/path/to/STM32F407 Studio.app/Contents/Helpers/stm32-lab-check"
 R="/path/to/Renode.app"
 "$H" --smartlock "$R"
 SMARTLOCK_CAPTURE=start.csv "$H" --smartlock "$R" project.axf project.hex
