@@ -69,6 +69,8 @@ USART2 TX 单独写入合成 LAB 和 LF，记录 4C 41 42 0A。复位后 CR1 为
 
 第三轮在 [启动对照脚本](../../Source/Scripts/compare-smartlock-startup.py) 中增加 off、manual 两组。相同 3,664 B 教学构建六次均解出一次 0x12，Start_TaskFunction 与 NV400_SendCMD 首次命中约 0.371 与 1.372 ms。四种模型情形的 Task1 与 Task2 同上。off 和 manual 均未命中两个后续入口，USART1 均为 13 字节，异常号 0。manual 在 1000 ms 才手动置高，已超过该示例等待忙信号的 10 ms 上限，1050 ms 采样确认 PC4 已为高。此结果不代表早期人工输入的行为。
 
+第三轮同时挂接 W25Q64、AT24C04A、触摸键盘、MG200、MFRC522 和 NV400F，并开启两个只读观测。按[教学实验说明](../../Source/Firmware/SmartLockRTOS/README.md)运行 --with-peripherals。normal、inverted、stuck、silent 的 PC4、USART1、PC5 和入口结果都与上表相同。四次在 1000 ms 末态均观察到 TIM3 CH1 与 TIM2 CH2 的计数器和通道关闭，PSC 与 CCR 为零，ARR 分别为 65535 和 4294967295。USART2、USART6 均没有发送，另外五个模型未观察到传输或请求。未测试多驱动同时工作。
+
 ### 接收窗口与坏帧恢复
 
 在 Source 下运行 `python3 Scripts/check-smartlock-timing.py /path/to/renode`。本组由 Renode 监视器按虚拟时间写模拟 GPIO，CPU 仅执行 WFI 和回跳，不运行课程固件。仪器采得 233 个 PC5 边沿，来源、时间和电平逐个核对。每帧结束与再过 81 ms 各读一次 PC4，共 26 次。核对独立模型快照，四次接收各自完整经历 80 ms 的忙期。

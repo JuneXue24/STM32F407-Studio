@@ -47,6 +47,10 @@ Start_TaskFunction 上电采样 PC4 的空闲电平后发送 0x12。若 10 ms �
 
 ```sh
 python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --case normal --with-peripherals
+# 依次复测 normal、inverted、stuck、silent
+python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
 ```
 
-在相同的语音实验上另挂 W25Q64、AT24C04A、键盘逐键、MG200 正常与 MFRC522 虚拟卡。教学固件没有这些驱动。脚本要求它们的传输、请求及写入计数保持零，USART6 不发送数据，同时执行原有语音与任务检查。此处验证闲置模型不会干扰启动，未验证多个驱动同时传输。
+在相同的语音实验上另挂 W25Q64、AT24C04A、键盘逐键、MG200 正常与 MFRC522 虚拟卡。教学固件没有这些驱动。脚本要求它们的传输、请求及写入计数保持零，USART2 与 USART6 不发送数据，同时执行原有语音与任务检查。启动时自动启用 --observe-io，检查 TIM3 CH1 与 TIM2 CH2 的末态。两路使能位、PSC 和 CCR 应为零，ARR 分别保持 16 位和 32 位复位值。任何报告缺项或重复均会导致该项检查失败。
+
+这些数据用来检查挂接模型时任务启动有没有变化。只采末态不能排除中途改写定时器的可能，多个驱动同时传输仍未验证。

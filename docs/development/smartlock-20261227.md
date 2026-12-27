@@ -135,3 +135,9 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 新增 `python3 -B Scripts/compare-smartlock-startup.py "$H" "$R" "$elf" "$hex"`，使用同一组临时副本。仅当所有选定场景完成并逐次通过 Flash 对比才打印摘要。实测错误顺序、重复场景、错误配对、缺失函数符号均退出 2，无结果表。用单 HEX 旧日志检查解析时按预期因无 Flash 对比记录被拒。第三轮 11 项 SmartLock 离线测试通过，含 4 项新对照测试。
 
 教学 ELF + HEX 六组实跑完成。首轮脚本尚未增加 TIM 两列，另用两组 normal 实跑日志验证新列。详见[验收表](../smartlock/ACCEPTANCE.md)。Linux Release 新版仍在构建。未将旧版结果计入新版本。
+
+### 第三轮 10:10 六外设与任务入口
+
+在 8c5a4f6 后执行 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals`，K 为已核对的 FreeRTOS-Kernel V11.1.0。新编教学程序 3,664 B，normal 与 inverted 在 110.177、110.180 ms 首次进入 Task1 和 Task2，另外两组按预期分别出现 Timeout、NoBusy，均未进入后续任务。四组启用 --observe-io，检查计数、使能和复位值，见[结果](../smartlock/ACCEPTANCE.md)。新增重复日志、缺行与数值变化负例已通过。42 个修改或新增的 Swift 文件通过 Apple Silicon 目标语法解析，不含 Mac SDK 构建。
+
+同一工作目录中另在验证 PC5 忙闲交界。首次长脚本出现 Renode 线程唤醒告警，按失败处理。保留告警检查并安排复测。包含此项待提交离线用例的 `python3 -B -m unittest discover -s Tests/Headless -v` 通过 43 项。

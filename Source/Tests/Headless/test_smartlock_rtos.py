@@ -44,6 +44,10 @@ class SmartLockRTOSLogTests(unittest.TestCase):
             "CY8CMBR3116 · 示例 · 完整读取 0 次 · NACK 0 次 · XRES 拉低 0 次",
             "MG200 · 示例 · 请求 0 · RX 0 B · 已登记 0 个 ID · 拒绝 0 · 待发 0 B",
             "MFRC522 · 示例 · 读 0 / 写 0 · 寻卡 0 次",
+            "内部通道 · 1000 ms 末态 · 未模拟引脚选路或外接设备",
+            "TIM3 CH1 · CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=65535 CCR=0",
+            "TIM2 CH2 · CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0",
+            "USART2 TX · 本次累计 0 字节",
             "USART6 TX 0 B · ",
         ]
         log = "\n".join(lines)
@@ -51,8 +55,9 @@ class SmartLockRTOSLogTests(unittest.TestCase):
         for line in lines:
             with self.subTest(line=line):
                 self.assertRaises(ValueError, RTOS.check_idle_models, log.replace(line, ""))
-                self.assertRaises(ValueError, RTOS.check_idle_models,
-                                  log.replace(line, line.replace(" 0 ", " 1 ", 1)))
+                self.assertRaises(ValueError, RTOS.check_idle_models, log + "\n" + line)
+                changed = line.replace(" 0 ", " 1 ", 1).replace("1000 ms", "900 ms").replace("CCxE=0", "CCxE=1")
+                self.assertRaises(ValueError, RTOS.check_idle_models, log.replace(line, changed))
 
     def test_mismatches_are_not_success(self):
         for before, after in [

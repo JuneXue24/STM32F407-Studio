@@ -44,3 +44,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 09:54 从 5e5c33c 接入可选的 --observe-io 和 F401 固件菜单。Linux Debug 481 项 XCTest、79 项 Swift Testing 通过。Studio 两次冷启动验证合成 ELF / HEX，开关观测前后的原报告一致。详见[操作说明](docs/smartlock/README.md#只读观测内部通道)。继续检查单 HEX 和任务入口联合观测。外部选路仍未连接。
 
 10:01 已核对单 HEX 和 normal 双观测。14,008 字节构建的两路定时器在 1000 ms 均为 PWM1、CCR=0，USART2 无发送，NV400_SendCMD 未命中。新增[六场景启动对照](docs/smartlock/README.md#本地启动对照)，独立教学程序已跑完六组。原始等待 PC4 的课程同构建 AXF 与 HEX 到位后，用该命令先核对 Flash，再逐场景定位任务入口，勿用其他构建替代。
+
+10:10 在 8c5a4f6 之后完成四种语音反馈的六外设同挂验证。新增串口计数、内部通道末态和报告缺项、重复项检查。四组与单接语音的任务入口结果相同。继续核对边界重测、另一课程样本的六场景表及新版 Linux Release 与旧板回归。详见[交接](docs/development/smartlock-20261227.md)。

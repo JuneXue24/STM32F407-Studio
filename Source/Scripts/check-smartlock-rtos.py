@@ -10,7 +10,7 @@ import tempfile
 
 BUILD = Path(__file__).resolve().parents[1] / "Firmware/SmartLockRTOS/build.sh"
 OTHER_MODELS = ["--nor", "w25q64", "--eeprom", "c04", "--keypad", "sweep",
-                "--mg200", "normal", "--rc522", "card"]
+                "--mg200", "normal", "--rc522", "card", "--observe-io"]
 EXPECTED = {
     "normal": (0, "Start Busy Idle Task1 Task2"),
     "inverted": (1, "Start Busy Idle Task1 Task2"),
@@ -80,7 +80,17 @@ def check_idle_models(log):
     ]:
         rows = [line for line in log.splitlines() if line.startswith(prefix + " · ")]
         require(len(rows) == 1 and rows[0].endswith(fragment), f"unexpected activity or missing {prefix}")
-    require(re.search(r"^USART6 TX 0 B · *$", log, re.M), "unexpected USART6 TX")
+    # Reset ARR depends on timer width. Check every pertinent row exactly once.
+    for prefix, expected in [
+        ("内部通道", "1000 ms 末态 · 未模拟引脚选路或外接设备"),
+        ("TIM3 CH1", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=65535 CCR=0"),
+        ("TIM2 CH2", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0"),
+        ("USART2 TX", "本次累计 0 字节"),
+    ]:
+        rows = [line for line in log.splitlines() if line.startswith(prefix + " ")]
+        require(rows == [prefix + " · " + expected], f"unexpected or missing {prefix}")
+    serial = [line.rstrip() for line in log.splitlines() if line.startswith("USART6 TX ")]
+    require(serial == ["USART6 TX 0 B ·"], "unexpected or missing USART6 TX")
 
 
 def main():
@@ -90,7 +100,7 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--case", choices=EXPECTED)
     parser.add_argument("--with-peripherals", action="store_true",
-                        help="also attach five unused devices and check their counters")
+                        help="also check five unused devices, timer end states and USART2/6 byte counts")
     args = parser.parse_args()
     extra = OTHER_MODELS if args.with_peripherals else []
     env = {key: value for key, value in os.environ.items() if not key.startswith("SMARTLOCK_")}
@@ -107,7 +117,7 @@ def main():
                 report = check_output(result.stdout, mode)
                 if args.with_peripherals:
                     check_idle_models(result.stdout)
-                    report += " · five unused models idle"
+                    report += " · five unused models idle · timers at reset · USART2/6 silent"
                 print(report, flush=True)
             except (ValueError, subprocess.CalledProcessError):
                 print(result.stdout, result.stderr)
