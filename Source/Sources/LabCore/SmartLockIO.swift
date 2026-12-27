@@ -32,7 +32,7 @@ public struct SmartLockIO: Sendable {
             return af == expectedAF ? .matched : .differentAF
         }
 
-        fileprivate init(pin: Int, moder: UInt32, afrl: UInt32) {
+        init(pin: Int, moder: UInt32, afrl: UInt32) {
             self.pin = pin
             // The two-bit field covers exactly the four PinMode cases.
             mode = PinMode(rawValue: Int((moder >> (2 * pin)) & 3))!
@@ -46,6 +46,7 @@ public struct SmartLockIO: Sendable {
     }
 
     public let pb4, pb3: PinMux
+    public let mux: SmartLockMuxTrace
     public let milliseconds: Int
     public let tim3ch1, tim2ch2: Channel
     public let usart2Bytes: UInt64
@@ -56,7 +57,7 @@ public struct SmartLockIO: Sendable {
          tim3ch1.summary, tim2ch2.summary, "USART2 TX · 本次累计 \(usart2Bytes) 字节",
          "全程统计 · TIM3 CH1 边沿 \(tim3ch1.edges) 次，高 \(tim3ch1.highNS) ns",
          "全程统计 · TIM2 CH2 边沿 \(tim2ch2.edges) 次，高 \(tim2ch2.highNS) ns",
-         "两路同时为高 · 累计 \(bothHighNS) ns", pb4.summary, pb3.summary]
+         "两路同时为高 · 累计 \(bothHighNS) ns", pb4.summary, pb3.summary] + mux.lines
     }
 
     static let platform = """
@@ -71,15 +72,16 @@ public struct SmartLockIO: Sendable {
 
     """
 
-    static let command = "sysbus.timer3 Snapshot; sysbus.timer3 ChannelSnapshot; sysbus.timer2 Snapshot; sysbus.timer2 ChannelSnapshot; sysbus.txCount Snapshot; sysbus.activity Snapshot"
+    static let command = "sysbus.timer3 Snapshot; sysbus.timer3 ChannelSnapshot; sysbus.timer2 Snapshot; sysbus.timer2 ChannelSnapshot; sysbus.txCount Snapshot; sysbus.activity Snapshot; sysbus.activity MuxSnapshot"
 
     init(response: String, milliseconds: Int, pbMode: UInt32, pbAFRL: UInt32) throws {
         pb4 = PinMux(pin: 4, moder: pbMode, afrl: pbAFRL)
         pb3 = PinMux(pin: 3, moder: pbMode, afrl: pbAFRL)
         let rows = response.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.hasPrefix("TIM_") || $0.hasPrefix("TIMCH_") || $0.hasPrefix("TXCOUNT_") || $0.hasPrefix("IOACT_") }
-        guard rows.count == 6, rows[4].hasPrefix("TXCOUNT_"), rows[5].hasPrefix("IOACT_"),
+            .filter { $0.hasPrefix("TIM_") || $0.hasPrefix("TIMCH_") || $0.hasPrefix("TXCOUNT_")
+                || $0.hasPrefix("IOACT_") || $0.hasPrefix("MUX_") }
+        guard rows.count == 7, rows[6].hasPrefix("MUX_"), rows[4].hasPrefix("TXCOUNT_"), rows[5].hasPrefix("IOACT_"),
               let bytes = UInt64(rows[4].dropFirst("TXCOUNT_".count)) else {
             throw LabFailure("F401 内部通道快照缺失或格式无效。")
         }
@@ -114,6 +116,8 @@ public struct SmartLockIO: Sendable {
         self.milliseconds = milliseconds
         tim3ch1 = try channel(at: 0, timer: 3, id: 1, field: 2, highNS: first)
         tim2ch2 = try channel(at: 2, timer: 2, id: 2, field: 5, highNS: second)
+        mux = try SmartLockMuxTrace(row: rows[6], duration: duration, pb4: pb4, pb3: pb3,
+                                    tim3High: first, tim2High: second)
         bothHighNS = overlap
         usart2Bytes = bytes
     }
@@ -121,7 +125,7 @@ public struct SmartLockIO: Sendable {
 
 /// Signals.S only configures virtual registers. No external device is connected.
 public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
-    case continuous, stopped, matched, gpio, mismatch
+    case continuous, stopped, matched, gpio, mismatch, switching
 
     public var asset: String {
         switch self {
@@ -130,6 +134,7 @@ public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
         case .matched: "SmartLockMatchedProbe"
         case .gpio: "SmartLockGPIOProbe"
         case .mismatch: "SmartLockMismatchProbe"
+        case .switching: "SmartLockSwitchingProbe"
         }
     }
 
@@ -140,6 +145,7 @@ public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
         case .matched: "PB4 与 PB3 复用匹配"
         case .gpio: "AF 编号匹配，但处于 GPIO 输出模式"
         case .mismatch: "PB4 误选 AF5，PB3 匹配"
+        case .switching: "暂时切换 PB4 与 PB3 后恢复"
         }
     }
 
@@ -155,13 +161,20 @@ public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
         let expected: (PinMode, Int, Int)
         switch self {
         case .continuous, .stopped: expected = (.alternate, 0, 0)
-        case .matched: expected = (.alternate, 2, 1)
+        case .matched, .switching: expected = (.alternate, 2, 1)
         case .gpio: expected = (.output, 2, 1)
         case .mismatch: expected = (.alternate, 5, 1)
         }
         guard io.pb4.mode == expected.0, io.pb3.mode == expected.0,
               io.pb4.af == expected.1, io.pb3.af == expected.2 else {
             throw LabFailure("PB4 / PB3 复用配置与所选实验不符，请查看详情。")
+        }
+        if self == .switching {
+            guard io.mux.events.map(\.timeNS) == [0, 1_000_000, 2_000_000, 3_000_000, 3_000_000],
+                  io.mux.pb4MatchedNS == 998_000_000, io.mux.pb4HighNS == 249_500_000,
+                  io.mux.pb3MatchedNS == 999_000_000, io.mux.pb3HighNS == 749_250_000 else {
+                throw LabFailure("PB4 / PB3 暂时切换或复用匹配时长与实验预期不符。")
+            }
         }
         let running = self != .stopped
         let cycles: UInt64 = running ? 1_000 : 1

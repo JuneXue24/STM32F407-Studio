@@ -11,7 +11,7 @@ SOURCE = Path(__file__).resolve().parents[2]
 SCRIPTS = SOURCE / "Scripts"
 # These two vector tables contain relocations, resolved by build-smartlock.sh.
 F401_ASSEMBLY = {"smartlock-f401.S", "smartlock-lcd.S"}
-SIGNALS = {"Continuous", "Stopped", "Matched", "GPIO", "Mismatch"}
+SIGNALS = {"Continuous", "Stopped", "Matched", "GPIO", "Mismatch", "Switching"}
 F401_PROBES = {"SmartLock" + kind + "Probe.elf"
                for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice", *SIGNALS)}
 

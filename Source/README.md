@@ -66,7 +66,7 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 ### F401 内部通道
 
-指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态、边沿数、高电平时长、同时为高的时长、USART2 TX 累计字节数及 PB4/PB3 的复用配置。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。
+指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态、边沿数、高电平时长、同时为高的时长、USART2 TX 累计字节数及 PB4/PB3 的复用变化、匹配时间和匹配期间的通道高电平时间。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。
 
 ```sh
 # 使用应用附带的双定时器探针，无需本地编译固件
@@ -75,8 +75,9 @@ python3 Scripts/check-smartlock-voice.py "$R"
 "$H" --smartlock "$R" --signals matched
 "$H" --smartlock "$R" --signals gpio
 "$H" --smartlock "$R" --signals mismatch
-# 仅重建上述五份探针时运行 bash Scripts/build-smartlock.sh --signals-only
-# 使用 Arm GCC 临时构建教学固件，对比五组固件开关观测前后的启动结果
+"$H" --smartlock "$R" --signals switching
+# 仅重建上述六份探针时运行 bash Scripts/build-smartlock.sh --signals-only
+# 使用 Arm GCC 临时构建教学固件，对比九组实验开关观测前后的启动结果
 python3 Scripts/check-smartlock-io.py "$H" "$R"
 # 使用 Renode 监视器独立检查计时、通道隔离及复位
 python3 Scripts/check-smartlock-signals.py "$R"
@@ -84,7 +85,7 @@ python3 Scripts/check-smartlock-signals.py "$R"
 
 ### 旧板对照
 
-从任意目录指定脚本、辅助工具和完整 Renode 安装的路径。以下示例沿用 Source 下的 H 与 R。默认串行执行全部四组，出现非零退出码时停止。可重复指定 --group。F401 的 32 个冷启动场景仍单独使用 check-smartlock.sh。
+从任意目录指定脚本、辅助工具和完整 Renode 安装的路径。以下示例沿用 Source 下的 H 与 R。默认串行执行全部四组，出现非零退出码时停止。可重复指定 --group。F401 的 33 个冷启动场景仍单独使用 check-smartlock.sh。
 
 ```sh
 python3 Scripts/check-legacy-boards.py "$H" "$R" --group core

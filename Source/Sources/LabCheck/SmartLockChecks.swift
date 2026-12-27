@@ -7,7 +7,7 @@ func checkSmartLock(_ input: [String]) throws {
     if input.contains("--signals") {
         guard input.count == 3, input[1] == "--signals",
               let mode = SmartLockSignalProbe(rawValue: input[2]) else {
-            throw LabFailure("--signals continuous|stopped|matched|gpio|mismatch 仅适用于内置双定时器自检，不能与其他参数混用。")
+            throw LabFailure("--signals continuous|stopped|matched|gpio|mismatch|switching 仅适用于内置双定时器自检，不能与其他参数混用。")
         }
         signals = mode
     } else {

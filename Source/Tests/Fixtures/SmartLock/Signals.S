@@ -41,7 +41,7 @@ reset:
     .endr
     configure 0x40000400, 0x60, 1, 0x34, 250
     configure 0x40000000, 0x6000, 0x10, 0x38, 750
-#if defined(MUX_MATCHED) || defined(MUX_GPIO) || defined(MUX_MISMATCH) || defined(MUX_AFTER_PC4)
+#if defined(MUX_MATCHED) || defined(MUX_GPIO) || defined(MUX_MISMATCH) || defined(MUX_AFTER_PC4) || defined(MUX_SWITCH)
     // Configure only PB3 and PB4. Leave the two internal PWM streams unchanged.
     ldr r0, =0x40023830
     ldr r1, [r0]
@@ -80,6 +80,36 @@ reset:
     orr r1, r1, #0x280
 #endif
     str r1, [r0]
+#endif
+#ifdef MUX_SWITCH
+    // The final configuration matches the static probe. Only the history
+    // reveals PB4 off target for two periods and PB3 for one.
+    ldr r3, =0x40000400
+    .macro next_update
+    movs r2, #0
+    str r2, [r3, #0x10]
+5:  ldr r2, [r3, #0x10]
+    tst r2, #1
+    beq 5b
+    .endm
+    next_update
+    ldr r2, =0x51000
+    str r2, [r0, #0x20]
+    next_update
+    movw r2, #0x240
+    str r2, [r0]
+    next_update
+    str r1, [r0]
+    ldr r2, =0x21000
+    str r2, [r0, #0x20]
+#ifdef MUX_BURST
+    // Regression only. Evict the first five events without advancing time.
+    ldr r1, =0x51000
+    .rept 16
+    str r1, [r0, #0x20]
+    str r2, [r0, #0x20]
+    .endr
+#endif
 #endif
 #ifdef STOP_EARLY
     // Let the first PWM cycle finish, then disable both channels and clear

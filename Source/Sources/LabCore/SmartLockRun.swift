@@ -126,7 +126,12 @@ public struct SmartLockRun: Sendable {
         }
         platform += norMode.platform
         platform += voiceMode.platform
-        if observeIO { platform += SmartLockIO.platform }
+        if observeIO {
+            platform = platform.replacingOccurrences(
+                of: "gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x40020400, +0x400>",
+                with: "gpioPortB: Lab.XYDSmartPortB @ sysbus <0x40020400, +0x400>\n    observer: activity")
+            platform += SmartLockIO.platform
+        }
         if observeTasks { platform += "\nstartup: Lab.XYDStartup @ sysbus\n" }
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))

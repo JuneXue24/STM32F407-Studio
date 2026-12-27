@@ -10,7 +10,7 @@ struct SmartLockIOTests {
     }
 
     @Test func selectOnlyTwoChannels() throws {
-        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_4294967296", "IOACT_1050000000 350000 6 350000 0 8 1600000 0"]).joined(separator: "\r\n")
+        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_4294967296", "IOACT_1050000000 350000 6 350000 0 8 1600000 0", "MUX_1050000000 0 0 0 0 0"]).joined(separator: "\r\n")
         let io = try SmartLockIO(response: response, milliseconds: 1050, pbMode: 0x280, pbAFRL: 0)
         #expect(io.usart2Bytes == 4_294_967_296)
         #expect(io.tim3ch1.edges == 6)
@@ -28,8 +28,9 @@ struct SmartLockIOTests {
 
     @Test func rejectImpossibleActivity() throws {
         let prefix = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0"]).joined(separator: "\n") + "\nIOACT_"
+        let suffix = "\nMUX_1000000000 0 0 0 0 0"
         let quiet = "1000000000 0 0 0 0 0 0 0"
-        let io = try SmartLockIO(response: prefix + quiet, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
+        let io = try SmartLockIO(response: prefix + quiet + suffix, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
         #expect(io.tim3ch1.edges == 0)
         for invalid in ["", quiet + "\nIOACT_" + quiet, "999999999 0 0 0 0 0 0 0",
                         "1000000000 0 2 800000000 0 2 300000000 0",
@@ -37,13 +38,13 @@ struct SmartLockIOTests {
                         "1000000000 0 2 18446744073709551615 0 0 0 0",
                         "1000000000 0 0 1 0 0 0 0", "1000000000 0 1 1 0 0 0 0",
                         "1000000000 0 1 1 1 0 0 0", "1000000000 0 0 0 0 2 3 1"] {
-            #expect(throws: LabFailure.self) { try SmartLockIO(response: prefix + invalid, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0) }
+            #expect(throws: LabFailure.self) { try SmartLockIO(response: prefix + invalid + suffix, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0) }
         }
     }
 
     @Test func acceptOpenHighInterval() throws {
         let third = rows(3, 16).map { $0.replacingOccurrences(of: "|1,0,6,1,0,", with: "|1,0,6,1,1,") }
-        let response = (third + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 100 1 1000000 1 2 100 0"])
+        let response = (third + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 100 1 1000000 1 2 100 0", "MUX_1000000 0 0 0 0 0"])
             .joined(separator: "\n")
         let io = try SmartLockIO(response: response, milliseconds: 1, pbMode: 0x280, pbAFRL: 0)
         #expect(io.tim3ch1.highNS == 1_000_000)
@@ -51,9 +52,41 @@ struct SmartLockIOTests {
         #expect(io.bothHighNS == 100)
     }
 
+    @Test func muxIntervalsAndMalformedHistory() throws {
+        let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 100 2 200 0 2 100 0"])
+            .joined(separator: "\n")
+        func parse(_ records: String) throws -> SmartLockIO {
+            try SmartLockIO(response: response + "\n" + records, milliseconds: 1, pbMode: 0x280, pbAFRL: 0)
+        }
+        let valid = "MUX_1000000 2 100 80 100 10;10,10,33;110,10,0"
+        let io = try parse(valid)
+        #expect(io.mux.events.map(\.timeNS) == [10, 110])
+        #expect(io.mux.pb4HighNS == 80)
+        #expect(io.mux.pb3MatchedNS == 100)
+        for bad in ["", "MUX_", valid + "\n" + valid, valid + ";", "MUX_1000000 1 0 0 0 0;0,10,0",
+                    "MUX_1000000 2 100 80 100 10;110,10,33;10,10,0",
+                    "MUX_1000000 2 100 80 100 10;10,10,33;110,10,33",
+                    "MUX_1000000 2 100 80 100 10;10,10,33;110,10,1",
+                    "MUX_1000000 2 100 80 100 10;10,10,33;1000001,10,0",
+                    "MUX_1000000 2 100 80 100 10;10,10,256;110,10,0",
+                    "MUX_1000000 2 100 80 100 10;10,16,33;110,10,0",
+                    "MUX_1000000 2 100 101 100 10;10,10,33;110,10,0",
+                    "MUX_1000000 2 100 80 101 10;10,10,33;110,10,0",
+                    "MUX_1000000 2 1000000 80 1000000 10;0,10,33;1000000,10,0",
+                    "MUX_1000000 18446744073709551615 0 0 0 0"] {
+            #expect(throws: LabFailure.self) { try parse(bad) }
+        }
+        let tail = String(repeating: ";100,10,33;100,10,0", count: 16)
+        let truncated = try parse("MUX_1000000 34 80 50 80 10" + tail)
+        #expect(truncated.mux.events.count == 32)
+        #expect(truncated.mux.count == 34)
+        #expect(truncated.lines.contains { $0.contains("仅列最近 32 次") })
+        #expect(throws: LabFailure.self) { try parse("MUX_1000000 34 101 50 80 10" + tail) }
+    }
+
     @Test func rejectAmbiguousSnapshots() {
         let timers = (rows(3, 16) + rows(2, 32)).joined(separator: "\n")
-        let complete = timers + "\nTXCOUNT_4\nIOACT_1000000000 0 0 0 0 0 0 0"
+        let complete = timers + "\nTXCOUNT_4\nIOACT_1000000000 0 0 0 0 0 0 0\nMUX_1000000000 0 0 0 0 0"
         for bad in [timers, complete + "\nTXCOUNT_4", complete.replacingOccurrences(of: "TXCOUNT_4", with: "TXCOUNT_-1"),
                     complete.replacingOccurrences(of: "TIMCH_2", with: "TIMCH_3"),
                     complete.replacingOccurrences(of: ";2,", with: ";1,"),
@@ -68,7 +101,7 @@ extension SmartLockIOTests {
         let timers = (rows(3, 16) + rows(2, 32)).joined(separator: "\n")
             .replacingOccurrences(of: "84000000 1", with: "84000000 0")
             .replacingOccurrences(of: ",0,6,1,0,0000000[1-4],", with: ",0,6,0,0,00000000,", options: .regularExpression)
-        let response = timers + "\nTXCOUNT_4\nIOACT_1000000000 250000 4 250000 0 4 750000 0"
+        let response = timers + "\nTXCOUNT_4\nIOACT_1000000000 250000 4 250000 0 4 750000 0\nMUX_1000000000 0 0 0 0 0"
         let io = try SmartLockIO(response: response, milliseconds: 1000, pbMode: 0x280, pbAFRL: 0)
         try SmartLockSignalProbe.stopped.validate(io)
         #expect(throws: LabFailure.self) { try SmartLockSignalProbe.continuous.validate(io) }
@@ -85,7 +118,7 @@ extension SmartLockIOTests {
             let url = try #require(Board.asset(mode.asset, "elf"))
             return try SmartLockImage(url: url).bytes
         }
-        #expect(images.count == 5)
+        #expect(images.count == 6)
         #expect(Set(images).count == images.count)
     }
 
@@ -93,7 +126,10 @@ extension SmartLockIOTests {
         let response = (rows(3, 16) + rows(2, 32) + ["TXCOUNT_0", "IOACT_1000000 0 0 0 0 0 0 0"])
             .joined(separator: "\n")
         func snapshot(_ mode: UInt32, _ af: UInt32) throws -> SmartLockIO {
-            try SmartLockIO(response: response, milliseconds: 1, pbMode: mode, pbAFRL: af)
+            let fields = ((mode >> 6) & 15, (af >> 12) & 255)
+            let changes = fields == (10, 0) ? "0 0 0 0 0" : "1 0 0 0 0;1000000,\(fields.0),\(fields.1)"
+            return try SmartLockIO(response: response + "\nMUX_1000000 " + changes,
+                                   milliseconds: 1, pbMode: mode, pbAFRL: af)
         }
         let reset = try snapshot(0x280, 0)
         #expect(reset.pb4.status == .differentAF)

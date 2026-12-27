@@ -37,7 +37,10 @@ def program(capture):
     ]
     commands += [write(0x40004404, byte) for byte in b"LAB\n"]
     commands.append("sysbus.txCount Snapshot")
-    # Observe internal channels only. Do not program GPIO AFs or infer J3 levels.
+    # Change the mux inside a pulse without changing the internal PWM.
+    moder, af = 0x40020400, 0x40020420
+    mux = "sysbus.activity MuxSnapshot"
+    commands += [write(0x40023830, 2), mux]
     for base, mode, enable, compare, width in (
         (TIMER3, 0x60, 1, 0x34, 250), (TIMER2, 0x6000, 0x10, 0x38, 750)
     ):
@@ -52,6 +55,14 @@ def program(capture):
 
     for index, delta in enumerate((100, 300, 400, 300)):
         commands += [f'emulation RunFor "0.{delta:06d}"', *snapshot(index)]
+        if index == 0:
+            commands += ["sysbus WriteWord 0x40020420 0x1000", "sysbus WriteWord 0x40020422 2",
+                         write(af, 0x21000), write(af, 0x21001), write(moder, 0x281)]
+        elif index == 1:
+            commands.append(write(moder, 0x240))
+        elif index == 2:
+            commands.append(write(moder, 0x280))
+    commands += [mux, mux]
     for index, base in enumerate((TIMER3, TIMER2), 4):
         commands += [write(base + 0x20, 0), *snapshot(index)]
     # Restore both at 1100 us, reset one, then span a full timer period.
@@ -63,10 +74,14 @@ def program(capture):
                  # A reset of just the observer must retain a driven high level.
                  write(TIMER3 + 0x18, 0x50), write(TIMER3 + 0x20, 1), write(TIMER3, 1),
                  "sysbus.activity Reset", 'emulation RunFor "0.000100"', "sysbus.activity Snapshot",
-                 "sysbus.timer3 Reset", "sysbus.activity Snapshot",
+                 mux, "sysbus.timer3 Reset", "sysbus.activity Snapshot",
                  "sysbus.usart2 Reset", "sysbus ReadDoubleWord 0x4000440C",
                  write(0x40004404, 0xA5), "sysbus.txCount Snapshot",
                  "sysbus.txCount Reset", "sysbus.txCount Snapshot"]
+    # The first two transitions leave the ring, but their timing must survive.
+    commands += [write(af, 0x51000), 'emulation RunFor "0.000010"', write(af, 0x21000)]
+    commands += [write(af, 0x51000), write(af, 0x21000)] * 16
+    commands += [mux, "sysbus.gpioPortB Reset", mux]
     commands += [f"sysbus.usart2 CloseFileBackend @{capture}",
                  "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer"]
     return "\n".join(commands) + "\n"
@@ -99,6 +114,28 @@ def check_activity(log):
         ns = [value * 1000 if i in (0, 1, 3, 6) else value for i, value in enumerate(values)]
         if row != "IOACT_" + " ".join(map(str, ns)):
             raise ValueError(f"activity sample {index}: {row} != {ns}")
+
+
+def check_mux(log):
+    rows = [line.strip() for line in log.splitlines() if line.strip().startswith("MUX_")]
+    pulses = ("MUX_1100000 4 1000000 250000 600000 400000"
+              ";100000,10,1;100000,10,33;400000,9,33;800000,10,33")
+    tail = ";110000,10,81;110000,10,33" * 16
+    expected = ["MUX_0 0 0 0 0 0", pulses, pulses, "MUX_100000 0 100000 100000 100000 0",
+                "MUX_110000 34 100000 100000 110000 0" + tail,
+                "MUX_110000 35 100000 100000 110000 0;" + tail.split(";", 2)[2] + ";110000,10,0"]
+    if rows != expected:
+        raise ValueError(f"unexpected GPIOB history: {rows}")
+    print("PASS GPIOB · halfword writes · partial pulses · repeated snapshot · 32 retained · resets")
+
+
+def separate_diagnostic(log):
+    # Renode's async logger can split monitor output even inside "TXCOUNT_4".
+    # Move only the complete, timestamped disabled-TX line. Preserve every
+    # occurrence so the exact diagnostic count and unknown warnings are checked.
+    pattern = r"\[\d{2}:\d{2}:\d{2}\.\d+\] " + re.escape(DROPPED) + r"\r?\n"
+    cleaned, count = re.subn(pattern, "", log)
+    return cleaned + ("\n" + DROPPED) * count
 
 
 def check(log, payload):
@@ -157,7 +194,11 @@ def main():
         root = Path(temp)
         for name in [model + ".cs" for model in MODELS] + ["SmartLockF401.repl"]:
             shutil.copy(ASSETS / name, root)
-        with (root / "SmartLockF401.repl").open("a") as platform:
+        board = root / "SmartLockF401.repl"
+        board.write_text(board.read_text().replace(
+            "gpioPortB: GPIOPort.STM32_GPIOPort @ sysbus <0x40020400, +0x400>",
+            "gpioPortB: Lab.XYDSmartPortB @ sysbus <0x40020400, +0x400>\n    observer: activity"))
+        with board.open("a") as platform:
             platform.write("\ntxCount: Lab.XYDTransmitCount @ sysbus\n    uart: usart2\n")
             platform.write("""
 activity: Lab.XYDSmartActivity @ sysbus
@@ -174,7 +215,9 @@ timer2:
                                 cwd=root, input="include @signals.resc\nquit\n", text=True, check=True, timeout=360,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 env={**os.environ, "TMPDIR": temp, "XYD_SESSION_ROOT": temp})
-        check(result.stdout, capture.read_bytes() if capture.is_file() else None)
+        log = separate_diagnostic(result.stdout)
+        check_mux(log)
+        check(log, capture.read_bytes() if capture.is_file() else None)
 
 
 if __name__ == "__main__":

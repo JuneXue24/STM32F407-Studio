@@ -26,6 +26,7 @@ build_signals() {
     build_probe Tests/Fixtures/SmartLock/Signals.S SmartLockMatchedProbe -DMUX_MATCHED
     build_probe Tests/Fixtures/SmartLock/Signals.S SmartLockGPIOProbe -DMUX_GPIO
     build_probe Tests/Fixtures/SmartLock/Signals.S SmartLockMismatchProbe -DMUX_MISMATCH
+    build_probe Tests/Fixtures/SmartLock/Signals.S SmartLockSwitchingProbe -DMUX_SWITCH
 }
 if [[ ${1:-} == --signals-only ]]; then build_signals; exit 0; fi
 build_c_probe smartlock-voice SmartLockVoiceProbe

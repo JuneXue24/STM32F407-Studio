@@ -56,10 +56,39 @@ AFTER_PC4 = [
 ]
 
 
+def trace(match4=0, high4=0, match3=0, high3=0, events=()):
+    return [
+        f"复用变化共 {len(events)} 次 · 按写入顺序",
+        f"PB4 匹配 {match4} ns · 其中 TIM3 CH1 为高 {high4} ns",
+        f"PB3 匹配 {match3} ns · 其中 TIM2 CH2 为高 {high3} ns",
+        *(f"复用变化 +{ns} ns · PB4 MODER={m4} AFRL={a4} · PB3 MODER={m3} AFRL={a3}"
+          for ns, m4, a4, m3, a3 in events),
+    ]
+
+
+BOTH = (0, 2, 2, 2, 1)
+SWITCHING = MATCHED + trace(998000000, 249500000, 999000000, 749250000, [
+    BOTH, (1000000, 2, 5, 2, 1), (2000000, 2, 5, 1, 1),
+    (3000000, 2, 5, 2, 1), (3000000, 2, 2, 2, 1),
+])
+# Same final state and totals as switching. The initial five events are
+# outside the retained window and cannot be used to reconstruct the totals.
+BURST = MATCHED + ["复用变化共 37 次 · 仅列最近 32 次，统计覆盖全程"] + SWITCHING[10:12] + SWITCHING[-2:] * 16
+OBSERVED += trace()
+STOPPED += trace()
+MATCHED += trace(1000000000, 250000000, 1000000000, 750000000, [BOTH])
+GPIO += trace(events=[BOTH, (0, 1, 2, 1, 1)])
+MISMATCH += trace(0, 0, 1000000000, 750000000, [(0, 2, 5, 2, 1)])
+# The PC4 polling loop resumes one 100 us virtual quantum into a 250 us
+# TIM3 pulse. The two writes share a timestamp and add no PB3 matched time.
+POLL_NS = 1_000_100_000
+AFTER_PC4 += trace(49_900_000, 12_400_000, 0, 0, [(POLL_NS, 2, 2, 2, 1), (POLL_NS, 2, 2, 1, 1)])
+
+
 def compare(baseline, observed, expected=OBSERVED):
     lines = [line.rstrip() for line in baseline.splitlines()]
     after = [line.rstrip() for line in observed.splitlines()]
-    if any(line.startswith(("内部通道", "USART2 TX", "TIM3 CH", "TIM2 CH", "全程统计", "两路同时为高", "PB4 末态", "PB3 末态")) for line in lines):
+    if any(line.startswith(("内部通道", "USART2 TX", "TIM3 CH", "TIM2 CH", "全程统计", "两路同时为高", "PB4 末态", "PB3 末态", "复用变化", "PB4 匹配", "PB3 匹配")) for line in lines):
         raise ValueError("unexpected observation in default mode")
     if not all(item in lines for item in ("PASS 两份固件的 Flash 镜像一致", "USART1 TX 0 B ·", "USART6 TX 0 B ·")):
         raise ValueError("image equivalence or serial isolation failed")
@@ -76,7 +105,7 @@ def compare(baseline, observed, expected=OBSERVED):
     index = after.index(expected[0])
     end = index + len(expected)
     if after[index:end] != expected or after[:index] + after[end:] != lines:
-        raise ValueError("unexpected channels, byte count, or changed boot output")
+        raise ValueError(f"unexpected observations or changed boot output: {after[index:end]}")
 
 
 def main():
@@ -98,6 +127,8 @@ def main():
             ("continuous", [], OBSERVED), ("early stop", ["-DSTOP_EARLY"], STOPPED),
             ("matched", ["-DMUX_MATCHED"], MATCHED), ("GPIO", ["-DMUX_GPIO"], GPIO),
             ("mismatch", ["-DMUX_MISMATCH"], MISMATCH),
+            ("switching", ["-DMUX_SWITCH"], SWITCHING),
+            ("history overflow", ["-DMUX_SWITCH", "-DMUX_BURST"], BURST),
             ("waiting for PC4", ["-DMUX_AFTER_PC4"], OBSERVED),
         ):
             subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-nostdlib", *defines,

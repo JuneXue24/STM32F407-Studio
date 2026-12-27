@@ -46,13 +46,13 @@ class SmartLockMonitorTests(unittest.TestCase):
     def test_mux_reports_cannot_be_interchanged_for_identical_pwm(self):
         baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · 异常号 0\n"
                     "USART1 TX 0 B · \nUSART6 TX 0 B · \n")
-        for expected in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH):
+        for expected in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH, IO.SWITCHING, IO.BURST):
             report = baseline + "\n".join(expected)
             IO.compare(baseline, report, expected)
-            for other in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH):
+            for other in (IO.OBSERVED, IO.MATCHED, IO.GPIO, IO.MISMATCH, IO.SWITCHING, IO.BURST):
                 if other is not expected:
                     self.assertRaises(ValueError, IO.compare, baseline, report, other)
-            for pin in expected[-2:]:
+            for pin in expected[7:]:
                 self.assertRaises(ValueError, IO.compare, baseline, report.replace(pin, ""), expected)
                 self.assertRaises(ValueError, IO.compare, baseline, report + "\n" + pin, expected)
 
@@ -61,11 +61,23 @@ class SmartLockMonitorTests(unittest.TestCase):
                     "1050 ms · PC4 1 · 异常号 0\nUSART1 TX 0 B · \nUSART6 TX 0 B · \n")
         block = "\n".join(IO.AFTER_PC4)
         IO.compare(baseline, baseline + block, IO.AFTER_PC4)
-        stale = block.replace(IO.GPIO[-1], IO.MATCHED[-1])
+        for before, after in [("1000100000 ns", "1000000000 ns"), ("12400000 ns", "12500000 ns")]:
+            self.assertRaises(ValueError, IO.compare, baseline, baseline + block.replace(before, after), IO.AFTER_PC4)
+        stale = block.replace(IO.GPIO[8], IO.MATCHED[8])
         self.assertRaises(ValueError, IO.compare, baseline, baseline + stale, IO.AFTER_PC4)
         for bad in [baseline.replace("PC4 1", "PC4 0"), baseline.replace("1050", "1000"),
                     baseline.replace("PC4 1 · 异常号 0", "PC4 1 · 异常号 3")]:
             self.assertRaises(ValueError, IO.compare, bad, bad + block, IO.AFTER_PC4)
+
+    def test_async_monitor_warning_does_not_split_counts(self):
+        warning = "[20:36:59.6876] " + SIGNALS.DROPPED + "\n"
+        for index in range(len("TXCOUNT_4") + 1):
+            row = "TXCOUNT_4"
+            merged = row[:index] + warning + row[index:] + "\n"
+            self.assertEqual(SIGNALS.separate_diagnostic(merged), row + "\n\n" + SIGNALS.DROPPED)
+        self.assertEqual(SIGNALS.separate_diagnostic(warning * 2).count(SIGNALS.DROPPED), 2)
+        other = warning.replace("usart2", "usart6")
+        self.assertEqual(SIGNALS.separate_diagnostic(other), other)
 
     def test_pc5_requires_exact_trace_and_independent_pc4(self):
         seq = TIMING.Sequence()

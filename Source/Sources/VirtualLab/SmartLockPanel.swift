@@ -443,6 +443,9 @@ struct SmartLockPanel: View {
                 Text("末态 · PB4 \(io.pb4.status.rawValue) · PB3 \(io.pb3.status.rawValue)")
                     .lineLimit(2).textSelection(.enabled)
                     .help("仅检查 GPIOB 配置，未测引脚电平。详情中可查看 MODER、AFRL 与目标通道。")
+                Text(io.mux.summary)
+                    .monospacedDigit().lineLimit(3).textSelection(.enabled)
+                    .help("详情按写入顺序列出最近 32 次变化。统计覆盖全程，仅表示复用配置与内部通道高电平重合的时间。")
                 Text("TIM3 CH1 \(io.tim3ch1.edges) 次边沿 · TIM2 CH2 \(io.tim2ch2.edges) 次边沿 · USART2 \(io.usart2Bytes) B")
                     .monospacedDigit().lineLimit(2).textSelection(.enabled)
             }
