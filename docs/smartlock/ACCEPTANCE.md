@@ -67,6 +67,8 @@ USART2 TX 单独写入合成 LAB 和 LF，记录 4C 41 42 0A。复位后 CR1 为
 
 再用 [本地启动对照](README.md#本地启动对照) 对同一副本复跑六组。六次均记录上面三个任务入口时刻，NV400_SendCMD 均未命中。TIM3 CH1 与 TIM2 CH2 的 CEN/CCxE/CCR 均为 1/1/0，USART1/2/6 发送数均为 14/0/0，末态异常号 0，每组有三条告警。stuck 只在收到有效命令后持续忙，样本没有触发播放，所以 PC4 仍为低。六组都未证明此前等待 PC4 的构建已通过。
 
+第四轮 Linux Release 对同一 14,008 字节样本运行 normal 和 manual。两组的 CEN/CCxE/CCR 末态仍为 1/1/0。独立活动统计显示两路均为零边沿，累计高电平及同时为高的时间均为 0 ns，观测区间分别为 1000 和 1050 ms。均命中 Task1、Task2，未命中 NV400_SendCMD，未解出 PC5 命令，仍有三条告警。只观察了定时器内部输出，不能排除寄存器在启动期间被改写，也不能判断引脚电平。
+
 ### FreeRTOS 独立教学固件
 
 在 Linux 上按[实验说明](../../Source/Firmware/SmartLockRTOS/README.md)构建同一对 ELF 和 HEX。3,664 B Flash 一致。Studio Debug 命令行以 --observe-tasks 冷启动 1000 ms，均解出 PC5 的 0x12，HCLK 84 MHz、SysTick LOAD 16799、末次异常号 0。下表时间为 CPU 入口首次命中的虚拟毫秒数。

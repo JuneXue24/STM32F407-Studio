@@ -202,3 +202,13 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 观察器只在指定 --observe-io 或勾选同一选项时接入。CLI 和 Mac 详情复用同一组报告行。Swift 交叉检查虚拟时长、两个通道的高电平并集、边沿奇偶性和定时器末态，缺失或异常时拒绝结果。首次启动默认为低电平，此检查仅适用于完整冷启动。单独复位观察器的行为由独立监视器测试核对。
 
 Release 工具执行 `python3 -B Scripts/check-smartlock-arguments.py "$H"` 通过 19 项。仓库根目录执行 `"$H" --self-test Source/Firmware/board-fixture.elf` 通过 245 条。执行 `python3 -B Scripts/check-smartlock-io.py "$H" "$R"`，持续输出和提前停止两组共四次冷启动，通过 ELF / HEX 及原始报告一致性检查。实际数值见[验收表](../smartlock/ACCEPTANCE.md)。未让真实设备或其他仓库参与测试。
+
+### 第四轮 16:29 启动对照表与多外设检查
+
+从 2ea254b 接续。启动对照在原字段后追加 TIM3 CH1 与 TIM2 CH2 各自的边沿数、高电平时间和两路同时为高时间。使用整个虚拟时段，含 manual 的额外 50 ms。遇到旧工具缺项、重复行、两路高电平并集超出观测窗口等情况均中止打印。执行 `python3 -B Scripts/compare-smartlock-startup.py "$H" "$R" "$elf" "$hex" --case off --no-symbols` 验证提前停止版本，两个寄存器末态均为 0/0/0，最后五列依次为 4、250000、4、750000、250000，与单次报告一致。
+
+执行 `python3 -B -m unittest discover -s Tests/Headless -v` 通过 45 项，含 14 项 SmartLock 离线检查。Swift 6.2.3 以 `swiftc -frontend -parse -target arm64-apple-macosx27.0` 检查 SmartLockIO、SmartLockRun、SmartLockPanel 和 SmartLockIOTests，语法通过。未执行 Mac SDK 类型检查、原生窗口或实际硬件操作。
+
+执行 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals` 通过四组。六模型同挂，独立 FreeRTOS 教学程序在 normal 和 inverted 进入两个后续任务，stuck 和 silent 分别记录 Timeout、NoBusy，均未进入后续任务。四次冷启动均要求两路内部输出零边沿、高电平时间为零，额外五模型无活动，USART2 与 USART6 无发送。未修改独立课程仓库。
+
+北京时间 16:30 完成 `compare-smartlock-startup.py` 对既有 14,008 B 课程样本的 --case normal --case manual 复测，退出码 0。两组各有三条告警，两个定时器末态均已使能，两个内部输出在本次观测期间均无边沿，高电平时间均为零。未命中 NV400_SendCMD，不能替代旧语音等待镜像。见[验收记录](../smartlock/ACCEPTANCE.md)。未将原始文件或私人日志收入 Git。

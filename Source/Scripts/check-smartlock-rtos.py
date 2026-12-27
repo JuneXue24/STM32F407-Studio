@@ -86,9 +86,13 @@ def check_idle_models(log):
         ("TIM3 CH1", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=65535 CCR=0"),
         ("TIM2 CH2", "CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0"),
         ("USART2 TX", "本次累计 0 字节"),
+        ("全程统计 · TIM3 CH1", "边沿 0 次，高 0 ns"),
+        ("全程统计 · TIM2 CH2", "边沿 0 次，高 0 ns"),
+        ("两路同时为高", "累计 0 ns"),
     ]:
         rows = [line for line in log.splitlines() if line.startswith(prefix + " ")]
-        require(rows == [prefix + " · " + expected], f"unexpected or missing {prefix}")
+        separator = " " if prefix.startswith("全程统计") else " · "
+        require(rows == [prefix + separator + expected], f"unexpected or missing {prefix}")
     serial = [line.rstrip() for line in log.splitlines() if line.startswith("USART6 TX ")]
     require(serial == ["USART6 TX 0 B ·"], "unexpected or missing USART6 TX")
 
@@ -117,7 +121,7 @@ def main():
                 report = check_output(result.stdout, mode)
                 if args.with_peripherals:
                     check_idle_models(result.stdout)
-                    report += " · five unused models idle · timers at reset · USART2/6 silent"
+                    report += " · five unused models idle · timer outputs inactive · USART2/6 silent"
                 print(report, flush=True)
             except (ValueError, subprocess.CalledProcessError):
                 print(result.stdout, result.stderr)

@@ -18,7 +18,8 @@ MODES = {
 }
 NAMES = ("Start_TaskFunction", "NV400_SendCMD", "Task1", "Task2")
 HEADER = ("场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束", *NAMES,
-          "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数")
+          "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数",
+          "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns")
 
 
 def require(ok, message):
@@ -48,6 +49,18 @@ def summarize(log, mode, symbols=True):
         cen, enabled, ccr = one(prefix, prefix + r" · CEN=([01]) CCxE=([01]) · "
                                 r"(?:PWM[12]|CCxS=[0-3] OCxM=[0-7]) · PSC=\d+ ARR=\d+ CCR=(\d+)")
         return f"{cen}/{enabled}/{ccr}"
+
+    def activity(channel):
+        prefix = "全程统计 · " + channel
+        edges, high = one(prefix, prefix + r" 边沿 (\d+) 次，高 (\d+) ns")
+        require(int(edges) > 0 or int(high) == 0, "无边沿时不应累计高电平")
+        return edges, high
+
+    e3, h3 = activity("TIM3 CH1")
+    e2, h2 = activity("TIM2 CH2")
+    overlap, = one("两路同时为高", r"两路同时为高 · 累计 (\d+) ns")
+    require(int(overlap) <= min(int(h3), int(h2)) and int(h3) + int(h2) - int(overlap) <= limit * 1_000_000,
+            "内部通道累计时间超出观测范围")
 
     tx1, = one("USART1 TX", r"USART1 TX (\d+) B · .*")
     tx2, = one("USART2 TX", r"USART2 TX · 本次累计 (\d+) 字节")
@@ -79,7 +92,8 @@ def summarize(log, mode, symbols=True):
     require(bool(entries) == symbols, "缺少函数入口记录，去符号镜像请使用 --no-symbols")
     return (mode, "→".join(row[1] for row in samples), decoded, model,
             *(entries.get(name, "无符号" if symbols else "未启用") for name in NAMES),
-            timer("TIM3 CH1"), timer("TIM2 CH2"), f"{tx1}/{tx2}/{tx6}", samples[-1][2], str(log.count("[WARNING]")))
+            timer("TIM3 CH1"), timer("TIM2 CH2"), f"{tx1}/{tx2}/{tx6}", samples[-1][2], str(log.count("[WARNING]")),
+            e3, h3, e2, h2, overlap)
 
 
 def stage(source, destination, signature):
@@ -128,7 +142,7 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     print("两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。")
-    print("TIM 依次列出末态 CEN/CCxE/CCR，未观测外部接线。")
+    print("TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。")
     print("仅列出解码记录，0 条不能排除波形缺失。函数入口和模型反馈不能证明业务完成。")
     for row in [HEADER, *rows]:
         print("\t".join(row))

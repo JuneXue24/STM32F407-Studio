@@ -48,6 +48,9 @@ class SmartLockRTOSLogTests(unittest.TestCase):
             "TIM3 CH1 · CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=65535 CCR=0",
             "TIM2 CH2 · CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0",
             "USART2 TX · 本次累计 0 字节",
+            "全程统计 · TIM3 CH1 边沿 0 次，高 0 ns",
+            "全程统计 · TIM2 CH2 边沿 0 次，高 0 ns",
+            "两路同时为高 · 累计 0 ns",
             "USART6 TX 0 B · ",
         ]
         log = "\n".join(lines)

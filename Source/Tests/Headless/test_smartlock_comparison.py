@@ -20,6 +20,9 @@ def example(mode):
         "TIM3 CH1 · CEN=1 CCxE=1 · PWM1 · PSC=83 ARR=99 CCR=0",
         "TIM2 CH2 · CEN=0 CCxE=0 · CCxS=0 OCxM=0 · PSC=0 ARR=4294967295 CCR=0",
         "USART2 TX · 本次累计 0 字节",
+        "全程统计 · TIM3 CH1 边沿 4 次，高 250000 ns",
+        "全程统计 · TIM2 CH2 边沿 4 次，高 750000 ns",
+        "两路同时为高 · 累计 250000 ns",
         "函数入口 · Task1 · 首次到达 201.510 ms",
         "函数入口 · Task2 · 本次未观测到",
         "PC5 · 10.100 ms · 起始低 15.000 ms · 命令 0x12",
@@ -44,7 +47,8 @@ class SmartLockComparisonTests(unittest.TestCase):
             self.assertEqual(row[1], "0→1" if mode == "manual" else "0")
             self.assertEqual(row[2:4], ("1/1", "0/0" if COMPARE.MODES[mode] else "未接入"))
             self.assertEqual(row[4:8], ("无符号", "无符号", "201.510", "未命中"))
-            self.assertEqual(row[8:], ("1/1/0", "0/0/0", "4/0/0", "0", "1"))
+            self.assertEqual(row[8:13], ("1/1/0", "0/0/0", "4/0/0", "0", "1"))
+            self.assertEqual(row[13:], ("4", "250000", "4", "750000", "250000"))
             for value in ("private", "AB CD", "0x0800"):
                 self.assertNotIn(value, str(row))
 
@@ -65,6 +69,17 @@ class SmartLockComparisonTests(unittest.TestCase):
             self.assertRaises(ValueError, COMPARE.summarize, broken, "normal")
         for mode in ("manual", "off", "stuck"):
             self.assertRaises(ValueError, COMPARE.summarize, log, mode)
+
+    def test_activity_rejects_missing_repeated_and_impossible_totals(self):
+        log = example("normal")
+        for bad in [log.replace("全程统计", "旧版"),
+                    log + "\n两路同时为高 · 累计 250000 ns",
+                    log.replace("累计 250000 ns", "累计 250001 ns"),
+                    log.replace("边沿 4 次", "边沿 0 次", 1),
+                    log.replace("高 750000 ns", "高 1000000001 ns")]:
+            self.assertRaises(ValueError, COMPARE.summarize, bad, "normal")
+        manual = example("manual").replace("高 750000 ns", "高 1050000000 ns")
+        self.assertEqual(COMPARE.summarize(manual, "manual")[-2], "1050000000")
 
     def test_stage_keeps_one_copy_and_rejects_swapped_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
