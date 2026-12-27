@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - 'docs/smartlock/startup.html'
+      - 'docs/smartlock/mg200.html'
+      - 'docs/smartlock/MG200-*.csv'
+      - 'Source/Tests/Fixtures/SmartLock/**'
       - 'Source/Scripts/**'
       - 'Source/Firmware/**'
       - 'Source/Examples/**'
@@ -33,6 +36,8 @@ jobs:
         run: python3 -m unittest discover -s Source/Tests/Headless -p 'test_industrial_manifest.py' -v
       - name: Check SmartLock startup report and timing CSV
         run: node Source/Tests/Headless/smartlock-startup.test.js
+      - name: Check MG200 offline frame decoding
+        run: node Source/Tests/Headless/smartlock-mg200.test.js
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

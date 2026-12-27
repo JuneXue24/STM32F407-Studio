@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MG200 合成实验 · SmartLock</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f7;--panel:#fff;--ink:#172f45;--dim:#506578;--line:#cedbe4;--active:#06665d;--soft:#dbf2ed;--warn:#a24c08}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1824;--panel:#162636;--ink:#edf3fa;--dim:#b1c2d4;--line:#354a60;--active:#80e6d2;--soft:#163e41;--warn:#ffca83}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:clamp(12px,3.4vw,38px)}
+header,.row,.group{display:flex;flex-wrap:wrap;gap:10px;align-items:center}header,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px)}h2{font-size:18px}
+small{font-weight:700;letter-spacing:.1em;color:var(--active)}
+p,footer{color:var(--dim);font-size:14px}footer{padding:16px 0}
+button,select,.load{font:inherit;cursor:pointer;padding:8px 13px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:inherit}
+select{max-width:100%}button:disabled{opacity:.48;cursor:default}
+button:hover:enabled,.load:hover{border-color:var(--active)}
+.primary,button[aria-pressed=true]{background:var(--active);color:var(--panel)}
+.load{position:relative;overflow:hidden}.load input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+:focus-visible,.load:focus-within{outline:3px solid var(--warn);outline-offset:2px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:15px;margin-top:16px;overflow:hidden}
+.pad{padding:18px}.pad+.pad{border-top:1px solid var(--line)}
+#state{background:var(--soft);color:var(--active);font-weight:600;padding:14px 18px}
+#hint{padding-top:10px}#error,.warn{color:var(--warn)}#error:empty{display:none}
+#source{margin-top:16px;font-weight:600;color:var(--active)}
+.scroller{overflow:auto;max-height:520px}table{border-spacing:0;width:100%;text-align:left;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th,td{padding:11px 16px;border-top:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--panel);color:var(--dim);font-size:13px;z-index:1}
+tbody tr:nth-child(odd){background:var(--bg)}td:nth-child(3),td:nth-child(4),code{font:14px/1.5 ui-monospace,Menlo,monospace}
+td span{display:block;color:var(--dim);font:12px/1.5 system-ui,sans-serif}
+@media(max-width:540px){.pad{padding:14px}button,.load,select{font-size:14px;padding:7px 10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>SMARTLOCK　/　F401　·　USART6</small><h1>MG200 合成实验</h1></div>
+<div class="group"><label class="load">打开事件 CSV<input type="file" id="file" accept=".csv,text/csv"></label>
+<button id="back" hidden>返回练习</button></div></header>
+<p id="source" role="status"></p><p id="error" role="alert"></p>
+<section id="exercise">
+<div class="row pad"><h2>一枚虚拟手指 · 示例编号 7</h2><div class="group">
+<label>注册应答 <select id="fault"><option value="normal">正常</option><option value="stale">残留 0x51</option><option value="checksum">校验错误</option><option value="timeout">丢弃应答 · 超时</option></select></label>
+<button id="reset">重置练习</button></div></div>
+<div id="state" role="status"></div>
+<div class="pad">
+<div class="group"><button id="power">断电</button><button id="touch" aria-pressed="false">放置手指</button>
+<button id="capture" class="primary">采集</button><button id="enroll">注册</button><button id="search">搜索</button><button id="remove">删除</button></div>
+<p id="hint"></p></div>
+</section>
+<section>
+<div class="pad"><div class="row"><h2>请求与应答</h2><div class="group"><button id="prev">上一页</button><span id="count"></span><button id="next">下一页</button></div></div>
+<p>按事件顺序配对。TX 为 MCU 发出，RX 为模型交给串口，不代表固件已接收。帧尾为校验字节。</p></div>
+<div class="scroller" tabindex="0" aria-label="查看帧明细"><table>
+<thead><tr><th>时间 / µs</th><th>事件</th><th>TX · 7 字节</th><th>RX · 8 字节</th><th>诊断</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</section>
+<footer>仅使用合成数据。练习由本页生成，时间为演示刻度，不运行虚拟 CPU。CSV 仅在本页内存中解析，不接入设备、不采集生物特征。关闭页面即丢弃本轮练习。</footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const hex = n => n.toString(16).toUpperCase().padStart(2,"0");
+const packet = data => data.map(hex).join(" ") || "—";
+const sum = fields => fields.slice(1,-1).reduce((n,b) => (n+b)&255,0);
+const names = new Map([[0x51,"采集"],[0x7f,"注册"],[0x71,"搜索"],[0x73,"删除"],[0x54,"清空"]]);
+const statuses = new Map([[0x90,"无记录"],[0x92,"未匹配"],[0x93,"编号重复"],[0x94,"采集未完成"],[0xb2,"无手指"],[0xc0,"采集序号错误"]]);
+function diagnose(entry) {
+  const {cmd,rx} = entry;
+  if (rx[0] !== 0x6c || rx[1] !== 0x62 || rx[2] !== 0x63) return "应答帧头错误";
+  if (rx[3] !== cmd) return "命令不匹配 · 收到 0x" + hex(rx[3]);
+  if (sum(rx) !== rx[7]) return "校验错误 · 应为 0x" + hex(sum(rx));
+  if (rx[6] !== 0) return "预留字节非零";
+  if (rx[4]) return "0x" + hex(rx[4]) + " · " + (statuses.get(rx[4]) || "其他状态");
+  return cmd === 0x71 ? "匹配 · 编号 " + rx[5] : "正常应答";
+}
+function parseCSV(text) {
+  if (text.length > 2097152) throw new Error("超过 2 MiB。");
+  const lines = text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  if (lines.shift() !== "time_us,event,value_hex" || !lines.length || lines.length > 65536)
+    throw new Error("请选择 Studio 导出的 MG200 事件 CSV。");
+  const rows = [];
+  let time=0, active=null, tx=[], power=null;
+  function validTX() {
+    return tx.length===7 && tx[0]===0x6c && tx[1]===0x63 && tx[2]===0x62 &&
+      tx[5]===0 && sum(tx)===tx[6];
+  }
+  function finish(reason) {
+    if (active) {
+      active.note = reason + " · " + active.rx.length + "/8 B";
+      active = null;
+    }
+  }
+  function add(label, note, data=[]) {
+    const item = {time,label,note,tx:data,rx:[]};
+    rows.push(item);
+    return item;
+  }
+  function flushTX() {
+    if (tx.length) add("未配对 TX","没有对应请求事件",tx);
+    tx=[];
+  }
+  for (let i=0; i<lines.length; i++) {
+    const fail = () => { throw new Error("第 " + (i+2) + " 行格式、时序或事件关联无效。"); };
+    const m=/^(\d{1,10}),(tx|rx|power|detect|command|drop|reject),0x([\dA-Fa-f]{2})$/.exec(lines[i]);
+    if (!m || +m[1]<time || +m[1]>4294967295) fail();
+    time=+m[1];
+    const kind=m[2], value=parseInt(m[3],16);
+    if (kind==="tx") {
+      if (tx.length===7 || (tx[0]!==0x6c && value===0x6c)) flushTX();
+      tx.push(value);
+    } else if (kind==="power" || kind==="detect") {
+      if (value>1) fail();
+      if (kind==="power") {
+        power=value;
+        finish("电源切换");
+        flushTX();
+        add("PC1",value ? "上电" : "断电");
+      } else add("PC0",value ? "按下" : "抬起");
+    } else if (kind==="command") {
+      if (power===0 || active || !validTX() || tx[3]!==value) fail();
+      active=add(names.get(value) || "命令 0x"+hex(value),"",tx);
+      active.cmd=value;
+      tx=[];
+    } else if (kind==="reject") {
+      if (value!==0 || power===0) fail();
+      if (!tx.length && active && !names.has(active.cmd)) finish("未知请求被拒");
+      else {
+        if (tx.length!==7 || tx[0]!==0x6c) fail();
+        const valid=validTX();
+        if (valid && !active) fail();
+        add("已拒绝",valid ? "模块忙" : "无效请求",tx);
+        // XYDMG200 retains a possible header after rejecting a truncated packet.
+        const start=valid ? -1 : tx.indexOf(0x6c,1);
+        tx=start<0 ? [] : tx.slice(start);
+      }
+    } else if (kind==="drop") {
+      if (value!==0 || !active || active.cmd!==0x7f || active.rx.length) fail();
+      finish("模型丢弃应答");
+    } else {
+      if (!active) fail();
+      active.rx.push(value);
+      if (active.rx.length===8) {
+        active.note=diagnose(active);
+        active=null;
+      }
+    }
+  }
+  finish("记录结束，未收齐");
+  flushTX();
+  return rows;
+}
+let current=[], practice=[], page=0, generation=0, events=[], time=0;
+let powered,pressed,captures,registered,needsLift;
+const pageSize=40;
+function render() {
+  const total=Math.max(1,Math.ceil(current.length/pageSize));
+  page=Math.min(total-1,Math.max(0,page));
+  $("prev").disabled=page===0;
+  $("next").disabled=page===total-1;
+  $("count").textContent=(page+1)+" / "+total+"　·　"+current.length+" 条";
+  const rows=$("rows");
+  rows.replaceChildren();
+  for (const item of current.slice(page*pageSize,(page+1)*pageSize)) {
+    const row=rows.insertRow();
+    for (const value of [item.time,item.label,packet(item.tx),packet(item.rx),item.note]) {
+      row.insertCell().textContent=value;
+    }
+    if (item.tx.length && !/^(正常应答|匹配 ·)/.test(item.note)) row.lastChild.className="warn";
+  }
+  rows.closest(".scroller").scrollTop = $("exercise").hidden ? 0 : rows.closest(".scroller").scrollHeight;
+}
+function event(kind,value,delay=1000) {
+  if (!events.length && time>4294960000) { time=0; practice=[]; }
+  time+=delay;
+  events.push([time,kind,"0x"+hex(value)].join(","));
+}
+function showPractice() {
+  generation++;
+  $("source").textContent="独立练习 · 人工输入和合成应答 · 保留最近 400 条";
+  $("error").textContent="";
+  $("exercise").hidden=false;
+  $("back").hidden=true;
+  $("power").textContent=powered ? "断电" : "上电";
+  $("touch").textContent=pressed ? "抬起手指" : "放置手指";
+  $("touch").setAttribute("aria-pressed",String(pressed));
+  for (const key of ["touch","capture","enroll","search","remove"]) $(key).disabled=!powered;
+  $("capture").disabled=!powered || !pressed || needsLift || captures===3;
+  $("state").textContent="PC1 "+Number(powered)+"　·　PC0 "+Number(pressed)+"　·　采集 "+captures+
+    "/3　·　模拟库 "+(registered ? "已有编号 7" : "空");
+  $("hint").textContent=!powered ? "断电清除未完成采集，已登记编号保留。" :
+    captures===3 ? "三次采集完成，可以注册。应答异常时仍可通过搜索核对模拟库。" :
+    needsLift ? "请先抬起手指，再次放置后采集。" :
+    registered ? "放置手指后搜索编号 7，或删除后再次搜索。" : "依次放置、采集、抬起，共三次。也可提前注册观察返回状态。";
+  if (events.length) {
+    const batch=parseCSV("time_us,event,value_hex\n"+events.join("\n"));
+    for (const entry of batch) {
+      if (entry.note.startsWith("模型丢弃应答")) entry.note+=" · 演示等待 12 ms 超时";
+    }
+    practice=practice.concat(batch).slice(-400);
+    events=[];
+  }
+  current=practice;
+  page=Math.floor((current.length-1)/pageSize);
+  render();
+}
+function reset() {
+  events=[]; practice=[]; time=0; powered=true; pressed=registered=needsLift=false; captures=0;
+  $("fault").value="normal";
+  event("power",1);
+  showPractice();
+}
+function request(cmd,arg,status,result=0) {
+  const tx=[0x6c,0x63,0x62,cmd,arg,0,0];
+  tx[6]=sum(tx);
+  for (const byte of tx) event("tx",byte,87);
+  event("command",cmd,0);
+  const fault=cmd===0x7f ? $("fault").value : "normal";
+  if (fault==="timeout") { event("drop",0,0); time+=12000; }
+  else {
+    const rx=[0x6c,0x62,0x63,fault==="stale" ? 0x51 : cmd,status,result,0,0];
+    rx[7]=sum(rx) ^ Number(fault==="checksum");
+    rx.forEach((byte,i)=>event("rx",byte,i ? 87 : 1000));
+  }
+  showPractice();
+}
+$("touch").onclick=()=>{ pressed=!pressed; needsLift=false; event("detect",Number(pressed)); showPractice(); };
+$("power").onclick=()=>{
+  powered=!powered; captures=0; needsLift=false;
+  event("power",Number(powered));
+  if (pressed) { pressed=false; event("detect",0,0); }
+  showPractice();
+};
+$("capture").onclick=()=>{ const slot=captures++; needsLift=true; request(0x51,slot,0); };
+$("enroll").onclick=()=>{
+  const status=registered ? 0x93 : captures!==3 ? 0x94 : 0;
+  if (!status) { registered=true; captures=0; }
+  request(0x7f,7,status);
+};
+$("search").onclick=()=>request(0x71,0,pressed && registered ? 0 : 0x92,pressed && registered ? 7 : 0);
+$("remove").onclick=()=>{ const status=registered ? 0 : 0x90; registered=false; request(0x73,7,status); };
+$("prev").onclick=()=>{ page--; render(); };
+$("next").onclick=()=>{ page++; render(); };
+$("back").onclick=showPractice;
+$("reset").onclick=reset;
+$("file").onchange=async e=>{
+  const file=e.target.files[0];
+  e.target.value="";
+  if (!file) return;
+  const id=++generation;
+  try {
+    if (file.size>2097152) throw new Error("文件超过 2 MiB。");
+    const parsed=parseCSV(await file.text());
+    if (id!==generation) return;
+    current=parsed;
+    page=0;
+    $("source").textContent="本地 CSV · 事件与帧记录";
+    $("exercise").hidden=true;
+    $("back").hidden=false;
+    $("error").textContent="";
+    render();
+  } catch(error) {
+    if (id===generation) $("error").textContent="保留现有内容。"+error.message;
+  }
+};
+reset();
+</script>
+</body>
+</html>
