@@ -6,7 +6,7 @@ using Antmicro.Renode.Peripherals.SPI;
 
 namespace Antmicro.Renode.Peripherals.Lab
 {
-    // Isolated SPI3 teaching model. One synthetic four-byte Type A identifier.
+    // Isolated SPI3 teaching model. One synthetic four-byte Type A identifier in the field at a time.
     // Only discovery, selection and halt. No memory, authentication or key handling.
     public sealed class XYDMFRC522 : ISPIPeripheral, IGPIOReceiver
     {
@@ -22,7 +22,18 @@ namespace Antmicro.Renode.Peripherals.Lab
             released = selected = overflow = false;
             reads = writes = ignored = 0;
             events.Clear();
+            card = scenario == "absent" || scenario == "lesson" ? 0 : 1;
             ResetChip();
+        }
+
+        // Only the isolated multi-card fixture uses this scenario. No arbitrary IDs.
+        public void SetLessonCard(int slot)
+        {
+            if(scenario != "lesson" || slot < 0 || slot >= Deck.Length || selected)
+                throw new InvalidOperationException("Card changes require an idle lesson reader.");
+            if(card == slot) return;
+            card = slot;
+            state = State.Idle;
         }
 
         private void ResetChip()
@@ -166,24 +177,26 @@ namespace Antmicro.Renode.Peripherals.Lab
             {
                 Log(f[0] == 0x26 ? 6 : 7);
                 if(scenario == "timeout") { Log(13); return; }
-                if(scenario == "absent" || (state == State.Halt && f[0] == 0x26)) { NoReply(); return; }
+                if(card == 0 || (state == State.Halt && f[0] == 0x26)) { NoReply(); return; }
                 state = State.Ready;
                 Reply(4, 0);
                 Log(8);
                 return;
             }
             if(reg[13] != 0) { Fail(); return; }
+            byte[] uid = Deck[card];
+            byte bcc = (byte)(uid[0] ^ uid[1] ^ uid[2] ^ uid[3]);
             if(state == State.Ready && f.Length == 2 && f[0] == 0x93 && f[1] == 0x20)
             {
                 bool bad = scenario == "bcc";
-                Reply(0x12, 0x34, 0x56, 0x78, (byte)(bad ? 9 : 8));
+                Reply(uid[0], uid[1], uid[2], uid[3], (byte)(bad ? bcc ^ 1 : bcc));
                 Log(bad ? 14 : 9);
                 return;
             }
             if(f.Length >= 4 && CrcA(f, f.Length - 2) == (f[f.Length-2] | (f[f.Length-1] << 8)))
             {
                 if(state == State.Ready && f.Length == 9 && f[0] == 0x93 && f[1] == 0x70 &&
-                    f[2] == 0x12 && f[3] == 0x34 && f[4] == 0x56 && f[5] == 0x78 && f[6] == 8)
+                    f[2] == uid[0] && f[3] == uid[1] && f[4] == uid[2] && f[5] == uid[3] && f[6] == bcc)
                 {
                     state = State.Active;
                     Reply(8, 0xB6, 0xDD);
@@ -224,6 +237,13 @@ namespace Antmicro.Renode.Peripherals.Lab
             }
         }
 
+        private static readonly byte[][] Deck = {
+            new byte[4],
+            new byte[] { 0x12, 0x34, 0x56, 0x78 },
+            new byte[] { 0x20, 0x26, 0x12, 0x28 },
+            new byte[] { 0x40, 0x71, 0x18, 0x89 }
+        };
+        private int card;
         private enum State { Idle, Ready, Active, Halt }
         private State state;
         private readonly IMachine machine;

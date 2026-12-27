@@ -2,7 +2,7 @@
 
 ## 2026-12-28 云端接续
 
-从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV、归档锁文件及严格工作流摘要，245 项离线自检通过，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。EEPROM 跨进程七组通过，[离线编辑器](docs/smartlock/eeprom.html)两种外观已用 Chromium 验证。W25Q 四容量快照与分区检查通过。EEPROM 5 ms 写周期与掉电边界已通过，冷启动七组已复测。第二轮 Linux Release 482 项 XCTest 与 90 项 Swift Testing 通过。CLI 掉电六组复跑退出 0。继续核对 F401 全量探针和[合成首次开机](docs/smartlock/README.md#合成首次开机与清空)的 27 次独立运行。[MG200 离线练习](docs/smartlock/mg200.html)已通过 Node 和 Chromium 两种外观，五种已导出的虚拟 CPU 事件均已通过解码，待核对新一轮探针退出码。原课程同构建仍缺。未变更构建号。
+从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV、归档锁文件及严格工作流摘要，245 项离线自检通过，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。EEPROM 跨进程七组通过，[离线编辑器](docs/smartlock/eeprom.html)两种外观已用 Chromium 验证。W25Q 四容量快照与分区检查通过。EEPROM 5 ms 写周期与掉电边界已通过，冷启动七组已复测。第二轮 Linux Release 482 项 XCTest 与 90 项 Swift Testing 通过。CLI 掉电六组复跑退出 0。继续核对 F401 全量探针和[合成首次开机](docs/smartlock/README.md#合成首次开机与清空)的 27 次独立运行。[MG200 离线练习](docs/smartlock/mg200.html)已通过 Node 和 Chromium 两种外观，五种已导出的虚拟 CPU 事件均已通过解码，待核对新一轮探针退出码。[三张合成卡的换卡实验](docs/smartlock/README.md#mfrc522-合成换卡实验)已通过两组脚本，下一步补 SPI3 表的离线查看。原课程同构建仍缺。未变更构建号。
 
 ## 当前接续入口
 
