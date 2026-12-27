@@ -58,3 +58,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 工作树包含进行中的 W25Q 支持。重建后 Linux Debug `swift test -j 2` 482 项 XCTest、89 项 Swift Testing，仓库根目录 `"$H" --self-test Source/Firmware/board-fixture.elf` 245 条，Python Headless 55 项均退出 0。单独运行 test_workflow.py 和 headless.yml YAML 解析也退出 0。此前一次查看尚未生成的 gate-self 日志时 tail 退出 1，与测试结果分开。
 
 用 EEPROM 阶段的独立 Debug 工具副本运行 `python3 -B Scripts/check-smartlock-io.py "$H" "$R" --timeline` 退出 0，九组 F401 合成场景逐一对比观测开关，GPIOB 时间轴和 Node 共 216 项检查，含基础 192 项。未使用实物或用户固件。
+
+## 02:07 · SPI1 NOR 四容量及分区统计
+
+远端 0ec286c 已核对。新增 `--nor-in` 和 `--nor-out`，复用 XYDNor 对隔离会话副本的完成提交。W25Q16/32/64/128 仅为教学选项。真实 U10 未确认。不从非 FF 数据猜测分区。
+
+- Linux Debug `swift test -j 2` 482 项 XCTest、89 项 Swift Testing，`check-smartlock-arguments.py` 41 组，均退出 0。
+- `python3 -B Scripts/check-smartlock-nor.py "$H" "$R"` 首轮退出 1，W25Q16 通过，W25Q32 第二次启动恰遇并行构建重链 CLI，系统在执行时返回 PermissionError 13。重链完成后确认文件可执行且自检通过，单独复制工具和资源并 cmp 比对，用这份固定副本完整复跑退出 0。四种容量各两次启动。第一轮逐字节检查内置探针编程、回绕及擦除后的文件；在测试副本另写扇区边界与末地址标志，第二轮合成读回程序读四处，检查串口容量码、零编程和擦除、源与结果均保持预期。
+- 新增分区只读脚本。首次直接执行测试文件没有运行用例，改用 unittest discover 发现两处 FF 字节转义错误（3 项中 2 项失败，退出 1）。改用整数 255 后三项通过，完整 Headless 58 项退出 0。命令行以相邻两扇区各 1 字节的变更验证差异统计，退出 0。

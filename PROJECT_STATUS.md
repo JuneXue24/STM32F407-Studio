@@ -8,7 +8,7 @@
 
 三维查看器已接入 XYD SmartLock V2.3，实物丝印 V2.51。支持独立查看器、元件搜索、64 引脚选择及引脚网络查看。F407 和 F103 保留原有固件路径。SmartLock 可在独立 Renode 进程冷启动 F401 固件，采样 GPIO、串口和语音命令。模型点选不会向固件注入输入。
 
-支持 SPI2 三维屏幕、PNG、USART6 指纹与 SPI3 单卡识别，支持 CY8CMBR3116 离线键盘与 I²C1 轮询模型。PA8 / PC9 软件 I²C 支持 AT24C04A 和 AT24C02。SPI1 新增四种 W25Q 容量和设备断开场景，U10 实物型号待核。默认不跨冷启动保留数据，命令行可用[EEPROM 镜像](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)在两次教学启动之间传递副本。
+支持 SPI2 三维屏幕、PNG、USART6 指纹与 SPI3 单卡识别，支持 CY8CMBR3116 离线键盘与 I²C1 轮询模型。PA8 / PC9 软件 I²C 支持 AT24C04A 和 AT24C02。SPI1 新增四种 W25Q 容量和设备断开场景，U10 实物型号待核。默认不跨冷启动保留数据，命令行可用[W25Q 镜像及分区统计](docs/smartlock/README.md#w25q-镜像和分区查看)与[EEPROM 镜像](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)在两次教学启动之间传递副本。
 
 NV400F 支持两种忙闲极性、持续忙和无应答。支持 TIM3 CH1、TIM2 CH2 和 USART2 只读观测。Linux Debug、Release 各通过 481 项 XCTest 和 81 项 Swift Testing，另通过 45 项无界面检查、245 项离线自检和 19 项参数检查。
 

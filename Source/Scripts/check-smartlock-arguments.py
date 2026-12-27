@@ -8,6 +8,11 @@ import tempfile
 
 
 CASES = [
+    ("--nor w25q16 --nor-out", ".bin"),
+    ("--nor w25q16 --nor-in input.bin", "空白介质"),
+    ("--nor absent --nor-out a.bin", "对应型号"),
+    ("--nor-out output.bin test.elf", "对应型号"),
+    ("--nor-out a.bin --eeprom-out ./a.bin test.elf", "不同的输出文件"),
     ("--eeprom c04 --eeprom-out", ".bin"),
     ("--eeprom c04 --eeprom-in foo.txt", ".bin"),
     ("--eeprom c04 --eeprom-in foo.bin", "空白介质"),

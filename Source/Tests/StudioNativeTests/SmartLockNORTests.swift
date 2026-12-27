@@ -9,6 +9,11 @@ struct SmartLockNORTests {
             #expect(SmartNORMode(rawValue: mode.rawValue) == mode)
         }
         #expect(SmartNORMode(rawValue: "unknown") == nil)
+        #expect(SmartNORMode.off.capacity == nil)
+        #expect(SmartNORMode.absent.capacity == nil)
+        for (chip, size) in zip(NORFlashModel.allCases, [2, 4, 8, 16]) {
+            #expect(SmartNORMode.chip(chip).capacity == size * 1024 * 1024)
+        }
     }
 
     @Test func counters() throws {

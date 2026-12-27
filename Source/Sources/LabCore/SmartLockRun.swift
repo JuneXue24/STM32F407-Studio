@@ -33,7 +33,7 @@ public struct SmartLockRun: Sendable {
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
     /// Available only when an explicit teaching image was supplied.
-    public let eepromImage: Data?
+    public let eepromImage, norImage: Data?
     public let keypad: KeypadReport?
     public let rfid: RC522Report?
     public let key1Injected: Bool
@@ -49,7 +49,10 @@ public struct SmartLockRun: Sendable {
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
                 voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
-                eepromSeed: Data? = nil) throws {
+                eepromSeed: Data? = nil, norSeed: Data? = nil) throws {
+        if let seed = norSeed, seed.count != norMode.capacity {
+            throw LabFailure("SPI Flash 镜像容量与所选型号不符，或设备未连接。")
+        }
         if let seed = eepromSeed, seed.count != eepromMode.capacity {
             throw LabFailure("EEPROM 镜像容量与所选型号不符，或设备未连接。")
         }
@@ -144,6 +147,10 @@ public struct SmartLockRun: Sendable {
         if let seed = eepromSeed {
             try seed.write(to: root.appendingPathComponent("eeprom-seed.bin"), options: .withoutOverwriting)
         }
+        let norFile = root.appendingPathComponent("smart-nor.bin")
+        if let seed = norSeed {
+            try seed.write(to: norFile, options: .withoutOverwriting)
+        }
         let monitor = try RenodeMonitor(install: install, directory: root)
         defer { monitor.stop() }
         version = monitor.version
@@ -164,6 +171,7 @@ public struct SmartLockRun: Sendable {
         try send("machine LoadPlatformDescription @SmartLockF401.repl")
         if eepromMode != .off { try send("sysbus.eeprom Attach") }
         if eepromSeed != nil { try send("sysbus.eeprom RestoreImage") }
+        if norSeed != nil { try send("sysbus.spi1.nor UseFile @smart-nor.bin") }
         try send("sysbus LoadBinary @flash.bin 0x08000000")
         guard try read(["sysbus ReadDoubleWord 0x08000000","sysbus ReadDoubleWord 0x08000004"]) ==
                 [image.initialSP,image.reset] else { throw LabFailure("Renode 回读启动向量不一致。") }
@@ -244,6 +252,12 @@ public struct SmartLockRun: Sendable {
         } else {
             nor = nil
         }
+        // XYDNor commits only completed program/erase operations to the session copy.
+        if let seed = norSeed {
+            let output = try Data(contentsOf: norFile)
+            guard output.count == seed.count else { throw LabFailure("SPI Flash 镜像长度不符。") }
+            norImage = output
+        } else { norImage = nil }
         if voiceMode != .off {
             try send("sysbus.voice Snapshot")
             voice = try NV400Report(mode: voiceMode, snapshot: Data(contentsOf: root.appendingPathComponent("voice.bin")))

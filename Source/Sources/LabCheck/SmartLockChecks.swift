@@ -18,6 +18,10 @@ func checkSmartLock(_ input: [String]) throws {
     let bars = input.contains("--lcd")
     var args = signals != nil ? Array(input.prefix(1)) : input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
     let eeMedia = try SmartLockMedia(device: "eeprom", arguments: &args)
+    let norMedia = try SmartLockMedia(device: "nor", arguments: &args)
+    if let path = norMedia.destination, path.standardizedFileURL == eeMedia.destination?.standardizedFileURL {
+        throw LabFailure("EEPROM 与 SPI Flash 必须使用不同的输出文件。")
+    }
     let observeIO = args.contains("--observe-io")
     if observeIO {
         guard args.firstIndex(of: "--observe-io") == args.lastIndex(of: "--observe-io"), !bars else {
@@ -78,6 +82,7 @@ func checkSmartLock(_ input: [String]) throws {
         }
     }
     let eeSeed = try eeMedia.seed(capacity: eeprom.capacity, bundled: eeProbe)
+    let norSeed = try norMedia.seed(capacity: nor.capacity, bundled: norProbe)
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let fixture = args.count == 1 && signals == nil && !bars && probeCount == 0
     let url: URL
@@ -108,7 +113,7 @@ func checkSmartLock(_ input: [String]) throws {
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
                                keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
-                               observeTasks: observe, observeIO: signals != nil || observeIO, eepromSeed: eeSeed)
+                               observeTasks: observe, observeIO: signals != nil || observeIO, eepromSeed: eeSeed, norSeed: norSeed)
     print(run.version)
     for line in run.internalIO?.lines ?? [] { print(line) }
     for item in run.taskObservations { print(item.summary) }
@@ -209,6 +214,7 @@ func checkSmartLock(_ input: [String]) throws {
         print("冷启动采样结束，未验证整锁业务。")
     }
     try eeMedia.export(run.eepromImage)
+    try norMedia.export(run.norImage)
     if let muxPath {
         guard let io = run.internalIO else { throw LabFailure("未取得复用记录。") }
         try io.muxCSV.write(to: URL(fileURLWithPath: muxPath), options: .withoutOverwriting)

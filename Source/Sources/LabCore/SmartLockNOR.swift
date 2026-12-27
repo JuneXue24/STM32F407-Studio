@@ -24,6 +24,11 @@ public enum SmartNORMode: CaseIterable, RawRepresentable, Hashable, Sendable {
         }
     }
 
+    public var capacity: Int? {
+        guard case .chip(let chip) = self else { return nil }
+        return chip.capacityBytes
+    }
+
     public var title: String {
         switch self {
         case .off: "未接入模型"

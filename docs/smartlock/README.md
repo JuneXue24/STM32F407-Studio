@@ -294,7 +294,7 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 | `w25q128` | 16 MiB | EF 40 18 | 0xFFFFFF |
 | `absent` | 设备断开 | FF FF FF | 无 |
 
-每次冷启动从全 FF 的空白镜像开始，退出后丢弃。片选期间的总字节数包括命令、地址和数据，读取量只统计普通读和快速读的数据。编程和擦除按实际完成次数计数。忙时拒绝和缺少写使能单独统计。若自有固件的总字节数为零，请检查是否执行 SPI1 传输并拉低 PA4。菜单显示的是所选模型，不能据此识别实物。
+默认每次冷启动从全 FF 的空白镜像开始，退出后丢弃。片选期间的总字节数包括命令、地址和数据，读取量只统计普通读和快速读的数据。编程和擦除按实际完成次数计数。忙时拒绝和缺少写使能单独统计。若自有固件的总字节数为零，请检查是否执行 SPI1 传输并拉低 PA4。菜单显示的是所选模型，不能据此识别实物。
 
 [独立自检固件](../../Source/Firmware/smartlock-nor.c) 会写入并擦除模拟介质，仅供 Renode 使用，请勿烧录到实板。使用下文的 H 和 R 路径复现。
 
@@ -303,6 +303,19 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 "$H" --smartlock "$R" --nor absent
 "$H" --smartlock "$R" project.axf project.hex --nor w25q128
 ```
+
+### W25Q 镜像和分区查看
+
+使用 `--nor-out` 导出模拟器已完成编程和擦除的原始字节。用 `--nor-in` 加载同容量的普通 .bin。仅导入时源文件不会更新。内置探针只允许从空白开始，导出需指定新文件名。文件内不含状态寄存器、未完成的写操作或型号元数据。镜像只用于本地合成实验，禁止放入真实凭证。下面从 Source 运行。
+
+```sh
+"$H" --smartlock "$R" --nor w25q16 --nor-out before.bin
+"$H" --smartlock "$R" teaching.elf --nor w25q16 --nor-in before.bin --nor-out after.bin
+python3 -B Scripts/inspect-smartlock-nor.py after.bin --before before.bin --region 0:4096 --region 0x1000:0x1000
+python3 -B Scripts/check-smartlock-nor.py "$H" "$R"
+```
+
+[只读查看器](../../Source/Scripts/inspect-smartlock-nor.py)默认统计整片。可重复指定互不重叠的 `起始地址:字节数`。上例为开头两个扇区，不推断课程布局。统计非 FF 字节数、包含非 FF 数据的物理页数、涉及的扇区编号和与初始镜像的差异字节数。只计算区间内的数据，未对齐 4 KiB 时提醒区外共享同一擦除单元。非 FF 字节数不能反映写入次数。
 
 ### EEPROM 跨复位与跨冷启动
 

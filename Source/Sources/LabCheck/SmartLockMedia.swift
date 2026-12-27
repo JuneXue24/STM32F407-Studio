@@ -4,7 +4,7 @@ import LabCore
 /// Optional local teaching images. Never pass a user path to a Renode command.
 struct SmartLockMedia {
     private let source: URL?
-    private let destination: URL?
+    let destination: URL?
 
     init(device: String, arguments: inout [String]) throws {
         func take(_ flag: String) throws -> URL? {
