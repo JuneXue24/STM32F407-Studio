@@ -145,3 +145,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 从 Source 执行 `swift build --product stm32-lab-check -j 2` 和 `swift test -j 2` 退出 0，482 项 XCTest、91 项 Swift Testing。新增测试拒绝结果码、计数、顺序、释放、异常和告警不匹配。命令行参数回归 47 组退出 0。首版用忙轮询等待的探针，独立 lesson 退出 0，云端该次耗时约 80 秒。已启动的 34 组全量回归与 Release 编译复制的也是这一版，另记结果。
 - 为减少对计数寄存器的重复访问，改为 SysTick 中断和 WFI 唤醒，并逐次核对节拍。工作树外使用 `bash Scripts/build-smartlock.sh` 构建合成探针，复制到固定 Debug 工具资源副本，依次执行 `--keypad lesson`、`sweep`、`combo`、`absent`，四次均退出 0。lesson 运行得到 0x3117、0x20427B2F、释放 8 次、读取 821 次、NACK 3 次、复位 2 次。其余三种的结果码依次为 0x3116、0x3116、0xAF。将通过的源码和同一 ELF 纳入仓库，入口 0x0800013F。两项固件链接与结构检查退出 0。
 - 最终资源的 SwiftPM 重打包等待当前 Release 完成。上述四场景使用已编译工具配独立资源副本，未宣称本机桌面或最终发布包通过。
+
+## 07:23 · NOR 部分写入和全阵列保护
+
+核对 129b844。新增独立 F401 固件和四容量自动验收，复用 XYDNor 的 InjectPowerCut，未修改共用存储实现。首轮 W25Q16 退出 1。Renode 报告缺少 reset 宏，原检查还只预期 BUSY 位。核对 Begin / Complete 逻辑，写使能在完成或模拟掉电时才清除。注册宏让每次复位加载同一临时 ELF 并重读会话镜像，检查操作期间 SR1 为 3 而非 1，另核对全部 SPI 字节计数。未忽略复位警告。
+
+`python3 -B Scripts/check-smartlock-nor-cuts.py "$R"` 在 Source 复跑，07:22:54 退出 0。W25Q16/32/64/128 共 20 次独立固件启动，四份镜像全字节核对。明确注入 50% 的部分编程和擦除，中断的状态写不生效，完整设置全阵列保护后，复位 MCU 并尝试编程和擦除，介质保持原值。检查 CPU 的 JEDEC、状态和异常、每次动作后的模型计数，不从计数猜测读回结果。两项 Python 日志验证用例退出 0，覆盖截断、错误 JEDEC、计数、状态和警告负例。
