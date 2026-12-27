@@ -44,3 +44,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 
 - 从 Source 运行 `swift test -j 2`，482 项 XCTest、89 项 Swift Testing 均通过，退出 0。`python3 -B Scripts/check-smartlock-arguments.py "$H"` 通过 36 组，退出 0。
 - `python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H" --cold-only` 退出 0。七次独立 CLI 冷启动。两种容量分别验证空白首次写入、另起进程导入并跳过写入、损坏标志保留三组，另测 C04 写保护一组。逐字节比对 256 / 512 B 镜像、原文件不变、教学固件单字节结果及读写计数。没有用户数据、课程固件或真实器件参与。
+
+## 02:02 · EEPROM 离线编辑
+
+前一提交 bbad327 远端一致。单文件[镜像编辑器](../smartlock/eeprom.html)按 32 个物理页显示合成数据。支持单字节修改、还原本页、最多 128 步撤销与重做、合成标志定位、下载副本。只用内存，不写回源文件。
+
+执行 `python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 两种外观均退出 0。复核后增加过长输入拒绝，再跑退出 0。覆盖 320–1440 px 五档宽度、C02 / C04A 末地址、越界与非法值、切换取消、坏文件保留、按键、撤销与三次下载逐字节比对。断网内存页，未测试原生 Mac 面板、Safari 或直接 file:// 访问。
