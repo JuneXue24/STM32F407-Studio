@@ -4,11 +4,28 @@
 
 # STM32F407 Studio
 
-开发分支预览 · [XYD SmartLock 三维查看、F401 冷启动、LCD、MG200、MFRC522、键盘、EEPROM 与 SPI Flash 自检](docs/smartlock/README.md) · [测试范围与已知限制](docs/smartlock/ACCEPTANCE.md) · 尚未包含在 v1.0.0 发布包中。
+**主线源码 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)** · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md) · [教学实验](docs/teaching/README.md) · [源码构建](#build)
 
-**[main](https://github.com/JuneXue24/STM32F407-Studio/tree/main) · [v1.0.0 · Build 187](docs/releases/v1.0.0.md)** · [中文教学实验手册](docs/teaching/README.md) · [第七阶段上手与验证记录](docs/releases/v0.22.0.md)
+**在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
 
-[下载 v1.0.0](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v1.0.0) · Apple Silicon，macOS 27.0 及以上。Ad-Hoc 临时签名，未使用 Developer ID，未公证。请先核对随包提供的 SHA-256。
+STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。主工作台各窗口共享固件、接线和仿真时间。多板实验在主工作台停止后单独运行。
+
+**Mac 下载**　[已发布的 v1.0.0 · Build 187](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v1.0.0) 适用于 Apple Silicon、macOS 27.0 及以上，采用 Ad-Hoc 临时签名，未公证。该包不含本次 SmartLock 更新。使用新功能请从 main 构建，或下载源码后直接打开离线查看器。
+
+## 新增 XYD SmartLock 与 F401 实验
+
+![XYD SmartLock 的正面、立体和背面视图](docs/smartlock/three.png)
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 查看板卡和网络 | 下载并打开[离线三维查看器](Source/Sources/LabCore/Resources/BoardViewerSmartLock.html)，搜索 PC6、U1.37 或 MFRC522。离线查看无需 Renode |
+| 跑一次语音实验 | 在 Studio 选择「XYD SmartLock V2.3 → F401 固件 → 载入 NV400F 语音自检」，选择反馈条件并点「冷启动」。在「详情」核对 PC5 命令和 PC4 忙闲电平 |
+| 调试自己的固件 | 打开 F401 AXF、ELF 或 Intel HEX，勾选只读观测，比较定时器末态与全程输出，查看 USART2 发送量。带符号的镜像还可观测任务入口 |
+| 运行外设自检 | 查看 LCD、指纹、读卡、触摸键盘、EEPROM 和 SPI NOR 的[场景说明](docs/smartlock/README.md)与[验收记录](docs/smartlock/ACCEPTANCE.md) |
+
+F401 每次冷启动使用独立的 Renode 会话。语音仿真只返回忙闲信号，指纹和卡片使用合成数据。Linux 可运行[命令行检查](Source/README.md#linux-命令行与-smartlock)。实板时序、外接执行器和无线选路仍待核对。
+
+## FreeRTOS 与多板实验
 
 FreeRTOS 窗口内置三套教学固件。载入后先推进 25 ms，再暂停查看状态。
 
@@ -18,17 +35,11 @@ FreeRTOS 窗口内置三套教学固件。载入后先推进 25 ms，再暂停�
 | [同步与通知](docs/releases/v0.30.5.md) | K1 争锁，依次按 K3、K4 | 优先级继承、信号量计数、事件组返回值与退出清位、索引通知 |
 | [诊断与恢复](docs/releases/v0.31.0.md) | K3 建立或解除等待环，K4 交错分配与回收 | 等待链、历史快照、[heap_4 分配失败原因](docs/releases/v0.31.1.md) |
 
-在「实验工程」中可运行 F103 最小系统、双 MCU 串口联调、六类工业故障与 IndustrialEdge-F407-Pro 机架。综合实验使用 Studio 示例固件。下方下载链接仍指向已发布的 v0.11.0。
+在「实验工程」中可运行 F103 最小系统、双 MCU 串口联调、六类工业故障与 IndustrialEdge-F407-Pro 机架。综合实验使用 Studio 示例固件。详见[多板实验记录](docs/releases/v0.22.0.md)。
 
-**在 Mac 上运行 STM32F407 固件，把 C 代码、引脚变化、总线通信和内存结果放在一起检查。**
+导入单核 AXF 或 ELF 后，先[检查固件](使用说明.md#rtos-check)，再从「视图 → FreeRTOS 任务调度」查看任务、等待关系和切换时间轴。没有安装 Renode 时，可在「视图 → FreeRTOS 诊断历史 → 内置示例」离线查看[八次暂停记录](使用说明.md#rtos-sample)。
 
-STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 macOS 仿真工作台。它以信盈达 **XYD-DEVB-STM32F407-V3.2.1** 教学板为原型，面向嵌入式课程、外设驱动开发与固件排错。应用内置 26 个实验，也支持直接载入自己编译的 Keil AXF 或 ARM ELF。主工作台各窗口共享固件、接线和仿真时间。多板实验在主工作台停止后单独运行。
-
-**[下载 Mac 完整包 · v0.11.0 Build 61](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.zip)** · [SHA-256](https://github.com/JuneXue24/STM32F407-Studio/releases/download/v0.11.0/STM32F407-Studio-0.11.0-Mac.sha256) · [发布说明](https://github.com/JuneXue24/STM32F407-Studio/releases/tag/v0.11.0) · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md)
-
-**v0.11.0 新增 FreeRTOS 可视化。** 导入单核 AXF 或 ELF 后，先[检查固件](使用说明.md#rtos-check)，再从「视图 → FreeRTOS 任务调度」查看任务、等待关系和切换时间轴。没有安装 Renode 时，可在「视图 → FreeRTOS 诊断历史 → 内置示例」离线查看[八次暂停记录](使用说明.md#rtos-sample)。
-
-本版还修复了 [Keil 标准外设库串口 DMA](使用说明.md#spl-dma) 初始化时的通道和优先级丢失，支持 USART 寄存器的 16 位访问。
+使用 Keil 标准外设库时，可按[串口 DMA 排错说明](使用说明.md#spl-dma)核对通道、优先级和 USART 寄存器访问宽度。
 
 ![随软件提供的 XYD 开发板模型，依次为正面、立体和背面](docs/board-views.png)
 
@@ -54,7 +65,7 @@ STM32F407 Studio 是基于 [Renode](https://github.com/renode/renode) 的原生 
 3. 若顶部显示「选择 Renode…」，点它并选择已安装的 `Renode.app`。也可以在「设置」中更换路径。
 
 ```sh
-shasum -a 256 -c STM32F407-Studio-0.11.0-Mac.sha256
+shasum -a 256 -c STM32F407-Studio-1.0.0-Mac.sha256
 ```
 
 ### 第一次运行，先验证按键和串口
@@ -215,7 +226,7 @@ USART1 和 USART2 可独立选择 UTF-8、GBK 或 HEX，支持日志搜索、定
 ## 从源码构建
 
 ```sh
-git clone --branch v0.11.0 https://github.com/JuneXue24/STM32F407-Studio.git
+git clone --branch main https://github.com/JuneXue24/STM32F407-Studio.git
 cd STM32F407-Studio/Source
 swift test -c release
 STUDIO_DIAG_RENODE=/Applications/Renode.app bash Scripts/package-app.sh

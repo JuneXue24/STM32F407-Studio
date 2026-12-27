@@ -1,5 +1,17 @@
 # STM32F407 Studio 维护交接
 
+## v1.1.0 · Build 188 · 2026-12-27
+
+主线维护 XYD-DEVB-STM32F407-V3.2.1、F103 最小系统和 XYD SmartLock 的 F401 教学仿真。界面与使用说明使用中文。此版为主线源码，已发布的 v1.0.0 附件与标签保留。下面的旧版本段落保留当时的环境和验收记录。
+
+- 版本号和构建号分别取自 [Source/VERSION](Source/VERSION) 和 [Source/BUILD_NUMBER](Source/BUILD_NUMBER)。修改时同步 README、CHANGELOG、使用说明与 docs/releases 下的版本说明。Mac 构建需要 Apple Silicon、Xcode 27 和 macOS 27 SDK。用 Renode 1.17.1 做回归。
+- SmartLock 的启动路径在 `Source/Sources/LabCore/SmartLockRun.swift`。F401 使用 512 KB Flash、96 KB SRAM 和独立的临时会话。保留 F407/F103 当前固件与仪器状态。定时器只读观测连接内部输出，禁止通过读取会清标志或消费字节的数据寄存器取样。
+- 分开记录人工输入、模型反馈、虚拟 CPU 函数入口和实板证据。实验只用合成数据，不把用户镜像、原始串口日志或本机路径加入提交。实际 U10 型号、无线选择开关和 J3 外接设备待核对。
+- 从 Source 执行 `swift test -c release`，再按[构建及验收](Source/README.md)运行 F401 和旧板检查。修改语音或内部通道时复测 `check-smartlock-timing.py`、`check-smartlock-signals.py`、`check-smartlock-io.py` 和 [FreeRTOS 联合仿真](Source/Firmware/SmartLockRTOS/README.md)。Mac 上另测窗口、菜单、切换板型和双外观。
+- [版本说明](docs/releases/v1.1.0.md) · [当前状态](PROJECT_STATUS.md) · [验收记录](docs/smartlock/ACCEPTANCE.md) · [开发交接](docs/development/smartlock-20261227.md)
+
+## 历史维护记录
+
 本目录维护 XYD-DEVB-STM32F407-V3.2.1 教学开发板的 macOS 仿真工作台。面板和使用文档使用中文。板卡接线依据 M4 核心板 V3.2 原理图，外形按实物近似建模。版本 0.6.0 以 Renode 1.17.1 在 Apple Silicon Mac 上验证。
 
 ## 0.9.0 Build 12

@@ -2,6 +2,10 @@
 
 面向使用者的版本变化见 [更新日志](CHANGELOG.md)。以下记录保留各阶段当时的开发与验证环境。
 
+## v1.1.0 Build 188 · 2026-12-27
+
+主线从 v1.0.0 快进至 SmartLock 开发提交 `5c55a2a`，同步源码版本、使用说明和维护入口，未创建发布标签。Linux 复用 Release 构建复测 562 项 Swift 测试、245 项离线自检、19 项参数检查和 NV400F 正常播放场景。其他回归与待验项见[版本说明](docs/releases/v1.1.0.md)和[云端交接](docs/development/smartlock-20261227.md)。
+
 ## v0.22.1 Build 100 · 2026-12-20
 
 今后从 develop 开发，main 保留正式版。旧开发、迁移、夜间和发布分支已备份并废止。夜间的构建和模型校验已合入，构建器继续支持 Cortex-M3 与 Cortex-M4。更新传感器时必须保留读 SRAM 的 --sensor-burst 固件回归。命令和已知限制见[验收说明](docs/releases/v0.22.1.md)。
