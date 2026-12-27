@@ -7,6 +7,10 @@ import tempfile
 
 
 CASES = [
+    ("--observe-io", "--observe-io"),
+    ("--observe-io --voice normal", "--observe-io"),
+    ("--observe-io --observe-io example.hex", "仅限单次"),
+    ("--observe-io --lcd", "仅限单次"),
     ("--observe-tasks", "--observe-tasks"),
     ("--observe-tasks --observe-tasks example.axf", "仅限单次"),
     ("--observe-tasks --lcd", "仅限单次"),

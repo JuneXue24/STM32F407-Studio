@@ -18,9 +18,21 @@ def load_script(name):
 
 TIMING = load_script("timing")
 SIGNALS = load_script("signals")
+IO = load_script("io")
 
 
 class SmartLockMonitorTests(unittest.TestCase):
+    def test_io_observation_changes_only_expected_lines(self):
+        baseline = ("PASS 两份固件的 Flash 镜像一致\n1000 ms · 异常号 0\n"
+                    "USART1 TX 0 B · \nUSART6 TX 0 B · \n")
+        observed = baseline + "\n".join(IO.OBSERVED)
+        IO.compare(baseline, observed)
+        for broken in [baseline, observed.replace("CCR=250", "CCR=750"),
+                       observed.replace("4 字节", "5 字节"), observed.replace("异常号 0", "异常号 3"),
+                       observed.replace("USART6 TX 0", "USART6 TX 4"), observed + "\n" + IO.OBSERVED[0]]:
+            self.assertRaises(ValueError, IO.compare, baseline, broken)
+        self.assertRaises(ValueError, IO.compare, observed, observed)
+
     def test_pc5_requires_exact_trace_and_independent_pc4(self):
         seq = TIMING.Sequence()
         seq.frame(0x12, True)
@@ -59,6 +71,7 @@ class SmartLockMonitorTests(unittest.TestCase):
 
     def test_timer_snapshots_and_uart_guard(self):
         rows = [SIGNALS.DROPPED, "0x00000000", "BUFFER_0 0", "BUFFER_0 0"]
+        rows.extend(["TXCOUNT_0", "TXCOUNT_4", "TXCOUNT_4", "TXCOUNT_0"])
         snapshots = [[] for _ in range(10)]
         for timer, selected, width, levels in [(3, 1, 250, "1001001000"), (2, 2, 750, "1101101110")]:
             for step, level in enumerate(levels):
@@ -77,6 +90,7 @@ class SmartLockMonitorTests(unittest.TestCase):
             SIGNALS.check(log.replace("TIMCH_3", "[INFO] cpu: TIMCH_3", 1), b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log + "\n" + rows[-1], b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace("SAMPLE_8", "SAMPLE_7"), b"LAB\n")
+            self.assertRaises(ValueError, SIGNALS.check, log.replace("TXCOUNT_4", "TXCOUNT_5"), b"LAB\n")
             for extra in ("[WARNING] other device", SIGNALS.DROPPED):
                 self.assertRaises(ValueError, SIGNALS.check, log + "\n" + extra, b"LAB\n")
             self.assertRaises(ValueError, SIGNALS.check, log.replace(SIGNALS.DROPPED, ""), b"LAB\n")

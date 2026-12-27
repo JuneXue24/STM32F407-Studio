@@ -60,6 +60,17 @@ python3 Scripts/check-smartlock-voice.py "$R"
 
 没有 Swift 时可单独执行最后一行。它直接调用 Renode，检查四种反馈与两次外设复位。脚本读取仓库内置的合成 ELF。重建语音探针使用 `bash Scripts/build-smartlock.sh --voice-only`，需要 arm-none-eabi-gcc。完整场景与边界见[SmartLock 说明](../docs/smartlock/README.md)。
 
+### F401 内部通道
+
+指定外部固件时使用 `"$H" --smartlock "$R" project.hex --observe-io` 可查看 TIM3 CH1、TIM2 CH2 的末态与 USART2 TX 累计字节数。默认关闭。见[观测边界](../docs/smartlock/README.md#只读观测内部通道)。
+
+```sh
+# 使用 Arm GCC 临时构建教学固件，对比 Studio 的两次启动
+python3 Scripts/check-smartlock-io.py "$H" "$R"
+# 使用 Renode 监视器独立检查计时、通道隔离及复位
+python3 Scripts/check-smartlock-signals.py "$R"
+```
+
 ### 旧板对照
 
 从任意目录指定脚本、辅助工具和完整 Renode 安装的路径。以下示例沿用 Source 下的 H 与 R。默认串行执行全部四组，出现非零退出码时停止。可重复指定 --group。F401 的 27 个冷启动场景仍单独使用 check-smartlock.sh。

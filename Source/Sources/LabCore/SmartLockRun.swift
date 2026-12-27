@@ -28,6 +28,7 @@ public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
     public let voice: NV400Report?
+    public let internalIO: SmartLockIO?
     public let taskObservations: [SmartLockEntry]
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
@@ -45,7 +46,7 @@ public struct SmartLockRun: Sendable {
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
-                voiceMode: NV400Mode = .off, observeTasks: Bool = false) throws {
+                voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false) throws {
         let entries = observeTasks ? image.taskEntries : [:]
         guard !observeTasks || !entries.isEmpty else {
             throw LabFailure("任务入口观测需要带有可识别函数符号的 F401 AXF / ELF。")
@@ -61,6 +62,7 @@ public struct SmartLockRun: Sendable {
         try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: root) }
         var models = ["XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD"]
+        if observeIO { models.append("XYDTransmitCount") }
         if observeTasks { models.append("XYDStartup") }
         if fingerprint != .off { models.append("XYDMG200") }
         if reader != .off { models.append("XYDMFRC522") }
@@ -124,6 +126,7 @@ public struct SmartLockRun: Sendable {
         }
         platform += norMode.platform
         platform += voiceMode.platform
+        if observeIO { platform += "\ntxCount: Lab.XYDTransmitCount @ sysbus\n    uart: usart2\n" }
         if observeTasks { platform += "\nstartup: Lab.XYDStartup @ sysbus\n" }
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
@@ -225,6 +228,9 @@ public struct SmartLockRun: Sendable {
             voice = nil
         }
         samples = rows
+        if observeIO {
+            internalIO = try SmartLockIO(response: monitor.command(SmartLockIO.command), milliseconds: elapsed)
+        } else { internalIO = nil }
         if observeTasks {
             let response = try monitor.command("sysbus.startup Snapshot")
             taskObservations = try SmartLockEntry.parse(response, entries: entries, milliseconds: elapsed)

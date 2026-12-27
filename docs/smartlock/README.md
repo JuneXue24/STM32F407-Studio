@@ -58,7 +58,22 @@ Renode 在单核 CPU 首次执行到相应地址时记录虚拟时间，不写�
 
 执行 `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"`，K 指向外部 FreeRTOS-Kernel V11.1.0。参见[构建步骤与实验原理](../../Source/Firmware/SmartLockRTOS/README.md)。该教学程序使用静态任务和通知，验证正常、反相、持续忙和无应答。原有的 260 ms 无内核探针用于独立验证忙时拒收和复位。两组实验与原课程构建分开验收。
 
+### 只读观测内部通道
+
+在「F401 固件」打开自己的 AXF、ELF 或 HEX，勾选「只读观测 TIM3、TIM2 与 USART2」，点击「冷启动」，从「详情」查看结果。默认关闭，重新打开文件会清除勾选。内置探针不使用此选项。命令行可单独使用 HEX，若要同时观测函数入口，第一份镜像需含可识别符号。
+
+```sh
+"$H" --smartlock "$R" project.hex --observe-io
+"$H" --smartlock "$R" project.axf project.hex --voice normal --observe-tasks --observe-io
+```
+
+- TIM3 CH1、TIM2 CH2 只显示本次最后一次暂停时的运行状态。CEN 为计数器使能，CCxE 为通道使能。PSC、ARR、CCR 是模型当前的分频、自动重装和比较或捕获寄存器值。PWM1 或 PWM2 表示配置模式，仍需检查使能位。一次末态无法反映启动中途已关闭的脉冲。
+- USART2 TX 仅统计此次仿真发出的字节数。观察器不保存字节内容，不读取数据寄存器，也不注入接收数据。USART1 和 USART6 沿用原有采集。
+- 这些数据只描述 MCU 内部状态。GPIO 复用、J3 和无线选路均未接入，不能据此断定外部设备有响应。
+
 ### 内部通道隔离实验
+
+在 Source 下执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，需要 Arm GCC 和 objcopy。脚本临时构建 [F401 教学镜像](../../Source/Tests/Fixtures/SmartLock/Signals.S)，通过 Studio 校验 ELF 与 HEX 等价，比较开关观测前后的冷启动报告。整个过程只使用虚拟 MCU。
 
 `python3 Scripts/check-smartlock-signals.py /path/to/renode` 单独检查 TIM3 CH1、TIM2 CH2 的数字输出快照与 USART2 TX 留存。只使用模拟监视器和本机临时文件，不输入用户镜像。结果见[验收记录](ACCEPTANCE.md)。此实验没有接入 GPIO 复用、J3、无线模块或外部网络。
 

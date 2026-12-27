@@ -40,3 +40,5 @@ F401 现可用 --observe-tasks 分辨任务入口与串口文本。另一个 14,
 ## 第三轮 09:44 接续
 
 从 937b48b 继续。已核对第二轮后台的 Linux Release 481 项 XCTest、77 项 Swift Testing 与仪器 26 项通过。独立通道测试改为批量运行带序号的脚本，连续三次收齐全部快照，37 项无界面通过。下一步在 Studio 的 F401 固件入口增加可选的内部通道观测。保持 J3 空置、无线选路未知。原课程同构建、Mac GUI 与实板验证仍缺。
+
+09:54 从 5e5c33c 接入可选的 --observe-io 和 F401 固件菜单。Linux Debug 481 项 XCTest、79 项 Swift Testing 通过。Studio 两次冷启动验证合成 ELF / HEX，开关观测前后的原报告一致。详见[操作说明](docs/smartlock/README.md#只读观测内部通道)。继续检查单 HEX 和任务入口联合观测。外部选路仍未连接。

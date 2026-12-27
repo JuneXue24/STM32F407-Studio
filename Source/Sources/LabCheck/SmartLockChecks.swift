@@ -6,6 +6,13 @@ func checkSmartLock(_ input: [String]) throws {
     let manual = input.contains("--pc4-high")
     let bars = input.contains("--lcd")
     var args = input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
+    let observeIO = args.contains("--observe-io")
+    if observeIO {
+        guard args.firstIndex(of: "--observe-io") == args.lastIndex(of: "--observe-io"), !bars else {
+            throw LabFailure("--observe-io 仅限单次指定，且需要外部固件。")
+        }
+        args.removeAll { $0 == "--observe-io" }
+    }
     if observe {
         args.removeAll { $0 == "--observe-tasks" }
         guard input.filter({ $0 == "--observe-tasks" }).count == 1, !bars else {
@@ -42,6 +49,7 @@ func checkSmartLock(_ input: [String]) throws {
         throw LabFailure("内置探针限选一种。--key1 仅用于带 --rc522 场景的用户固件。")
     }
     guard !bars || (args.count == 1 && !manual) else { throw LabFailure("--lcd 仅适用于内置彩条自检。") }
+    guard !observeIO || args.count > 1 else { throw LabFailure("--observe-io 需要指定 AXF / ELF / HEX。") }
     guard !observe || args.count > 1 else { throw LabFailure("--observe-tasks 需要课程 AXF / ELF。") }
     guard !manual || args.count > 1 else { throw LabFailure("PC4 诊断需要指定固件。") }
     guard (1...3).contains(args.count) else {
@@ -76,8 +84,9 @@ func checkSmartLock(_ input: [String]) throws {
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
                                keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
-                               observeTasks: observe)
+                               observeTasks: observe, observeIO: observeIO)
     print(run.version)
+    for line in run.internalIO?.lines ?? [] { print(line) }
     for item in run.taskObservations { print(item.summary) }
     if key1 { print("人工输入 PC13 高，启动采样后 PA0 高 50 ms，释放 350 ms") }
     if let report = run.voice {

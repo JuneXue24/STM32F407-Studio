@@ -10,7 +10,7 @@ import tempfile
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "Sources/LabCore/Resources"
-MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD")
+MODELS = ("XYDTrace", "XYDSyscfg", "XYDTimer", "XYDRCC", "XYDSmartLCD", "XYDTransmitCount")
 DROPPED = ("[WARNING] usart2: Trying to transmit a character, "
            "but the transmitter is not enabled. dropping.")
 TIMER2, TIMER3 = 0x40000000, 0x40000400
@@ -27,6 +27,7 @@ def program(capture):
         raise ValueError("unexpected temporary file path")
     commands = ["logLevel 2"] + [f"include @{name}.cs" for name in MODELS] + [
         'mach create "studio_signals"', "machine LoadPlatformDescription @SmartLockF401.repl",
+        "sysbus.txCount Snapshot",
         # WFI, branch back to WFI. Only the isolated monitor drives the experiment.
         write(0x08000000, 0x20018000), write(0x08000004, 0x08000009),
         write(0x08000008, 0xE7FDBF30), "sysbus.cpu VectorTableOffset 0x08000000",
@@ -35,6 +36,7 @@ def program(capture):
         write(0x40023840, (1 << 17) | 3), write(0x40004408, 365), write(0x4000440C, 0x2008),
     ]
     commands += [write(0x40004404, byte) for byte in b"LAB\n"]
+    commands.append("sysbus.txCount Snapshot")
     # Observe internal channels only. Do not program GPIO AFs or infer J3 levels.
     for base, mode, enable, compare, width in (
         (TIMER3, 0x60, 1, 0x34, 250), (TIMER2, 0x6000, 0x10, 0x38, 750)
@@ -58,7 +60,8 @@ def program(capture):
                  "sysbus.timer3 Reset", *snapshot(7), 'emulation RunFor "0.001000"', *snapshot(8),
                  "sysbus.timer2 Reset", 'emulation RunFor "0.001000"', *snapshot(9),
                  "sysbus.usart2 Reset", "sysbus ReadDoubleWord 0x4000440C",
-                 write(0x40004404, 0xA5)]
+                 write(0x40004404, 0xA5), "sysbus.txCount Snapshot",
+                 "sysbus.txCount Reset", "sysbus.txCount Snapshot"]
     commands += [f"sysbus.usart2 CloseFileBackend @{capture}",
                  "sysbus.uart1Capture DrainBuffer", "sysbus.uart6Capture DrainBuffer"]
     return "\n".join(commands) + "\n"
@@ -78,6 +81,9 @@ def check(log, payload):
         raise ValueError(f"isolated USART2 {payload!r} or USART1/6 {buffers} mismatch")
     if re.findall(r"^0x[0-9A-Fa-f]+$", log, re.M) != ["0x00000000"]:
         raise ValueError("USART2 CR1 did not return to its reset value")
+    counts = [line.strip() for line in log.splitlines() if line.strip().startswith("TXCOUNT_")]
+    if counts != ["TXCOUNT_0", "TXCOUNT_4", "TXCOUNT_4", "TXCOUNT_0"]:
+        raise ValueError(f"unexpected USART2 byte counts: {counts}")
     tags = re.findall(r"\b(?:SAMPLE|TIMCH)_\d+\b", log)
     sequence = [tag for step in range(10) for tag in (f"SAMPLE_{step}", "TIMCH_3", "TIMCH_2")]
     if tags != sequence:
@@ -115,6 +121,8 @@ def main():
         root = Path(temp)
         for name in [model + ".cs" for model in MODELS] + ["SmartLockF401.repl"]:
             shutil.copy(ASSETS / name, root)
+        with (root / "SmartLockF401.repl").open("a") as platform:
+            platform.write("\ntxCount: Lab.XYDTransmitCount @ sysbus\n    uart: usart2\n")
         capture = root / "uart2.bin"
         # Batch commands avoid interactive echo interleaved with virtual-time logs.
         # Keep warnings enabled, including the one expected disabled TX diagnostic.

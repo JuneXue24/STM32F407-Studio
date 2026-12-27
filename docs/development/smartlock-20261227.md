@@ -119,3 +119,11 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 ```
 
 第二轮末尾直接执行内部通道脚本又漏了 TIM3 快照。第三轮将命令集中在临时 resc 中，保留告警和错误，每组快照增加序号，要求十组各按 TIM3、TIM2 排列。未放宽对丢样、重复、错序或额外告警的判定。直接执行 `python3 -B Scripts/check-smartlock-signals.py "$R"` 连续三次均通过。第三轮 `python3 -B -m unittest discover -s Tests/Headless -v` 共 37 项通过。
+
+### 第三轮 09:54 内部通道接入
+
+在 5e5c33c 上加入 --observe-io，默认关闭。只对用户指定的固件启用，在最后一次暂停后获取已有定时器模型的两组快照，独立事件计数器只记录 USART2 累计发送数。没有读取 DR、记录内容或连接外部设备。菜单随重新载入固件恢复关闭。
+
+- Source 下运行 `swift build --product stm32-lab-check --scratch-path "$scratch" -j 2` 和 `swift test --scratch-path "$scratch" -j 2`，Linux Debug 481 项 XCTest、16 组 79 项 Swift Testing 全过。新增两项检查定时器选择、计数范围及缺失、错位、重复快照。SwiftUI 文件用 `swiftc -frontend -parse -target arm64-apple-macosx27.0 Sources/VirtualLab/SmartLockPanel.swift` 通过语法检查，未跑 GUI。
+- 首次等待编译时间估计不足，参数检查误调用旧版工具，随后等待实际成功构建并以新版重跑 `python3 Scripts/check-smartlock-arguments.py "$H"`，19 项通过。共享 Linux 主机设 STUDIO_RENODE_TIMEOUT_SCALE=6。
+- `python3 -B Scripts/check-smartlock-io.py "$H" "$R"` 通过。独立合成固件通过 Studio 运行，校验两种格式及两次报告，仅多出四行内部通道记录。另跑 `python3 -B Scripts/check-smartlock-signals.py "$R"` 验证 USART2 计数 0、4、4、0，定时器仍各十次采样，详见[结果](../smartlock/ACCEPTANCE.md)。临时机器另验证计数器重置后可继续接收事件。

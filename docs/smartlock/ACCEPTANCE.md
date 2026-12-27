@@ -1,5 +1,17 @@
 # SmartLock 模型验收记录
 
+## 第十阶段 · Studio 内部通道只读观测
+
+2026-12-27 云端 Linux，Renode 1.17.1。执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，由虚拟 F401 运行 [Signals.S](../../Source/Tests/Fixtures/SmartLock/Signals.S)。辅助工具验证 ELF 与 Intel HEX 的 Flash 字节一致，默认和启用 `--observe-io` 各启动一次。两次均在 1000 ms 采样，异常号 0，USART1 和 USART6 均无数据，原报告逐行相同。启用后增加末态说明和以下三条。
+
+| 内部观测 | 实际记录 | 解释范围 |
+|---|---|---|
+| TIM3 CH1 | CEN=1 CCxE=1，PWM1，PSC=83 ARR=999 CCR=250 | 通道配置 |
+| TIM2 CH2 | CEN=1 CCxE=1，PWM1，PSC=83 ARR=999 CCR=750 | 通道配置 |
+| USART2 TX | 累计 4 字节 | 仅计数，不记录内容 |
+
+下方监视器实验另将计数器与临时文件比对。初值 0，写入后 4，USART2 复位并丢弃禁发字节后仍为 4，独立重置计数器后回到 0。该观测不要求存在函数符号，不接入接收端。
+
 ## 第十阶段准备 · F401 内部通道隔离
 
 2026-12-27 · Linux Renode 1.17.1。在 Source 下运行 `python3 Scripts/check-smartlock-signals.py /path/to/renode`。仅启动独立的 SmartLockF401.repl，处理器执行 WFI 与回跳，输入由仿真监视器设置。内部定时器时钟 84 MHz，预分频 83，ARR 999，PWM1 的 CCR 分别设为 250 和 750。以下为虚拟时间处的通道快照。未测量连续脉宽。
