@@ -78,6 +78,21 @@ python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.elf project.hex -
 | USART1/2/6、异常与告警 | 累计发送字节数、最终异常号和可见告警数。不自动判定任务成功或硬件响应 |
 | 两路边沿与高电平时间、同时为高时间 | 最后五列使用整个观测区间，时间单位为 ns。需使用包含全程统计的辅助工具，缺失记录会中止对照 |
 
+### 离线查看场景差异
+
+在 Source 目录运行以下命令，把同一轮的表格保存在本机。在浏览器中打开 [startup.html](startup.html)，点「打开对照表」选择输出文件。只用这一份 HTML 即可离线查看。初次打开显示人工构造的示例，页面顶部会标明数据来源。
+
+```sh
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" project.axf project.hex > "$HOME/SmartLock-startup.tsv"
+open ../docs/smartlock/startup.html
+```
+
+- 默认以 normal 为参照，未包含 normal 时采用第一行。在「参照场景」中切换，只有双方均命中时才计算首次进入时间差。排查启动阻塞时，可对照 NV400_SendCMD、Task1 和 Task2，再核对 PC4 和模型完成次数。
+- 「曾翻转，末态未使能」意味着观察期间出现过边沿，末态的 CEN 或 CCxE 已关闭。manual 多观察 50 ms，横条按各组自己的窗口计算。没有采集外部引脚电平。
+- 接受原脚本输出或从表头开始的完整 18 列，支持单个场景、部分场景、六场景及 `--no-symbols`。文件上限 64 KiB。请勿拼接不同运行，表格没有镜像身份信息。导入失败会保留之前的显示。
+
+在仓库根目录用 Node.js 18 或更高版本运行 `node Source/Tests/Headless/smartlock-startup.test.js`。测试对照 Python 输出格式，使用简化 DOM 验证读表与交互逻辑，不覆盖浏览器布局。
+
 ### 独立 FreeRTOS 调度实验
 
 执行 `python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K"`，K 指向外部 FreeRTOS-Kernel V11.1.0。参见[构建步骤与实验原理](../../Source/Firmware/SmartLockRTOS/README.md)。该教学程序使用静态任务和通知，验证正常、反相、持续忙和无应答。原有的 260 ms 无内核探针用于独立验证忙时拒收和复位。两组实验与原课程构建分开验收。

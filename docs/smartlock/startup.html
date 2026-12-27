@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SmartLock 冷启动对照 · STM32F407 Studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f5f9;--paper:white;--ink:#14283c;--sub:#52647a;--line:#dce4ec;--brand:#006b64;--tint:#e3f5ef;--warn:#9c4a07;--muted:#e4ebf3}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1520;--paper:#152230;--ink:#edf4ff;--sub:#aebed0;--line:#314459;--brand:#77dfcb;--tint:#183c3e;--warn:#ffc080;--muted:#304256}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;padding:clamp(14px,3vw,38px);margin:auto}
+header,.controls,.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:.02em}h2{font-size:18px}
+small,.tag{font-size:12px;letter-spacing:.08em}.tag{color:var(--brand);font-weight:700}
+p,small,footer{color:var(--sub)}.controls{justify-content:flex-start;gap:8px}
+button,select,.load{padding:8px 14px;font:inherit;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:inherit;cursor:pointer}
+.load{color:var(--paper);background:var(--brand);position:relative;font-weight:600}
+.load:focus-within,button:focus-visible,select:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+section{background:var(--paper);border:1px solid var(--line);border-radius:16px;margin:18px 0;overflow:hidden}
+.head,section p{padding:16px 20px}.head{padding-bottom:12px}section p{font-size:13px}
+.scroll{overflow:auto}table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;font-size:14px}
+th,td{text-align:right;padding:12px 15px;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-weight:500;font-size:13px}
+th:first-child{position:sticky;left:0;text-align:left;background:var(--paper);color:var(--ink);font-weight:600;z-index:1}
+.ref>* ,.ref th:first-child{background:var(--tint)}
+td span,th span{display:block;font-size:12px;color:var(--sub)}
+.bar{height:4px;background:var(--muted);border-radius:3px;margin:6px 0 2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--brand)}
+.warn,#error{color:var(--warn)}#status{margin-top:22px;font-weight:600;color:var(--brand)}
+footer{font-size:13px}code{font-size:13px;overflow-wrap:anywhere}
+@media print{.controls,.head label{display:none}.scroll{overflow:visible}th,td{padding:5px;font-size:10px}section{break-inside:avoid}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="tag">STM32F407 STUDIO　/　SMARTLOCK · F401</div><h1>冷启动对照</h1></div>
+<div class="controls">
+<label class="load">打开对照表<input id="file" type="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label>
+<button id="demo" type="button">查看示例</button>
+</div>
+</header>
+<p id="status" role="status"></p>
+<p id="error" role="alert"></p>
+<section>
+<div class="head"><h2>01　函数首次进入时间 · ms</h2><label>参照场景　<select id="base"></select></label></div>
+<div class="scroll" tabindex="0"><table aria-label="首次命中和相对参照的时间差"><thead><tr><th>场景</th><th>Start_TaskFunction</th><th>NV400_SendCMD</th><th>Task1</th><th>Task2</th><th>末态异常号</th><th>告警数</th></tr></thead><tbody id="tasks"></tbody></table></div>
+<p>下行显示与参照场景的差值，正值表示更晚。未命中表示已观测但未到达入口。无符号或未启用时无法判断。进入函数不代表完成任务。</p>
+</section>
+<section>
+<div class="head"><h2>02　语音反馈与串口</h2><small>PC4 在 1000 ms 采样，手动组另采 1050 ms</small></div>
+<div class="scroll" tabindex="0"><table aria-label="语音和串口观测"><thead><tr><th>场景</th><th>PC4 采样</th><th>PC5 0x12 / 总数</th><th>模型启动 / 结束</th><th>USART1 / 2 / 6 字节</th></tr></thead><tbody id="voice"></tbody></table></div>
+<p>PC5 来自波形解码，模型次数来自模拟播放。两者独立记录。PC4 末态只反映采样时刻。</p>
+</section>
+<section>
+<div class="head"><h2>03　内部定时器活动</h2><small>末态依次为 CEN / CCxE / CCR</small></div>
+<div class="scroll" tabindex="0"><table aria-label="内部通道累计时间与末态"><thead><tr><th>场景</th><th>TIM3 CH1 高电平</th><th>TIM3 末态</th><th>TIM2 CH2 高电平</th><th>TIM2 末态</th><th>同时为高</th></tr></thead><tbody id="timers"></tbody></table></div>
+<p>横条表示累计时长占本组观测窗口的比例。末态关断时仍可能有过输出。边沿包括上升沿和下降沿，内部信号不能证明电机动作。</p>
+</section>
+<footer>在本机打开 <code>compare-smartlock-startup.py</code> 输出的制表符分隔文件，最多 64 KiB。文件仅在此页内存中解析。请勿选择固件或原始日志。</footer>
+</main>
+<script>
+"use strict";
+const labels = {
+  off: "未接模型", manual: "手动置高", normal: "高忙低闲",
+  inverted: "低忙高闲", stuck: "持续忙", silent: "无应答"
+};
+const header = [
+  "场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束",
+  "Start_TaskFunction", "NV400_SendCMD", "Task1", "Task2",
+  "TIM3 CH1", "TIM2 CH2", "USART1/2/6 字节", "末态异常号", "告警数",
+  "TIM3 边沿", "TIM3 高电平 ns", "TIM2 边沿", "TIM2 高电平 ns", "同时为高 ns"
+].join("\t");
+const preamble = [
+  "两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。",
+  "TIM 末态为 CEN/CCxE/CCR，最后五列记录全程内部活动，未观测外部接线。",
+  "仅列出解码记录，0 条不能排除波形缺失。函数入口和模型反馈不能证明业务完成。"
+];
+const maxBytes = 65536;
+function requireValue(ok, msg) {
+  if (!ok) throw new Error(msg);
+}
+function parseTable(text) {
+  requireValue(text.length <= maxBytes, "对照表过大。");
+  const lines = text.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, "").split(/\r?\n/);
+  if (preamble.every((s, i) => lines[i] === s)) lines.splice(0, 3);
+  requireValue(lines.shift() === header, "需要当前版本的 18 列启动对照表。");
+  requireValue(lines.length >= 1 && lines.length <= 6, "请选择一次运行生成的 1 至 6 个场景。");
+  const seen = new Set();
+  let symbolLayout;
+  return lines.map((line, index) => {
+    const fields = line.split("\t");
+    const [mode, pc4, pc5, model] = fields;
+    const check = (ok, msg) => requireValue(ok, "数据第 " + (index + 1) + " 行 · " + msg);
+    check(fields.length === 18, "列数不符。");
+    check(Object.hasOwn(labels, mode) && !seen.has(mode), "未知或重复的场景。");
+    seen.add(mode);
+    const limit = mode === "manual" ? 1050 : 1000;
+    check((mode === "manual" ? /^[01]→[01]$/ : /^[01]$/).test(pc4), "PC4 采样不完整。");
+    const decoded = /^(\d{1,2})\/(\d{1,2})(（仅前 32 条）)?$/.exec(pc5);
+    check(decoded && +decoded[1] <= +decoded[2] && +decoded[2] <= 32 &&
+          Boolean(decoded[3]) === (+decoded[2] === 32), "PC5 计数或截断标记不符。");
+    const counts = /^(\d{1,10})\/(\d{1,10})(（与末态不同）)?$/.exec(model);
+    check(mode === "off" || mode === "manual" ? model === "未接入" :
+          counts && +counts[2] <= +counts[1], "模型统计与场景不符。");
+    const tasks = fields.slice(4, 8);
+    for (const value of tasks) {
+      check(["未命中", "无符号", "未启用"].includes(value) ||
+            (/^\d{1,4}\.\d{3}$/.test(value) && +value <= limit), "函数时刻或状态无效。");
+    }
+    check(!tasks.includes("未启用") || tasks.every(v => v === "未启用"), "入口观测状态不一致。");
+    // All rows from a single invocation have the same image and observation options.
+    const layout = tasks.map(t => t === "无符号" || t === "未启用" ? t : "可观测").join("/");
+    if (index === 0) symbolLayout = layout;
+    check(layout === symbolLayout, "函数符号或观测选项不一致，请使用同一次运行的结果。");
+    check(fields.slice(8, 10).every(v => /^[01]\/[01]\/\d{1,10}$/.test(v)) &&
+          /^\d{1,10}\/\d{1,10}\/\d{1,10}$/.test(fields[10]), "通道末态或串口计数无效。");
+    check(fields.slice(11).every(v => /^\d{1,10}$/.test(v)), "异常号、告警或累计值无效。");
+    const [e3, h3, e2, h2, both] = fields.slice(13).map(Number);
+    check((e3 || !h3) && (e2 || !h2) && both <= Math.min(h3, h2) &&
+          h3 + h2 - both <= limit * 1e6, "内部通道统计相互矛盾。");
+    return {mode, limit, fields, tasks, e3, h3, e2, h2, both};
+  });
+}
+
+// Only synthetic values. The same parser handles the example and imported tables.
+function example() {
+  const rows = Object.keys(labels).map(mode => {
+    const manual = mode === "manual";
+    const late = mode === "off" || mode === "stuck";
+    const time = manual ? 1001 : mode === "silent" ? 640 : 720;
+    const pc4 = manual ? "0→1" : ["stuck", "inverted"].includes(mode) ? "1" : "0";
+    const model = manual || mode === "off" ? "未接入" :
+      mode === "stuck" ? "1/0" : mode === "silent" ? "0/0" : "1/1";
+    return [mode, pc4, "1/1", model, "10.000", "600.000",
+      late ? "未命中" : time.toFixed(3), late ? "未命中" : (time + 2).toFixed(3),
+      "0/0/0", "0/0/0", late ? "6/0/0" : "18/0/0", 0, 0,
+      4, 250000, 4, 750000, 250000].join("\t");
+  });
+  return [header, ...rows].join("\n");
+}
+
+function delta(value, baseline) {
+  if (!Number.isFinite(+value) || !Number.isFinite(+baseline)) return "";
+  const us = Math.round(+value * 1000) - Math.round(+baseline * 1000);
+  return (us > 0 ? "+" : "") + (us / 1000).toFixed(3) + " ms";
+}
+function duration(ns) {
+  if (ns < 1000) return ns + " ns";
+  return ns < 1e6 ? ns / 1000 + " µs" : ns / 1e6 + " ms";
+}
+
+const byId = id => document.getElementById(id);
+function node(tag, text = "", className = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  el.className = className;
+  return el;
+}
+function cell(row, value, note, warning = false) {
+  const td = node("td", value, warning ? "warn" : "");
+  if (note) td.append(node("span", note));
+  row.append(td);
+  return td;
+}
+function activity(row, ns, limit, edges) {
+  const td = cell(row, duration(ns), edges == null ? "" : edges + " 次边沿");
+  const bar = node("div", "", "bar");
+  const fill = node("i");
+  fill.style.width = (100 * ns / (limit * 1e6)) + "%";
+  bar.append(fill);
+  td.append(bar);
+}
+let rows = [];
+const base = byId("base");
+function render() {
+  const ref = rows.find(row => row.mode === base.value);
+  for (const id of ["tasks", "voice", "timers"]) byId(id).replaceChildren();
+  for (const row of rows) {
+    function addRow(id) {
+      const tr = node("tr", "", row === ref ? "ref" : "");
+      const th = node("th", labels[row.mode]);
+      th.scope = "row";
+      th.append(node("span", row.mode + (row === ref ? " · 参照" : "")));
+      tr.append(th);
+      byId(id).append(tr);
+      return tr;
+    }
+    const f = row.fields;
+    const tasks = addRow("tasks");
+    row.tasks.forEach((value, i) => {
+      const note = row === ref ? "" : delta(value, ref.tasks[i]);
+      cell(tasks, value, note, value === "未命中");
+    });
+    for (const i of [11, 12]) cell(tasks, f[i], "", +f[i] !== 0);
+
+    const voice = addRow("voice");
+    for (const i of [1, 2, 3, 10]) cell(voice, f[i], "", f[i].includes("与末态不同"));
+
+    const timers = addRow("timers");
+    for (const [i, edges, high] of [[8, row.e3, row.h3], [9, row.e2, row.h2]]) {
+      activity(timers, high, row.limit, edges);
+      const stopped = edges > 0 && !f[i].startsWith("1/1/");
+      cell(timers, f[i], stopped ? "曾翻转，末态未使能" : "", stopped);
+    }
+    activity(timers, row.both, row.limit);
+  }
+}
+function display(text, demo) {
+  const parsed = parseTable(text);
+  rows = parsed;
+  base.replaceChildren();
+  for (const {mode} of rows) {
+    const option = node("option", labels[mode] + " · " + mode);
+    option.value = mode;
+    base.append(option);
+  }
+  base.value = rows.some(row => row.mode === "normal") ? "normal" : rows[0].mode;
+  byId("status").textContent = (demo ? "示例数据 · 人工构造，仅演示读表" : "已载入本地对照表") +
+    "　/　" + rows.length + " 个场景";
+  byId("error").textContent = "";
+  render();
+}
+let selection = 0;
+base.onchange = render;
+byId("demo").onclick = () => {
+  selection++;
+  display(example(), true);
+};
+byId("file").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const id = ++selection;
+  event.target.value = "";
+  try {
+    requireValue(file.size <= maxBytes, "文件超过 64 KiB。");
+    const text = await file.text().catch(() => { throw new Error("无法读取文件。"); });
+    if (id === selection) display(text, false);
+  } catch (error) {
+    if (id === selection) byId("error").textContent = "未替换当前数据。" + error.message;
+  }
+};
+display(example(), true);
+</script>
+</body>
+</html>
