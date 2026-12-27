@@ -14,6 +14,11 @@ on:
       - 'Source/Examples/**'
       - 'Source/Model/**'
       - 'Source/Sources/LabCore/Resources/BoardViewer.html'
+      - 'Source/Sources/LabCore/Resources/BoardViewerSmartLock.html'
+      - 'Source/Sources/LabCore/Resources/SmartLock-Keypad.html'
+      - 'docs/smartlock/SmartLock.glb'
+      - 'docs/smartlock/SmartLock.json'
+      - 'docs/smartlock/LCD-probe.png'
       - 'Source/Tests/Headless/**'
       - '.github/workflows/headless.yml'
       - '.github/workflows/instruments.yml'
@@ -52,3 +57,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-numpy python3-pil fonts-dejavu-core fonts-noto-cjk
       - name: Generate default board and verify geometry and offline assets
         run: /usr/bin/python3 -m unittest discover -s Source/Tests/Headless -p 'test_model.py' -v
+
+      - name: Check SmartLock viewer, picking and offline keyboard
+        run: |
+          /usr/bin/python3 Source/Model/smartlock_html.py --check
+          node Source/Model/check_smartlock_keypad.mjs
+          /usr/bin/python3 Source/Model/check_smartlock.py --no-write

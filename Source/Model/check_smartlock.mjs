@@ -19,7 +19,12 @@ const status={};
 const refs=[];
 const document={documentElement:{dataset:{}},querySelector:q=>q==='#references'?{append:el=>refs.push(el.value)}:findElement(q),
   querySelectorAll:()=>[], createElement:()=>({getContext:()=>{let im;return {drawImage:i=>im=i,getImageData:()=>im}}})};
-const findElement=q=>q==='canvas'?canvas:q==='#glb'?{textContent:glb,remove(){}}:q==='#selection'?status:{};
+const keypad = new Map();
+function keyElement(q){
+  if(!keypad.has(q)) keypad.set(q,{setAttribute(k,v){this[k]=v}});
+  return keypad.get(q);
+}
+const findElement=q=>q.startsWith('#key-')?keyElement(q):q==='canvas'?canvas:q==='#glb'?{textContent:glb,remove(){}}:q==='#selection'?status:{};
 const images=JSON.parse(fs.readFileSync(dir+'/images.json')).map(([width,height],i)=>({width,height,data:fs.readFileSync(dir+'/'+i+'.rgba')}));
 let index=0;
 class Image {
@@ -58,6 +63,39 @@ preset('back');pick(805,275);assert.equal(selected,'P1');
 zoomBy(2);assert.equal(zoom,2);preset('front');assert.equal(zoom,1);
 pick(0,0);assert.equal(selected,null);
 const point=(clientX,clientY,shiftKey=false)=>({clientX,clientY,button:0,pointerId:1,shiftKey});
+const field=name=>document.querySelector('#key-'+name);
+function tap(ref,duration=30,cancel=false) {
+  const [x,y]=components.get(ref).meta.positionMM;
+  const p=point(790+(x-72.5)*10,540+(y-47.5)*10);
+  events.pointerdown({...p,timeStamp:1});
+  events[cancel?'pointercancel':'pointerup']({...p,timeStamp:1+duration});
+}
+tap('TK4');
+assert.equal(field('digits').textContent,undefined);
+field('toggle').onclick();
+const length=()=>field('digits').textContent.split('●').length-1;
+tap('TK4',500,true);
+assert.equal(length(),0);
+tap('TK4',500);
+assert.equal(length(),1);
+assert.ok(field('sample').textContent.includes('长按'));
+tap('TK5',499);
+assert.equal(length(),2);
+assert.ok(field('sample').textContent.includes('点按'));
+tap('TK1');assert.equal(length(),1);
+for(const ref of ['TK5','TK7','TK6','TK10'])tap(ref);
+assert.equal(field('message').textContent,'示例码正确');
+assert.equal(length(),0);
+for(const mode of ['reset','absent']){
+  tap('TK12');assert.ok(field('sample').textContent.includes('0x0001'));
+  field('mode').value=mode;
+  field('mode').onchange();tap('TK4');
+  assert.equal(length(),0);assert.ok(field('sample').textContent.includes('NACK'));
+  field('mode').value='normal';field('mode').onchange();
+}
+field('toggle').onclick();
+assert.equal(field('panel').hidden,true);
+tap('TK4');assert.equal(length(),0);
 events.pointerdown(point(500,400,true));events.pointermove(point(525,413,true));events.pointerup(point(525,413,true));
 assert.equal(pan[0],25);assert.equal(pan[1],13);
 events.pointerdown(point(500,400));events.pointermove(point(665,451));events.pointerup(point(665,451));

@@ -1,7 +1,7 @@
 """Build the XYD inspection board. Coordinates are estimates from DSC04421.
 Run from Source with Python 3.10+, Pillow, NumPy and macOS fonts.
 """
-import base64
+from smartlock_html import write_viewer
 import csv
 import json
 import math
@@ -386,62 +386,5 @@ with (OUT/'Components.csv').open('w',encoding='utf-8-sig',newline='') as out:
 (OUT/'SmartLock.json').write_text(json.dumps(board,ensure_ascii=False,indent=2))
 raw=m.glb()
 (OUT/'SmartLock.glb').write_bytes(raw)
-template=Path(__file__).with_name('viewer.html').read_text()
-
-def replace(before,after):
-    global template
-    assert before in template,before
-    template=template.replace(before,after)
-
-
-replace('STM32F407','XYD SmartLock V2.3')
-replace('XYD / V3.2.1','F401 · PCB V2.51')
-replace('信盈达开发板 · 三维查看器','信盈达智能锁 · 仅模型检查 · 尺寸估算')
-replace('w/119,h/135',"w/158,h/(pose==='three'?131:108)")
-replace('背面</button>','背面</button><button data-pose="side">侧面</button><button data-pose="iso">等轴</button>')
-replace("rotation=name==='front'", """rotation=name==='side'?axis(1,0,0,-Math.PI/2):
-    name==='iso'?multiply(axis(1,0,0,-Math.atan(Math.sqrt(2))),axis(0,0,1,Math.PI/4)):
-    name==='front'""")
-replace('w/158','w/(pose==="iso"?182:158)')
-replace('function tint(p){',"""function tint(p){
-  if(p.mat==='Lens' && p.name==='LED4' && observedLights.red===true)return [1,.09,.08];
-  if(p.mat==='Lens' && p.name==='LED3' && observedLights.green===true)return [.09,1,.32];
-  if(selected===p.name)return [.99,.65,.18];""")
-replace('p.texture>=0);','p.texture>=0&&selected!==p.name);')
-replace('t=tex[p.texture]','t=selected===p.name?null:tex[p.texture]')
-replace("pose=name;tag.textContent", "pose=name;selected=null;tag.textContent")
-replace('</style>',"""#selection{max-width:92%;white-space:normal;overflow-wrap:anywhere;border-color:#dd9425;background:#ffffffee}
-@media(max-width:640px){header,.toolbar .set:last-child{display:none}.toolbar{flex-wrap:wrap;gap:2px}button{min-width:22px;padding:0 5px}}
-</style>""")
-a=template.index('  const names=',template.index('function pick'))
-b=template.index('const pointers=',a)
-inspector=Path(__file__).with_name('smartlock_viewer.js').read_text()
-template=template[:a]+"  inspect(hit);\n}\n"+inspector+"\n"+template[b:]
-replace('  textures=await decodeModel();','  textures=await decodeModel();installInspector();')
-replace('<div class="hint">',"""<form id="search">
-<input type="search" aria-label="定位位号、型号或 MCU 引脚" id="lookup" list="references" placeholder="位号 / PC6 / 型号">
-<datalist id="references"></datalist><button>定位</button></form><div class="hint">""")
-replace('</style>', """#search{position:absolute;right:10px;top:9px;display:flex;align-items:center;
-background:#ffffffef;border:1px solid #becbce;border-radius:9px;padding:0 3px}
-#lookup{font:12px system-ui;border:none;background:transparent;width:142px;padding:6px}
-#search button{color:#146455;font-weight:600}
-@media(max-width:720px){.hint{display:none}}
-</style>""")
-replace('installInspector();','installInspector();installLCD();')
-replace('  gl.enable(gl.DEPTH_TEST);',"""  const lcdMap=gl.createTexture();
-  maps.push(lcdMap);
-  let uploaded=null;
-  gl.enable(gl.DEPTH_TEST);""")
-replace('for(const p of parts){gl.bindVertexArray(p.vao);',"""if(lcdFrame && uploaded!==lcdFrame){
-      gl.bindTexture(gl.TEXTURE_2D,lcdMap);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,240,240,0,gl.RGBA,gl.UNSIGNED_BYTE,lcdFrame.data);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-      uploaded=lcdFrame;
-    }
-    for(const p of parts){if(p.lcd&&!lcdFrame)continue;gl.bindVertexArray(p.vao);""")
-replace('for(const p of parts){const t=selected===p.name?null:tex[p.texture]',
-        'for(const p of parts){if(p.lcd&&!lcdFrame)continue;const t=selected===p.name?null:p.lcd?lcdFrame:tex[p.texture]')
-replace('__BOARD_DATA__',base64.b64encode(raw).decode())
-(ROOT/'Sources/LabCore/Resources/BoardViewerSmartLock.html').write_text(template)
+write_viewer(raw)
 print(len(m.extra),'nodes,',len(raw),'bytes')

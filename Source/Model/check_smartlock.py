@@ -1,10 +1,13 @@
 """Validate exported geometry and render the bundled viewer without a browser."""
-import json,struct,tempfile,subprocess
+import argparse,json,struct,tempfile,subprocess
 from pathlib import Path
 from io import BytesIO
 from PIL import Image
 import numpy as np
 
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--no-write',action='store_true',help='verify all renders without replacing documentation PNGs')
+args=parser.parse_args()
 root=Path(__file__).resolve().parents[2]/'docs/smartlock'
 raw=(root/'SmartLock.glb').read_bytes()
 magic,version,length,n=struct.unpack_from('<4sIII',raw)
@@ -45,7 +48,8 @@ with tempfile.TemporaryDirectory() as folder:
         assert img.getbbox() and not any(a==0 for a in img.getbbox()[:2])
         bg=Image.new('RGB',img.size,'#edf1f5')
         bg.paste(img,mask=img.getchannel('A'))
-        bg.save(root/f'{name}.png')
+        if not args.no_write:
+            bg.save(root/f'{name}.png')
 
 # Broad-phase geometry regression. Exempt the assembled cable contacts, the
 # chip's own leads and the empty corners of the round speaker's bounding box.

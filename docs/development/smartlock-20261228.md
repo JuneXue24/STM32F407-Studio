@@ -125,3 +125,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 07:13:05，`node Tests/Headless/smartlock-mg200.test.js <五个新导出所在目录>`。静态样例和正常、无手指、残留、校验错、丢弃应答五组虚拟 CPU 导出再验通过。回归结束前曾查看尚未落盘的退出码文件，查看命令退出 1。之后已核对退出码文件和两个外层命令会话的实际退出码。
 
 上轮缺失的进程退出码未推断或补写。这里以第二轮实跑结果验收。仍缺原始课程同构建、Mac 桌面与硬件证据，未变更发布状态。
+
+## 07:14 · 三维触摸键练习
+
+核对 193994b。复用现有离线键盘的通道映射和示例输入逻辑，三维查看器新增默认关闭的键盘练习。直接点击 TK 电极才送入本页练习，定位、平移、拖动和取消操作不追加。500 ms 为练习长按阈值，仅在释放时模拟两次相同读数，未接入实时固件。分离 HTML 打包步骤，在添加练习前用原 GLB 重新生成页面，git diff --exit-code 验证与原页面逐字节相同。未重新建模或更新文档图片。
+
+- `python3 -B Source/Model/smartlock_html.py --check` 与 `python3 -B Source/Model/check_smartlock.py --no-write` 退出 0。软件渲染 184 节点、42298 三角形、五个视角、LCD、元件拾取及引脚测试，并验证 499 和 500 ms、取消、退格、示例输入、故障清空。此前还在临时目录跑过带图片输出的检查，退出 0。
+- `python3 -B Source/Scripts/check-smartlock-touch-browser.py --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 断网内存页 WebGL2，真实指针事件验证长按、拖动、搜索、退格、连续输入和恢复，320–1120 px。没有访问实体设备或验证 WKWebView。原 `node Source/Model/check_smartlock_keypad.mjs` 的 4096 种掩码、12 键和 CSV 也通过，退出 0。
+- Python Headless 全部 62 项、复制新页面后的 Linux Release 482 项 XCTest 和 90 项 Swift Testing，均退出 0。headless.yml 增加生成一致性和软件渲染检查。YAML 解析及工作流摘要单测退出 0。Mac 打包、Safari 仍待验。
