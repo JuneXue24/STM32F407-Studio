@@ -62,3 +62,30 @@ struct SmartLockIOTests {
         }
     }
 }
+
+extension SmartLockIOTests {
+    @Test func signalProbeRequiresActivityEvenWhenBothOutputsAreOff() throws {
+        let timers = (rows(3, 16) + rows(2, 32)).joined(separator: "\n")
+            .replacingOccurrences(of: "84000000 1", with: "84000000 0")
+            .replacingOccurrences(of: ",0,6,1,0,0000000[1-4],", with: ",0,6,0,0,00000000,", options: .regularExpression)
+        let response = timers + "\nTXCOUNT_4\nIOACT_1000000000 250000 4 250000 0 4 750000 0"
+        let io = try SmartLockIO(response: response, milliseconds: 1000)
+        try SmartLockSignalProbe.stopped.validate(io)
+        #expect(throws: LabFailure.self) { try SmartLockSignalProbe.continuous.validate(io) }
+        for bad in [response.replacingOccurrences(of: "TXCOUNT_4", with: "TXCOUNT_0"),
+                    response.replacingOccurrences(of: "4 750000", with: "2 750000"),
+                    response.replacingOccurrences(of: "250000 4 250000 0 4 750000", with: "0 0 0 0 0 0")] {
+            let changed = try SmartLockIO(response: bad, milliseconds: 1000)
+            #expect(throws: LabFailure.self) { try SmartLockSignalProbe.stopped.validate(changed) }
+        }
+    }
+
+    @Test func bothSignalProbesAreLoadableAndDistinct() throws {
+        let images = try SmartLockSignalProbe.allCases.map { mode in
+            let url = try #require(Board.asset(mode.asset, "elf"))
+            return try SmartLockImage(url: url).bytes
+        }
+        #expect(images.count == 2)
+        #expect(images.first != images.last)
+    }
+}

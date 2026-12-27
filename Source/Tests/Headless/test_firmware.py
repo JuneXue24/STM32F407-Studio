@@ -12,7 +12,7 @@ SCRIPTS = SOURCE / "Scripts"
 # These two vector tables contain relocations, resolved by build-smartlock.sh.
 F401_ASSEMBLY = {"smartlock-f401.S", "smartlock-lcd.S"}
 F401_PROBES = {"SmartLock" + kind + "Probe.elf"
-               for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice")}
+               for kind in ("", "LCD", "MG200", "RC522", "Keypad", "EEPROM", "NOR", "Voice", "Continuous", "Stopped")}
 
 
 class FirmwareBuildTests(unittest.TestCase):
@@ -76,18 +76,29 @@ class FirmwareBuildTests(unittest.TestCase):
         resources = self.work / "Sources/LabCore/Resources"
         resources.mkdir(parents=True)
         script = shutil.copy(SCRIPTS / "build-smartlock.sh", self.work / "Scripts")
+        shutil.copytree(SOURCE / "Tests/Fixtures/SmartLock", self.work / "Tests/Fixtures/SmartLock")
         for source in (SOURCE / "Firmware").glob("smartlock-*"):
             shutil.copy(source, self.work / "Firmware")
         subprocess.run(["bash", script], cwd=self.work, check=True)
         self.check_smartlock(resources)
-        # Detect even byte-identical accidental rebuilds of the other probes.
-        voice = resources / "SmartLockVoiceProbe.elf"
-        expected = voice.read_bytes()
-        for name in F401_PROBES:
-            (resources / name).write_bytes(b"previous output")
-        subprocess.run(["bash", script, "--voice-only"], cwd=self.work, check=True)
-        for name in F401_PROBES:
-            self.assertEqual((resources / name).read_bytes(), expected if name == voice.name else b"previous output")
+        # Detect even byte-identical accidental rebuilds of unrelated probes.
+        original = {name: (resources / name).read_bytes() for name in F401_PROBES}
+        signals = {"SmartLockContinuousProbe.elf", "SmartLockStoppedProbe.elf"}
+        # ELF metadata is toolchain-specific. Compare only bytes loaded into F401 Flash.
+        payloads = set()
+        for name in signals:
+            payload = self.check_elf(resources / name, 0x20018000)
+            bundled = SOURCE / "Sources/LabCore/Resources" / name
+            self.assertEqual(payload, self.check_elf(bundled, 0x20018000), name)
+            payloads.add(payload)
+        self.assertEqual(len(payloads), 2)
+        for flag, chosen in [("--voice-only", {"SmartLockVoiceProbe.elf"}), ("--signals-only", signals)]:
+            for name in F401_PROBES:
+                (resources / name).write_bytes(b"previous output")
+            subprocess.run(["bash", script, flag], cwd=self.work, check=True)
+            for name in F401_PROBES:
+                expected = original[name] if name in chosen else b"previous output"
+                self.assertEqual((resources / name).read_bytes(), expected, (flag, name))
 
     def test_repeat_build_is_identical(self):
         source = SOURCE / "Firmware/board-fixture.S"

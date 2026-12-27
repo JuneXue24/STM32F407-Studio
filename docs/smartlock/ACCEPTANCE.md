@@ -1,5 +1,21 @@
 # SmartLock 模型验收记录
 
+## 第十阶段 · Mac 内置双定时器自检
+
+2026-12-27 · Apple Silicon · macOS 27.3 · Swift 6.4.4 · Renode 1.17.1。开发分支合入主线 42d637d，版本文件不变。使用 [Signals.S](../../Source/Tests/Fixtures/SmartLock/Signals.S) 合成固件，没有打开课程工程、外部网络或锁体。
+
+| 验证 | 结果 |
+|---|---|
+| 原生 Release | `STUDIO_SWIFT_TESTING_ONLY=1 swift test -c release -debug-info-format none` 通过 16 个套件的 83 项测试。应用本地临时签名通过严格校验，包内两份 ELF 与仓库逐字节一致。 |
+| 双定时器自检 | `--signals continuous` 与 `--signals stopped` 均符合[预期值](README.md#内置双定时器与串口自检)，USART2 各发送 4 B，USART1/6 静默。临时重编 ELF 与 HEX 通过 check-smartlock-io.py 的四次冷启动对照，开关观测不影响其余报告。 |
+| 控制层 | 在临时 Swift 测试程序中编译面板的 SmartLockBench，分别载入两种探针并冷启动，核对 1000 ms 窗口、全部七行详情和自检结果。每次切回语音自检后，旧结果和观测开关均已清除。未操作图形控件。 |
+| 兼容性 | 应用包内辅助程序跑完 29 个 F401 场景。25 组错误参数、45 项 Python 无界面测试和 68 项 Node 检查通过。check-legacy-boards.py 四组共 547 条 PASS，包含 245 条离线自检。 |
+| 独立监视器 | check-smartlock-timing.py 与 check-smartlock-signals.py 通过。受限环境用可写临时目录设置 CFFIXED_USER_HOME。验证 341 个 PC5 边沿、37 次 PC4 采样、14 次定时器累计快照与 USART2 隔离。 |
+
+独立 FreeRTOS V11.1.0 教学固件执行六模型同挂四组验证。高忙和低忙均在 110.177 ms 与 110.180 ms 首次进入 Task1 和 Task2。持续忙与无应答分别报告 Timeout、NoBusy，两组均未进入后续任务。另用启动对照脚本输出六场景 TSV，页面解析函数读回六组结果。保留 Renode 对 PendSV、SysTick 的优先级掩码提示，内核端口写入 0xFF，模型使用 0xF0。
+
+当前只有 Command Line Tools，无法导入 XCTest。smoke-ui.sh 在桌面预检退出 77。菜单操作、浅深色窗口、浏览器布局、实际课程同构建与实板仍待验收。
+
 ## 第十阶段 · Studio 内部通道只读观测
 
 2026-12-27 云端 Linux，Renode 1.17.1。执行 `python3 Scripts/check-smartlock-io.py "$H" "$R"`，由虚拟 F401 运行 [Signals.S](../../Source/Tests/Fixtures/SmartLock/Signals.S)。辅助工具验证 ELF 与 Intel HEX 的 Flash 字节一致，默认和启用 `--observe-io` 各启动一次。两次均在 1000 ms 采样，异常号 0，USART1 和 USART6 均无数据，原报告逐行相同。第三轮启用后增加末态说明和以下三条。第四轮另增加了全程统计。

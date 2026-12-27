@@ -84,3 +84,45 @@ public struct SmartLockIO: Sendable {
         usart2Bytes = bytes
     }
 }
+
+/// Two builds of Signals.S. Both leave GPIO routing and external devices disconnected.
+public enum SmartLockSignalProbe: String, CaseIterable, Sendable {
+    case continuous, stopped
+
+    public var asset: String {
+        self == .continuous ? "SmartLockContinuousProbe" : "SmartLockStoppedProbe"
+    }
+
+    public var title: String {
+        self == .continuous ? "持续输出" : "首次更新后关闭"
+    }
+
+    public func validate(_ run: SmartLockRun) throws {
+        guard let io = run.internalIO, run.samples.count == 1, run.samples.first?.exception == 0,
+              run.uart1.isEmpty, run.uart6.isEmpty, run.warnings.isEmpty else {
+            throw LabFailure("双定时器自检缺少观测，或处理器、串口隔离与告警检查失败。")
+        }
+        try validate(io)
+    }
+
+    func validate(_ io: SmartLockIO) throws {
+        let running = self == .continuous
+        let cycles: UInt64 = running ? 1_000 : 1
+        guard io.milliseconds == 1_000, io.usart2Bytes == 4,
+              io.bothHighNS == 250_000 * cycles else {
+            throw LabFailure("双定时器自检的时长、USART2 字节数或同时为高时间不符。")
+        }
+        func verify(_ channel: SmartLockIO.Channel, width: UInt32) throws {
+            let timer = channel.timer, state = channel.state
+            guard timer.enabled == running, state.enabled == running,
+                  timer.psc == 83, timer.arr == 999, state.ccxs == 0, state.ocm == 6,
+                  state.ccr == (running ? width : 0),
+                  channel.edges == (running ? 2_001 : 4),
+                  channel.highNS == UInt64(width) * 1_000 * cycles else {
+                throw LabFailure("TIM\(timer.instance) CH\(state.id) 的末态或累计活动不符合「\(title)」预期。")
+            }
+        }
+        try verify(io.tim3ch1, width: 250)
+        try verify(io.tim2ch2, width: 750)
+    }
+}

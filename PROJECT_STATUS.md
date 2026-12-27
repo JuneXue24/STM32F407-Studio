@@ -2,6 +2,8 @@
 
 2026-12-27　主线源码已更新至 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。已发布的 Mac 安装包仍为 v1.0.0 · Build 187。
 
+开发分支新增[双定时器与串口自检](docs/smartlock/README.md#内置双定时器与串口自检)及[离线启动对照页](docs/smartlock/startup.html)。Mac 已验证两种内置探针、报告内容和切换时清除观测结果。未验证窗口与实板，见[本轮验收](docs/smartlock/ACCEPTANCE.md#第十阶段--mac-内置双定时器自检)。
+
 三维查看器已接入 XYD SmartLock V2.3，实物丝印 V2.51。支持独立查看器、元件搜索、64 引脚选择及引脚网络查看。F407 和 F103 保留原有固件路径。SmartLock 可在独立 Renode 进程冷启动 F401 固件，采样 GPIO、串口和语音命令。模型点选不会向固件注入输入。
 
 支持 SPI2 三维屏幕、PNG、USART6 指纹与 SPI3 单卡识别，支持 CY8CMBR3116 离线键盘与 I²C1 轮询模型。PA8 / PC9 软件 I²C 支持 AT24C04A 和 AT24C02。SPI1 新增四种 W25Q 容量和设备断开场景，U10 实物型号待核。两类外置存储都不跨冷启动保留数据。

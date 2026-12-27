@@ -6,15 +6,23 @@ import SwiftUI
 @MainActor
 final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
-    enum Probe: String {
-        case gpio = "SmartLockProbe"
-        case lcd = "SmartLockLCDProbe"
-        case voice = "SmartLockVoiceProbe"
-        case nor = "SmartLockNORProbe"
-        case eeprom = "SmartLockEEPROMProbe"
-        case keypad = "SmartLockKeypadProbe"
-        case rc522 = "SmartLockRC522Probe"
-        case mg200 = "SmartLockMG200Probe"
+    enum Probe: Equatable {
+        case gpio, lcd, voice, nor, eeprom, keypad, rc522, mg200
+        case signals(SmartLockSignalProbe)
+
+        var asset: String {
+            switch self {
+            case .gpio: "SmartLockProbe"
+            case .lcd: "SmartLockLCDProbe"
+            case .voice: "SmartLockVoiceProbe"
+            case .nor: "SmartLockNORProbe"
+            case .eeprom: "SmartLockEEPROMProbe"
+            case .keypad: "SmartLockKeypadProbe"
+            case .rc522: "SmartLockRC522Probe"
+            case .mg200: "SmartLockMG200Probe"
+            case .signals(let mode): mode.asset
+            }
+        }
     }
 
     @Published private(set) var probe: Probe?
@@ -47,7 +55,7 @@ final class SmartLockBench: ObservableObject {
         guard !busy else { return }
         let url: URL?
         if let selected {
-            url = Board.asset(selected.rawValue, "elf")
+            url = Board.asset(selected.asset, "elf")
         } else {
             let panel = NSOpenPanel()
             panel.title = "打开 STM32F401RET6 的 Flash 启动固件"
@@ -55,6 +63,7 @@ final class SmartLockBench: ObservableObject {
             guard panel.runModal() == .OK else { return }
             url = panel.url
         }
+        showLCD = false
         image = nil
         probe = nil
         voice = .off
@@ -79,6 +88,7 @@ final class SmartLockBench: ObservableObject {
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
                 self.image = loaded
                 self.probe = selected
+                if case .signals = selected { observeIO = true }
                 voice = selected == .voice ? .normal : .off
                 nor = selected == .nor ? .chip(.w25q64) : .off
                 eeprom = selected == .eeprom ? .c04 : .off
@@ -99,13 +109,13 @@ final class SmartLockBench: ObservableObject {
         case .eeprom: ms = 40
         case .keypad: ms = 160
         case .gpio: ms = 35
-        case .lcd: ms = 1000
+        case .lcd, .signals: ms = 1000
         case .mg200, .rc522: ms = 100
         case nil: ms = duration
         }
         let inject = probe == .gpio || pulse
         let manual = probe == nil && raisePC4
-        let io = probe == nil && observeIO
+        let io = observeIO
         let observe = probe == nil && observeTasks
         let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor, sound = voice
         let press = key1 && reader != .off && probe == nil
@@ -123,6 +133,11 @@ final class SmartLockBench: ObservableObject {
                                      observeTasks: observe, observeIO: io)
                 }.value
                 result = run
+                if case .signals(let mode) = probe {
+                    try mode.validate(run)
+                    message = "双定时器自检通过 · " + mode.title
+                    return
+                }
                 if probe == .gpio { try run.validateFixture() }
                 if probe == .voice {
                     try run.validateVoice()
@@ -280,6 +295,11 @@ struct SmartLockPanel: View {
                         .disabled(bench.probe != nil || bench.image == nil)
                     Toggle("只读观测课程函数入口", isOn: $bench.observeTasks)
                         .disabled(bench.probe != nil || bench.image?.taskEntries.isEmpty != false)
+                    Menu("载入双定时器与串口自检") {
+                        ForEach(SmartLockSignalProbe.allCases, id: \.self) { mode in
+                            Button(mode.title) { bench.open(.signals(mode)) }
+                        }
+                    }
                     Button("载入 NV400F 语音自检") { bench.open(.voice) }
                     Menu("NV400F 忙闲反馈") {
                         Picker("下一次冷启动", selection: $bench.voice) {
@@ -418,6 +438,10 @@ struct SmartLockPanel: View {
                     alert.accessoryView = scroll
                     alert.runModal()
                 }
+            }
+            if let io = bench.result?.internalIO {
+                Text("TIM3 CH1 \(io.tim3ch1.edges) 次边沿 · TIM2 CH2 \(io.tim2ch2.edges) 次边沿 · USART2 \(io.usart2Bytes) B")
+                    .monospacedDigit().lineLimit(2).textSelection(.enabled)
             }
             if let mg = bench.result?.mg200 {
                 Text(mg.summary).lineLimit(2).textSelection(.enabled)

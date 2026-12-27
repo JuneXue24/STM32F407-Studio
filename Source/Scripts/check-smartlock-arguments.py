@@ -7,6 +7,12 @@ import tempfile
 
 
 CASES = [
+    ("--signals", "--signals"),
+    ("--signals unknown", "--signals"),
+    ("--signals stopped example.hex", "--signals"),
+    ("--signals continuous --voice normal", "--signals"),
+    ("--observe-io --signals continuous", "--signals"),
+    ("--signals continuous --signals stopped", "--signals"),
     ("--observe-io", "--observe-io"),
     ("--observe-io --voice normal", "--observe-io"),
     ("--observe-io --observe-io example.hex", "仅限单次"),

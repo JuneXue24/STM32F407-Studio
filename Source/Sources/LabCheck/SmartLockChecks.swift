@@ -2,10 +2,21 @@ import Foundation
 import LabCore
 
 func checkSmartLock(_ input: [String]) throws {
+    // Bundled signal probes have a fixed window and no optional injections.
+    let signals: SmartLockSignalProbe?
+    if input.contains("--signals") {
+        guard input.count == 3, input[1] == "--signals",
+              let mode = SmartLockSignalProbe(rawValue: input[2]) else {
+            throw LabFailure("--signals continuous|stopped 仅适用于内置双定时器自检，不能与其他参数混用。")
+        }
+        signals = mode
+    } else {
+        signals = nil
+    }
     let observe = input.contains("--observe-tasks")
     let manual = input.contains("--pc4-high")
     let bars = input.contains("--lcd")
-    var args = input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
+    var args = signals != nil ? Array(input.prefix(1)) : input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
     let observeIO = args.contains("--observe-io")
     if observeIO {
         guard args.firstIndex(of: "--observe-io") == args.lastIndex(of: "--observe-io"), !bars else {
@@ -56,12 +67,13 @@ func checkSmartLock(_ input: [String]) throws {
         throw LabFailure("--smartlock <Renode.app> [固件.axf|elf|hex] [等价固件.hex]")
     }
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
-    let fixture = args.count == 1 && !bars && probeCount == 0
+    let fixture = args.count == 1 && signals == nil && !bars && probeCount == 0
     let url: URL
     let duration: Int
     if args.count == 1 {
         let name: String
-        if voiceProbe { (name, duration) = ("SmartLockVoiceProbe", 260) }
+        if let signals { (name, duration) = (signals.asset, 1000) }
+        else if voiceProbe { (name, duration) = ("SmartLockVoiceProbe", 260) }
         else if norProbe { (name, duration) = ("SmartLockNORProbe", 60) }
         else if eeProbe { (name, duration) = ("SmartLockEEPROMProbe", 40) }
         else if keyProbe { (name, duration) = ("SmartLockKeypadProbe", 160) }
@@ -84,7 +96,7 @@ func checkSmartLock(_ input: [String]) throws {
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
                                keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
-                               observeTasks: observe, observeIO: observeIO)
+                               observeTasks: observe, observeIO: signals != nil || observeIO)
     print(run.version)
     for line in run.internalIO?.lines ?? [] { print(line) }
     for item in run.taskObservations { print(item.summary) }
@@ -138,7 +150,10 @@ func checkSmartLock(_ input: [String]) throws {
         guard let lcd = run.samples.last?.lcd, lcd.writes > 0 else { throw LabFailure("没有可导出的像素。") }
         try lcd.png().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
-    if voiceProbe {
+    if let signals {
+        try signals.validate(run)
+        try check(true, "双定时器 · \(signals.title) · TIM3 / TIM2 与 USART2 隔离检查通过")
+    } else if voiceProbe {
         try run.validateVoice()
         if let row = run.samples.last {
             print("探针结果 \(hex(row.ram0)) · PC4 采样位 \(row.ram4) · 合成任务标记 \(row.ram18)")

@@ -7,6 +7,9 @@ if (( $# != 2 && $# != 4 )); then
 fi
 "$1" --smartlock "$2"
 "$1" --smartlock "$2" --lcd
+for mode in continuous stopped; do
+    "$1" --smartlock "$2" --signals "$mode"
+done
 for mode in normal inverted stuck silent; do
     "$1" --smartlock "$2" --voice "$mode"
 done
