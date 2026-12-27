@@ -5,6 +5,14 @@ import Testing
 struct SmartLockEEPROMTests {
     let valid = Data([1,0,0,0, 0,1,0,0, 2,0,0,0, 10,0,0,0, 1,0,0,0, 0,0,0,0])
 
+    @Test func imageGeometry() {
+        #expect(SmartEEPROMMode.c02.capacity == 256)
+        #expect(SmartEEPROMMode.c04.capacity == 512)
+        #expect(SmartEEPROMMode.protected.capacity == SmartEEPROMMode.c04.capacity)
+        #expect(SmartEEPROMMode.off.capacity == nil)
+        #expect(SmartEEPROMMode.absent.capacity == nil)
+    }
+
     @Test func counters() throws {
         let report = try SmartEEPROMReport(mode: .c04, snapshot: valid)
         #expect(report.reads == 256 && report.writes == 2 && report.busy == 10)

@@ -304,6 +304,23 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 "$H" --smartlock "$R" project.axf project.hex --nor w25q128
 ```
 
+### EEPROM 跨复位与跨冷启动
+
+默认每次重新开始。要延续一次教学实验，在成功结束后显式导出新文件，下次启动时把它作为初始镜像。两个文件参数可单独使用。只采用合成数据，镜像保存在本机，不要提交或分享。以下命令在 Source 下执行。
+
+```sh
+# 用内置探针从空白介质写入合成页面和边界数据，导出 256 字节镜像
+"$H" --smartlock "$R" --eeprom c02 --eeprom-out first.bin
+# 用自己的教学读回程序加载副本，另存本轮结果
+"$H" --smartlock "$R" teaching.elf --eeprom c02 --eeprom-in first.bin --eeprom-out second.bin
+# 用同一程序验证跳过首次初始化、保留损坏标志和写保护
+python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H"
+```
+
+- `--eeprom-in` 只接受与容量精确匹配的普通 .bin，c02 为 256 B，c04 与 protected 为 512 B。无头、按字节地址排列。内置探针固定从空白开始，导入时请显式指定教学 ELF / HEX。型号不匹配、设备断开、已有输出名均拒绝。
+- `--eeprom-out` 仅在命令行校验通过后另存快照。输入文件保持原样。只有输入时，当前会话的更改不会传回源文件。未指定文件参数时，报告仍只含计数。内置探针用于页回绕和跨界实验，与首次开机标志实验相互独立。
+- [合成开机探针](../../Source/Tests/Fixtures/SmartLock/EEPROMBoot.c) 在 c02 的 0x020 或 c04 的 0x120 读取两个字节。FF FF 才尝试写 A5 5A，读回成功报告 01，已有标志报告 02，其他内容报告 03 并保留，写保护报告 04。这是独立教学约定，不对应课程地址或凭证。测试将每次启动分为独立进程，并检查整个镜像。省略 `--helper` 仅运行同一 Renode 进程的 machine Reset。
+
 ### EEPROM 单字节和跨页读写
 
 选择「F401 固件 → 载入 EEPROM 自检」，再点「冷启动」。打开「详情」可看固件的页首、跨界读回值以及模型的读写计数。选择「EEPROM 场景」可切换下面的四组输入。载入自己的固件后默认关闭，需重新选择场景。
@@ -317,7 +334,7 @@ H、R 见下一节。场景值为 `card`、`absent`、`bcc`、`timeout`。命令
 
 [板卡元件表](Components.csv) 标注 U4 为 AT24C04A，课程驱动按 AT24C02 分页。[Atmel 数据手册](https://media.digikey.com/pdf/Data%20Sheets/Atmel%20PDFs/AT24C02A%2C04A%2C08A%2C16A.pdf) 给出两种器件的组织方式。模型假设地址脚接低。SCL 接 PA8，SDA 接 PC9，固件要把 PC9 设为开漏输出，释放后读 IDR。这里使用 GPIO 软件 I²C，和 PB6 / PB7 上的键盘分开。
 
-[模型](../../Source/Sources/LabCore/Resources/XYDSmartEEPROM.cs) 以 STOP 提交写入，单次写超出页尾会绕回本页开头。写入后固定忙 5 ms，期间寻址返回 NACK。写忙与地址不匹配分开计数。保护模式不提交也不进入写忙。每次冷启动都从全 0xFF 的空白存储开始，结束后丢弃，报告只统计次数和读取量。尚未模拟断电、写寿命、总线争用、时钟拉伸和真实上升沿。
+[模型](../../Source/Sources/LabCore/Resources/XYDSmartEEPROM.cs) 以 STOP 提交写入，单次写超出页尾会绕回本页开头。写入后固定忙 5 ms，期间寻址返回 NACK。写忙与地址不匹配分开计数。保护模式不提交也不进入写忙。默认每次冷启动从全 0xFF 的空白存储开始，结束后丢弃。命令行可显式导入和另存镜像，报告仍只统计次数和读取量。尚未模拟断电、写寿命、总线争用、时钟拉伸和真实上升沿。
 
 用下文 H 和 R 的路径运行 [F401 探针](../../Source/Firmware/smartlock-eeprom.c) 或自有固件。
 

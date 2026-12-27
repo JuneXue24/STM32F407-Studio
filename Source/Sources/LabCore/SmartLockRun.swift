@@ -32,6 +32,8 @@ public struct SmartLockRun: Sendable {
     public let taskObservations: [SmartLockEntry]
     public let nor: SmartNORReport?
     public let eeprom: SmartEEPROMReport?
+    /// Available only when an explicit teaching image was supplied.
+    public let eepromImage: Data?
     public let keypad: KeypadReport?
     public let rfid: RC522Report?
     public let key1Injected: Bool
@@ -46,7 +48,11 @@ public struct SmartLockRun: Sendable {
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
                 reader: RC522Mode = .off, key1: Bool = false, keypadMode: KeypadMode = .off,
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
-                voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false) throws {
+                voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
+                eepromSeed: Data? = nil) throws {
+        if let seed = eepromSeed, seed.count != eepromMode.capacity {
+            throw LabFailure("EEPROM 镜像容量与所选型号不符，或设备未连接。")
+        }
         let entries = observeTasks ? image.taskEntries : [:]
         guard !observeTasks || !entries.isEmpty else {
             throw LabFailure("任务入口观测需要带有可识别函数符号的 F401 AXF / ELF。")
@@ -135,6 +141,9 @@ public struct SmartLockRun: Sendable {
         if observeTasks { platform += "\nstartup: Lab.XYDStartup @ sysbus\n" }
         try platform.write(to: platformURL, atomically: true, encoding: .utf8)
         try image.bytes.write(to: root.appendingPathComponent("flash.bin"))
+        if let seed = eepromSeed {
+            try seed.write(to: root.appendingPathComponent("eeprom-seed.bin"), options: .withoutOverwriting)
+        }
         let monitor = try RenodeMonitor(install: install, directory: root)
         defer { monitor.stop() }
         version = monitor.version
@@ -154,6 +163,7 @@ public struct SmartLockRun: Sendable {
         try send("mach create \"smartlock\"")
         try send("machine LoadPlatformDescription @SmartLockF401.repl")
         if eepromMode != .off { try send("sysbus.eeprom Attach") }
+        if eepromSeed != nil { try send("sysbus.eeprom RestoreImage") }
         try send("sysbus LoadBinary @flash.bin 0x08000000")
         guard try read(["sysbus ReadDoubleWord 0x08000000","sysbus ReadDoubleWord 0x08000004"]) ==
                 [image.initialSP,image.reset] else { throw LabFailure("Renode 回读启动向量不一致。") }
@@ -220,6 +230,14 @@ public struct SmartLockRun: Sendable {
         } else {
             eeprom = nil
         }
+        if let seed = eepromSeed {
+            try send("sysbus.eeprom SaveImage")
+            let output = try Data(contentsOf: root.appendingPathComponent("eeprom-result.bin"))
+            guard output.count == seed.count, eepromMode != .protected || seed == output else {
+                throw LabFailure("EEPROM 镜像长度或写保护检查失败。")
+            }
+            eepromImage = output
+        } else { eepromImage = nil }
         if norMode != .off {
             let reply = try monitor.command("sysbus.spi1.nor Counters")
             nor = try SmartNORReport(mode: norMode, reply: reply)

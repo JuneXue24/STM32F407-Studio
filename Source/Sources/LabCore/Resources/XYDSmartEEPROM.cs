@@ -158,10 +158,28 @@ namespace Antmicro.Renode.Peripherals.Lab
             pullLow = false;
         }
 
-        // Counters only. Never export credentials or the user's EEPROM contents.
+        // Explicit simulation snapshots only. Host paths never enter the monitor.
+        private static string SessionFile(string name) =>
+            Path.Combine(Environment.GetEnvironmentVariable("XYD_SESSION_ROOT"), name);
+
+        public void RestoreImage()
+        {
+            if(scenario == "absent") throw new InvalidOperationException("No EEPROM");
+            var bytes = File.ReadAllBytes(SessionFile("eeprom-seed.bin"));
+            if(bytes.Length != cells.Length) throw new InvalidDataException("EEPROM size mismatch");
+            Array.Copy(bytes, cells, cells.Length);
+        }
+
+        public void SaveImage()
+        {
+            if(scenario == "absent") throw new InvalidOperationException("No EEPROM");
+            File.WriteAllBytes(SessionFile("eeprom-result.bin"), cells);
+        }
+
+        // The ordinary report always contains counters only.
         public void Snapshot()
         {
-            using(var w = new BinaryWriter(File.Create(Path.Combine(Environment.GetEnvironmentVariable("XYD_SESSION_ROOT"), "eeprom.bin"))))
+            using(var w = new BinaryWriter(File.Create(SessionFile("eeprom.bin"))))
             {
                 w.Write(1u);
                 w.Write(reads);

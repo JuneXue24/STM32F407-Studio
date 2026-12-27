@@ -8,6 +8,12 @@ import tempfile
 
 
 CASES = [
+    ("--eeprom c04 --eeprom-out", ".bin"),
+    ("--eeprom c04 --eeprom-in foo.txt", ".bin"),
+    ("--eeprom c04 --eeprom-in foo.bin", "空白介质"),
+    ("--eeprom c04 --eeprom-out a.bin --eeprom-out b.bin", "仅限指定一次"),
+    ("--eeprom absent --eeprom-out a.bin", "对应型号"),
+    ("--eeprom-in foo.bin sample.elf", "对应型号"),
     ("--signals", "--signals"),
     ("--signals unknown", "--signals"),
     ("--signals stopped example.hex", "--signals"),
@@ -46,6 +52,16 @@ def main(helper):
             if result.returncode != 1 or diagnostic not in result.stderr:
                 raise ValueError(f"{flags}: exit {result.returncode}, {result.stderr!r}")
             print("PASS", flags)
+        occupied = Path(directory) / "occupied.bin"
+        occupied.write_bytes(b"keep")
+        for option, diagnostic in [("--eeprom-in", "容量一致"), ("--eeprom-out", "未占用")]:
+            result = subprocess.run([helper, "--smartlock", "missing-renode", "boot.elf",
+                                     "--eeprom", "c02", option, occupied.name], cwd=directory,
+                                    env=env, capture_output=True, text=True, timeout=15)
+            if result.returncode != 1 or diagnostic not in result.stderr or occupied.read_bytes() != b"keep":
+                raise ValueError(f"{option}: exit {result.returncode}, {result.stderr!r}")
+            print("PASS", option, "preserved existing file")
+        occupied.unlink()
         existing = Path(directory) / "taken.csv"
         existing.write_bytes(b"preserve")
         for flags, name, diagnostic in [

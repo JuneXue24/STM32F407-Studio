@@ -17,6 +17,7 @@ func checkSmartLock(_ input: [String]) throws {
     let manual = input.contains("--pc4-high")
     let bars = input.contains("--lcd")
     var args = signals != nil ? Array(input.prefix(1)) : input.filter { $0 != "--pc4-high" && $0 != "--lcd" }
+    let eeMedia = try SmartLockMedia(device: "eeprom", arguments: &args)
     let observeIO = args.contains("--observe-io")
     if observeIO {
         guard args.firstIndex(of: "--observe-io") == args.lastIndex(of: "--observe-io"), !bars else {
@@ -76,6 +77,7 @@ func checkSmartLock(_ input: [String]) throws {
             throw LabFailure("请使用未占用的 .csv 文件名导出复用记录。")
         }
     }
+    let eeSeed = try eeMedia.seed(capacity: eeprom.capacity, bundled: eeProbe)
     let install = try RenodeInstallation(url: URL(fileURLWithPath: args[0]))
     let fixture = args.count == 1 && signals == nil && !bars && probeCount == 0
     let url: URL
@@ -106,7 +108,7 @@ func checkSmartLock(_ input: [String]) throws {
     let run = try SmartLockRun(install: install, image: image, milliseconds: duration, pulsePA0: fixture,
                                raisePC4: manual, fingerprint: fingerprint, reader: reader, key1: key1,
                                keypadMode: keypad, eepromMode: eeprom, norMode: nor, voiceMode: voice,
-                               observeTasks: observe, observeIO: signals != nil || observeIO)
+                               observeTasks: observe, observeIO: signals != nil || observeIO, eepromSeed: eeSeed)
     print(run.version)
     for line in run.internalIO?.lines ?? [] { print(line) }
     for item in run.taskObservations { print(item.summary) }
@@ -206,6 +208,7 @@ func checkSmartLock(_ input: [String]) throws {
               last.exception != 5, last.exception != 6 else { throw LabFailure("采样时 MCU 处于故障异常。") }
         print("冷启动采样结束，未验证整锁业务。")
     }
+    try eeMedia.export(run.eepromImage)
     if let muxPath {
         guard let io = run.internalIO else { throw LabFailure("未取得复用记录。") }
         try io.muxCSV.write(to: URL(fileURLWithPath: muxPath), options: .withoutOverwriting)

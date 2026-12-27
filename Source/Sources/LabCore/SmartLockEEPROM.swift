@@ -3,6 +3,14 @@ import Foundation
 public enum SmartEEPROMMode: String, CaseIterable, Sendable {
     case off, c04, c02, protected, absent
 
+    public var capacity: Int? {
+        switch self {
+        case .off, .absent: nil
+        case .c02: 256
+        case .c04, .protected: 512
+        }
+    }
+
     public var title: String {
         switch self {
         case .off: "未接入模型"

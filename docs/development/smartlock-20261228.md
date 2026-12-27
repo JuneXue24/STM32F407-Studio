@@ -37,3 +37,10 @@ python3 -B Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$
 两轮独立合成实验各六组，均退出 0。第二条构建命令实际先于第一轮进行。分别同挂其余五模型、只做启动对照，首次入口相同。见[六组验收](../smartlock/ACCEPTANCE.md#调度器与任务入口对照)。缺原发 0x12 课程同构建 AXF / HEX。
 
 EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 KEEP。第二次 machine Reset 未定义重置宏触发警告，补上同一 ELF 与 VTOR 重载。随后两次 C04 读数不全，日志确认 INFO 插在 0x00000002 中间。以上四次各退出 1。按既有信号脚本设 logLevel 2 保留告警及错误，最终 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 退出 0。C02 与 C04 均从 FF FF 写入，machine Reset 后经同一软件 I²C 读回 A5 5A，分别检查地址 0x020、0x120 和异常号。此项只验同一进程复位。跨进程镜像另记。
+
+## 02:01 · EEPROM 显式跨冷启动
+
+远端 a91c1cb 已确认。内置探针默认空白，只有显式请求才在隔离会话装载或导出合成镜像。新文件参数为 `--eeprom-in` 和 `--eeprom-out`。输出不覆写，保留源文件。模型的 Snapshot 仍只返回计数，另设专用方法处理临时介质。尚未模拟忙中断电，写入时点仍为 STOP。
+
+- 从 Source 运行 `swift test -j 2`，482 项 XCTest、89 项 Swift Testing 均通过，退出 0。`python3 -B Scripts/check-smartlock-arguments.py "$H"` 通过 36 组，退出 0。
+- `python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H" --cold-only` 退出 0。七次独立 CLI 冷启动。两种容量分别验证空白首次写入、另起进程导入并跳过写入、损坏标志保留三组，另测 C04 写保护一组。逐字节比对 256 / 512 B 镜像、原文件不变、教学固件单字节结果及读写计数。没有用户数据、课程固件或真实器件参与。
