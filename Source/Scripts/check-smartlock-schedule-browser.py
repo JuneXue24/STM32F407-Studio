@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 PAGE = Path(__file__).resolve().parents[2] / "docs/smartlock/schedule.html"
 
 
-def exercise(page, sample):
+def exercise(page, sample, sync):
     page.set_content(PAGE.read_text(encoding="utf-8"))
     click = page.click
     focus = page.locator("#focus")
@@ -56,6 +56,38 @@ def exercise(page, sample):
         page.set_viewport_size({"width": width, "height": 800})
         if page.evaluate("document.documentElement.scrollWidth") > width:
             raise AssertionError(f"page overflow at {width}px")
+    page.set_viewport_size({"width": 320, "height": 800})
+    click("#sync-demo")
+    if page.evaluate("document.documentElement.scrollWidth") > 320:
+        raise AssertionError("sync overflow")
+    expect(page.locator("#switches")).to_be_hidden()
+    expect(page.locator("#sync-body tr")).to_have_count(11)
+    expect(page.locator("#sync-count")).to_contain_text("1 个偏差点")
+    click("#sync-fault")
+    title = page.locator("#sync-title")
+    expect(title).to_contain_text("#4")
+    expect(page.locator("#sync-check")).to_contain_text("优先级应为 3")
+    click("#sync-prev")
+    expect(title).to_contain_text("收到字节")
+    click("#sync-next")
+    expect(title).to_contain_text("继承优先级")
+    if sync:
+        load(sync)
+        expect(page.locator("#sync-count")).to_contain_text("11 个观察点符合预期")
+        expect(page.locator("#sync-fault")).to_be_disabled()
+        click("#sync-body tr:last-child button")
+        expect(title).to_contain_text("接收超时")
+        expect(page.locator("#sync-next")).to_be_disabled()
+        load(sync.replace(b"received,42", b"received,999"))
+        expect(page.locator("#error")).to_contain_text("保留当前记录")
+        expect(title).to_contain_text("接收超时")
+        load(sync.replace(b"received,42", b"received,41"))
+        expect(page.locator("#sync-count")).to_contain_text("1 个偏差点")
+        click("#sync-fault")
+        expect(page.locator("#sync-check")).to_contain_text("事件值应为 42")
+        load(sample)
+        expect(page.locator("#sync")).to_be_hidden()
+        expect(page.locator("#mode")).to_have_value("normal")
     click("#demo")
     expect(page.locator("#chart .tick")).to_have_count(8)
 
@@ -63,6 +95,7 @@ def exercise(page, sample):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
+    parser.add_argument("--sync", type=Path)
     parser.add_argument("--chromium")
     args = parser.parse_args()
     with sync_playwright() as runner:
@@ -73,7 +106,7 @@ def main():
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda request: errors.append(request.url))
-            exercise(page, args.csv.read_bytes())
+            exercise(page, args.csv.read_bytes(), args.sync.read_bytes() if args.sync else None)
             if errors:
                 raise AssertionError(errors)
             print(f"Chromium {browser.version} schedule {scheme} passed")

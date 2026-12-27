@@ -171,3 +171,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 8b13e23、main 42d637d、旧开发分支 82d47a1。07:16:14–07:30:30 运行 `bash Scripts/check-smartlock.sh "$H" "$R"`，34 组通过，退出 0，日志未发现 WARNING 或 ERROR。该固定 Debug 副本使用键盘首版轮询 ELF，最终 WFI 键盘探针的四组结果见 07:21。Release 重编译及 SwiftPM 正式复制 WFI 资源待完成。
 
 另增加 FreeRTOS 独立 --sync 构建。首次直接运行内置 CLI 比较 ELF / HEX 并冷启动，退出 0。检查记录时发现第 10 项读的是信号量计数，调整为同时断言信号量为零并记录实际队列深度。随后在 Source 执行 `python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv sync.csv` 退出 0，使用已测 WFI 工具副本。11 个观察点、77 字节。队列传 42，互斥量持有人从优先级 1 继承到 3 后恢复 1，事件位 4 清为 0，二值信号量取走，第二次接收从节拍 2 等到 7 后超时。仅出现上述两条已知 NVIC 提示。三项 Python 负例及正常样例测试退出 0。重编普通和 --trace 目标并分别与引入同步功能前的 HEX 逐字节比对，均退出 0。
+
+## 07:35 · 时间轴同步诊断
+
+核对 a7ade9e。离线时间轴按表头切换五列切入记录和七列同步记录。完整性或顺序错误保留当前视图，演示数据故意让第 4 条优先级偏低。逐项说明持锁、对端等待、事件位和超时，不能据此推断其他程序的阻塞原因。
+
+仓库根目录运行 `node Source/Tests/Headless/smartlock-schedule.test.js`，无参数及附加两个合成导出路径均退出 0。运行 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --chromium /usr/bin/chromium` 退出 0。收紧输入上限后再次用这两份导出执行 Node 和浏览器脚本，均退出 0。Chromium 156 断网内存页浅深两色，700 条切入、11 条同步观察，覆盖导入替换、手工偏差定位、损坏文件保留及窄屏。Safari 待验。

@@ -6,7 +6,7 @@
 
 - 上轮五项待验已有完整的第二轮退出码。Linux Release 482 项 XCTest 和 90 项 Swift Testing，33 组 F401 自检，EEPROM 掉电 6 组、合成记录 27 次启动，MG200 五种导出均通过。更换键盘固件后，扩展 34 组通过，最终 WFI 资源四场景另验通过。新版 Release 及 SwiftPM 完整资源复测继续跟进。
 - [存储实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)覆盖两种 EEPROM 的复位、冷启动、页写和掉电，[编辑器](docs/smartlock/eeprom.html)只另存副本。[W25Q](docs/smartlock/README.md#w25q-掉电和写保护练习)四种容量均验证跨启动、写入中断和写保护。
-- 离线入口包括 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)、[任务切换时间轴](docs/smartlock/schedule.html)。[FreeRTOS 同步练习](Source/Firmware/SmartLockRTOS/README.md#队列与同步实验)已用 F401 验证，下一步补充同步记录的查看与诊断。
+- 离线入口包括 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)、[任务切换时间轴](docs/smartlock/schedule.html)。[FreeRTOS 同步练习](Source/Firmware/SmartLockRTOS/README.md#队列与同步实验)已用 F401 验证，同步记录可在同页核对优先级继承、对端、事件值和等待时间。下一步对照调度器未进入和任务未启动的证据。
 - Mac 应用菜单、板型切换、独立窗口、Safari、完整 Xcode 和实板均待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。
 
 ## 当前接续入口
