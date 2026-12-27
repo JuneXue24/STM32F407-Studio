@@ -2,7 +2,12 @@
 
 ## 2026-12-28 云端接续
 
-从 `codex/smartlock-nightly-20261228` 最新提交接续，见[本轮执行记录](docs/development/smartlock-20261228.md)。已补隔离 CSV、归档锁文件及严格工作流摘要，245 项离线自检通过，待 Mac CI 复核。Linux Chromium 内存页浅深色、窄屏及打印样式检查已通过。独立教学六场景和两种 EEPROM 的 machine Reset 通过。EEPROM 跨进程七组通过，[离线编辑器](docs/smartlock/eeprom.html)两种外观已用 Chromium 验证。W25Q 四容量快照与分区检查通过。EEPROM 5 ms 写周期与掉电边界已通过，冷启动七组已复测。第二轮 Linux Release 482 项 XCTest 与 90 项 Swift Testing 通过。CLI 掉电六组复跑退出 0，写入中 MCU 复位的两种供电边界已核对。F401 33 组和[合成首次开机](docs/smartlock/README.md#合成首次开机与清空)的 27 次独立运行均退出 0。[MG200 离线练习](docs/smartlock/mg200.html)已通过 Node 和 Chromium 两种外观，五种新探针导出均已通过解码，探针与回放均退出 0。[三张合成卡的换卡实验](docs/smartlock/README.md#mfrc522-合成换卡实验)已通过两组脚本，[SPI3 离线查看页](docs/smartlock/cards.html)已回放真实仿真导出。[三维触摸练习](docs/smartlock/README.md#离线触摸键盘实验)已通过软件渲染与 Chromium WebGL2，虚拟 CPU 长按、连续输入和复位四种键盘场景通过，[NOR 掉电实验](docs/smartlock/README.md#w25q-掉电和写保护练习)四容量共 20 次启动通过。[独立 FreeRTOS 切换跟踪](Source/Firmware/SmartLockRTOS/README.md#独立任务切入跟踪)四组共 700 条通过，[离线时间轴](docs/smartlock/schedule.html)已通过导入回放。继续核对新 Release 和 34 组扩展探针。原课程同构建仍缺。未变更构建号。
+开发分支 `codex/smartlock-nightly-20261228`，保留 v1.1.1 Build 189。先看[按时间记录的测试和未决事项](docs/development/smartlock-20261228.md)。本轮仅使用隔离教学仿真与合成数据。
+
+- 上轮五项待验已有完整的第二轮退出码。Linux Release 482 项 XCTest 和 90 项 Swift Testing，33 组 F401 自检，EEPROM 掉电 6 组、合成记录 27 次启动，MG200 五种导出均通过。更换键盘固件后，扩展 34 组通过，最终 WFI 资源四场景另验通过。新版 Release 及 SwiftPM 完整资源复测继续跟进。
+- [存储实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)覆盖两种 EEPROM 的复位、冷启动、页写和掉电，[编辑器](docs/smartlock/eeprom.html)只另存副本。[W25Q](docs/smartlock/README.md#w25q-掉电和写保护练习)四种容量均验证跨启动、写入中断和写保护。
+- 离线入口包括 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)、[任务切换时间轴](docs/smartlock/schedule.html)。[FreeRTOS 同步练习](Source/Firmware/SmartLockRTOS/README.md#队列与同步实验)已用 F401 验证，下一步补充同步记录的查看与诊断。
+- Mac 应用菜单、板型切换、独立窗口、Safari、完整 Xcode 和实板均待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。
 
 ## 当前接续入口
 

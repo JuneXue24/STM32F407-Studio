@@ -118,8 +118,13 @@ void Reset_Handler(void) {
     REG(0x40011008) = 729;
     REG(0x4001100c) = 0x2008;
     pc5(1);
+#ifdef SMARTLOCK_SYNC
+    extern void createSyncTasks(void);
+    createSyncTasks();
+#else
     if (!xTaskCreateStatic(Start_TaskFunction, "Start", 256, NULL, 3, stacks[0], &tasks[0]))
         fault();
+#endif
     vTaskStartScheduler();
     fault();
 }

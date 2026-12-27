@@ -14,7 +14,15 @@
 #define configUSE_TICK_HOOK 0
 #define configUSE_TIMERS 0
 #define configTIMER_TASK_STACK_DEPTH configMINIMAL_STACK_SIZE
+#ifdef SMARTLOCK_SYNC
+#define configUSE_MUTEXES 1
+#define INCLUDE_uxTaskPriorityGet 1
+#define INCLUDE_eTaskGetState 1
+#define INCLUDE_xSemaphoreGetMutexHolder 1
+#define INCLUDE_xTaskGetCurrentTaskHandle 1
+#else
 #define configUSE_MUTEXES 0
+#endif
 #define configKERNEL_INTERRUPT_PRIORITY 0xf0
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 0x50
 #define INCLUDE_vTaskDelay 1

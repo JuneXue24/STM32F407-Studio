@@ -165,3 +165,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 8f3974b。默认八条手工示例用于说明同一节拍内的排序。导入独立跟踪 CSV 后可选场景、时间或序号、首次及下次切入。末行不补时长。文件不离开页面。
 
 在仓库根目录执行 `node Source/Tests/Headless/smartlock-schedule.test.js`，不带参数及带第二轮跟踪 CSV 分别退出 0。四组共 700 次切入通过。新增 headless.yml 回放步骤，YAML 解析退出 0。运行 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py <四组合成 CSV> --chromium /usr/bin/chromium`，Chromium 156.0.8078.79 断网内存页浅深色均退出 0。验证同刻切换、滑块、无目标场景、切换数据源、损坏文件保留、320 至 1280 px。未验证 Safari 和 WKWebView。
+
+## 07:31 · 同步原语与扩展探针
+
+核对 8b13e23、main 42d637d、旧开发分支 82d47a1。07:16:14–07:30:30 运行 `bash Scripts/check-smartlock.sh "$H" "$R"`，34 组通过，退出 0，日志未发现 WARNING 或 ERROR。该固定 Debug 副本使用键盘首版轮询 ELF，最终 WFI 键盘探针的四组结果见 07:21。Release 重编译及 SwiftPM 正式复制 WFI 资源待完成。
+
+另增加 FreeRTOS 独立 --sync 构建。首次直接运行内置 CLI 比较 ELF / HEX 并冷启动，退出 0。检查记录时发现第 10 项读的是信号量计数，调整为同时断言信号量为零并记录实际队列深度。随后在 Source 执行 `python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv sync.csv` 退出 0，使用已测 WFI 工具副本。11 个观察点、77 字节。队列传 42，互斥量持有人从优先级 1 继承到 3 后恢复 1，事件位 4 清为 0，二值信号量取走，第二次接收从节拍 2 等到 7 后超时。仅出现上述两条已知 NVIC 提示。三项 Python 负例及正常样例测试退出 0。重编普通和 --trace 目标并分别与引入同步功能前的 HEX 逐字节比对，均退出 0。
