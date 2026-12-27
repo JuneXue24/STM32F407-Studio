@@ -54,6 +54,8 @@ USART2 TX 单独写入合成 LAB 和 LF，记录 4C 41 42 0A。复位后 CR1 为
 
 第三轮 Linux Debug 另在 normal 同时启用 --observe-io 和 --observe-tasks，三个首次入口时刻同上。1000 ms 时 TIM3 CH1、TIM2 CH2 均为 CEN=1、CCxE=1、PWM1、PSC=83、ARR=99、CCR=0，USART2 发送 0 字节。未采集整个启动过程中的 CCR 变化，不能推断全程无输出。NVIC 三条提示涉及中断 16、PendSV 和 SysTick。
 
+再用 [本地启动对照](README.md#本地启动对照) 对同一副本复跑六组。六次均记录上面三个任务入口时刻，NV400_SendCMD 均未命中。TIM3 CH1 与 TIM2 CH2 的 CEN/CCxE/CCR 均为 1/1/0，USART1/2/6 发送数均为 14/0/0，末态异常号 0，每组有三条告警。stuck 只在收到有效命令后持续忙，样本没有触发播放，所以 PC4 仍为低。六组都未证明此前等待 PC4 的构建已通过。
+
 ### FreeRTOS 独立教学固件
 
 在 Linux 上按[实验说明](../../Source/Firmware/SmartLockRTOS/README.md)构建同一对 ELF 和 HEX。3,664 B Flash 一致。Studio Debug 命令行以 --observe-tasks 冷启动 1000 ms，均解出 PC5 的 0x12，HCLK 84 MHz、SysTick LOAD 16799、末次异常号 0。下表时间为 CPU 入口首次命中的虚拟毫秒数。

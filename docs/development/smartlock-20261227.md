@@ -141,3 +141,9 @@ swift test -c release --scratch-path "$scratch" -j 1 -Xswiftc -no-whole-module-o
 在 8c5a4f6 后执行 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals`，K 为已核对的 FreeRTOS-Kernel V11.1.0。新编教学程序 3,664 B，normal 与 inverted 在 110.177、110.180 ms 首次进入 Task1 和 Task2，另外两组按预期分别出现 Timeout、NoBusy，均未进入后续任务。四组启用 --observe-io，检查计数、使能和复位值，见[结果](../smartlock/ACCEPTANCE.md)。新增重复日志、缺行与数值变化负例已通过。42 个修改或新增的 Swift 文件通过 Apple Silicon 目标语法解析，不含 Mac SDK 构建。
 
 同一工作目录中另在验证 PC5 忙闲交界。首次长脚本出现 Renode 线程唤醒告警，按失败处理。保留告警检查并安排复测。包含此项待提交离线用例的 `python3 -B -m unittest discover -s Tests/Headless -v` 通过 43 项。
+
+### 第三轮 10:15 课程样本复核与排障
+
+从 90ef3de 继续。第三轮在 Linux Debug 以含 TIM 末态的完整 compare-smartlock-startup.py 执行六组 14,008 字节样本对照，退出码 0。入口、末态和告警数量见[验收记录](../smartlock/ACCEPTANCE.md)。另用 Signals.elf 和 Signals.hex 执行 --case off --no-symbols，函数列为未启用，TIM3、TIM2 的 CCR 为 250、750，USART2 独立累计 4 字节。仅保存文字结论，未提交用户镜像、路径或原始日志。
+
+另一项 PC5 边界验证仍在排障。第二次及第三次运行的 PC5 边沿、模型事件及 PC4 采样全部匹配，但均有 Renode 的 Thread has been woken up 2 times 提示。调整结束后的二次采样间隔没有解决告警。参考上游 [MonitorCondition.Wait](https://github.com/renode/renode-infrastructure/blob/f3a36df7829e8f1baa034663cce561ef88c31ca9/src/Emulator/Main/Utilities/MonitorCondition.cs#L36-L73) 与 TimeHandle，属于宿主线程等待逻辑。该链接是参考源码，未将其当作本机二进制的构建证明。下一步只对直接写模拟 GPIO 的监视器脚本停用空闲 CPU，并保留原有告警检查。实际固件与任务实验照常运行 CPU。
