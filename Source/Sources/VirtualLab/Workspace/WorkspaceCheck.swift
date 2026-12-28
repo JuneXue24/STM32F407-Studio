@@ -159,7 +159,19 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.nor)
     check(await waitUntil { !bench.busy } && bench.probe == .nor && bench.eeprom == .off
           && bench.nor == .chip(.w25q64), "F401 存储切换 SPI Flash 自检")
-    bench.open(record: .boot)
+    if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_NOR_RENODE"] {
+        do {
+            guard ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_RENODE"] == nil
+            else { throw LabFailure("请分开运行 EEPROM 和 SPI Flash 联测") }
+            let grid = SmartLockStorageGrid(bench: bench, part: .flash(.w25q64))
+            check(ImageRenderer(content: grid.frame(width: 472, height: 456)).cgImage != nil,
+                  "F401 SPI Flash 扇区导航窄幅渲染")
+            try await checkSmartLockNORCPU(bench, renode: URL(fileURLWithPath: path))
+            check(true, "F401 SPI Flash 四容量八次启动")
+        } catch { check(false, "F401 SPI Flash 联测 · " + error.localizedDescription) }
+    } else {
+        bench.open(record: .boot)
+    }
     check(await waitUntil { !bench.busy } && bench.recordLesson == .boot && bench.eeprom == .c02
           && bench.canCutPower, "F401 开机练习准备")
     do {

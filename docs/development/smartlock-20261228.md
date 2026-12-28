@@ -364,3 +364,12 @@ cd50ba6e236b9ceedc09814822accfc236249abf 在上述 Mac 临时目录以 Xcode 27.
 ## 21:34 · 当前副本与历史运行分开
 
 首次开机练习显示两组原始字节与当前内存状态，历史返回值标记当时的模式。仅在内置合成练习中解释这些地址，外部程序不套用此判定。可选 STUDIO_SMARTLOCK_EEPROM=c04 通过原生控制器校验 512 B 高区，额外覆盖清除时 7 ms 掉电与恢复。结果另记。
+
+## 21:35–21:39 · AT24C04A 原生 9 步联测
+
+- 候选 1795eea 的 Xcode 27.3 Debug、打包和双外观联测退出 0，579 项通过，但检查输出时发现对照变化计数及两条自检消息显示了插值源码。修正后对摘要做精确字符串断言。该候选的默认 Xcode Release test 21:38:01 退出 65，LabCore 未开启 enable-testing，无法供 @testable import 使用，未执行测试。
+- 2a0c67f5a60f5d73cb2bc4f3873189a9718b3ba8 的 Xcode Debug 于 21:36:57 退出 0。xcresult 579 项通过，无失败或跳过，package-app.sh、codesign 严格校验均退出 0。STUDIO_SMARTLOCK_EEPROM=c04 加上述两项自检开关调用 smoke-ui.sh，21:39:15 退出 0，浅色与深色各 9 次。核验 1 ms 中断登记、保护清除、7 ms 中断清除、重新启动、最后清空，逐次比较 512 字节、写入次数、两组标记、差异地址、掉电状态和串口结果。低块 0x20、两组记录旁及末地址的哨兵未改写。修正版已启动独立 Release test，仅测试命令加入 ENABLE_TESTABILITY=YES，结果另记。
+
+## 21:39 · W25Q 原生扇区导航和并接保持
+
+增加片首、片尾、上下扇区定位和当前页、页内偏移显示。可选 STUDIO_SMARTLOCK_NOR_RENODE 运行四种容量的 SPI1 自检，另存后用带扇区及末地址标记的副本并接首次开机练习。第二次固件只使用 EEPROM，预期 SPI 无事务，仅证明整片内容在启动时正确保留。SPI 主动读回仍以此前独立的 NORReadback 探针记录为准。

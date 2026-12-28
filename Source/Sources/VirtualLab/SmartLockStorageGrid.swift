@@ -62,6 +62,7 @@ struct SmartLockStorageGrid: View {
                     Button("示例记录") { select(snapshot.recordAddress) }
                 }
             }
+            if case .flash(let model) = part { norNavigation(model) }
             comparison
             ScrollView(.horizontal) {
                 Grid(horizontalSpacing: 6, verticalSpacing: 4) {
@@ -95,6 +96,21 @@ struct SmartLockStorageGrid: View {
         .controlSize(.small)
         .onChange(of: bench.busy) { _, busy in if busy { draft = ""; note = "" } }
         .onChange(of: editable) { _, _ in draft = ""; note = "" }
+    }
+
+    private func norNavigation(_ model: NORFlashModel) -> some View {
+        let sector = selected / 4096
+        let page = selected / 256
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("扇区 \(sector) · 页 \(page) · 页内偏移 \(selected % 256) B")
+                .font(.system(.caption, design: .monospaced))
+            HStack {
+                Button("片首") { select(0) }.disabled(selected == 0)
+                Button("上个扇区") { select((sector - 1) * 4096) }.disabled(sector == 0)
+                Button("下个扇区") { select((sector + 1) * 4096) }.disabled(sector + 1 >= model.sectorCount)
+                Button("片尾") { select(model.maxAddress) }.disabled(selected == model.maxAddress)
+            }
+        }
     }
 
     var comparisonSummary: String? {
