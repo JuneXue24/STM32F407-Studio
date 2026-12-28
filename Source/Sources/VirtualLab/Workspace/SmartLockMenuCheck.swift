@@ -3,22 +3,23 @@ import LabCore
 
 /// Use the actual SwiftUI command in the running application, including after the window closes.
 @MainActor
-func checkSmartLockMenu() async -> NSWindow? {
+func checkSmartLockMenu(itemTitle: String = "F401 存储…",
+                        windowTitle: String = "F401 存储 · SmartLock") async -> NSWindow? {
     func show() -> Bool {
         guard let menu = NSApp.mainMenu?.item(withTitle: "仿真")?.submenu else {
             print("UI_CHECK 未找到仿真菜单")
             return false
         }
         menu.update()
-        guard let item = menu.item(withTitle: "F401 存储…"), item.isEnabled else {
-            print("UI_CHECK 存储菜单项不可用")
+        guard let item = menu.item(withTitle: itemTitle), item.isEnabled else {
+            print("UI_CHECK 菜单项不可用 · " + itemTitle)
             return false
         }
         menu.performActionForItem(at: menu.index(of: item))
         return true
     }
     func windows() -> [NSWindow] {
-        NSApp.windows.filter { $0.isVisible && $0.title == "F401 存储 · SmartLock" }
+        NSApp.windows.filter { $0.isVisible && $0.title == windowTitle }
     }
     guard show() else { return nil }
     for _ in 0..<50 {
@@ -38,7 +39,7 @@ func checkSmartLockMenu() async -> NSWindow? {
     window.setFrame(frame, display: true)
     try? await Task.sleep(for: .milliseconds(200))
     let size = window.contentLayoutRect.size
-    print("UI_CHECK 存储窗口尺寸 \(size)")
+    print("UI_CHECK " + windowTitle + " 窗口尺寸 \(size)")
     guard abs(size.width - 520) <= 1,
           abs(size.height - 460) <= 1 else { return nil }
     return window

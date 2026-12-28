@@ -13,6 +13,7 @@ struct StudioCommands: Commands {
         }
         CommandMenu("仿真") {
             Button("F401 存储…") { openWindow(id: "smartlock-storage") }
+            Button("F401 语音观察…") { openWindow(id: "smartlock-voice") }
             Divider()
             Button("运行或继续", action: model.run).keyboardShortcut("r").disabled(model.busy || model.isRunning || model.firmware == nil)
             Button("复位并重新加载") { model.load(start: model.isRunning, fresh: true) }

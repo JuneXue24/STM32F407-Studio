@@ -44,6 +44,11 @@ struct VirtualLabApp: App {
                 .preferredColorScheme(scheme)
                 .onAppear { model.detached = true }.onDisappear { model.detached = false }
         }.defaultSize(width: 850, height: 680)
+        Window("F401 语音观察 · SmartLock", id: "smartlock-voice") {
+            SmartLockVoiceWindow(model: model, bench: model.smartLock)
+                .frame(minWidth: 520, minHeight: 460)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 660, height: 670)
         Window("F401 存储 · SmartLock", id: "smartlock-storage") {
             SmartLockStorageWindow(model: model, bench: model.smartLock)
                 .frame(minWidth: 520, minHeight: 460)

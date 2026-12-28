@@ -150,6 +150,34 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     }
     check(true, "F401 仿真菜单、窗口复用与尺寸切换")
     let bench = model.smartLock
+    guard let voiceWindow = await checkSmartLockMenu(itemTitle: "F401 语音观察…", windowTitle: "F401 语音观察 · SmartLock")
+    else {
+        check(false, "F401 语音观察菜单、窗口复用或缩放")
+        return
+    }
+    check(true, "F401 语音观察菜单、窗口复用与缩放")
+    bench.open(.voice)
+    check(await waitUntil { !bench.busy } && bench.probe == .voice && bench.voice == .normal,
+          "F401 语音自检载入")
+    if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_VOICE_RENODE"] {
+        do {
+            let install = try RenodeInstallation(url: URL(fileURLWithPath: path))
+            for mode in [NV400Mode.normal, .inverted, .stuck, .silent] {
+                bench.voice = mode
+                bench.run(install)
+                guard await waitUntil({ !bench.busy }), let run = bench.result, run.voice?.mode == mode else {
+                    throw LabFailure("未取得本次 NV400F 启动结果")
+                }
+                try run.validateVoice()
+                let view = SmartLockVoiceReadout(run: run, probe: true).frame(width: 472, height: 420)
+                check(ImageRenderer(content: view).cgImage != nil, "F401 NV400F 反馈与命令 · " + mode.rawValue)
+            }
+            bench.voice = .normal
+            check(bench.result?.voice?.mode == .silent, "F401 语音切换配置不改写上次反馈")
+        } catch { check(false, "F401 NV400F 联测 · " + error.localizedDescription) }
+    }
+    voiceWindow.performClose(nil)
+    check(await waitUntil { !voiceWindow.isVisible }, "F401 关闭语音窗口")
     bench.open(.eeprom)
     check(await waitUntil { !bench.busy } && bench.probe == .eeprom && bench.eeprom == .c04
           && !bench.canCutPower && !bench.media.hasCopies, "F401 存储载入 EEPROM 自检")

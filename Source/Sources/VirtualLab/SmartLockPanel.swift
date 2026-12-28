@@ -393,6 +393,7 @@ struct SmartLockPanel: View {
                             Button(mode.title) { bench.open(.signals(mode)) }
                         }
                     }
+                    Button("F401 语音观察…") { openWindow(id: "smartlock-voice") }
                     Button("载入 NV400F 语音自检") { bench.open(.voice) }
                     Menu("NV400F 忙闲反馈") {
                         Picker("下一次冷启动", selection: $bench.voice) {
