@@ -183,3 +183,13 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 c38ebd4。用 WFI 资源的 Debug 副本直接执行 `--smartlock "$R" <elf> <hex> --voice normal --observe-tasks`，hold、suspended、partial 三次分别退出 0。随后在 Source 运行 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --diagnostics` 退出 0。四组含正常启动。停在调度器之前时 SysTick LOAD 为 0，预挂起时两个调度入口在 0.368 和 0.373 ms 到达，LOAD 为 16799。两者的 Start 均有符号但未命中。只移除 Start 符号后，同一 Flash 内容仍在 110.178 和 110.180 ms 进入 Task1 和 Task2。已知 NVIC 两类提示按原规则核对。不能用这三种人为设置推断课程固件原因。
 
 在仓库根运行 `python3 -B -m unittest discover -s Source/Tests/Headless -v` 73 项退出 0。限定 test_smartlock_rtos.py 时原 4 项与扩展后 6 项各退出 0。核对编译产物时有两次无效比较，首次引用不存在的 trace 路径退出 1，另一次使用 07:29 的旧 sync（第 10 项修正之前）与新产物比较退出 1。改从 c38ebd4 的 git archive 现场构建，普通、--trace、--sync 三份 HEX 与修改后分别 cmp，三次均退出 0。未上传生成物和日志。
+
+## 09:26 · 手动接续并核对已结束的后台任务
+
+用户要求继续开发。09:26:04 查看原工作区，fetch 后 HEAD 与远端同为 ccd6c2be44b97a7ac89d7bb60c11ee7009e3ed0c，main 42d637d、旧开发分支 82d47a1 未变。保留未完成的 nor.html。下列早先启动的批次从各自的开始、结束、退出码文件和日志核实，不重新计为新执行。平台未提供实际模型细分版本、推理档位和服务层级。
+
+- 07:38:16–07:40:40，Source 下 `python3 -B Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals` 六场景退出 0。检查调度顺序、空闲的五个外设、定时器和串口。
+- 07:39:14–07:41:04，Debug 副本 `--smartlock "$R" --nor <型号> --nor-out <新文件>` 四种容量各退出 0，合成镜像留在工作树外。
+- 07:17:00–07:48:21，`swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1` 退出 0。等待同一构建目录的 `swift test -j 2` 于 07:48:32 退出 0。Debug 正式资源执行 `--smartlock "$R" --keypad lesson` 于 07:48:47 退出 0。
+- 07:48:47–07:48:55，再用上述参数执行 Release，退出 0。三次 Swift 测试均为 482 项 XCTest、91 项 Swift Testing 通过。Release 资源与源码目录的 SmartLockKeypadProbe.elf 用 cmp 比较退出 0，09:26 复核 Debug 资源也退出 0。
+- 07:48:55–07:56:02，`bash Scripts/check-smartlock.sh "$PWD/.build/release/stm32-lab-check" "$R"` 退出 0，34 条 PASS，未发现 WARNING、ERROR 或 FAIL。WFI 长按场景记录 821 次读取、3 次 NACK、2 次 XRES。09:26 在 Source 运行 `.build/release/stm32-lab-check --self-test Firmware/board-fixture.elf` 退出 0，245 条 PASS。无 Mac 桌面或实板结论。

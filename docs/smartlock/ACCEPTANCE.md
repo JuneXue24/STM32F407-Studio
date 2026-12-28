@@ -1,5 +1,9 @@
 # SmartLock 模型验收记录
 
+## WFI 键盘固件和 Release 复测
+
+2026-12-28 07:56 · Debian 13 · Renode 1.17.1。Debug 和 Release 资源均与提交的键盘 ELF 逐字节相同，SwiftPM 两种配置各通过 482 项 XCTest 和 91 项 Swift Testing。最终 Release 的 34 组 F401 测试包含按键扫描、同时按键、断开和长按退格复位。09:26 补测 Release 工具自检 245 项。各命令退出 0。详细范围见[执行记录](../development/smartlock-20261228.md)。
+
 ## 第二轮 F401 全量回归
 
 2026-12-28 07:13 · Debian 13 · Renode 1.17.1。Linux Release 482 项 XCTest、90 项 Swift Testing 通过。固定 Release 工具运行 33 组内置 F401 仿真，五种 MG200 场景随运行导出合成事件并用 Node 核对，均退出 0。见[详细范围](../development/smartlock-20261228.md)。不含外部课程镜像、Safari、Mac 窗口和实物测试。
