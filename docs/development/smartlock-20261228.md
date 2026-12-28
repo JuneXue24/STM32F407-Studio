@@ -227,3 +227,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 9848a62。在 Source 运行 `python3 -B Scripts/check-smartlock-records.py "$H" "$R" --editor --chromium /usr/bin/chromium`。初次错用 Source/docs 路径退出 1，改为相对脚本的仓库根 docs 后重跑退出 0。Debug 资源副本，Chromium 156 离线内存页。C02 与 C04 分别从浏览器下载合成镜像，除标志 A5 改为 A4 外其余各字节必须与输入一致。三次 CLI 冷启动分别检查 0x15 保留异常、0x14 保护拦截和 0x13 单页清空。最后载入输出，预估 0x10。两种容量共 6 次冷启动，均通过。独立于默认 32 次合成启动，不叠加为原有用例。
 
 补验 `python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv <新文件>` 退出 0，11 条同步观察点均通过。与增加栈功能前的同步 CSV 执行 cmp 退出 0。
+
+## 09:46 · 双副本练习首个掉电窗口
+
+核对 7fac197。使用固定 8 字节教学记录，将键盘示例、MG200 模拟编号和虚拟牌组 A/B 的四字节示例放在两页。只读、初始化和修复使用三个独立 ELF。仅在明确执行修复且有一份可识别时复制。两份冲突、同时损坏均保留，不提供身份判定或执行机构输出。
+
+仓库根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_mirror.py -v` 3 项退出 0。改用 `-p test_firmware.py -k eeprom` 2 项退出 0，涵盖六个练习程序的编译、ELF 向量与组内差异。Source 下启动 `python3 -B Scripts/check-smartlock-mirror.py "$H" "$R"`，使用同一 Debug 副本。第一组 C02 在 7 ms 模拟掉电，已完成 1 次写入，第二页未提交，256 字节全量比对通过。其余场景仍在运行，尚无整批退出码。

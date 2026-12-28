@@ -55,6 +55,14 @@ class FirmwareBuildTests(unittest.TestCase):
                   for name in ("boot", "store", "clear")}
         self.assertEqual(len(images), 3)
 
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc"), "requires Arm GNU Toolchain")
+    def test_eeprom_mirror_lessons(self):
+        lesson = runpy.run_path(str(SCRIPTS / "check-smartlock-mirror.py"))
+        lesson["build"](self.work)
+        images = {self.check_elf(self.work / (name + ".elf"), 0x20018000)
+                  for name in ("inspect", "initialize", "repair")}
+        self.assertEqual(len(images), 3)
+
     def test_all_assembly_fixtures(self):
         sources = sorted((SOURCE / "Firmware").glob("*.S")) + sorted((SOURCE / "Tests/Fixtures").glob("*.S"))
         sources += sorted((SOURCE / "Examples").glob("*.S"))
