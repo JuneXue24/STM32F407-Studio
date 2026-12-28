@@ -3,6 +3,7 @@ import LabCore
 
 /// Synthetic, in-memory fixtures for application-only presentation models.
 func checkSmartLockNativeModels() throws {
+    try checkSmartLockStack()
     try checkSmartLockSync()
     let sweep = SmartLockKeyPreview(.sweep)
     let combo = SmartLockKeyPreview(.combo)
@@ -67,4 +68,25 @@ private func checkSmartLockSync() throws {
           points[3].issues.count == 2, points[10].issues.count == 1,
           (try? SmartLockRTOSImport.decode(Data(bad.utf8))) == nil
     else { throw LabFailure("同步观察点校验错误") }
+}
+
+private func checkSmartLockStack() throws {
+    let stack = """
+    sequence,depth,capacity_words,local_words,psp_free_words,min_free_words
+    1,0,384,24,350,332
+    2,1,384,24,320,302
+    3,2,384,24,290,272
+    4,3,384,24,260,242
+    5,2,384,24,290,242
+    6,1,384,24,320,242
+    7,0,384,24,350,242
+    """
+    guard case .stack(let points) = try SmartLockRTOSImport.decode(Data(stack.utf8)),
+          points.first?.free == points.last?.free, points.last?.minimum == 242
+    else { throw LabFailure("栈观察点回退错误") }
+    for bad in ["349,242", "350,243", "350,0", "384,242"] {
+        let invalid = stack.replacingOccurrences(of: "350,242", with: bad)
+        guard (try? SmartLockRTOSImport.decode(Data(invalid.utf8))) == nil
+        else { throw LabFailure("非法 PSP 或历史最小余量未被拒绝") }
+    }
 }

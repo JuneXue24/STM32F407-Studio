@@ -31,9 +31,11 @@ struct SmartLockTraceView: View {
                     SmartLockScheduleView(groups: groups)
                 case .sync(let points):
                     SmartLockSyncView(points: points)
+                case .stack(let points):
+                    SmartLockStackView(points: points)
                 case nil:
                     ContentUnavailableView("暂无跟踪", systemImage: "list.number",
-                        description: Text("选择独立实验导出的 schedule.csv 或 sync.csv。"))
+                        description: Text("选择独立实验导出的 schedule.csv、sync.csv 或 stack.csv。"))
                 }
             }.id(input.revision)
         }.padding(18).frame(width: 640, height: 520)
@@ -128,6 +130,54 @@ private struct SmartLockSyncView: View {
             }
         }
         Text("按 5 kHz 教学实验核对优先级继承、事件位、信号量和等待时长。对端状态不能单独证明阻塞原因。")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct SmartLockStackView: View {
+    typealias Point = SmartLockRTOSImport.StackPoint
+    let points: [Point]
+    @StudioState private var bytes = false
+
+    private func size(_ words: Int) -> String {
+        bytes ? "\(words * 4) B" : "\(words) 字"
+    }
+
+    var body: some View {
+        HStack {
+            Text("Frames · 容量 " + size(Point.capacity) + " · 每层数组 " + size(Point.local))
+                .font(.headline)
+            Spacer()
+            Picker("单位", selection: $bytes) {
+                Text("32 位字").tag(false)
+                Text("字节").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+        ScrollView {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 16) {
+                GridRow {
+                    Text("序号")
+                    Text("深度")
+                    Text("PSP 距低地址端")
+                    Text("历史最小余量")
+                    Text("当前 / 容量")
+                }.bold()
+                ForEach(points.indices, id: \.self) { i in
+                    let point = points[i]
+                    GridRow {
+                        Text("#\(i + 1)")
+                        Text(String(point.depth))
+                        Text(size(point.free))
+                        Text(size(point.minimum))
+                        ProgressView(value: Double(point.free), total: Double(Point.capacity))
+                            .frame(width: 140)
+                            .accessibilityLabel("PSP 距低地址端")
+                    }
+                }
+            }.padding(8).monospacedDigit().textSelection(.enabled)
+        }
+        Text("比较首尾两次深度 0。PSP 回到原位，最小余量仍记录此前的低点。")
+        Text("仅反映独立任务在七个观察点的记录，不能推断 MSP 用量或实际程序的栈安全余量。")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

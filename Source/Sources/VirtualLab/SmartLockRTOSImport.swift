@@ -17,6 +17,7 @@ struct SmartLockRTOSImport {
     enum Trace {
         case schedule([Scenario])
         case sync([SyncPoint])
+        case stack([StackPoint])
     }
 
     private(set) var trace: Trace?
@@ -58,6 +59,8 @@ struct SmartLockRTOSImport {
             return .schedule(try schedule(rows))
         case "sequence,tick_5000hz,task,priority,peer,event,value":
             return .sync(try sync(rows))
+        case "sequence,depth,capacity_words,local_words,psp_free_words,min_free_words":
+            return .stack(try stack(rows))
         default: throw invalid
         }
     }
@@ -142,6 +145,38 @@ extension SmartLockRTOSImport {
             points.append(SyncPoint(tick: tick, priority: priority, value: value,
                                     task: f[2], peer: peer, event: expected.label, issues: issues))
         }
+        return points
+    }
+}
+
+extension SmartLockRTOSImport {
+    struct StackPoint {
+        let depth, free, minimum: Int
+        static let capacity = 384
+        static let local = 24
+    }
+
+    private static func stack(_ rows: [[String]]) throws -> [StackPoint] {
+        let depths = [0, 1, 2, 3, 2, 1, 0]
+        guard rows.count == depths.count else { throw LabFailure("需要七个完整的栈观察点。") }
+        var points: [StackPoint] = []
+        var positions: [Int: Int] = [:]
+        for (i, f) in rows.enumerated() {
+            let depth = depths[i]
+            let invalid = LabFailure("第 \(i + 2) 行的调用深度、PSP 或栈余量不符合教学实验。")
+            guard f.count == 6, f[0] == String(i + 1), f[1] == String(depth),
+                  f[2] == String(StackPoint.capacity), f[3] == String(StackPoint.local),
+                  let free = number(f[4], max: StackPoint.capacity - 1),
+                  let minimum = number(f[5], max: free), minimum > 0,
+                  minimum <= (points.last?.minimum ?? StackPoint.capacity),
+                  (positions[depth] ?? free) == free else { throw invalid }
+            if depth > 0 {
+                guard let parent = positions[depth - 1], parent - free >= StackPoint.local else { throw invalid }
+            }
+            positions[depth] = free
+            points.append(StackPoint(depth: depth, free: free, minimum: minimum))
+        }
+        guard points[3].minimum < points[0].minimum else { throw LabFailure("缺少嵌套调用降低最小余量的记录。") }
         return points
     }
 }
