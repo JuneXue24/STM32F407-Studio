@@ -154,7 +154,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         try checkSmartLockNativeModels()
         check(true, "F401 键盘预设与 FreeRTOS 教学跟踪")
     } catch { check(false, error.localizedDescription) }
-    for title in ["GPIO 复用", "MG200 指纹", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
+    for title in ["启动对照", "GPIO 复用", "MG200 指纹", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
         guard let tool = await checkSmartLockMenu(itemTitle: "F401 " + title + "…",
                                                  windowTitle: "F401 " + title + " · SmartLock") else {
             check(false, "F401 " + title + "菜单、窗口复用或缩放")
@@ -207,7 +207,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             for mode in [NV400Mode.normal, .inverted, .stuck, .silent] {
                 bench.voice = mode
                 bench.run(install)
-                guard await waitUntil({ !bench.busy }), let run = bench.result, run.voice?.mode == mode else {
+                guard await waitUntil({ !bench.busy }), bench.boots.failure == nil,
+                      let run = bench.result, run.voice?.mode == mode else {
                     throw LabFailure("未取得本次 NV400F 启动结果")
                 }
                 try run.validateVoice()

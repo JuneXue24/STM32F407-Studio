@@ -32,7 +32,7 @@ func checkSmartLockNORCPU(_ bench: SmartLockBench, renode: URL) async throws {
         try await settle()
         var expected = Data(repeating: 0xff, count: model.capacityBytes)
         expected[0] = 0x5a
-        guard let run = bench.result, let report = run.nor, let row = run.samples.last,
+        guard bench.boots.failure == nil, let run = bench.result, let report = run.nor, let row = run.samples.last,
               report.mode == .chip(model), run.norImage == expected, bench.media[part]?.bytes == expected,
               bench.media.changes(part, containing: 0) == [0] else { throw LabFailure(model.title + " 编程结果错误") }
         try report.validateProbe(row, warnings: run.warnings)
@@ -61,7 +61,7 @@ func checkSmartLockNORCPU(_ bench: SmartLockBench, renode: URL) async throws {
         bench.run(install)
         try await settle()
         let original = try Data(contentsOf: marked)
-        guard let run = bench.result, run.warnings.isEmpty, run.samples.last?.exception == 0,
+        guard bench.boots.failure == nil, let run = bench.result, run.warnings.isEmpty, run.samples.last?.exception == 0,
               run.uart1 == Data([index == 0 ? 0x10 : 0x16]),
               run.nor?.mode == .chip(model), run.nor?.bytes == 0,
               run.norImage == expected, original == expected, bench.media[part]?.bytes == expected,

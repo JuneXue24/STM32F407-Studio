@@ -44,6 +44,11 @@ struct VirtualLabApp: App {
                 .preferredColorScheme(scheme)
                 .onAppear { model.detached = true }.onDisappear { model.detached = false }
         }.defaultSize(width: 850, height: 680)
+        Window("F401 启动对照 · SmartLock", id: "smartlock-boots") {
+            SmartLockBootWindow(model: model, bench: model.smartLock)
+                .frame(minWidth: 520, minHeight: 460)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 680, height: 660)
         Window("F401 GPIO 复用 · SmartLock", id: "smartlock-mux") {
             SmartLockMuxWindow(model: model, bench: model.smartLock)
                 .frame(minWidth: 520, minHeight: 460)

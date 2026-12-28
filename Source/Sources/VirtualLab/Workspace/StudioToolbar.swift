@@ -13,6 +13,7 @@ struct StudioCommands: Commands {
         }
         CommandMenu("仿真") {
             Button("F401 存储…") { openWindow(id: "smartlock-storage") }
+            Button("F401 启动对照…") { openWindow(id: "smartlock-boots") }
             Button("F401 GPIO 复用…") { openWindow(id: "smartlock-mux") }
             Button("F401 MG200 指纹…") { openWindow(id: "smartlock-mg200") }
             Button("F401 MFRC522 读卡…") { openWindow(id: "smartlock-rc522") }

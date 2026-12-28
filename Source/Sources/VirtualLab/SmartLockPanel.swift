@@ -418,6 +418,7 @@ struct SmartLockPanel: View {
                             Button(mode.title) { bench.open(.signals(mode)) }
                         }
                     }
+                    Button("F401 启动对照…") { openWindow(id: "smartlock-boots") }
                     Button("F401 GPIO 复用…") { openWindow(id: "smartlock-mux") }
                     Button("F401 MG200 指纹…") { openWindow(id: "smartlock-mg200") }
                     Button("F401 MFRC522 读卡…") { openWindow(id: "smartlock-rc522") }

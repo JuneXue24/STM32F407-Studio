@@ -44,7 +44,7 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
         bench.cutEEPROMPower = cut != nil
         bench.run(install)
         try await settle()
-        guard let result = bench.result, result.warnings.isEmpty,
+        guard bench.boots.failure == nil, let result = bench.result, result.warnings.isEmpty,
               result.samples.last?.exception == 0, result.eeprom?.writes == writes,
               result.eepromImage == expected, bench.media[part]?.bytes == expected,
               !bench.cutEEPROMPower else { throw LabFailure("F401 冷启动或工作副本异常") }
