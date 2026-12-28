@@ -6,7 +6,7 @@
 
 - 上轮五项待验已有完整的第二轮退出码。Linux Release 482 项 XCTest 和 90 项 Swift Testing，33 组 F401 自检，EEPROM 掉电 6 组、合成记录 27 次启动，MG200 五种导出均通过。最终 WFI 键盘资源已逐字节核对，Linux Debug 与 Release 各 482 + 91 项、Release F401 全部 34 组和 245 项工具自检均退出 0。
 - [存储实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)覆盖两种 EEPROM 的复位、冷启动、页写和掉电，[编辑器](docs/smartlock/eeprom.html)只另存副本。[W25Q](docs/smartlock/README.md#w25q-掉电和写保护练习)四种容量均验证跨启动、写入中断和写保护。
-- 离线入口包括 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)、[任务切换时间轴](docs/smartlock/schedule.html)。[FreeRTOS 同步练习](Source/Firmware/SmartLockRTOS/README.md#队列与同步实验)已用 F401 验证，同步记录可在同页核对优先级继承、对端、事件值和等待时间。[启动异常对照](Source/Firmware/SmartLockRTOS/README.md#启动异常对照)已验证调度前停留、预挂起和符号缺失。[任务栈实验](Source/Firmware/SmartLockRTOS/README.md#任务栈观察)已通过虚拟 CPU 的三层调用对照。原有六场景附加空闲外设复测通过。[W25Q 离线对照](docs/smartlock/nor.html)可按字节定位和查看分区。已加入 `--eeprom protected-c02`。五种 EEPROM 探针及错误容量拒绝均通过，编辑器已有双页状态预估。扩展 32 次合成记录启动、8 次冷启动和新版 Release 跟踪中。
+- 离线入口包括 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)、[任务切换时间轴](docs/smartlock/schedule.html)。[FreeRTOS 同步练习](Source/Firmware/SmartLockRTOS/README.md#队列与同步实验)已用 F401 验证，同步记录可在同页核对优先级继承、对端、事件值和等待时间。[启动异常对照](Source/Firmware/SmartLockRTOS/README.md#启动异常对照)已验证调度前停留、预挂起和符号缺失。[任务栈实验](Source/Firmware/SmartLockRTOS/README.md#任务栈观察)已通过虚拟 CPU 的三层调用对照。原有六场景附加空闲外设复测通过。[W25Q 离线对照](docs/smartlock/nor.html)可按字节定位和查看分区。已加入 `--eeprom protected-c02`。五种 EEPROM 探针及错误容量拒绝均通过，编辑器的双页状态预估与虚拟 CPU 六次冷启动联测通过。扩展 32 次合成记录启动、8 次冷启动和新版 Release 跟踪中。
 - Mac 应用菜单、板型切换、独立窗口、Safari、完整 Xcode 和实板均待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。
 
 ## 当前接续入口

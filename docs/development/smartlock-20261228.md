@@ -221,3 +221,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_sync.py -v` 5 项通过，退出 0。使用相同内核重建普通、--trace、--sync、--hold、--suspended，分别与此前保留的 HEX 比较，5 次构建和 5 次 cmp 均退出 0。`node Source/Tests/Headless/smartlock-schedule.test.js` 无参数及附加 schedule.csv、sync.csv、stack.csv 两次均退出 0。
 
 根目录 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --stack stack.csv --chromium /usr/bin/chromium` 退出 0。Chromium 156 离线内存页浅深色，四个场景的切入数据、同步记录和栈数据可切换，支持按字与字节显示，错误记录保留当前选择，320 px 通过。
+
+## 09:45 · 下载副本与虚拟 CPU 联合检查
+
+核对 9848a62。在 Source 运行 `python3 -B Scripts/check-smartlock-records.py "$H" "$R" --editor --chromium /usr/bin/chromium`。初次错用 Source/docs 路径退出 1，改为相对脚本的仓库根 docs 后重跑退出 0。Debug 资源副本，Chromium 156 离线内存页。C02 与 C04 分别从浏览器下载合成镜像，除标志 A5 改为 A4 外其余各字节必须与输入一致。三次 CLI 冷启动分别检查 0x15 保留异常、0x14 保护拦截和 0x13 单页清空。最后载入输出，预估 0x10。两种容量共 6 次冷启动，均通过。独立于默认 32 次合成启动，不叠加为原有用例。
+
+补验 `python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv <新文件>` 退出 0，11 条同步观察点均通过。与增加栈功能前的同步 CSV 执行 cmp 退出 0。

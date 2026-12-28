@@ -20,7 +20,42 @@ def build(root):
                         f"-DLESSON={action}", FIXTURE, "-o", f"{name}.elf"], cwd=root, check=True)
 
 
-def exercise(root, helper, renode, mode):
+def editor_round_trip(page, source, ready, blank, header, step):
+    """Damage one header byte in the editor, then exercise the actual downloaded copy."""
+    from playwright.sync_api import expect
+
+    editor = Path(__file__).resolve().parents[2] / "docs/smartlock/eeprom.html"
+    page.set_content(editor.read_text(encoding="utf-8"))
+    file = page.locator("#file")
+    file.set_input_files({"name": "ready.bin", "mimeType": "application/octet-stream", "buffer": bytes(ready)})
+    expect(page.locator("#boot")).to_contain_text("0x16 · 写入 0 次")
+    page.click("#jump")
+    expect(page.locator("#address")).to_have_value(f"{header:03X}")
+    page.fill("#byte", "A4")
+    page.click("#apply")
+    expect(page.locator("#boot")).to_contain_text("0x15 · 写入 0 次")
+    damaged = ready.copy()
+    damaged[header] = 0xa4
+    with page.expect_download() as event:
+        page.click("#save")
+    event.value.save_as(source)
+    if source.read_bytes() != damaged:
+        raise ValueError("browser download did not preserve unedited bytes")
+    step("editor-boot", "boot", damaged, 0x15, 0)
+    page.check("#protect")
+    expect(page.locator("#clear")).to_contain_text("0x14 · 写入 0 次")
+    step("editor-protected", "clear", damaged, 0x14, 0, protect=True)
+    page.uncheck("#protect")
+    expect(page.locator("#clear")).to_contain_text("0x13 · 写入 1 次")
+    cleared = step("editor-clear", "clear", blank, 0x13, 1)
+    page.once("dialog", lambda dialog: dialog.accept())
+    file.set_input_files({"name": "after.bin", "mimeType": "application/octet-stream",
+                          "buffer": cleared.read_bytes()})
+    expect(page.locator("#boot")).to_contain_text("0x10 · 写入 1 次")
+    expect(page.locator("#count")).to_contain_text("已改动 0 字节")
+
+
+def exercise(root, helper, renode, mode, page=None):
     size, header, slot = MODES[mode]
     protected = "protected-c02" if mode == "c02" else "protected"
     # Guards outside the two records must survive even explicit factory reset.
@@ -34,7 +69,6 @@ def exercise(root, helper, renode, mode):
     corrupt[slot] ^= 1
     env = {k: v for k, v in os.environ.items() if not k.startswith("SMARTLOCK_")}
     source = root / f"{mode}-0.bin"
-    source.write_bytes(blank)
 
     def step(label, program, expected, code, writes, *, cut=None, protect=False):
         nonlocal source
@@ -61,7 +95,12 @@ def exercise(root, helper, renode, mode):
             raise ValueError(f"{mode} {label} mismatch: {tx} {summary} {outcome}")
         print(f"PASS {mode} · {label} · {writes} commits · {size} bytes checked", flush=True)
         source = output
+        return output
 
+    if page is not None:
+        editor_round_trip(page, source, ready, blank, header, step)
+        return
+    source.write_bytes(blank)
     step("protected-boot", "boot", blank, 0x14, 0, protect=True)
     step("initialize", "boot", ready, 0x10, 1)
     step("protected-store", "store", ready, 0x14, 0, protect=True)
@@ -87,12 +126,34 @@ def main():
     parser.add_argument("helper", type=Path)
     parser.add_argument("renode", type=Path)
     parser.add_argument("--case", choices=MODES)
+    parser.add_argument("--editor", action="store_true", help="instead test an offline editor to CLI round trip")
+    parser.add_argument("--chromium", help="optional Chromium executable for --editor")
     args = parser.parse_args()
+    if args.chromium and not args.editor:
+        parser.error("--chromium requires --editor")
+    helper, renode = args.helper.resolve(strict=True), args.renode.resolve(strict=True)
+    modes = [args.case] if args.case else MODES
     with tempfile.TemporaryDirectory(prefix="smart-records-") as temp:
         root = Path(temp)
         build(root)
-        for mode in [args.case] if args.case else MODES:
-            exercise(root, args.helper.resolve(strict=True), args.renode.resolve(strict=True), mode)
+        if not args.editor:
+            for mode in modes:
+                exercise(root, helper, renode, mode)
+            return
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as runner:
+            browser = runner.chromium.launch(executable_path=args.chromium)
+            for mode in modes:
+                page = browser.new_page(offline=True)
+                errors = []
+                page.on("request", lambda request: errors.append(request.url))
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                exercise(root, helper, renode, mode, page)
+                if errors:
+                    raise AssertionError(errors)
+                page.close()
+                print(f"PASS {mode} · Chromium {browser.version} · downloaded and reopened", flush=True)
+            browser.close()
 
 
 if __name__ == "__main__":
