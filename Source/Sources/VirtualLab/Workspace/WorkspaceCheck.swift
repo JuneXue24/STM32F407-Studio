@@ -150,6 +150,13 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     }
     check(true, "F401 仿真菜单、窗口复用与尺寸切换")
     let bench = model.smartLock
+    guard let muxWindow = await checkSmartLockMenu(itemTitle: "F401 GPIO 复用…", windowTitle: "F401 GPIO 复用 · SmartLock")
+    else {
+        check(false, "F401 GPIO 复用菜单、窗口复用或缩放")
+        return
+    }
+    muxWindow.performClose(nil)
+    check(await waitUntil { !muxWindow.isVisible }, "F401 GPIO 复用窗口关闭")
     guard let voiceWindow = await checkSmartLockMenu(itemTitle: "F401 语音观察…", windowTitle: "F401 语音观察 · SmartLock")
     else {
         check(false, "F401 语音观察菜单、窗口复用或缩放")

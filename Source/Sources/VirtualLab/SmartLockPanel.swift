@@ -393,6 +393,7 @@ struct SmartLockPanel: View {
                             Button(mode.title) { bench.open(.signals(mode)) }
                         }
                     }
+                    Button("F401 GPIO 复用…") { openWindow(id: "smartlock-mux") }
                     Button("F401 语音观察…") { openWindow(id: "smartlock-voice") }
                     Button("载入 NV400F 语音自检") { bench.open(.voice) }
                     Menu("NV400F 忙闲反馈") {
@@ -549,6 +550,7 @@ struct SmartLockPanel: View {
                         .lineLimit(2).textSelection(.enabled)
                         .help("仅检查 GPIOB 配置，未测引脚电平。详情中可查看 MODER、AFRL 与目标通道。")
                     Spacer(minLength: 0)
+                    Button("查看复用…") { openWindow(id: "smartlock-mux") }
                     Button("复用 CSV…") { bench.saveMux(io) }
                         .help("导出本次冷启动最近 32 次配置变化、末态和全程汇总。")
                 }
