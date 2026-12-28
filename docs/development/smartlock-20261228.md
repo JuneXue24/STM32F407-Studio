@@ -193,3 +193,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 07:17:00–07:48:21，`swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1` 退出 0。等待同一构建目录的 `swift test -j 2` 于 07:48:32 退出 0。Debug 正式资源执行 `--smartlock "$R" --keypad lesson` 于 07:48:47 退出 0。
 - 07:48:47–07:48:55，再用上述参数执行 Release，退出 0。三次 Swift 测试均为 482 项 XCTest、91 项 Swift Testing 通过。Release 资源与源码目录的 SmartLockKeypadProbe.elf 用 cmp 比较退出 0，09:26 复核 Debug 资源也退出 0。
 - 07:48:55–07:56:02，`bash Scripts/check-smartlock.sh "$PWD/.build/release/stm32-lab-check" "$R"` 退出 0，34 条 PASS，未发现 WARNING、ERROR 或 FAIL。WFI 长按场景记录 821 次读取、3 次 NACK、2 次 XRES。09:26 在 Source 运行 `.build/release/stm32-lab-check --self-test Firmware/board-fixture.elf` 退出 0，245 条 PASS。无 Mac 桌面或实板结论。
+
+## 09:30 · W25Q 离线镜像对照
+
+核对 7e32679，接续保留的页面草稿。在[镜像对照页](../smartlock/nor.html)读取本地合成 .bin，按选区统计非 FF、非空页、覆盖扇区、变化和含 0 → 1 的字节。点击分组定位变化，十六进制按页查看。按文件长度推算教学容量，不解析凭证、分区用途或擦写历史。
+
+在仓库根目录运行 `node Source/Tests/Headless/smartlock-nor.test.js`，无参数及附加上面四种容量 CLI 导出目录各退出 0。运行 `python3 -B Source/Scripts/check-smartlock-nor-browser.py <合成导出目录> --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 离线内存页浅深色，2/4/8/16 MiB 均验证选区、比较、末地址与键盘跨页。另验错容量和损坏输入保留原视图，320、390、768、1280 px 页面无水平溢出。已将 Node 检查加入 headless.yml，PyYAML 解析与步骤断言退出 0。未运行远端 CI 或 Safari。

@@ -8,6 +8,7 @@ on:
       - 'docs/smartlock/mg200.html'
       - 'docs/smartlock/cards.html'
       - 'docs/smartlock/schedule.html'
+      - 'docs/smartlock/nor.html'
       - 'docs/smartlock/MG200-*.csv'
       - 'Source/Tests/Fixtures/SmartLock/**'
       - 'Source/Scripts/**'
@@ -51,6 +52,8 @@ jobs:
         run: node Source/Tests/Headless/smartlock-cards.test.js
       - name: Check synthetic FreeRTOS schedule replay
         run: node Source/Tests/Headless/smartlock-schedule.test.js
+      - name: Check W25Q offline range comparisons
+        run: node Source/Tests/Headless/smartlock-nor.test.js
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

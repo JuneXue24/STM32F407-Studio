@@ -351,7 +351,22 @@ python3 -B Scripts/inspect-smartlock-nor.py after.bin --before before.bin --regi
 python3 -B Scripts/check-smartlock-nor.py "$H" "$R"
 ```
 
-[只读查看器](../../Source/Scripts/inspect-smartlock-nor.py)默认统计整片。可重复指定互不重叠的 `起始地址:字节数`。上例为开头两个扇区，不推断课程布局。统计非 FF 字节数、包含非 FF 数据的物理页数、涉及的扇区编号和与初始镜像的差异字节数。只计算区间内的数据，未对齐 4 KiB 时提醒区外共享同一擦除单元。非 FF 字节数不能反映写入次数。
+在[离线镜像对照页](nor.html)选择「载入当前镜像」打开 after.bin，再「添加初始镜像」打开同容量的 before.bin。两份文件都留在内存，不上传、不改写。重新载入当前镜像会清除先前对照。初始手工示例不代表实物内容。
+
+可用十进制或带 0x 前缀的十六进制指定起点和字节数，例如起点 0xFFF、长度 2 可观察扇区边界。分布图按扇区分组，点 Δ 定位组内首个变化，点 • 定位非空字节。下方表格按 256 字节一页显示，选中字节后可用方向键移动。变化统计只看选区，含 0 → 1 的字节需要额外擦除才能从初始内容得到，不能推断真实擦除次数。
+
+要复测浏览器入口，在 Source 下用内置探针导出合成文件，再运行以下脚本。可追加 `--chromium` 指定已安装的浏览器路径，需要 Python Playwright。
+
+```sh
+out="$(mktemp -d)"
+for chip in w25q16 w25q32 w25q64 w25q128; do
+    "$H" --smartlock "$R" --nor "$chip" --nor-out "$out/$chip.bin" || break
+done
+node Tests/Headless/smartlock-nor.test.js "$out"
+python3 -B Scripts/check-smartlock-nor-browser.py "$out"
+```
+
+[命令行只读查看器](../../Source/Scripts/inspect-smartlock-nor.py)默认统计整片。可重复指定互不重叠的 `起始地址:字节数`。上例为开头两个扇区，不推断课程布局。统计非 FF 字节数、包含非 FF 数据的物理页数、涉及的扇区编号和与初始镜像的差异字节数。只计算区间内的数据，未对齐 4 KiB 时提醒区外共享同一擦除单元。非 FF 字节数不能反映写入次数。
 
 ### EEPROM 跨复位与跨冷启动
 
