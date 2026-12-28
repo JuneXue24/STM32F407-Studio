@@ -9,6 +9,9 @@ struct SmartLockStartupImport {
     private(set) var table: SmartLockStartupTable?
     private(set) var notice = ""
     private(set) var example = false
+    private(set) var filename: String?
+    mutating func dismissNotice() { notice = "" }
+    mutating func clear() { self = Self() }
 
     static func panel() -> NSOpenPanel {
         let panel = NSOpenPanel()
@@ -26,6 +29,7 @@ struct SmartLockStartupImport {
             let next = try url.map { try SmartLockStartupTable(url: $0) } ?? SmartLockStartupView.sample()
             table = next
             example = url == nil
+            filename = url?.lastPathComponent
             notice = ""
         } catch {
             let reason = (error as? LabFailure)?.localizedDescription ?? "无法读取本地摘要。"
@@ -37,7 +41,7 @@ struct SmartLockStartupImport {
 /// Only displays the local summary. Nothing here loads firmware, runs a board or changes the bench.
 struct SmartLockStartupView: View {
     @Environment(\.dismiss) private var dismiss
-    @StudioState private var input = SmartLockStartupImport()
+    @Binding var input: SmartLockStartupImport
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -54,10 +58,19 @@ struct SmartLockStartupView: View {
             }
             Text("导入 compare-smartlock-startup.py --scheduler 的摘要。最多六个场景，16 KiB。")
                 .font(.caption).foregroundStyle(.secondary)
-            if !input.notice.isEmpty { Text(input.notice).foregroundStyle(.orange) }
+            if !input.notice.isEmpty {
+                HStack {
+                    Text(input.notice).foregroundStyle(.orange).textSelection(.enabled)
+                    Button("关闭提示") { input.dismissNotice() }
+                }
+            }
             if let table = input.table {
-                Text(input.example ? "合成示例 · 手工数据" : "本地摘要 · 未验证来源固件")
-                    .font(.headline)
+                HStack {
+                    Text(input.example ? "合成示例 · 手工数据" : (input.filename ?? "") + " · 未验证来源固件")
+                        .font(.headline).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("移除表格") { input.clear() }.help("同时清除语音与 FreeRTOS 窗口中的表格，原文件不变")
+                }
                 SmartLockStartupGrid(table: table)
             } else {
                 ContentUnavailableView("尚未选择入口表", systemImage: "tablecells",

@@ -14,33 +14,95 @@ struct SmartLockRTOSImport {
         var rows: [Switch] = []
     }
 
+    enum Kind: String, CaseIterable {
+        case schedule = "任务切入"
+        case sync = "同步"
+        case stack = "栈"
+    }
+
     enum Trace {
         case schedule([Scenario])
         case sync([SyncPoint])
         case stack([StackPoint])
+
+        var kind: Kind {
+            switch self {
+            case .schedule: .schedule
+            case .sync: .sync
+            case .stack: .stack
+            }
+        }
     }
 
-    private(set) var trace: Trace?
+    private struct Document {
+        let name: String
+        let trace: Trace
+    }
+
+    private var documents: [Kind: Document] = [:]
+    private(set) var selection = Kind.schedule
     private(set) var notice = ""
     private(set) var revision = 0
+    var kinds: [Kind] { Kind.allCases.filter { documents[$0] != nil } }
+    var trace: Trace? { documents[selection]?.trace }
+    var filename: String? { documents[selection]?.name }
 
-    mutating func load(_ url: URL) {
+    mutating func select(_ kind: Kind) {
+        guard documents[kind] != nil else { return }
+        selection = kind
+    }
+
+    mutating func dismissNotice() { notice = "" }
+
+    mutating func removeCurrent() {
+        guard documents.removeValue(forKey: selection) != nil else { return }
+        selection = kinds.first ?? .schedule
+        revision += 1
+        notice = ""
+    }
+
+    mutating func load(_ url: URL) { load([url]) }
+
+    /// Validate the entire selection before replacing any of the three independent documents.
+    mutating func load(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
         do {
-            let invalid = LabFailure("请选择本地普通 CSV 文件，最大 256 KiB。")
-            guard url.isFileURL, url.pathExtension.lowercased() == "csv" else { throw invalid }
-            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
-                  (1...Self.limit).contains(size) else { throw invalid }
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            guard let data = try handle.read(upToCount: Self.limit + 1), data.count == size else { throw invalid }
-            trace = try Self.decode(data)
+            guard urls.count <= Kind.allCases.count else { throw LabFailure("一次最多选择三份不同类型的 CSV。") }
+            var incoming: [Kind: Document] = [:]
+            var first: Kind?
+            for (index, url) in urls.enumerated() {
+                let next: Trace
+                do { next = try Self.read(url) }
+                catch {
+                    let reason = (error as? LabFailure)?.localizedDescription ?? "读取教学跟踪失败。"
+                    throw LabFailure("第 \(index + 1) 份 · " + reason)
+                }
+                guard incoming[next.kind] == nil else {
+                    throw LabFailure("重复选择了“" + next.kind.rawValue + "”记录，每种只选一份。")
+                }
+                if first == nil { first = next.kind }
+                incoming[next.kind] = Document(name: url.lastPathComponent, trace: next)
+            }
+            documents.merge(incoming) { _, new in new }
+            selection = first ?? selection
             revision += 1
             notice = ""
         } catch {
-            notice = ((error as? LabFailure)?.localizedDescription ?? "读取教学跟踪失败。")
-                + (trace == nil ? "" : " 已保留上一份记录。")
+            notice = error.localizedDescription + (documents.isEmpty ? "" : " 已保留原有记录。")
         }
+    }
+
+    private static func read(_ url: URL) throws -> Trace {
+        let invalid = LabFailure("请选择本地普通 CSV 文件，最大 256 KiB。")
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost",
+              url.pathExtension.lowercased() == "csv" else { throw invalid }
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
+              (1...limit).contains(size) else { throw invalid }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: limit + 1), data.count == size else { throw invalid }
+        return try decode(data)
     }
 
     private static let limit = 256 * 1024

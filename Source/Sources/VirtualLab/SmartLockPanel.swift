@@ -49,6 +49,9 @@ final class SmartLockBench: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
     @Published var boots = SmartLockBootHistory()
+    // Independent local teaching files survive firmware changes and tool-window dismissal.
+    @Published var traceImport = SmartLockRTOSImport()
+    @Published var startupImport = SmartLockStartupImport()
     @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
     @Published var index = 0
     @Published var pulse = false {

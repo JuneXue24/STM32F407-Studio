@@ -52,7 +52,7 @@ struct SmartLockVoiceWindow: View {
         }
         .padding(18)
         .disabled(bench.busy)
-        .sheet(isPresented: $showEntries) { SmartLockStartupView() }
+        .sheet(isPresented: $showEntries) { SmartLockStartupView(input: $bench.startupImport) }
     }
 }
 

@@ -47,20 +47,7 @@ func checkSmartLockNativeModels() throws {
 }
 
 private func checkSmartLockSync() throws {
-    let sync = """
-    sequence,tick_5000hz,task,priority,peer,event,value
-    1,0,Consume,3,ready,wait_queue,0
-    2,0,Produce,1,blocked,mutex_owned,0
-    3,0,Consume,3,ready,received,42
-    4,0,Produce,3,blocked,priority_inherited,0
-    5,2,Consume,3,ready,mutex_acquired,0
-    6,2,Produce,1,blocked,priority_restored,0
-    7,2,Consume,3,ready,event_received,4
-    8,2,Produce,1,blocked,event_cleared,0
-    9,2,Consume,3,ready,semaphore_taken,0
-    10,2,Produce,1,blocked,queue_empty,0
-    11,7,Consume,3,suspended,receive_timeout,5
-    """
+    let sync = syntheticSync
     let deviations = sync.replacingOccurrences(of: "3,blocked,priority_inherited", with: "1,ready,priority_inherited")
         .replacingOccurrences(of: "11,7", with: "11,6")
     let bad = sync.replacingOccurrences(of: "received,42", with: "unknown,42")
@@ -73,16 +60,7 @@ private func checkSmartLockSync() throws {
 }
 
 private func checkSmartLockStack() throws {
-    let stack = """
-    sequence,depth,capacity_words,local_words,psp_free_words,min_free_words
-    1,0,384,24,350,332
-    2,1,384,24,320,302
-    3,2,384,24,290,272
-    4,3,384,24,260,242
-    5,2,384,24,290,242
-    6,1,384,24,320,242
-    7,0,384,24,350,242
-    """
+    let stack = syntheticStack
     guard case .stack(let points) = try SmartLockRTOSImport.decode(Data(stack.utf8)),
           points.first?.free == points.last?.free, points.last?.minimum == 242
     else { throw LabFailure("栈观察点回退错误") }
@@ -116,6 +94,34 @@ private func checkSmartLockTraceFiles(_ data: Data) throws {
     input.load(valid)
     guard input.notice.isEmpty, input.revision == 2, try Data(contentsOf: valid) == data
     else { throw LabFailure("教学跟踪未恢复或源文件改变") }
+    let sync = folder.appendingPathComponent("sync.csv")
+    let stack = folder.appendingPathComponent("stack.csv")
+    try Data(syntheticSync.utf8).write(to: sync, options: .withoutOverwriting)
+    try Data(syntheticStack.utf8).write(to: stack, options: .withoutOverwriting)
+    for bad in [[sync, invalid], [stack, stack], [valid, sync, stack, invalid]] {
+        input.load(bad)
+        guard !input.notice.isEmpty, input.kinds == [.schedule], input.revision == 2,
+              input.filename == "schedule.csv" else { throw LabFailure("批量导入出现部分替换") }
+    }
+    input.dismissNotice()
+    input.load([])
+    guard input.notice.isEmpty, input.revision == 2 else { throw LabFailure("取消选择改变记录") }
+    input.load([sync, valid, stack])
+    guard input.notice.isEmpty, input.revision == 3, input.kinds == [.schedule, .sync, .stack],
+          input.selection == .sync, case .sync(let points) = input.trace, points.count == 11
+    else { throw LabFailure("三组教学文件未正确共存") }
+    input.select(.stack)
+    input.load(invalid)
+    guard input.selection == .stack, case .stack(let frames) = input.trace, frames.count == 7,
+          input.revision == 3, !input.notice.isEmpty else { throw LabFailure("失败后丢失当前栈记录") }
+    input.removeCurrent()
+    input.select(.stack)
+    guard input.selection == .schedule, input.kinds == [.schedule, .sync], input.notice.isEmpty,
+          try Data(contentsOf: stack) == Data(syntheticStack.utf8)
+    else { throw LabFailure("移除记录改变了其他类别或源文件") }
+    input.removeCurrent()
+    input.removeCurrent()
+    guard input.trace == nil, input.kinds.isEmpty else { throw LabFailure("移除最后一类后仍有数据") }
 }
 
 private func checkSmartLockBootHistory() throws {
@@ -148,3 +154,29 @@ private func checkSmartLockBootHistory() throws {
     history.unpin()
     guard history.reference?.number == 2 else { throw LabFailure("解除固定未回到相邻报告") }
 }
+
+private let syntheticSync = """
+    sequence,tick_5000hz,task,priority,peer,event,value
+    1,0,Consume,3,ready,wait_queue,0
+    2,0,Produce,1,blocked,mutex_owned,0
+    3,0,Consume,3,ready,received,42
+    4,0,Produce,3,blocked,priority_inherited,0
+    5,2,Consume,3,ready,mutex_acquired,0
+    6,2,Produce,1,blocked,priority_restored,0
+    7,2,Consume,3,ready,event_received,4
+    8,2,Produce,1,blocked,event_cleared,0
+    9,2,Consume,3,ready,semaphore_taken,0
+    10,2,Produce,1,blocked,queue_empty,0
+    11,7,Consume,3,suspended,receive_timeout,5
+    """
+
+private let syntheticStack = """
+    sequence,depth,capacity_words,local_words,psp_free_words,min_free_words
+    1,0,384,24,350,332
+    2,1,384,24,320,302
+    3,2,384,24,290,272
+    4,3,384,24,260,242
+    5,2,384,24,290,242
+    6,1,384,24,320,242
+    7,0,384,24,350,242
+    """

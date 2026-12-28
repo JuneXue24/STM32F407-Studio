@@ -14,17 +14,33 @@ struct SmartLockTraceView: View {
                 Button("导入 CSV…") {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.commaSeparatedText]
-                    panel.allowsMultipleSelection = false
+                    panel.allowsMultipleSelection = true
+                    panel.message = "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。"
                     panel.canChooseDirectories = false
                     panel.resolvesAliases = false
-                    guard panel.runModal() == .OK, let url = panel.url else { return }
-                    input.load(url)
+                    guard panel.runModal() == .OK else { return }
+                    input.load(panel.urls)
                 }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("仅导入独立合成实验记录，最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")
+            Text("仅导入独立合成实验记录，每份最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")
                 .font(.callout).foregroundStyle(.secondary)
-            if !input.notice.isEmpty { Text(input.notice).foregroundStyle(.orange) }
+            if !input.notice.isEmpty {
+                HStack {
+                    Text(input.notice).foregroundStyle(.orange).textSelection(.enabled)
+                    Button("关闭提示") { input.dismissNotice() }
+                }
+            }
+            if let filename = input.filename {
+                HStack {
+                    Picker("已导入", selection: Binding(get: { input.selection }, set: { input.select($0) })) {
+                        ForEach(input.kinds, id: \.self) { kind in Text(kind.rawValue).tag(kind) }
+                    }.pickerStyle(.segmented).fixedSize()
+                    Text(filename).lineLimit(1).truncationMode(.middle).help(filename)
+                    Spacer()
+                    Button("移除当前") { input.removeCurrent() }.help("不修改源文件")
+                }
+            }
             Group {
                 switch input.trace {
                 case .schedule(let groups):

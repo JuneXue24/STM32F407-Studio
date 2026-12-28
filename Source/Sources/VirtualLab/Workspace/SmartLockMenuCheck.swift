@@ -104,6 +104,12 @@ func checkStartupImport() throws {
     state.load(try selection(invalid))
     guard !state.notice.isEmpty, !state.example, state.table?.rows == saved.rows,
           try Data(contentsOf: valid) == bytes else { throw LabFailure("错误入口表替换了上一份摘要") }
+    state.dismissNotice()
+    guard state.notice.isEmpty, state.filename == "synthetic.tsv", state.table?.rows == saved.rows
+    else { throw LabFailure("关闭提示后丢失表格") }
+    state.clear()
+    guard state.filename == nil, state.table == nil, try Data(contentsOf: valid) == bytes
+    else { throw LabFailure("移除入口表错误") }
     state.load(nil)
     guard state.notice.isEmpty, state.example, state.table?.rows == saved.rows
     else { throw LabFailure("重新打开示例失败") }
