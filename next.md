@@ -4,7 +4,7 @@
 
 开发分支 `codex/smartlock-nightly-20261228`，保留 v1.1.1 Build 189。先看[按时间记录的测试和未决事项](docs/development/smartlock-20261228.md)。本轮仅使用隔离教学仿真与合成数据。
 
-- **Mac 原生存储入口** 已接入「仿真 → F401 存储…」和「F401 固件 → F401 存储…」。[原生验收清单](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)记录 Mac 双外观签名应用实测。997653a 的完整 Xcode 27.3 测试已通过 575 项。文件面板和菜单的人工交互仍待验。「载入固件 → 首次开机练习」已使用随应用打包的合成 ELF。原生窗口已加入十六进制查看和 EEPROM 副本编辑，Mac 双外观已检查窄幅渲染和单字节另存，1ee9ee5 的签名 Debug 应用两种外观各完成 7 次虚拟 CPU 冷启动。997653a 已通过 Mac Release 575 项和双外观。94b6941 的独立窗口板型往返已通过浅色、深色检查。下一步复核菜单和原生文件选择器交互。
+- **Mac 原生存储入口** 已接入「仿真 → F401 存储…」和「F401 固件 → F401 存储…」。[原生验收清单](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)记录 Mac 双外观签名应用实测。997653a 的完整 Xcode 27.3 测试已通过 575 项。文件面板和菜单的人工交互仍待验。「载入固件 → 首次开机练习」已使用随应用打包的合成 ELF。原生窗口已加入十六进制查看和 EEPROM 副本编辑，Mac 双外观已检查窄幅渲染和单字节另存，1ee9ee5 的签名 Debug 应用两种外观各完成 7 次虚拟 CPU 冷启动。997653a 已通过 Mac Release 575 项和双外观。94b6941 的独立窗口板型往返已通过浅色、深色检查。新增菜单复用、窄窗重开、异常镜像与系统面板自检。下一步在 macOS 运行带 STUDIO_CHECK_STORAGE_PANELS=1 的签名应用。
 - **当前优先** 在同一 SmartLockBench 中完善原生编辑和连续启动。最终使用 Xcode 27 和 macOS 27 实际验收。停止扩大独立网页范围，Chromium 只作辅助检查。
 - [离线实验室](docs/smartlock/lessons.html)汇集 8 项练习。在仓库根运行 `python3 -B Source/Scripts/pack-smartlock-lessons.py SmartLock-Lab.zip` 另存教学包。
 - 早先的 EEPROM 掉电 6 组、合成记录 27 次启动和 MG200 五种导出已补全退出码。WFI 键盘固件的 Linux Debug 和 Release 各 482 + 91 项，Release F401 全部 34 组和 245 项工具自检均退出 0。
@@ -12,7 +12,7 @@
 - [EEPROM 编辑器](docs/smartlock/eeprom.html)可预览页尾回绕、重复地址覆盖及掉电结果，只另存副本。双页开机预估与 6 次虚拟 CPU 启动联测通过，18 字节页尾写入已用 C02/C04 模拟 GPIO 验证。双副本练习可预估冲突与修复。[W25Q 对照](docs/smartlock/nor.html)覆盖四种教学容量，另见[掉电与写保护](docs/smartlock/README.md#w25q-掉电和写保护练习)。
 - 离线输入练习可从 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)进入。
 - [任务时间轴](docs/smartlock/schedule.html)可导入六场景入口表、任务切入、同步和栈 CSV。独立 F401 探针另有[启动异常对照](Source/Firmware/SmartLockRTOS/README.md#启动异常对照)，可比较调度前停留、预挂起和符号缺失。
-- Mac 应用菜单、板型切换、独立窗口、Safari、完整 Xcode 和实板均待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。
+- Mac 原生验收以本节首条及测试记录为准。Safari 和实板待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。
 
 ## 当前接续入口
 

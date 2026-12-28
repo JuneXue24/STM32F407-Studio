@@ -144,10 +144,11 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let serialCheck = SerialCheckSheet(uart: 1, data: Data([65,66]), received: 2)
     check(ImageRenderer(content: edit).cgImage != nil && ImageRenderer(content: serialCheck).cgImage != nil,
           "HEX 编辑与串口校验窗口")
-    open(id: "smartlock-storage")
-    check(await waitUntil {
-        NSApp.windows.contains { $0.isVisible && $0.title == "F401 存储 · SmartLock" }
-    }, "F401 存储独立窗口")
+    guard let storageWindow = await checkSmartLockMenu() else {
+        check(false, "F401 菜单、窗口复用或尺寸切换")
+        return
+    }
+    check(true, "F401 仿真菜单、窗口复用与尺寸切换")
     let bench = model.smartLock
     bench.open(.eeprom)
     check(await waitUntil { !bench.busy } && bench.probe == .eeprom && bench.eeprom == .c04
@@ -171,7 +172,15 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         sample[0x20] = 0xa5
         sample[0x21] = 0x5a
         try sample.write(to: source, options: .withoutOverwriting)
-        bench.readCopy(.c02, from: source)
+        let panels = ProcessInfo.processInfo.environment["STUDIO_CHECK_STORAGE_PANELS"]
+        let interactive = panels == "interactive"
+        var inputURL = source
+        if interactive {
+            guard let selected = try checkSmartLockPanel(SmartLockStoragePanels.open(.c02), expected: source, confirm: true)
+            else { throw LabFailure("缺少导入路径") }
+            inputURL = selected
+        }
+        bench.readCopy(.c02, from: inputURL)
         check(await waitUntil { !bench.busy } && bench.media[.c02]?.bytes == sample, "F401 导入合成副本")
         for action in [SmartLockRecordLesson.store, .clear] {
             bench.open(record: action)
@@ -188,14 +197,35 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         bench.pulse = true
         check(!bench.canCutPower && !bench.cutEEPROMPower, "F401 掉电与 PA0 互斥")
         bench.pulse = false
-        bench.saveCopy(.c02, to: copy)
+        var selectedURL = copy
+        if panels == "1" || interactive {
+            _ = try checkSmartLockPanel(SmartLockStoragePanels.open(.c02), expected: source, confirm: false)
+            check(bench.media.byte(.c02, at: 0x20) == 0xa4 && !bench.busy, "F401 取消导入后保留副本")
+            let selected = try checkSmartLockPanel(SmartLockStoragePanels.save(.c02), expected: copy, confirm: interactive)
+            check(!FileManager.default.fileExists(atPath: copy.path), "F401 面板不直接写入文件")
+            selectedURL = selected ?? copy
+        }
+        bench.saveCopy(.c02, to: selectedURL)
         let saved = await waitUntil { !bench.busy }
         let snapshot = try Data(contentsOf: copy)
         let original = try Data(contentsOf: source)
         var edited = sample
         edited[0x20] = 0xa4
         check(saved && snapshot == edited && original == sample, "F401 另存副本不改写原文件")
-    } catch { check(false, "F401 存储副本读写") }
+        let truncated = directory.appendingPathComponent("truncated.bin")
+        try sample.dropLast().write(to: truncated, options: .withoutOverwriting)
+        bench.readCopy(.c02, from: truncated)
+        check(await waitUntil { !bench.busy } && bench.media[.c02]?.bytes == edited && bench.message.contains("容量"),
+              "F401 拒绝短镜像且保留编辑副本")
+        bench.saveCopy(.c02, to: source)
+        let refused = await waitUntil { !bench.busy }
+        let unchanged = try Data(contentsOf: source)
+        check(refused && unchanged == sample && bench.media[.c02]?.bytes == edited, "F401 拒绝覆盖源文件")
+        storageWindow.performClose(nil)
+        check(await waitUntil { !storageWindow.isVisible }, "F401 关闭存储窗口")
+        let reopened = await checkSmartLockMenu()
+        check(reopened != nil && bench.media[.c02]?.bytes == edited, "F401 重新打开保留编辑副本")
+    } catch { check(false, "F401 存储副本读写 · " + error.localizedDescription) }
     if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_RENODE"] {
         do {
             try await checkSmartLockStorageCPU(bench, renode: URL(fileURLWithPath: path))

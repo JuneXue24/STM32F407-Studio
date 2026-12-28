@@ -336,3 +336,11 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 94b69417f332d1332d33f11751156415227a70da 已在独立目录核对源码树，并在测试后快进开发分支。完整 Xcode 27.3 运行上述 Debug 方案，14:50:38 退出 0，xcresult 报告 575 通过、0 失败、0 跳过。package-app.sh 打包退出 0。14:51:08 smoke-ui.sh 退出 0。真实桌面浅色与深色分别完成 F407 → F401 → F103 → F401 → F407。进入 F401 核对旧就绪标记和接线投影已清空，确认窗口显示随包的 F401 视图。返回时等待对应板型就绪，核对主固件 URL、F401 固件名与 256 字节副本未变。检查通过板型选择的控制方法驱动，没有模拟点击系统菜单。此次没有重跑可选的七次 CPU 联测。
 
 原生验收尚余菜单实际选择、系统文件对话框、缩放及完整导入导出交互。其他开发者可能有本地 Build 190，合并前请比较 LabModel.swift、Studio.swift、BoardSceneView.swift。未改 main、标签及旧开发分支。
+
+## 21:18–21:23 · 手动接续原生验收（北京时间）
+
+本次由用户再次发出继续开发指令。按要求云端开发，Mac 仅在独立临时目录进行 Xcode 和应用验收。请求配置 GPT-6.3 Astra High，实际模型、推理强度与服务档位无可核查字段。未启动新定时任务。云端原工作树为 86165cc 加两处编辑器改动，已用本地 stash 保存。先核对远端的同类实现和测试，再快进到 d47052ca9c854b890552cd756411aa2cacb0d154。
+
+- 旧工作树的 native-hex-debug、native-hex-release 各 487 项 XCTest 和 92 项 Swift Testing，分别于 14:40、15:39 结束。native-bundled-records32 于 14:58 完成 32 次启动。三个退出码文件均为 0。这些数量仅归属于旧工作树。
+- 在 d47052c 的 Source 用 Linux Swift 6.2.3 执行 `swift test -j 2`，21:20:11 退出 0，485 项 XCTest 与 94 项 Swift Testing。Release 单线程增量重建已启动，尚无结束码。Linux 不构建 AppKit。
+- 此次把系统文件面板配置提到应用和验收共用的工厂。增加实际菜单触发、重复打开、520 × 460 pt 窗口、关闭重开、短文件与拒绝覆盖检查。可选 `STUDIO_CHECK_STORAGE_PANELS=1` 只在应用自检中对系统面板取消打开、确认临时新文件，校验目录、名称和不存在性后才保存。正常应用仍由用户操作。三份改动的 Swift 源码在云端 `swiftc -frontend -parse -target arm64-apple-macosx27.0` 退出 0。Xcode 与 macOS 结果另记。

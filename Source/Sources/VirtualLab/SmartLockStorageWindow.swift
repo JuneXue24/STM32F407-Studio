@@ -160,22 +160,39 @@ struct SmartLockStorageWindow: View {
     }
 
     private func chooseCopy(_ part: SmartLockMedium) {
-        let panel = NSOpenPanel()
-        panel.title = "导入 " + part.name + " 教学副本"
-        panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
-        panel.allowsMultipleSelection = false
-        panel.resolvesAliases = false
+        let panel = SmartLockStoragePanels.open(part)
         guard panel.runModal() == .OK, let url = panel.url, confirmReplace(part) else { return }
         bench.readCopy(part, from: url)
     }
 
     private func saveCopy(_ part: SmartLockMedium) {
+        let panel = SmartLockStoragePanels.save(part)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        bench.saveCopy(part, to: url)
+    }
+}
+
+@MainActor
+enum SmartLockStoragePanels {
+    static func open(_ part: SmartLockMedium) -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.title = "导入 " + part.name + " 教学副本"
+        panel.message = "请选择容量为 \(part.capacity) B 的合成 .bin 镜像。仅导入副本。"
+        panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.resolvesAliases = false
+        return panel
+    }
+
+    static func save(_ part: SmartLockMedium) -> NSSavePanel {
         let panel = NSSavePanel()
         panel.title = "另存工作副本"
         panel.message = "请使用新文件名。已有文件不会被覆盖。"
         panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
         panel.nameFieldStringValue = "SmartLock-" + part.name + ".bin"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        bench.saveCopy(part, to: url)
+        panel.isExtensionHidden = false
+        return panel
     }
 }
