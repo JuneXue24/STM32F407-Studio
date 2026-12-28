@@ -9,6 +9,7 @@ struct SmartLockInputTool<Options: View, Readout: View>: View {
     @ObservedObject var bench: SmartLockBench
     let title: String
     let probe: SmartLockBench.Probe
+    let section: SmartLockBootHistory.Section
     let pending: String
     @ViewBuilder let options: Options
     @ViewBuilder let readout: Readout
@@ -24,14 +25,37 @@ struct SmartLockInputTool<Options: View, Readout: View>: View {
             if ready {
                 Text("下次冷启动 · " + pending).font(.headline)
                 options
+                if let prior = bench.boots.latest?.plan {
+                    switch section {
+                    case .finger:
+                        if prior.finger != bench.fingerprint {
+                            Button("恢复指纹预设 · " + prior.finger.title) { bench.fingerprint = prior.finger }
+                        }
+                    case .reader:
+                        if prior.reader != bench.reader || prior.key1 != bench.key1 {
+                            Button("恢复读卡预设及按键") {
+                                bench.reader = prior.reader
+                                bench.key1 = prior.key1
+                            }.disabled(prior.key1 && (bench.pulse || bench.cutEEPROMPower))
+                            if prior.key1 && (bench.pulse || bench.cutEEPROMPower) {
+                                Text("请先取消 PA0 脉冲或掉电设置，再恢复读卡按键。")
+                            }
+                        }
+                    case .keypad:
+                        if prior.keypad != bench.keypad {
+                            Button("恢复键盘预设 · " + prior.keypad.title) { bench.keypad = prior.keypad }
+                        }
+                    }
+                }
                 Text("更改预设只影响下一次冷启动，运行中不可输入。仅使用隔离教学数据。")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("请载入本窗口的合成自检，或在 F401 固件菜单打开教学固件。载入自检会重置预设。")
             }
             Divider()
-            Text("上次冷启动 · 实际采样").font(.headline)
             if bench.result != nil {
+                SmartLockBootComparison(bench: bench, section: section)
+                Text("上次冷启动 · 实际采样").font(.headline)
                 readout
             } else {
                 Text("暂无采样记录").foregroundStyle(.secondary)

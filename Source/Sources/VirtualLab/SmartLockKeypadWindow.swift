@@ -8,7 +8,7 @@ struct SmartLockKeypadWindow: View {
 
     var body: some View {
         SmartLockInputTool(model: model, bench: bench, title: "CY8CMBR3116 键盘",
-                           probe: .keypad, pending: bench.keypad.title) {
+                           probe: .keypad, section: .keypad, pending: bench.keypad.title) {
             Picker("I²C1 场景", selection: $bench.keypad) {
                 ForEach(KeypadMode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
                     Text(mode.title).tag(mode)

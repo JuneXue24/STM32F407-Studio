@@ -27,6 +27,7 @@ struct SmartLockTool<Actions: View, Content: View>: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    SmartLockBootNotice(bench: bench)
                     content
                     if let run = bench.result,
                        !run.warnings.isEmpty || run.samples.contains(where: { (3...6).contains($0.exception) }) {

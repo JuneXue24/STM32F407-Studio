@@ -7,7 +7,7 @@ struct SmartLockFingerWindow: View {
 
     var body: some View {
         SmartLockInputTool(model: model, bench: bench, title: "MG200 虚拟指纹",
-                           probe: .mg200, pending: bench.fingerprint.title) {
+                           probe: .mg200, section: .finger, pending: bench.fingerprint.title) {
             HStack {
                 Button { bench.fingerprint = .normal } label: {
                     Label("自动按放", systemImage: "hand.tap")

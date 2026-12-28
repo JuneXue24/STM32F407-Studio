@@ -169,9 +169,16 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.mg200)
     check(await waitUntil { !bench.busy } && bench.probe == .mg200 && bench.fingerprint == .normal
           && !bench.observeIO && bench.result == nil, "F401 MG200 载入时清除复用选项")
+    let fingerPlan = bench.bootPlan
+    bench.boots.record(fingerPlan, status: "合成界面检查", hasIssue: false, fields: [:])
+    bench.boots.pinLatest()
     bench.fingerprint = .checksum
+    check(bench.bootPlan.changes(from: fingerPlan) == ["MG200"] && bench.boots.reference?.plan == fingerPlan,
+          "F401 待用指纹预设不改变基准")
+
     bench.open(.rc522)
     check(await waitUntil { !bench.busy } && bench.probe == .rc522 && bench.reader == .card
+          && bench.boots.reference == nil && bench.boots.latest == nil
           && bench.fingerprint == .off && bench.result == nil, "F401 固定卡自检清除指纹场景")
     bench.reader = .absent
     bench.open(.keypad)

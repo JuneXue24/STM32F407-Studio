@@ -7,7 +7,7 @@ struct SmartLockCardWindow: View {
 
     var body: some View {
         SmartLockInputTool(model: model, bench: bench, title: "MFRC522 虚拟卡",
-                           probe: .rc522, pending: bench.reader.title) {
+                           probe: .rc522, section: .reader, pending: bench.reader.title) {
             Picker("卡片与响应", selection: $bench.reader) {
                 ForEach(RC522Mode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
                     Text(mode.title).tag(mode)
