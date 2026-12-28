@@ -344,3 +344,11 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 - 旧工作树的 native-hex-debug、native-hex-release 各 487 项 XCTest 和 92 项 Swift Testing，分别于 14:40、15:39 结束。native-bundled-records32 于 14:58 完成 32 次启动。三个退出码文件均为 0。这些数量仅归属于旧工作树。
 - 在 d47052c 的 Source 用 Linux Swift 6.2.3 执行 `swift test -j 2`，21:20:11 退出 0，485 项 XCTest 与 94 项 Swift Testing。Release 单线程增量重建已启动，尚无结束码。Linux 不构建 AppKit。
 - 此次把系统文件面板配置提到应用和验收共用的工厂。增加实际菜单触发、重复打开、520 × 460 pt 窗口、关闭重开、短文件与拒绝覆盖检查。可选 `STUDIO_CHECK_STORAGE_PANELS=1` 只在应用自检中对系统面板取消打开、确认临时新文件，校验目录、名称和不存在性后才保存。正常应用仍由用户操作。三份改动的 Swift 源码在云端 `swiftc -frontend -parse -target arm64-apple-macosx27.0` 退出 0。Xcode 与 macOS 结果另记。
+
+## 21:24–21:30 · Mac 菜单、文件面板和副本保护
+
+在 macOS 27.3 (26C62) Apple Silicon、Xcode 27.3 (27C47) 的独立临时目录复用上述 Xcode 方案。四个候选各自执行 Debug test、package-app.sh，均退出 0，xcresult 均为 575 项通过，无失败和跳过。开发分支只快进到验证通过的 b9e4d2a7ea5d0e8665bd0afcb7214971f18edaa3，Git 源码树 91e4504c691f63f887c60c082829b179a708571f。
+
+- 4d05c57 的窗口测试退出 1。测量含标题栏的矩形得到 520 × 492 pt，改用 contentLayoutRect 校验实际可布局区域。294d16f 的 sheet 测试在取消导入后退出 139，未确定段错误根因。f64f838 改为和应用一致的 runModal，主动调用 ok 后没有得到确认，定时取消并退出 1。最终移除主动 ok 和 sheet 路径，保留仅针对本面板的取消计时器。
+- b9e4d2a 的 `STUDIO_CHECK_STORAGE_PANELS=1 bash Scripts/smoke-ui.sh "$APP"` 于 21:29:05 退出 0。两种外观都由 NSMenu 触发「仿真 → F401 存储…」，核对重复选择只显示同一窗口、520 × 460 pt 可用尺寸、关闭重开保留编辑。两个真实面板均测试取消。随后控制器另存 256 B、拒绝 255 B 和拒绝覆盖原件。签名通过 codesign --verify --deep --strict。
+- 21:30:03 浅色交互检查退出 0。用系统文件选择器选中临时目录的 synthetic.bin（256 B），点击「打开」，取消第二个导入面板，然后在原临时目录点击「保存」确认 copy.bin。控制器实际使用选定的两个 URL，另存结果逐字节等于仅改 0x020 的预期副本，源文件未变。未访问用户工程或其他镜像。交互模式由自检调出同一工厂的面板，不覆盖工具栏按钮点击或替换已有副本弹窗。

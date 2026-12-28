@@ -2,13 +2,18 @@
 
 ## Mac 原生存储窗口
 
+2026-12-28 21:30 · b9e4d2a · Xcode Debug 575 项通过。签名应用已通过真实菜单动作、窗口复用和重开、520 × 460 pt、异常镜像与防覆盖。浅色和深色均检查系统面板取消。浅色额外完成系统「打开」「保存」按钮交互，逐字节核对结果。
+
+- 在 Source 运行 `STUDIO_CHECK_STORAGE_PANELS=1 bash Scripts/smoke-ui.sh "$APP"` 自动验收两个面板的取消行为。APP 指向独立打包的应用。
+- 若需交互复验，用 `STUDIO_UI_CHECK=浅色 STUDIO_CHECK_STORAGE_PANELS=interactive "$APP/Contents/MacOS/STM32VirtualLab"`。在预设临时目录只选 synthetic.bin，点「打开」。第二个面板自动取消。确认目录未变，保存为 copy.bin。每个确认面板等待 42 秒，路径不符合预期即失败。检查结束自动清理该批临时数据。
+
 2026-12-28 14:51 · 94b6941 · Xcode 27.3 Debug 测试通过 575 项，无失败或跳过。签名应用在两种外观的独立板卡窗口均完成 F407 → F401 → F103 → F401 → F407，核对旧标志清除、三维资源切换和工作副本保留。通过控制层触发，未点击系统文件面板。
 
 2026-12-28 14:43 · 997653a · Apple Silicon，macOS 27.3，完整 Xcode 27.3 (27C47)。STM32VirtualLab-Package 方案 Debug 测试成功。xcresult 为 575 项通过、0 失败、0 跳过。独立 SwiftPM Debug 同样通过 481 项 XCTest、94 项 Swift Testing。Xcode 产物打包并本地签名，真实桌面浅、深外观分别执行 12 项 F401 检查，含 472 × 380 pt 网格渲染、单字节编辑、另存全片和原文件比对。此前 86165cc 的应用工具通过 32 次随包合成固件冷启动和 35 组 F401，均退出 0。
 
 2026-12-28 14:33 · 86165cc · Apple Silicon，macOS 27.3 (26C62)，Command Line Tools，Apple Swift 6.4.4，SDK 27.3。签名 Debug 应用在真实桌面两次打开并自动退出。浅色和深色各有 10 项 F401 检查通过，整批退出 0。92 项 Swift Testing 退出 0。当时尚无完整 Xcode，本项已在 14:43 补验。详见[执行记录](../development/smartlock-20261228.md)。
 
-以下清单用于复验。第 1 项中的 Debug 应用和 Swift Testing 已执行。第 2–5 项中自动覆盖了存储独立窗口、两种自检载入、写保护容量、三种练习动作、合成文件导入与另存和 PA0 互斥。文件选择器点击和窗口缩放仍需实测。
+以下清单用于复验。第 1 项中的 Debug 应用和 Swift Testing 已执行。第 2–5 项中自动覆盖了存储独立窗口、两种自检载入、写保护容量、三种练习动作、合成文件导入与另存和 PA0 互斥。本节首条已补充面板与缩放结果。
 
 1. Apple Silicon 上用完整 Xcode 打开 Source/Package.swift，编译 STM32VirtualLab，运行 XCTest 和 Swift Testing。用 Scripts/package-app.sh 构建签名应用，再运行 Scripts/smoke-ui.sh。浅色和深色都应出现 F401 存储窗口、EEPROM 自检、写保护容量和 SPI Flash 自检四项记录。缺少桌面时退出 77，不能计为通过。
 2. 分别从「仿真」菜单和 F401 固件菜单打开「F401 存储…」，确认窗口复用，最窄 520 pt 下可滚动。检查关闭、重开、主板停靠和 F407 / F401 / F103 往返。主工作台固件及其介质不可改变。
