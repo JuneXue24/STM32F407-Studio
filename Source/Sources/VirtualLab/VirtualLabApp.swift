@@ -64,6 +64,11 @@ struct VirtualLabApp: App {
                 .frame(minWidth: 520, minHeight: 460)
                 .preferredColorScheme(scheme)
         }.defaultSize(width: 680, height: 660)
+        Window("F401 FreeRTOS 观察 · SmartLock", id: "smartlock-tasks") {
+            SmartLockTasksWindow(model: model, bench: model.smartLock)
+                .frame(minWidth: 520, minHeight: 460)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 680, height: 660)
         Window("F401 语音观察 · SmartLock", id: "smartlock-voice") {
             SmartLockVoiceWindow(model: model, bench: model.smartLock)
                 .frame(minWidth: 520, minHeight: 460)
