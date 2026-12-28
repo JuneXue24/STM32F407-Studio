@@ -393,3 +393,15 @@ cd50ba6e236b9ceedc09814822accfc236249abf 在上述 Mac 临时目录以 Xcode 27.
 ## 21:50 · 原生启动入口表
 
 复用现有 compare-smartlock-startup.py --scheduler 十列格式，按场景并排展示 PC4、PC5、模型计数及六个首次函数入口。仅允许普通本地 .tsv，最多 16 KiB，限制重复、截断、计数、时限和符号缺失。内置三组合成示例不等于课程原程序。测试结果另记。
+
+## 21:47–21:51 · 全新工作树复验脚本
+
+db5ba1b 试跑以 TMPDIR 指定产物父目录。Xcode 已通过 579 项，但应用在 NSOpenPanel 初始化等待服务，21:49:18 报另存文件名错误，脚本退出 1。该次未确认系统服务异常的具体原因。新版改用独立的 STUDIO_CHECK_OUTPUT，保留系统临时目录，并隔离 LLVM_PROFILE_FILE，避免在源码目录留下 default.profraw。此前的文件只留在临时测试工作树。
+
+5b3ac517686303e8214c7996b75b368da29eaea5 在 Mac 新建检出和 DerivedData，`bash Scripts/check-smartlock-mac.sh Debug voice "$R"` 于 21:51:36 退出 0。Xcode 27.3 整套 579 项无失败或跳过，打包、严格签名验证、浅色和深色各四组 NV400F 与面板取消、日志计数断言都通过，检出目录干净。该次只覆盖脚本的 Debug voice 入口，其他场景此前以独立命令验收。
+
+## 21:52 · 原生入口对照表验收
+
+8f1e8ab4f99197f7ee346d71a27983e8bb1f6de0 的 Xcode 27.3 Debug 在 21:51:21 退出 0。xcresult 为 582 项通过、0 失败、0 跳过，481 项 XCTest 与 101 项 Swift Testing。新增三项测试覆盖六场景输入、UTF-8 BOM、CRLF、manual 1050 ms、截断提示、无符号及未命中、重复行、文件长度、符号链接和原件保护。打包、严格签名检查通过。`STUDIO_CHECK_STORAGE_PANELS=1 bash Scripts/smoke-ui.sh "$APP"` 21:52:15 退出 0，浅色与深色均验证三列示例网格渲染。没有点击入口表导入按钮，没有推断课程程序实际时序。
+
+已复核开发分支各次快进。原云机 Linux evening-d470-release 进程显示结束，但当前执行环境不能读取旧进程退出码。回到原云机先核对 /workspace/second/evening-d470-release.exit 与日志。原始同构建 AXF/HEX、用户本地潜在 Build 190、Safari 及实板仍未核实。不改 main、旧分支、标签和正式发布。

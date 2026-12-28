@@ -2,6 +2,8 @@
 
 ## Mac 原生复验入口
 
+2026-12-28 21:52 · 8f1e8ab · Apple Silicon、macOS 27.3、Xcode 27.3。Debug 通过 582 项，无跳过或失败。入口表的六场景解析、失败边界和受限本地读取通过。签名应用双外观验证三列示例网格，真实 TSV 选择器交互待验。5b3ac51 已在独立目录完整跑通下方 Debug voice 命令，含 579 项、签名校验和两种外观各四次合成自检。
+
 在独立检出目录的 Source 下执行。需要已配置的 Xcode 27 与 macOS 27 桌面。每条命令使用新的临时目录，若要指定已有的父目录可设置 STUDIO_CHECK_OUTPUT。脚本会打印目录路径并保留 xcresult、汇总、签名应用、日志和最终退出码。Release 测试打开 ENABLE_TESTABILITY，不用于发布。CPU 场景分别执行，第二个参数选择一组，第三个参数指向 Renode 1.17.1。
 
 ```sh
