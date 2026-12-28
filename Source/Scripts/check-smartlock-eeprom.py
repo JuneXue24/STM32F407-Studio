@@ -28,6 +28,8 @@ def build(root, buffered=False):
 
 def page_write(address, values):
     """Paused-CPU bus stimulus. Include every ninth clock without driving an ACK."""
+    if not 0 <= address < 512:
+        raise ValueError("expected a nine-bit EEPROM address")
     commands = []
 
     def line(which, value):
@@ -38,7 +40,7 @@ def page_write(address, values):
     line(0, 1)
     line(1, 0)
     line(0, 0)
-    for byte in [0xa0, address, *values]:
+    for byte in [0xa0 | ((address >> 7) & 2), address & 255, *values]:
         for bit in range(7, -1, -1):
             line(1, byte & (1 << bit))
             line(0, 1)
@@ -89,7 +91,14 @@ gpioPortC:
     # Without a STOP, reset clears the serial buffer and no future write appears.
     commands += page_write(0x8f, [0x56, 0x78])[:-3]
     commands += ["machine Reset", "sysbus.cpu IsHalted true", 'emulation RunFor "0.006"',
-                 "sysbus.eeprom PowerCut", "sysbus.eeprom SaveImage"]
+                 "sysbus.eeprom PowerCut"]
+    # One 18-byte transaction at each bank end. The internal page buffer wraps,
+    # so earlier values for a repeated address must not reach neighboring pages.
+    bank_ends = [0xff] if mode == "c02" else [0xff, 0x1ff]
+    for address in bank_ends:
+        commands += page_write(address, range(18))
+        commands += ['emulation RunFor "0.005"', "sysbus.eeprom PowerCut"]
+    commands.append("sysbus.eeprom SaveImage")
     (root / "boot.resc").write_text("\n".join(commands) + "\n")
     result = subprocess.run([renode, "--disable-gui", "--console", "--plain", "-P", "-1"],
                             cwd=root, input="include @boot.resc\nquit\n", text=True,
@@ -112,11 +121,16 @@ gpioPortC:
     for address in [0x4f, 0x5f, 0x7f]:
         expected[address] = 0x12
         expected[address & ~(7 if mode == "c02" else 15)] = 0x34
+    # Independently enumerate the final slots in ascending address order.
+    page = bytes([17, 10, 11, 12, 13, 14, 15, 16] if mode == "c02" else [17, *range(2, 17)])
+    for address in bank_ends:
+        expected[address+1-len(page):address+1] = page
     actual = (root / "eeprom-result.bin").read_bytes()
-    if cuts != ["EE_CUT_PENDING", "EE_CUT_IDLE", "EE_CUT_IDLE"] * 2 or actual != expected:
+    statuses = ["EE_CUT_PENDING", "EE_CUT_IDLE", "EE_CUT_IDLE"] * 2 + ["EE_CUT_IDLE"] * len(bank_ends)
+    if cuts != statuses or actual != expected:
         changed = [i for i, (a, b) in enumerate(zip(expected, actual)) if a != b]
         raise ValueError(f"{mode} write-cycle or page wrap mismatch: {cuts}, offsets {changed[:10]}")
-    print(f"PASS {mode} · reset before STOP and at 2 ms, page wrap and 4999 / 5000 / 5001 us cuts", flush=True)
+    print(f"PASS {mode} · reset before STOP and at 2 ms, 18-byte bank-end wrap and 4999 / 5000 / 5001 us cuts", flush=True)
 
 
 def cold_boot_check(root, renode, helper, mode):

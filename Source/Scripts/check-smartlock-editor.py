@@ -94,6 +94,43 @@ def mirror(page):
         download(page, bytes(expected))
 
 
+def cycle(page):
+    page.click("#cycle summary")
+    for chip, size, width in [("c02", 256, 8), ("c04", 512, 16)]:
+        page.click("#"+chip)
+        page.select_option("#payload", "pair")
+        page.select_option("#condition", "reset")
+        page.click("#page-edge")
+        expect(page.locator("#address")).to_have_value(f"{width-1:03X}")
+        expect(page.locator("#cycle-path")).to_contain_text("回绕 1 次")
+        page.select_option("#elapsed", "-1")
+        expect(page.locator("#cycle-result")).to_contain_text("未收到 STOP")
+        page.select_option("#elapsed", "4999")
+        expect(page.locator("#cycle-apply")).to_be_disabled()
+        expect(page.locator("#cycle-result")).to_contain_text("写周期未结束")
+        page.select_option("#elapsed", "5000")
+        expect(page.locator("#cycle-result")).to_contain_text("写周期完成")
+        page.select_option("#condition", "wp")
+        expect(page.locator("#cycle-result")).to_contain_text("写保护拦截")
+        expect(page.locator("#cycle-apply")).to_be_disabled()
+        page.select_option("#condition", "reset")
+        page.click("#cycle-apply")
+        expected = bytearray([255]) * size
+        expected[width-1], expected[0] = 0x12, 0x34
+        download(page, bytes(expected))
+        expect(page.locator("#cycle-apply")).to_be_disabled()
+        page.click("#undo")
+        download(page, bytes([255]) * size)
+        page.select_option("#payload", "long")
+        expect(page.locator("#cycle-grid > div")).to_have_count(width)
+        page.click("#cycle-apply")
+        expected = bytearray([255]) * size
+        for i in range(18):
+            expected[(width-1+i) % width] = i
+        download(page, bytes(expected))
+        page.click("#undo")
+
+
 def exercise(page):
     page.set_content(HTML.read_text(encoding="utf-8"))
     expect(page.locator("#rows tr")).to_have_count(32)
@@ -149,6 +186,7 @@ def exercise(page):
     expect(page.locator("#model")).to_contain_text("512 B")
     prediction(page)
     mirror(page)
+    cycle(page)
     for width in [320, 390, 860, 1024, 1440]:
         page.set_viewport_size({"width": width, "height": 800})
         if page.evaluate("document.documentElement.scrollWidth") > width:

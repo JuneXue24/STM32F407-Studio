@@ -4,7 +4,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const html=fs.readFileSync(path.resolve(__dirname,"../../../docs/smartlock/eeprom.html"),"utf8");
 const src=html.split("<script>")[1].split("let base,")[0];
-const {predict,mirrorState,mirrorExample}=new Function(src+";return {predict,mirrorState,mirrorExample}")();
+const {predict,mirrorState,mirrorExample,simulatePage}=new Function(src+";return {predict,mirrorState,mirrorExample,simulatePage}")();
 // Each triple gives [boot, store, clear]. All values represent EEPROMRecord.c, not EEPROMBoot.c.
 const cases=[
   [0xffff,0xffff,[[0x10,1],[0x15,0],[0x13,0]]],
@@ -56,3 +56,32 @@ for(const [size,first,second] of [[256,64,72],[512,320,336]]){
 }
 assert.throws(()=>mirrorState(new Uint8Array(128),false));
 console.log("PASS mirror · 64 read-only combinations of capacity, primary, backup and protection");
+
+let combinations=0;
+for(const size of [256,512]){
+  const image=Uint8Array.from({length:size},(_,i)=>255-i%128);
+  const original=image.slice(),page=size===256?8:16;
+  for(let start=0;start<size;start++){
+    const edge=start&~(page-1);
+    const wanted=image.slice();
+    for(let i=0;i<18;i++)wanted[edge|((start+i)&(page-1))]=i;
+    for(const time of [-1,2000,4999,5000,5001])for(const mode of ["powered","reset","wp"]){
+      const run=simulatePage(image,start,"long",time,mode);
+      const state=time===-1?"buffered":mode==="wp"?"protected":time<5000?"pending":"committed";
+      assert.equal(run.state,state);
+      assert.equal(run.wraps,Math.floor(((start-edge)+17)/page));
+      assert.equal(run.slots.length,page);
+      assert.equal(run.slots.reduce((n,item)=>n+item.writes,0),18);
+      assert.deepEqual(run.result,state==="committed"?wanted:original);
+      assert.equal(run.changed,state==="committed"?page:0);
+      combinations++;
+    }
+  }
+  assert.deepEqual(image,original);
+  assert.throws(()=>simulatePage(image,size,"flag",5000,"powered"));
+  const result=simulatePage(image,15,"pair",5000,"reset");
+  assert.equal(result.result[15],0x12);
+  assert.equal(result.result[16-page],0x34);
+  assert.equal(simulatePage(result.result,15,"pair",5000,"reset").changed,0);
+}
+console.log("PASS page wrap · "+combinations+" combinations of addresses, STOP boundaries and protection");

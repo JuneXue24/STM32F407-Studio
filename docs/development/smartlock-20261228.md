@@ -245,3 +245,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 df954a5、main 42d637d、旧开发分支 82d47a1。任务时间轴新增十列制表符文本，保留脚本的说明行或只保留表头与数据均可。区分无符号与未命中，单独标注 manual 输入时机。未改动启动复用页的 18、20、25 列导入。验证使用首轮独立教学程序留存的六场景表，不使用原始用户固件。
 
 在仓库根目录运行 `node Source/Tests/Headless/smartlock-schedule.test.js`，无参数及附加 schedule.csv、sync.csv、stack.csv、入口表路径分别退出 0。`python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --stack stack.csv --entries entries.tsv --chromium /usr/bin/chromium` 退出 0，Chromium 156 离线浅深色均覆盖四种数据源、场景切换、未命中、无符号、计数破坏保留视图和 320 px 窄屏。未推断调度器返回、函数阻塞或课程故障原因。
+
+## 09:56 · 单次页写与掉电预估
+
+核对 ddde5f2。仓库 Source 目录 `python3 -B -m unittest discover -s Tests/Headless -v` 完成 79 项退出 0。对 Tests/Headless 下 smartlock-startup、cards、mg200、schedule、nor、eeprom 六份 .test.js 用 Node 运行，六次均退出 0，含启动页 192 项检查。七份 GitHub 工作流在本地用 PyYAML 解析并检查 jobs 退出 0。该批在新增页写逻辑和两项总线测试之前启动，未触发远端运行。
+
+随后在根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0。C02 和 C04 的 768 个起始地址 × 5 个掉电时刻 × 3 种条件共 11,520 种页写预估，用连续 18 字节检查重复覆盖、保护与相邻页不变。`python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0。断网内存页两种外观分别验证页尾、应用与整体撤销、下载逐字节对照。之后仅澄清选项的十六进制前缀及页脚说明。
+
+`python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_eeprom_bus.py -v` 两项退出 0，检查低地址与高地址的写地址字节、ACK 时钟释放、越界拒绝。独立 Renode 复位与 18 字节页写脚本正在运行，另记整批退出码。

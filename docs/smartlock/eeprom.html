@@ -16,12 +16,20 @@ header,.line{justify-content:space-between}
 small{color:var(--accent);letter-spacing:.1em;font-weight:700}
 h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px)}h2{font-size:18px}
 p,label,footer{color:var(--dim);font-size:14px}
-button,input,.load{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);padding:7px 12px;border-radius:8px}
+button,input,select,.load{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);padding:7px 12px;border-radius:8px}
 button,.load{cursor:pointer}button:hover:enabled,.load:hover{border-color:var(--accent)}
 button:disabled{opacity:.45;cursor:default}
 .primary{color:var(--panel);background:var(--accent);font-weight:650;border-color:transparent}
 .load{position:relative;overflow:hidden}.load input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
 :focus-visible,.load:focus-within{outline:3px solid var(--warm);outline-offset:2px}
+#cycle{padding:14px 18px;margin-bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+#cycle label{display:grid;gap:4px;max-width:100%}
+#cycle select{max-width:100%;min-width:0}
+#cycle-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px}
+#cycle-grid div{background:var(--soft);padding:7px;border-radius:8px}
+#cycle-grid div.repeat{background:var(--tint);color:var(--warm)}
+#cycle-grid code{display:block}
+#cycle-result{font-weight:650}
 section,aside{background:var(--panel);border:1px solid var(--line);border-radius:16px;min-width:0}
 .tools{margin:22px 0 16px;padding:14px 18px}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
@@ -68,6 +76,20 @@ footer{padding:16px 0}
 <div class="actions"><button id="c02">新建空白 C02</button><button id="c04">新建空白 C04A</button></div></div>
 <p id="status" role="status"></p><p id="error" role="alert"></p>
 </section>
+<details id="cycle">
+<summary>页写回绕与掉电练习</summary>
+<p>起点跟随当前单元格。写入序列从页尾回到本页开头，再次命中同一地址时只保留最后一个字节。下方按首次访问顺序列出页缓存与掉电后保留的值。</p>
+<div class="actions">
+<label>合成数据<select id="payload"><option value="pair">12 34</option><option value="flag">A5 5A</option><option value="long">0x00 至 0x11（18 字节）</option></select></label>
+<label>模拟断电时刻<select id="elapsed"><option value="-1">STOP 前</option><option value="2000">STOP 后 2000 µs</option><option value="4999">STOP 后 4999 µs</option><option value="5000" selected>STOP 后 5000 µs</option><option value="5001">STOP 后 5001 µs</option></select></label>
+<label>介质条件<select id="condition"><option value="powered">正常写入</option><option value="reset">STOP 后 2 ms 复位 MCU</option><option value="wp">写保护</option></select></label>
+<button id="page-edge">定位本页末字节</button></div>
+<p id="cycle-path"></p>
+<div id="cycle-result" role="status"></div>
+<div id="cycle-grid"></div>
+<button id="cycle-apply">将保留结果应用到副本</button>
+<p>只有点击应用才改变副本，可整体撤销。这里独立模拟一次页写，时间从 STOP 计起，MCU 复位时介质仍供电。固定 5 ms 来自教学模型，真实芯片断电行为待验。下方双页练习的保护选项不影响本区。</p>
+</details>
 <div class="layout">
 <section>
 <div class="pad line"><h2>按页查看</h2><p>行首是页地址，列号是页内偏移。<span class="legend">下划线</span> 表示改动。</p></div>
@@ -103,7 +125,7 @@ footer{padding:16px 0}
 </details>
 </aside>
 </div>
-<footer>只打开 256 或 512 字节的合成教学镜像。编辑仅改变内存副本，点击下载后再用 <code>--eeprom-in</code> 载入。离线修改不经过 I²C 总线、页写回绕或写保护逻辑。关闭页面会丢弃编辑。</footer>
+<footer>只打开 256 或 512 字节的合成教学镜像。编辑仅改变内存副本，点击下载后再用 <code>--eeprom-in</code> 载入。单字节直接编辑不受页写练习的保护选项影响。离线预估不经过 I²C 总线。关闭页面会丢弃编辑。</footer>
 </main>
 <script>
 "use strict";
@@ -168,7 +190,67 @@ function mirrorState(image,wp){
   const repair=goodA===goodB?code:wp?0x39:goodA?0x35:0x36;
   return {a,b,left,right,reason,code,repair};
 }
+function simulatePage(image,start,payload,elapsed,condition){
+  if(![256,512].includes(image.length)||!Number.isInteger(start)||start<0||start>=image.length||
+      !["pair","flag","long"].includes(payload)||![-1,2000,4999,5000,5001].includes(elapsed)||
+      !["powered","reset","wp"].includes(condition))throw Error("页写练习参数不符。");
+  const inputs=payload==="pair"?[0x12,0x34]:payload==="flag"?[0xa5,0x5a]:Array.from({length:18},(_,i)=>i);
+  const size=image.length/32;
+  const base=start-start%size;
+  const slots=new Map();
+  let wraps=0;
+  for(const [i,value] of inputs.entries()){
+    const address=base+(start-base+i)%size;
+    if(i&&address===base)wraps++;
+    const writes=(slots.get(address)?.writes??0)+1;
+    slots.set(address,{address,value,writes});
+  }
+  const state=elapsed<0?"buffered":condition==="wp"?"protected":elapsed<5000?"pending":"committed";
+  const result=image.slice();
+  let changed=0;
+  if(state==="committed"){
+    for(const {address,value} of slots.values()){
+      if(result[address]!==value)changed++;
+      result[address]=value;
+    }
+  }
+  return {result,slots:[...slots.values()],state,wraps,changed};
+}
 let base, bytes, pageSize, marker, index, cells, past, future, generation = 0;
+function currentCycle(){
+  return simulatePage(bytes,index,el("payload").value,Number(el("elapsed").value),el("condition").value);
+}
+function updateCycle(){
+  if(!el("cycle").open)return;
+  const {slots,state,changed,wraps,result}=currentCycle();
+  const label={buffered:"未收到 STOP，丢弃页缓存",protected:"写保护拦截，不进入写忙",
+    pending:"写周期未结束，掉电丢弃待提交页",committed:"写周期完成，已提交一页"}[state];
+  const reset=el("condition").value==="reset"?(state==="buffered"?"复位时刻未到。":"复位不重启写周期。"):"";
+  el("cycle-path").textContent="起点 0x"+hex(index,3)+" · 每页 "+pageSize+" 字节 · 回绕 "+wraps+" 次 · 覆盖 "+slots.length+" 个地址";
+  el("cycle-result").textContent=label+"。"+reset+"保留结果与当前副本相差 "+changed+" 字节。";
+  el("cycle-apply").disabled=!changed;
+  const grid=el("cycle-grid");
+  grid.replaceChildren();
+  for(const {address,value,writes} of slots){
+    const card=document.createElement("div"),title=document.createElement("strong");
+    title.textContent="0x"+hex(address,3)+(writes>1?" ×"+writes:"");
+    card.append(title);
+    if(writes>1)card.className="repeat";
+    for(const [field,v] of [["原值",bytes[address]],["缓存",value],["保留",result[address]]]){
+      const line=document.createElement("code");
+      line.textContent=field+" "+hex(v);
+      card.append(line);
+    }
+    grid.append(card);
+  }
+}
+el("cycle").ontoggle=updateCycle;
+for(const id of ["payload","elapsed","condition"])el(id).onchange=updateCycle;
+el("page-edge").onclick=()=>select(index-index%pageSize+pageSize-1);
+el("cycle-apply").onclick=()=>{
+  if(el("address").value.toUpperCase()!==hex(index,3))return notice("未修改。","地址已改动，请先定位。");
+  edit(currentCycle().result,"已将模拟页写结果应用到副本。");
+};
 function preview(){
   const slot=marker+pageSize;
   const pair=at=>bytes[at]*256+bytes[at+1];
@@ -210,6 +292,7 @@ function select(i, reveal=false) {
     button.tabIndex = i === j ? 0 : -1;
   }
   for (const row of el("rows").rows) row.classList.toggle("page", row.sectionRowIndex === Math.floor(i/pageSize));
+  updateCycle();
   if (reveal) cells[i].scrollIntoView({block:"nearest",inline:"nearest"});
 }
 function refresh(i, reveal=false) {
