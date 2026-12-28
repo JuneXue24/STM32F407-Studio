@@ -3,27 +3,60 @@ import LabCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The last readable table stays visible on cancellation and validation errors.
+@MainActor
+struct SmartLockStartupImport {
+    private(set) var table: SmartLockStartupTable?
+    private(set) var notice = ""
+    private(set) var example = false
+
+    static func panel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.title = "选择启动入口摘要"
+        panel.allowedContentTypes = [.tabSeparatedText]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.resolvesAliases = false
+        return panel
+    }
+
+    mutating func load(_ url: URL?) {
+        do {
+            let next = try url.map { try SmartLockStartupTable(url: $0) } ?? SmartLockStartupView.sample()
+            table = next
+            example = url == nil
+            notice = ""
+        } catch {
+            let reason = (error as? LabFailure)?.localizedDescription ?? "无法读取本地摘要。"
+            notice = reason + (table == nil ? "" : " 仍显示上一份表。")
+        }
+    }
+}
+
 /// Only displays the local summary. Nothing here loads firmware, runs a board or changes the bench.
 struct SmartLockStartupView: View {
     @Environment(\.dismiss) private var dismiss
-    @StudioState private var table: SmartLockStartupTable?
-    @StudioState private var notice = ""
-    @StudioState private var example = false
+    @StudioState private var input = SmartLockStartupImport()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("启动入口对照", systemImage: "tablecells").font(.title2.bold())
                 Spacer()
-                Button("合成示例") { load(example: true) }
-                Button("导入 TSV…") { load(example: false) }
+                Button("合成示例") { input.load(nil) }
+                Button("导入 TSV…") {
+                    let panel = SmartLockStartupImport.panel()
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    input.load(url)
+                }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("导入 compare-smartlock-startup.py --scheduler 的摘要。最多六个场景，16 KiB。")
                 .font(.caption).foregroundStyle(.secondary)
-            if !notice.isEmpty { Text(notice).foregroundStyle(.orange) }
-            if let table {
-                Text(example ? "合成示例 · 手工数据" : "本地摘要 · 未验证来源固件")
+            if !input.notice.isEmpty { Text(input.notice).foregroundStyle(.orange) }
+            if let table = input.table {
+                Text(input.example ? "合成示例 · 手工数据" : "本地摘要 · 未验证来源固件")
                     .font(.headline)
                 SmartLockStartupGrid(table: table)
             } else {
@@ -38,38 +71,18 @@ struct SmartLockStartupView: View {
         .frame(width: 610, height: 510)
     }
 
-    private func load(example: Bool) {
-        do {
-            let next: SmartLockStartupTable
-            if example {
-                next = try Self.sample()
-            } else {
-                let panel = NSOpenPanel()
-                panel.title = "选择启动入口摘要"
-                panel.allowedContentTypes = [.tabSeparatedText]
-                panel.allowsMultipleSelection = false
-                panel.canChooseDirectories = false
-                panel.resolvesAliases = false
-                guard panel.runModal() == .OK, let url = panel.url else { return }
-                next = try SmartLockStartupTable(url: url)
-            }
-            table = next
-            self.example = example
-            notice = ""
-        } catch {
-            let reason = (error as? LabFailure)?.localizedDescription ?? "无法读取本地摘要。"
-            notice = reason + (table == nil ? "" : " 仍显示上一份表。")
-        }
+    static func sample() throws -> SmartLockStartupTable {
+        try SmartLockStartupTable(data: sampleData())
     }
 
-    static func sample() throws -> SmartLockStartupTable {
+    static func sampleData() -> Data {
         let fields = ["场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束"] + SmartLockStartupTable.functions
         let rows = [
             "normal\t0\t1/1\t1/1\t0.400\t0.420\t0.440\t1.500\t111.000\t111.010",
             "stuck\t1\t1/1\t1/0\t0.400\t0.420\t0.440\t1.500\t未命中\t未命中",
             "manual\t0→1\t1/1\t未接入\t0.400\t0.420\t无符号\t1.500\t未命中\t未命中"
         ]
-        return try SmartLockStartupTable(data: Data(([fields.joined(separator: "\t")] + rows).joined(separator: "\n").utf8))
+        return Data(([fields.joined(separator: "\t")] + rows).joined(separator: "\n").utf8)
     }
 }
 

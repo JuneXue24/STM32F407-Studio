@@ -157,6 +157,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     }
     check(true, "F401 语音观察菜单、窗口复用与缩放")
     do {
+        try checkStartupImport()
+        check(true, "F401 无效入口表不替换上一份摘要")
         let table = try SmartLockStartupView.sample()
         let grid = SmartLockStartupGrid(table: table).frame(width: 560, height: 312)
         check(table.rows.count == 3 && ImageRenderer(content: grid).cgImage != nil, "F401 入口表合成示例")

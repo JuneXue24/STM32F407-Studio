@@ -78,3 +78,33 @@ func checkSmartLockPanel(_ panel: NSSavePanel, expected: URL, confirm: Bool) thr
     print("UI_CHECK F401 系统" + operation + "面板确认")
     return url
 }
+
+/// The same view-state transition is used in automatic checks and optional real panel selections.
+@MainActor
+func checkStartupImport() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let valid = root.appendingPathComponent("synthetic.tsv")
+    let invalid = root.appendingPathComponent("invalid.tsv")
+    let bytes = SmartLockStartupView.sampleData()
+    try bytes.write(to: valid, options: .withoutOverwriting)
+    try Data(bytes.dropLast()).write(to: invalid, options: .withoutOverwriting)
+    let interactive = ProcessInfo.processInfo.environment["STUDIO_CHECK_STARTUP_TABLE"] == "interactive"
+    func selection(_ file: URL) throws -> URL {
+        guard interactive else { return file }
+        guard let selected = try checkSmartLockPanel(SmartLockStartupImport.panel(), expected: file, confirm: true)
+        else { throw LabFailure("未选择预期入口表") }
+        return selected
+    }
+    var state = SmartLockStartupImport()
+    state.load(try selection(valid))
+    guard let saved = state.table, !state.example, saved.rows.count == 3, state.notice.isEmpty
+    else { throw LabFailure("有效入口表未载入") }
+    state.load(try selection(invalid))
+    guard !state.notice.isEmpty, !state.example, state.table?.rows == saved.rows,
+          try Data(contentsOf: valid) == bytes else { throw LabFailure("错误入口表替换了上一份摘要") }
+    state.load(nil)
+    guard state.notice.isEmpty, state.example, state.table?.rows == saved.rows
+    else { throw LabFailure("重新打开示例失败") }
+}

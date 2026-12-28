@@ -405,3 +405,7 @@ db5ba1b 试跑以 TMPDIR 指定产物父目录。Xcode 已通过 579 项，但�
 8f1e8ab4f99197f7ee346d71a27983e8bb1f6de0 的 Xcode 27.3 Debug 在 21:51:21 退出 0。xcresult 为 582 项通过、0 失败、0 跳过，481 项 XCTest 与 101 项 Swift Testing。新增三项测试覆盖六场景输入、UTF-8 BOM、CRLF、manual 1050 ms、截断提示、无符号及未命中、重复行、文件长度、符号链接和原件保护。打包、严格签名检查通过。`STUDIO_CHECK_STORAGE_PANELS=1 bash Scripts/smoke-ui.sh "$APP"` 21:52:15 退出 0，浅色与深色均验证三列示例网格渲染。没有点击入口表导入按钮，没有推断课程程序实际时序。
 
 已复核开发分支各次快进。原云机 Linux evening-d470-release 进程显示结束，但当前执行环境不能读取旧进程退出码。回到原云机先核对 /workspace/second/evening-d470-release.exit 与日志。原始同构建 AXF/HEX、用户本地潜在 Build 190、Safari 及实板仍未核实。不改 main、旧分支、标签和正式发布。
+
+## 21:54 · TSV 导入保留与系统面板
+
+把原生入口表的选择器工厂和载入状态提取出来，让应用与自检共用。常规运行以本地合成数据检查成功载入、拒绝被截断的摘要、保留原表和切回示例。交互检查需显式 STUDIO_CHECK_STARTUP_TABLE=interactive，且只接收指定临时文件。自动验收脚本清除此开关。

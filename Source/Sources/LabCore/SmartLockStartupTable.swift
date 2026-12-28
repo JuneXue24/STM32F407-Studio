@@ -2,7 +2,7 @@ import Foundation
 
 /// Bounded summaries from compare-smartlock-startup.py --scheduler. No raw console logs.
 public struct SmartLockStartupTable: Sendable {
-    public struct Row: Sendable, Identifiable {
+    public struct Row: Sendable, Identifiable, Equatable {
         public let id: String
         public let pin, commands, feedback: String
         public let entries: [String]
