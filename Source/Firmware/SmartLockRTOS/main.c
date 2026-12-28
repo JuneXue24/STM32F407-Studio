@@ -121,6 +121,9 @@ void Reset_Handler(void) {
 #ifdef SMARTLOCK_SYNC
     extern void createSyncTasks(void);
     createSyncTasks();
+#elif defined(SMARTLOCK_STACK)
+    extern void createStackTask(void);
+    createStackTask();
 #else
     TaskHandle_t start = xTaskCreateStatic(Start_TaskFunction, "Start", 256, NULL, 3, stacks[0], &tasks[0]);
     if (!start) fault();

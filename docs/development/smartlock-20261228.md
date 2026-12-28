@@ -213,3 +213,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 110c25a。用相同的 Debug 资源副本补测 `--smartlock "$R" --eeprom <场景>`。c02、c04、absent 分别退出 0，结果 0x2402、0x2404、0xAF。连同前两组保护，五种内置探针均通过。
 
 编辑器中区分单标志开机与 EEPROMRecord.c 双页规则，标志和记录均可定位。独立预估开机、保存、清空，不修改数据。根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0，8 种组合 × 2 种保护状态 × 3 种操作。新增 headless.yml 步骤，PyYAML 解析与步骤断言退出 0。`python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0，Chromium 156 断网内存页浅深色，覆盖两种容量、打开新文件时清除预估保护、异常记录、撤销、逐字节下载与 320 至 1440 px。48 个预估是逻辑测试，虚拟 CPU 验收另记。
+
+## 09:42 · 栈指针距离与最小剩余量
+
+核对 649ee82。Source 下 `bash Firmware/SmartLockRTOS/build.sh "$K" <新目录> --stack`、Debug 副本 `--smartlock "$R" <同构建 ELF> <HEX>` 均退出 0。用 `python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --stack --csv stack.csv` 再编译执行，退出 0。7 个观察点，容量 384 字，每层局部数组 24 字。PSP 距低地址端 376、350、324、298、324、350、376 字，高水位统计的最小剩余量为 374、342、324、298、296、296、296 字。50 字节串口记录，正常的 PendSV 与 SysTick 两类 NVIC 提示。只代表此独立任务和工具链，不代表 MSP 或课程程序。
+
+根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_sync.py -v` 5 项通过，退出 0。使用相同内核重建普通、--trace、--sync、--hold、--suspended，分别与此前保留的 HEX 比较，5 次构建和 5 次 cmp 均退出 0。`node Source/Tests/Headless/smartlock-schedule.test.js` 无参数及附加 schedule.csv、sync.csv、stack.csv 两次均退出 0。
+
+根目录 `python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --stack stack.csv --chromium /usr/bin/chromium` 退出 0。Chromium 156 离线内存页浅深色，四个场景的切入数据、同步记录和栈数据可切换，支持按字与字节显示，错误记录保留当前选择，320 px 通过。

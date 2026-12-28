@@ -109,3 +109,15 @@ python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --diagnostics
 | partial | 均到达 | 16799 | 无符号 | 从 normal 的 ELF 副本只去掉 Start_TaskFunction 符号，Flash 字节不变，串口和后续任务仍与 normal 一致 |
 
 单独构建前两种异常时在 build.sh 末尾加 `--hold` 或 `--suspended`。这些受控原因仅适用于本实验。其他程序出现相似入口记录时，应先检查符号和观测时窗，不能由未命中认定任务被挂起，也不能由调度器函数被调用认定调度成功。
+
+## 任务栈观察
+
+在 Source 下使用前面的 H、R、K，另选不存在的文件名。
+
+```sh
+python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --stack --csv stack.csv
+```
+
+脚本用 `--stack` 构建[独立探针](stack.c)。任务 Frames 获得 384 个 32 位字。进入三层固定调用，每层使用并校验 24 字的局部数组。记录深度依次为 0、1、2、3、2、1、0。程序读取任务 PSP，计算它距离栈存储区低地址端的字数，并调用 uxTaskGetStackHighWaterMark 取得截至此处的最小剩余字数。USART1 只输出 8 字节格式头和 7 条各 6 字节的合成记录。该例没有制造实际栈溢出。
+
+打开[任务切换时间轴](../../../docs/smartlock/schedule.html)，导入六列 stack.csv。比较第 1 和第 7 条，两次均在最外层，当前指针距离恢复，而最小剩余量保留历史低点。切换单位可查看字节数。第 4 条相对第 1 条的变化可能超过三个局部数组所占空间，函数调用还需保存寄存器。采样函数和内核检查本身也有开销。此记录不能代表 MSP 使用量或生产程序的安全余量。

@@ -27,6 +27,15 @@ section>*+*{margin-top:12px}
 .tick{position:absolute;display:block;top:7px;bottom:7px;width:3px;background:var(--tone);border-radius:2px}
 .marker{position:absolute;top:0;bottom:0;border-left:2px dotted var(--warn)}
 .axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#stack-info{background:var(--soft);padding:12px;border-radius:8px}
+#stack-bars{display:grid;gap:7px}
+#stack-bars button{display:grid;grid-template-columns:5.5em 1fr 7em;align-items:center;gap:10px;text-align:left;font-size:14px}
+#stack-bars button[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+#stack-bars button>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.space{position:relative;background:var(--line);height:18px;border-radius:3px}
+.space i{position:absolute;height:100%;left:0;background:var(--t1);border-radius:3px}
+.space b{position:absolute;height:24px;top:-3px;border-left:3px solid var(--warn)}
+@media(max-width:500px){#stack-bars button{font-size:12px;padding:6px 4px;grid-template-columns:4.6em 1fr 6em;gap:4px}}
 #sync-detail{background:var(--soft);padding:12px;border-radius:8px}
 #sync-detail p{color:var(--ink)}
 #sync tr[data-bad=true] td:last-child,#sync-count[data-bad=true]{color:var(--warn);font-weight:600}
@@ -42,8 +51,16 @@ tbody button{padding:2px 8px;font-size:14px;color:var(--accent)}tr[aria-current=
 <main>
 <header><div><small>SMARTLOCK　/　F401　·　FREERTOS</small><h1>任务切换时间轴</h1></div>
 <div class="group"><label class="load">导入跟踪 CSV<input id="file" type="file" accept=".csv,text/csv"></label>
-<button id="demo">切入示例</button><button id="sync-demo">同步示例</button></div></header>
+<button id="demo">切入示例</button><button id="sync-demo">同步示例</button><button id="stack-demo">栈示例</button></div></header>
 <p id="source" role="status"></p><p id="error" role="alert"></p>
+<section id="stack" hidden>
+<div class="row"><h2>任务栈与嵌套调用</h2><label>单位 <select id="unit"><option value="1">32 位字</option><option value="4">字节</option></select></label></div>
+<p id="stack-caption"></p>
+<p>蓝条表示采样时 PSP 到栈底的距离，竖线表示截至检查点的最小剩余量。右侧数值按同样顺序列出。选择一行，观察进入和返回时的差异。</p>
+<div id="stack-bars" aria-label="按执行先后显示七个观察点"></div>
+<div id="stack-info" role="status"></div>
+<p>最小剩余量由 uxTaskGetStackHighWaterMark 按填充值估计，检查函数本身也会占栈。返回上层时栈指针可以恢复，历史最小值不会增加。这里没有测量异常处理使用的 MSP，也不能由一次检查保证任务以后不会溢出。</p>
+</section>
 <section id="sync" hidden>
 <div class="row"><h2>同步观察点</h2><span id="sync-count" role="status"></span></div>
 <p>按顺序选择观察点，核对本次任务优先级、对端任务状态和事件值。P 表示当前任务优先级。每节拍 0.2 ms。</p>
@@ -68,7 +85,7 @@ tbody button{padding:2px 8px;font-size:14px;color:var(--accent)}tr[aria-current=
 <div class="scroll" tabindex="0" aria-label="事件明细"><table>
 <thead><tr><th>序号</th><th>任务</th><th>优先级</th><th>节拍</th><th>内核时间 / ms</th><th>距下次切入 / 节拍</th></tr></thead>
 <tbody id="rows"></tbody></table></div></section>
-<footer>仅处理独立教学固件的五列切入或七列同步 CSV，数据留在本页。内核时间从节拍计数换算，和上电时间原点不同。切入间隔可含中断和等待，同一节拍内无法细分占用时间。最后一条没有后继记录。</footer>
+<footer>仅处理独立教学固件的五列切入、六列栈观察或七列同步 CSV，数据留在本页。内核时间从节拍计数换算，和上电时间原点不同。切入间隔可含中断和等待，同一节拍内无法细分占用时间。最后一条没有后继记录。</footer>
 </main>
 <script>
 "use strict";
@@ -141,6 +158,26 @@ function decodeSync(text){
   }
   return rows;
 }
+const stackHeader="sequence,depth,capacity_words,local_words,psp_free_words,min_free_words";
+function decodeStack(text){
+  if(text.length>262144)throw Error("文件超过 256 KiB。");
+  const lines=text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  if(lines.shift()!==stackHeader||lines.length!==7)throw Error("需要七个完整的栈观察点。");
+  const rows=[],positions=[];
+  for(const [i,line] of lines.entries()){
+    const m=/^([1-7]),([0-3]),384,24,([1-9]\d{0,2}),([1-9]\d{0,2})$/.exec(line);
+    const invalid=()=>{throw Error("第 "+(i+2)+" 行的栈观察点不符合三层调用实验。");};
+    if(!m)invalid();
+    const [seq,depth,free,min]=m.slice(1).map(Number);
+    if(seq!==i+1||depth!==3-Math.abs(i-3)||free>=384||min>free||
+        (i&&min>rows[i-1].min)||(depth&&positions[depth-1]-free<24)||
+        (positions[depth]!==undefined&&positions[depth]!==free))invalid();
+    positions[depth]=free;
+    rows.push({seq,depth,free,min});
+  }
+  if(rows[3].min>=rows[0].min)throw Error("缺少嵌套调用降低栈剩余量的证据。");
+  return rows;
+}
 let groups,selected=0,version=0;
 const data=()=>groups.get($("mode").value);
 const ms=t=>(t/5).toFixed(1);
@@ -200,12 +237,50 @@ function choose(index){
   $("notice").textContent=$("error").textContent="";
   render();
 }
-function showSync(visible){
-  $("sync").hidden=!visible;
-  $("switches").hidden=$("nearby").hidden=visible;
+function showPane(name){
+  $("stack").hidden=name!=="stack";
+  $("sync").hidden=name!=="sync";
+  $("switches").hidden=$("nearby").hidden=name!=="switches";
 }
+function openStack(rows,source){
+  showPane("stack");
+  $("source").textContent=source;
+  $("error").textContent="";
+  const chart=$("stack-bars"),unit=$("unit");
+  let index=3;
+  function renderStack(){
+    version++;
+    const scale=Number(unit.value),suffix=scale===4?" 字节":" 字";
+    const fmt=n=>String(n*scale)+suffix;
+    $("stack-caption").textContent="任务 Frames · 栈容量 "+fmt(384)+" · 每层局部数组 "+fmt(24);
+    chart.replaceChildren();
+    for(const row of rows){
+      const b=document.createElement("button"),title=document.createElement("span"),bar=document.createElement("span");
+      const values=document.createElement("span"),fill=document.createElement("i"),mark=document.createElement("b");
+      title.textContent="#"+row.seq+"　层 "+row.depth;
+      bar.className="space";
+      fill.style.width=(100*row.free/384)+"%";
+      mark.style.left=(100*row.min/384)+"%";
+      bar.append(fill,mark);
+      values.textContent=row.free*scale+" / "+row.min*scale;
+      b.setAttribute("aria-pressed",String(index===row.seq-1));
+      b.append(title,bar,values);
+      b.onclick=()=>{index=row.seq-1;renderStack();chart.children[index].focus({preventScroll:true});};
+      chart.append(b);
+    }
+    const row=rows[index],delta=rows[0].free-row.free;
+    $("stack-info").textContent="#"+row.seq+" · "+(index===0?"初始":index<=3?"进入":"返回")+
+      "第 "+row.depth+" 层，较初始多占 "+fmt(delta)+"，历史最小剩余 "+fmt(row.min)+"。";
+  }
+  unit.onchange=renderStack;
+  renderStack();
+}
+$("stack-demo").onclick=()=>{
+  const lines=[0,1,2,3,2,1,0].map((depth,i)=>[i+1,depth,384,24,370-depth*26,356-Math.min(3,i)*26].join(","));
+  openStack(decodeStack([stackHeader,...lines].join("\n")),"手工示例 · 三层嵌套调用");
+};
 function openSync(rows,source){
-  showSync(true);
+  showPane("sync");
   $("source").textContent=source;
   $("error").textContent="";
   const body=$("sync-body");
@@ -243,7 +318,7 @@ $("sync-demo").onclick=()=>{
   openSync(decodeSync([syncHeader,...lines].join("\n")),"手工同步示例 · 故意修改一处优先级，试试定位偏差");
 };
 function openData(map,source){
-  showSync(false);
+  showPane("switches");
   groups=map;
   $("mode").replaceChildren(...Array.from(map.keys(),key=>new Option(labels[key],key)));
   $("source").textContent=source;
@@ -278,7 +353,12 @@ $("file").onchange=async e=>{
     if(file.size>262144)throw Error("文件超过 256 KiB。");
     const text=await file.text();
     if(id!==version)return;
-    if(text.replace(/^\uFEFF/,"").startsWith(syncHeader)){
+    const first=text.replace(/^\uFEFF/,"");
+    if(first.startsWith(stackHeader)){
+      openStack(decodeStack(text),"本地 CSV · 任务栈观察");
+      return;
+    }
+    if(first.startsWith(syncHeader)){
       openSync(decodeSync(text),"本地 CSV · 同步观察点");
       return;
     }

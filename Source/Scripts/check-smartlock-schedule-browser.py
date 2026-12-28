@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 PAGE = Path(__file__).resolve().parents[2] / "docs/smartlock/schedule.html"
 
 
-def exercise(page, sample, sync):
+def exercise(page, sample, sync, stack):
     page.set_content(PAGE.read_text(encoding="utf-8"))
     click = page.click
     focus = page.locator("#focus")
@@ -88,7 +88,29 @@ def exercise(page, sample, sync):
         load(sample)
         expect(page.locator("#sync")).to_be_hidden()
         expect(page.locator("#mode")).to_have_value("normal")
+    click("#stack-demo")
+    expect(page.locator("#stack-bars button")).to_have_count(7)
+    expect(page.locator("#stack-info")).to_contain_text("#4")
+    page.select_option("#unit", "4")
+    expect(page.locator("#stack-caption")).to_contain_text("1536 字节")
+    click("#stack-bars button:last-child")
+    expect(page.locator("#stack-info")).to_contain_text("历史最小剩余 1112 字节")
+    if page.evaluate("document.documentElement.scrollWidth") > 320:
+        raise AssertionError("stack overflow at 320px")
+    if stack:
+        load(stack)
+        expect(page.locator("#source")).to_contain_text("本地 CSV · 任务栈观察")
+        page.select_option("#unit", "1")
+        click("#stack-bars button:last-child")
+        minimum = int(stack.splitlines()[-1].split(b",")[-1])
+        expect(page.locator("#stack-info")).to_contain_text(f"历史最小剩余 {minimum} 字")
+        load(stack.replace(b"4,3,384", b"4,2,384"))
+        expect(page.locator("#error")).to_contain_text("保留当前记录")
+        expect(page.locator("#stack-info")).to_contain_text("#7")
+        click("#sync-demo")
+        expect(page.locator("#stack")).to_be_hidden()
     click("#demo")
+    expect(page.locator("#stack")).to_be_hidden()
     expect(page.locator("#chart .tick")).to_have_count(8)
 
 
@@ -96,6 +118,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--sync", type=Path)
+    parser.add_argument("--stack", type=Path)
     parser.add_argument("--chromium")
     args = parser.parse_args()
     with sync_playwright() as runner:
@@ -106,7 +129,8 @@ def main():
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda request: errors.append(request.url))
-            exercise(page, args.csv.read_bytes(), args.sync.read_bytes() if args.sync else None)
+            exercise(page, args.csv.read_bytes(), args.sync.read_bytes() if args.sync else None,
+                     args.stack.read_bytes() if args.stack else None)
             if errors:
                 raise AssertionError(errors)
             print(f"Chromium {browser.version} schedule {scheme} passed")

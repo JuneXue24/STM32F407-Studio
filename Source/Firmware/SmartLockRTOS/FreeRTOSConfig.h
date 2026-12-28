@@ -29,7 +29,9 @@
 #define INCLUDE_vTaskSuspend 1
 
 /* Separate instrumented build. Leave the six-case timing reference unchanged. */
-#ifdef SMARTLOCK_TRACE
+#if defined(SMARTLOCK_TRACE) || defined(SMARTLOCK_STACK)
 #define INCLUDE_uxTaskGetStackHighWaterMark 1
+#endif
+#ifdef SMARTLOCK_TRACE
 #include "../FreeRTOS/StudioTrace.h"
 #endif

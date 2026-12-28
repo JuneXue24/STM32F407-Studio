@@ -5,7 +5,9 @@ import struct
 import unittest
 
 
-check = runpy.run_path(str(Path(__file__).resolve().parents[2] / "Scripts/check-smartlock-sync.py"))["check"]
+lab = runpy.run_path(str(Path(__file__).resolve().parents[2] / "Scripts/check-smartlock-sync.py"))
+check = lab["check"]
+check_stack = lab["check_stack"]
 RECORDS = [
     (1, 2, 3, 1, 0, 0), (2, 1, 1, 2, 0, 0), (3, 2, 3, 1, 0, 42), (4, 1, 3, 2, 0, 0),
     (5, 2, 3, 1, 2, 0), (6, 1, 1, 2, 2, 0), (7, 2, 3, 1, 2, 4), (8, 1, 1, 2, 2, 0),
@@ -45,3 +47,29 @@ class SyncTests(unittest.TestCase):
                     valid.replace("异常号 0", "异常号 3"), log(DATA[:-1]), valid.replace("77 B", "78 B"),
                     valid.replace("PASS", "FAIL"), valid.replace("01 02", "01 zz")]:
             self.assertRaises(ValueError, check, bad)
+
+
+class StackTests(unittest.TestCase):
+    def capture(self, index=-1, replacement=None):
+        rows = [[i+1, depth, 370 - depth*26, 356 - min(i, 3)*26]
+                for i, depth in enumerate([0, 1, 2, 3, 2, 1, 0])]
+        if replacement:
+            field, value = replacement
+            rows[index][field] = value
+        return (struct.pack("<4sHH", b"STK1", 384, 24)
+                + b"".join(struct.pack("<BBHH", *row) for row in rows))
+
+    def test_psp_recovers_and_minimum_does_not(self):
+        rows = check_stack(log(self.capture()))
+        self.assertEqual(rows[3], (4, 3, 384, 24, 292, 278))
+        self.assertEqual(rows[-1], (7, 0, 384, 24, 370, 278))
+
+    def test_malformed_or_inconsistent_stack_records(self):
+        valid = self.capture()
+        for capture in [valid[:-1], valid+b"x", b"BAD!"+valid[4:],
+                        valid[:4]+bytes(4)+valid[8:], DATA]:
+            self.assertRaises(ValueError, check_stack, log(capture))
+        for index, field, value in [(3, 0, 0), (1, 1, 0), (2, 2, 384), (3, 2, 308),
+                                    (5, 2, 330), (6, 3, 279), (2, 3, 0), (3, 3, 293)]:
+            with self.subTest(index=index, field=field, value=value):
+                self.assertRaises(ValueError, check_stack, log(self.capture(index, (field, value))))

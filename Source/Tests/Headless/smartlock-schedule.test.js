@@ -4,7 +4,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const html=fs.readFileSync(path.resolve(__dirname,"../../../docs/smartlock/schedule.html"),"utf8");
 const src=html.split("<script>")[1].split("let groups,")[0];
-const {decode,header,decodeSync,syncHeader}=new Function(src+";return {decode,header,decodeSync,syncHeader};")();
+const {decode,header,decodeSync,syncHeader,decodeStack,stackHeader}=new Function(src+";return {decode,header,decodeSync,syncHeader,decodeStack,stackHeader};")();
 const normal="normal,1,0,Start,3\nnormal,2,2,First,2\nnormal,3,2,Second,1\nnormal,4,2,IDLE,0";
 const silent="silent,1,0,Start,3\nsilent,2,3,IDLE,0";
 const sample=[header,normal,silent].join("\n");
@@ -58,4 +58,27 @@ if(process.argv[3]){
   const imported=decodeSync(fs.readFileSync(process.argv[3],"utf8"));
   assert.deepEqual(imported.flatMap(r=>r.issues),[]);
 }
-console.log("PASS switch order, synchronization, peer, value, priority and timing diagnostics");
+const stack=`sequence,depth,capacity_words,local_words,psp_free_words,min_free_words
+1,0,384,24,376,374
+2,1,384,24,350,342
+3,2,384,24,324,324
+4,3,384,24,298,298
+5,2,384,24,324,296
+6,1,384,24,350,296
+7,0,384,24,376,296`;
+assert.equal(stack.split("\n")[0],stackHeader);
+const samples=decodeStack(stack);
+assert.deepEqual(samples,decodeStack("\ufeff"+stack.replaceAll("\n","\r\n")+"\r\n"));
+assert.equal(samples.at(-1).free,samples[0].free);
+assert.equal(samples.at(-1).min,296);
+for(const bad of [sync,stack.slice(0,-5),stack+"\n"+stack,stack.replace("384,24","256,24"),
+  stack.replace("4,3,","4,2,"),stack.replace("5,2,","6,2,"),stack.replace("298,298","318,298"),
+  stack.replace("376,296","375,296"),stack.replace("350,296","350,297"),
+  stack.replace("350,342","350,351"),stack.replace("376,374","376,0")]){
+  assert.throws(()=>decodeStack(bad));
+}
+if(process.argv[4]){
+  const measured=decodeStack(fs.readFileSync(process.argv[4],"utf8"));
+  assert.ok(measured.at(-1).min<measured[0].min);
+}
+console.log("PASS task switch, synchronization and stack records");
