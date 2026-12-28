@@ -26,8 +26,10 @@ bash Firmware/SmartLockRTOS/build.sh "$K" "$out"
 如需只打印六组调度器和函数入口摘要，使用同一对文件运行 [启动对照](../../../docs/smartlock/README.md#本地启动对照)。默认推进至 1000 ms 后才手动置高 PC4，该时刻已经超过此程序的等待窗口。
 
 ```sh
-python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex" --scheduler
+python3 Scripts/compare-smartlock-startup.py "$H" "$R" "$out/teaching.elf" "$out/teaching.hex" --scheduler > "$out/entries.tsv"
 ```
+
+从[离线时间轴](../../../docs/smartlock/schedule.html)打开该目录中的 entries.tsv。比较 normal 和 stuck 的 Task1 / Task2，再核对 manual 的两个 PC4 采样。仅在新建的示例目录保存表格，避免覆盖已有输出。
 
 ## 预期行为
 
@@ -63,7 +65,7 @@ python3 Scripts/check-smartlock-rtos.py "$H" "$R" "$K" --with-peripherals
 python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv
 ```
 
-打开[离线时间轴](../../../docs/smartlock/schedule.html)，选择「导入跟踪 CSV」，定位 First 后点「下一条」观察同一节拍内的切换。切换到持续忙场景再找 First，确认显示未记录。
+打开[离线时间轴](../../../docs/smartlock/schedule.html)，选择「导入跟踪或入口表」，定位 First 后点「下一条」观察同一节拍内的切换。切换到持续忙场景再找 First，确认显示未记录。
 
 省略 `--csv` 仅检查并打印摘要。可指定 `--case normal`、`inverted`、`silent` 或 `stuck`。脚本用 `build.sh "$K" "$out" --trace` 复用已有的 [StudioTrace](../FreeRTOS/StudioTrace.c)。普通构建不启用此钩子，仍用前述六组入口对照验时。带跟踪的构建会改变地址、RAM 占用和执行开销，不用于复现原课程的具体时刻。
 
@@ -79,7 +81,7 @@ python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv schedule.csv
 python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv sync.csv
 ```
 
-脚本编译 [sync.c](sync.c)，用 CLI 比较同次生成的 ELF 和 HEX 并运行 F401，检查固件发出的 11 个观察点，全部匹配后才写新文件。可省略 CSV。在[离线时间轴](../../../docs/smartlock/schedule.html)选择「导入跟踪 CSV」，页面会自动识别七列格式。点击第 4 和第 6 行，比较生产者持锁和解锁后的优先级。要练习诊断，点击「同步示例」再「定位首个偏差」，示例第 4 行故意保留了原优先级。示例是手工构造的，脚本只导出通过核对的记录。
+脚本编译 [sync.c](sync.c)，用 CLI 比较同次生成的 ELF 和 HEX 并运行 F401，检查固件发出的 11 个观察点，全部匹配后才写新文件。可省略 CSV。在[离线时间轴](../../../docs/smartlock/schedule.html)选择「导入跟踪或入口表」，页面会自动识别七列格式。点击第 4 和第 6 行，比较生产者持锁和解锁后的优先级。要练习诊断，点击「同步示例」再「定位首个偏差」，示例第 4 行故意保留了原优先级。示例是手工构造的，脚本只导出通过核对的记录。
 
 | 顺序 | 操作与观察 |
 |---|---|

@@ -4,7 +4,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const html=fs.readFileSync(path.resolve(__dirname,"../../../docs/smartlock/schedule.html"),"utf8");
 const src=html.split("<script>")[1].split("let groups,")[0];
-const {decode,header,decodeSync,syncHeader,decodeStack,stackHeader}=new Function(src+";return {decode,header,decodeSync,syncHeader,decodeStack,stackHeader};")();
+const {decode,header,decodeSync,syncHeader,decodeStack,stackHeader,decodeEntries,entryHeader}=new Function(src+";return {decode,header,decodeSync,syncHeader,decodeStack,stackHeader,decodeEntries,entryHeader};")();
 const normal="normal,1,0,Start,3\nnormal,2,2,First,2\nnormal,3,2,Second,1\nnormal,4,2,IDLE,0";
 const silent="silent,1,0,Start,3\nsilent,2,3,IDLE,0";
 const sample=[header,normal,silent].join("\n");
@@ -82,3 +82,30 @@ if(process.argv[4]){
   assert.ok(measured.at(-1).min<measured[0].min);
 }
 console.log("PASS task switch, synchronization and stack records");
+
+const entryA=["manual","0→1","1/1","未接入","0.100","0.200","无符号","1.500","未命中","1050.000"].join("\t");
+const entryB=["stuck","1","1/32（仅前 32 条）","1/0（与末态不同）","0.100","0.200","0.200","1.500","未命中","未命中"].join("\t");
+const report=[entryHeader,entryA,entryB].join("\n");
+const entries=decodeEntries(report);
+assert.deepEqual(decodeEntries("\ufeff"+report.replaceAll("\n","\r\n")+"\r\n"),entries);
+assert.equal(entries.get("manual").hits[2],"无符号");
+assert.equal(entries.get("stuck").hits[5],"未命中");
+assert.equal(entries.get("manual").limit,1050);
+assert.equal(entries.get("stuck").limit,1000);
+for(const bad of ["",entryHeader,report+"\n"+entryB,report.replace("stuck","__proto__"),
+  report.replace("1/1","2/1"),report.replace("1/0","1/2"),report.replace("0→1","1"),
+  report.replace("0.100","NaN"),report.replace("1050.000","1050.001"),report.replace("1/32","1/31"),
+  report.replace("未接入","0/0"),report.replace("无符号","<svg>"),report.replaceAll("未命中","1000.001"),
+  report.replace("（仅前 32 条）",""),report.replace("0.200","-1.000"),report+"\nextra",
+  [entryHeader,entryA.split("\t").slice(0,4).concat(Array(6).fill("无符号")).join("\t")].join("\n")]){
+  assert.throws(()=>decodeEntries(bad));
+}
+if(process.argv[5]){
+  const rows=decodeEntries(fs.readFileSync(process.argv[5],"utf8"));
+  assert.deepEqual([...rows.keys()],["off","manual","normal","inverted","stuck","silent"]);
+  for(const [mode,row] of rows){
+    assert.equal(row.commands,"1/1");
+    assert.equal(row.hits.slice(-2).every(x=>x==="未命中"),!["normal","inverted"].includes(mode));
+  }
+}
+console.log("PASS scheduler entries · missing symbols, observation windows, model counts and truncation");

@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 PAGE = Path(__file__).resolve().parents[2] / "docs/smartlock/schedule.html"
 
 
-def exercise(page, sample, sync, stack):
+def exercise(page, sample, sync, stack, entries):
     page.set_content(PAGE.read_text(encoding="utf-8"))
     click = page.click
     focus = page.locator("#focus")
@@ -109,7 +109,28 @@ def exercise(page, sample, sync, stack):
         expect(page.locator("#stack-info")).to_contain_text("#7")
         click("#sync-demo")
         expect(page.locator("#stack")).to_be_hidden()
+    click("#entry-demo")
+    expect(page.locator("#entries tr")).to_have_count(3)
+    page.select_option("#entry-mode", "manual")
+    expect(page.locator("#entry-scheduler")).to_contain_text("无符号")
+    expect(page.locator("#entry-tasks")).to_contain_text("未命中")
+    expect(page.locator("#entry-window")).to_contain_text("人工置高")
+    if entries:
+        load(entries)
+        expect(page.locator("#entries tr")).to_have_count(6)
+        click('#entries tr[data-mode="normal"] button')
+        expect(page.locator("#entry-tasks")).to_contain_text("Task2")
+        expect(page.locator("#entry-tasks")).not_to_contain_text("未命中")
+        page.select_option("#entry-mode", "stuck")
+        expect(page.locator("#entry-voice")).to_contain_text("反馈模型 1/0")
+        expect(page.locator("#entry-tasks")).to_contain_text("后续任务入口不全")
+        load(entries.replace(b"1/0", b"1/2", 1))
+        expect(page.locator("#error")).to_contain_text("保留当前记录")
+        expect(page.locator("#entry-mode")).to_have_value("stuck")
+    if page.evaluate("document.documentElement.scrollWidth") > 320:
+        raise AssertionError("entry overflow at 320px")
     click("#demo")
+    expect(page.locator("#entry")).to_be_hidden()
     expect(page.locator("#stack")).to_be_hidden()
     expect(page.locator("#chart .tick")).to_have_count(8)
 
@@ -119,6 +140,7 @@ def main():
     parser.add_argument("csv", type=Path)
     parser.add_argument("--sync", type=Path)
     parser.add_argument("--stack", type=Path)
+    parser.add_argument("--entries", type=Path)
     parser.add_argument("--chromium")
     args = parser.parse_args()
     with sync_playwright() as runner:
@@ -130,7 +152,7 @@ def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda request: errors.append(request.url))
             exercise(page, args.csv.read_bytes(), args.sync.read_bytes() if args.sync else None,
-                     args.stack.read_bytes() if args.stack else None)
+                     args.stack.read_bytes() if args.stack else None, args.entries.read_bytes() if args.entries else None)
             if errors:
                 raise AssertionError(errors)
             print(f"Chromium {browser.version} schedule {scheme} passed")

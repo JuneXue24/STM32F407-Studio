@@ -27,6 +27,11 @@ section>*+*{margin-top:12px}
 .tick{position:absolute;display:block;top:7px;bottom:7px;width:3px;background:var(--tone);border-radius:2px}
 .marker{position:absolute;top:0;bottom:0;border-left:2px dotted var(--warn)}
 .axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+#entry-info{background:var(--soft);padding:12px;border-radius:8px}
+#entry-info p{color:var(--ink)}
+#entries td[data-state=missing]{color:var(--muted);font-style:italic}
+#entries td[data-state=miss]{color:var(--warn)}
+#entries td[data-state=hit]{color:var(--accent);font-weight:600}
 #stack-info{background:var(--soft);padding:12px;border-radius:8px}
 #stack-bars{display:grid;gap:7px}
 #stack-bars button{display:grid;grid-template-columns:5.5em 1fr 7em;align-items:center;gap:10px;text-align:left;font-size:14px}
@@ -50,9 +55,18 @@ tbody button{padding:2px 8px;font-size:14px;color:var(--accent)}tr[aria-current=
 <body>
 <main>
 <header><div><small>SMARTLOCK　/　F401　·　FREERTOS</small><h1>任务切换时间轴</h1></div>
-<div class="group"><label class="load">导入跟踪 CSV<input id="file" type="file" accept=".csv,text/csv"></label>
-<button id="demo">切入示例</button><button id="sync-demo">同步示例</button><button id="stack-demo">栈示例</button></div></header>
+<div class="group"><label class="load">导入跟踪或入口表<input id="file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values"></label>
+<button id="demo">切入示例</button><button id="sync-demo">同步示例</button><button id="stack-demo">栈示例</button><button id="entry-demo">入口示例</button></div></header>
 <p id="source" role="status"></p><p id="error" role="alert"></p>
+<section id="entry" hidden>
+<div class="row"><h2>首次入口对照</h2><label>查看场景 <select id="entry-mode"></select></label></div>
+<p>导入启动脚本 --scheduler 输出的制表符文本。首次入口时间以 ms 计，未命中只表示在观测窗口内没有看到该入口。无符号时无法用入口判断执行情况。</p>
+<div class="scroll" tabindex="0" aria-label="启动场景与六个函数入口"><table>
+<thead><tr><th>场景</th><th>PC4</th><th>0x12 / 总数</th><th>模型启动 / 结束</th><th>调度器</th><th>移植层</th><th>启动任务</th><th>语音发送</th><th>Task1</th><th>Task2</th></tr></thead>
+<tbody id="entries"></tbody></table></div>
+<div id="entry-info" role="status"><strong id="entry-window"></strong><p id="entry-scheduler"></p><p id="entry-tasks"></p><p id="entry-voice"></p></div>
+<p>列顺序按观察目标排列。对应函数为 vTaskStartScheduler、xPortStartScheduler、Start_TaskFunction、NV400_SendCMD、Task1 和 Task2。时间相同可能来自显示精度。表内没有调用返回、阻塞对象或连续 PC4 波形。</p>
+</section>
 <section id="stack" hidden>
 <div class="row"><h2>任务栈与嵌套调用</h2><label>单位 <select id="unit"><option value="1">32 位字</option><option value="4">字节</option></select></label></div>
 <p id="stack-caption"></p>
@@ -85,7 +99,7 @@ tbody button{padding:2px 8px;font-size:14px;color:var(--accent)}tr[aria-current=
 <div class="scroll" tabindex="0" aria-label="事件明细"><table>
 <thead><tr><th>序号</th><th>任务</th><th>优先级</th><th>节拍</th><th>内核时间 / ms</th><th>距下次切入 / 节拍</th></tr></thead>
 <tbody id="rows"></tbody></table></div></section>
-<footer>仅处理独立教学固件的五列切入、六列栈观察或七列同步 CSV，数据留在本页。内核时间从节拍计数换算，和上电时间原点不同。切入间隔可含中断和等待，同一节拍内无法细分占用时间。最后一条没有后继记录。</footer>
+<footer>支持本地十列启动入口表，以及独立教学固件的五列切入、六列栈观察或七列同步 CSV。数据留在本页。内核时间从节拍计数换算，和上电时间原点不同。切入间隔可含中断和等待，同一节拍内无法细分占用时间。最后一条没有后继记录。</footer>
 </main>
 <script>
 "use strict";
@@ -178,6 +192,36 @@ function decodeStack(text){
   if(rows[3].min>=rows[0].min)throw Error("缺少嵌套调用降低栈剩余量的证据。");
   return rows;
 }
+const entryHeader="场景\tPC4 采样\tPC5 解出 0x12/总数\t模型启动/结束\tvTaskStartScheduler\txPortStartScheduler\tStart_TaskFunction\tNV400_SendCMD\tTask1\tTask2";
+const entryLabels={off:"未接入",manual:"人工置高",...labels};
+function decodeEntries(text){
+  if(text.length>16384)throw Error("入口表超过 16 KiB。");
+  const lines=text.replace(/^\uFEFF/,"").replace(/[\r\n]+$/,"").split(/\r?\n/);
+  if(lines[0]==="两份 Flash 镜像一致。首次入口以 ms 计，采样在 1000 ms，manual 另采 1050 ms。"&&
+      lines[1]==="仅观测函数首次进入，不能单凭调用调度器判定调度成功、任务阻塞原因或业务完成。")lines.splice(0,2);
+  if(lines.shift()!==entryHeader||!lines.length||lines.length>6)throw Error("需要 --scheduler 输出的十列入口表。");
+  const rows=new Map();
+  for(const [i,line] of lines.entries()){
+    const [mode,pin,commands,model,...hits]=line.split("\t");
+    const invalid=()=>{throw Error("第 "+(i+1)+" 个场景格式、计数或时间不符。");};
+    if(!Object.hasOwn(entryLabels,mode)||rows.has(mode)||hits.length!==6)invalid();
+    const manual=mode==="manual";
+    if(!(manual?/^[01]→[01]$/:/^[01]$/).test(pin))invalid();
+    const decoded=/^(0|[1-9]\d?)\/(0|[1-9]\d?)(（仅前 32 条）)?$/.exec(commands);
+    if(!decoded||+decoded[1]>+decoded[2]||+decoded[2]>32||Boolean(decoded[3])!==(Number(decoded[2])===32))invalid();
+    if(mode==="off"||manual){
+      if(model!=="未接入")invalid();
+    }else{
+      const counts=/^(0|[1-9]\d{0,9})\/(0|[1-9]\d{0,9})(（与末态不同）)?$/.exec(model);
+      if(!counts||+counts[1]>4294967295||+counts[2]>+counts[1])invalid();
+    }
+    const limit=manual?1050:1000;
+    if(hits.every(x=>x==="无符号")||hits.some(x=>!["未命中","无符号"].includes(x)&&
+      (!/^(?:0|[1-9]\d{0,3})\.\d{3}$/.test(x)||Number(x)>limit)))invalid();
+    rows.set(mode,{pin,commands,model,hits,limit});
+  }
+  return rows;
+}
 let groups,selected=0,version=0;
 const data=()=>groups.get($("mode").value);
 const ms=t=>(t/5).toFixed(1);
@@ -238,10 +282,59 @@ function choose(index){
   render();
 }
 function showPane(name){
+  $("entry").hidden=name!=="entry";
   $("stack").hidden=name!=="stack";
   $("sync").hidden=name!=="sync";
   $("switches").hidden=$("nearby").hidden=name!=="switches";
 }
+function openEntries(rows,source){
+  showPane("entry");
+  $("error").textContent="";
+  $("source").textContent=source;
+  const table=$("entries"),select=$("entry-mode");
+  table.replaceChildren();
+  select.replaceChildren();
+  function inspectEntry(mode){
+    version++;
+    select.value=mode;
+    for(const tr of table.rows)tr.setAttribute("aria-current",String(tr.dataset.mode===mode));
+    const {pin,commands,model,hits,limit}=rows.get(mode);
+    const [kernel,port,start,send,first,second]=hits;
+    const describe=x=>Number.isFinite(Number(x))?x+" ms":x;
+    $("entry-window").textContent=entryLabels[mode]+" · "+limit+" ms 窗口 · PC4 "+pin+
+      (mode==="manual"?"（1000 ms 后人工置高）":"（末态采样）");
+    $("entry-scheduler").textContent="调度器 "+describe(kernel)+"，移植层 "+describe(port)+"，启动任务 "+describe(start)+"。";
+    $("entry-tasks").textContent="Task1 "+describe(first)+"，Task2 "+describe(second)+"。"+
+      (hits.includes("无符号")?"请先核对缺失的符号，不能把它当成未执行。":
+       start==="未命中"?"未记录启动任务入口。仅凭调度器入口不能确认任务已运行。":
+       first==="未命中"||second==="未命中"?"后续任务入口不全。需结合业务路径与等待条件再判断。":"入口时间不代表任务完成时间。");
+    $("entry-voice").textContent="语音发送函数 "+describe(send)+"，PC5 解出 0x12 / 总数 "+commands+
+      "，反馈模型 "+model+"。"+(model.includes("与末态不同")?"模型电平与 PC4 末态有差异。":"");
+  }
+  for(const [mode,row] of rows){
+    select.add(new Option(entryLabels[mode],mode));
+    const tr=table.insertRow(),b=document.createElement("button");
+    tr.dataset.mode=mode;
+    b.textContent=entryLabels[mode];
+    b.onclick=()=>inspectEntry(mode);
+    tr.insertCell().append(b);
+    for(const value of [row.pin,row.commands,row.model])tr.insertCell().textContent=value;
+    for(const value of row.hits){
+      const cell=tr.insertCell();
+      cell.textContent=value;
+      cell.dataset.state=value==="无符号"?"missing":value==="未命中"?"miss":"hit";
+    }
+  }
+  select.onchange=()=>inspectEntry(select.value);
+  inspectEntry(select.value);
+}
+$("entry-demo").onclick=()=>{
+  const lines=[entryHeader,
+    ["normal","0","1/1","1/1","0.400","0.420","0.440","1.500","111.000","111.010"].join("\t"),
+    ["stuck","1","1/1","1/0","0.400","0.420","0.440","1.500","未命中","未命中"].join("\t"),
+    ["manual","0→1","1/1","未接入","0.400","0.420","无符号","1.500","未命中","未命中"].join("\t")];
+  openEntries(decodeEntries(lines.join("\n")),"手工入口示例 · 三个合成场景");
+};
 function openStack(rows,source){
   showPane("stack");
   $("source").textContent=source;
@@ -354,6 +447,10 @@ $("file").onchange=async e=>{
     const text=await file.text();
     if(id!==version)return;
     const first=text.replace(/^\uFEFF/,"");
+    if(first.includes("\t")){
+      openEntries(decodeEntries(text),"本地入口对照表 · 时间单位 ms");
+      return;
+    }
     if(first.startsWith(stackHeader)){
       openStack(decodeStack(text),"本地 CSV · 任务栈观察");
       return;

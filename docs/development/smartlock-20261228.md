@@ -239,3 +239,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 47cf5f5。根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0，在原 48 项双页预估之外增加 64 种双副本组合。两种容量各检查 4 × 4 种记录对、保护开关，预估过程不得改变任何字节。运行 `python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0，断网内存页浅深色均验证新建掉电与冲突示例、定位、改动后取消替换、撤销及下载全量比对。
 
 另核对运行中的独立仿真，C02 掉电后只读识别单份有效记录，执行修复时提交 1 页并通过整片比对。原双页开机练习已通过 C02 的 16 个场景。整批退出码另记。
+
+## 09:52 · 离线调度器入口对照
+
+核对 df954a5、main 42d637d、旧开发分支 82d47a1。任务时间轴新增十列制表符文本，保留脚本的说明行或只保留表头与数据均可。区分无符号与未命中，单独标注 manual 输入时机。未改动启动复用页的 18、20、25 列导入。验证使用首轮独立教学程序留存的六场景表，不使用原始用户固件。
+
+在仓库根目录运行 `node Source/Tests/Headless/smartlock-schedule.test.js`，无参数及附加 schedule.csv、sync.csv、stack.csv、入口表路径分别退出 0。`python3 -B Source/Scripts/check-smartlock-schedule-browser.py schedule.csv --sync sync.csv --stack stack.csv --entries entries.tsv --chromium /usr/bin/chromium` 退出 0，Chromium 156 离线浅深色均覆盖四种数据源、场景切换、未命中、无符号、计数破坏保留视图和 320 px 窄屏。未推断调度器返回、函数阻塞或课程故障原因。
