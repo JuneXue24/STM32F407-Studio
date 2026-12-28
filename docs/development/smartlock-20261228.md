@@ -330,3 +330,9 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 ## 14:50 · 原生板型切换候选
 
 核对 ebec9adfc10b0ae6b86b628853f078aa057e21fe。F401 入口原来只改 inspectingSmartLock，可能留下上一板型的就绪标志。将板型选择统一到 switchViewerBoard，离开或进入 F401 时清掉旧标志和投影。主板按型号重建视图，销毁时解除 WebKit 引用，异步结果在更新模型前复核活动板型。新增真实窗口的 F407 → F401 → F103 → F401 → F407 路径检查。仅改原生 Swift 代码，不改网页资源。git diff --check 通过，Mac 结果后记。
+
+## 14:51 · 原生板型往返
+
+94b69417f332d1332d33f11751156415227a70da 已在独立目录核对源码树，并在测试后快进开发分支。完整 Xcode 27.3 运行上述 Debug 方案，14:50:38 退出 0，xcresult 报告 575 通过、0 失败、0 跳过。package-app.sh 打包退出 0。14:51:08 smoke-ui.sh 退出 0。真实桌面浅色与深色分别完成 F407 → F401 → F103 → F401 → F407。进入 F401 核对旧就绪标记和接线投影已清空，确认窗口显示随包的 F401 视图。返回时等待对应板型就绪，核对主固件 URL、F401 固件名与 256 字节副本未变。检查通过板型选择的控制方法驱动，没有模拟点击系统菜单。此次没有重跑可选的七次 CPU 联测。
+
+原生验收尚余菜单实际选择、系统文件对话框、缩放及完整导入导出交互。其他开发者可能有本地 Build 190，合并前请比较 LabModel.swift、Studio.swift、BoardSceneView.swift。未改 main、标签及旧开发分支。
