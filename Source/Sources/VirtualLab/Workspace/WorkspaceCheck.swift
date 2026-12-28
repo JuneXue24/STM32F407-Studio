@@ -177,6 +177,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             check(await waitUntil { !bench.busy } && bench.recordLesson == action
                   && bench.media[.c02]?.bytes == sample, "F401 保留副本 · " + action.rawValue)
         }
+        let hexView = SmartLockStorageGrid(bench: bench, part: .c02)
+        check(ImageRenderer(content: hexView.frame(width: 472, height: 380)).cgImage != nil,
+              "F401 十六进制窗口窄幅渲染")
+        try bench.media.editEEPROM(.c02, at: 0x20, hex: "A4")
+        check(bench.media.byte(.c02, at: 0x20) == 0xa4 && bench.media.byte(.c02, at: 0x21) == 0x5a,
+              "F401 单字节编辑")
         bench.cutEEPROMPower = true
         bench.pulse = true
         check(!bench.canCutPower && !bench.cutEEPROMPower, "F401 掉电与 PA0 互斥")
@@ -185,7 +191,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         let saved = await waitUntil { !bench.busy }
         let snapshot = try Data(contentsOf: copy)
         let original = try Data(contentsOf: source)
-        check(saved && snapshot == sample && original == sample, "F401 另存副本不改写原文件")
+        var edited = sample
+        edited[0x20] = 0xa4
+        check(saved && snapshot == edited && original == sample, "F401 另存副本不改写原文件")
     } catch { check(false, "F401 存储副本读写") }
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")

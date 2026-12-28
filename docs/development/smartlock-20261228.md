@@ -301,3 +301,9 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 ```
 
 14:35 回到云端时环境列表只有另一台云机，独立临时检出仍为 86165cc。原云机 native-hex-debug、native-hex-release、native-bundled-records32 批次未在这里收集完整结果。Mac 上使用临时 Renode 1.17.1 副本与已签名应用工具运行 --bundled，另行核对整批退出码。
+
+## 14:38 · 原生十六进制编辑候选
+
+已核对远端 4f29d5d32017b2cf117c6f77077f9eb04d7cc159。切回的云机没有旧工作树，使用新检出继续。Git HTTPS 缺少登录信息，使用已连接 GitHub 服务核对每个文件的对象哈希与整棵目录树，只快进同一分支。原云机两份未提交的十六进制编辑代码和 XCTest 保留，当前检出恢复编辑功能，并用 Apple 命令行工具可执行的 Swift Testing 覆盖地址和编辑边界。
+
+本次变更加入 64 B 原生网格、开机标志和示例记录定位、可写 EEPROM 副本单字节编辑、只读 W25Q，增加窄窗口渲染与导出内容检查。git diff --check 通过。构建和实跑结果另记，不能套用 86165cc 的通过记录。

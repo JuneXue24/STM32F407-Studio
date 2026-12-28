@@ -105,3 +105,35 @@ public struct SmartLockStorage: Sendable {
         self = next
     }
 }
+
+extension SmartLockMedium {
+    /// Addresses are hexadecimal, with or without 0x. Never wrap out-of-range input.
+    public func address(_ text: String) -> Int? {
+        let digits = text.lowercased().hasPrefix("0x") ? text.dropFirst(2) : text[...]
+        guard (1...8).contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let value = Int(digits, radix: 16), value < capacity else { return nil }
+        return value
+    }
+}
+
+extension SmartLockStorage {
+    public func byte(_ part: SmartLockMedium, at address: Int) -> UInt8? {
+        guard (0..<part.capacity).contains(address) else { return nil }
+        guard let bytes = self[part]?.bytes else { return 0xff }
+        return bytes[bytes.startIndex + address]
+    }
+
+    /// An explicit edit of the RAM copy, never an I²C transaction or a NOR program operation.
+    public mutating func editEEPROM(_ mode: SmartEEPROMMode, at address: Int, hex: String) throws {
+        guard let part = SmartLockMedium(mode), !mode.writeProtected else {
+            throw LabFailure("请先接入可写的 EEPROM。")
+        }
+        guard (0..<part.capacity).contains(address), hex.count == 2,
+              hex.allSatisfy({ $0.isASCII && $0.isHexDigit }), let value = UInt8(hex, radix: 16) else {
+            throw LabFailure("请选择有效地址并输入两位十六进制数。")
+        }
+        var bytes = self[part]?.bytes ?? Data(repeating: 0xff, count: part.capacity)
+        bytes[bytes.startIndex + address] = value
+        try replace(part, bytes: bytes, origin: .edited)
+    }
+}

@@ -49,6 +49,7 @@ struct SmartLockStorageWindow: View {
                     configuration
                     if let part {
                         workingCopy(part)
+                        SmartLockStorageGrid(bench: bench, part: part).id(part)
                     } else {
                         Text("当前未接入存储芯片。选择型号后可查看该芯片的工作副本。")
                             .foregroundStyle(.secondary)
