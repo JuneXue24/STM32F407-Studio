@@ -16,7 +16,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             this.machine = machine;
             this.port = port;
             this.scenario = scenario;
-            cells = new byte[scenario == "c02" ? 256 : 512];
+            cells = new byte[scenario == "c02" || scenario == "protected-c02" ? 256 : 512];
             pageMask = cells.Length == 256 ? 7 : 15;
             Array.Fill(cells, (byte)0xFF);
             timer = new LimitTimer(machine.ClockSource, 1000000, this, "smart-eeprom-write",
@@ -151,7 +151,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             if(dirty != 0)
             {
-                if(scenario == "protected") blocked++;
+                if(scenario == "protected" || scenario == "protected-c02") blocked++;
                 else
                 {
                     // Latch independently of pointer, the next START and ACK polling.

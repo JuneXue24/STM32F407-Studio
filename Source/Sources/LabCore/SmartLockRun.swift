@@ -249,7 +249,7 @@ public struct SmartLockRun: Sendable {
         if let seed = eepromSeed {
             try send("sysbus.eeprom SaveImage")
             let output = try Data(contentsOf: root.appendingPathComponent("eeprom-result.bin"))
-            guard output.count == seed.count, eepromMode != .protected || seed == output else {
+            guard output.count == seed.count, !eepromMode.writeProtected || seed == output else {
                 throw LabFailure("EEPROM 镜像长度或写保护检查失败。")
             }
             eepromImage = output

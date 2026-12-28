@@ -132,8 +132,8 @@ def cold_boot_check(root, renode, helper, mode):
         (mode, first, root / f"{mode} second.bin", stored, 2, 0, 0, 2),
         (mode, corrupt, root / f"{mode} preserved.bin", damaged, 2, 0, 0, 3),
     ]
-    if mode == "c04":
-        cases.append(("protected", None, root / "protected.bin", blank, 4, 0, 1, 4))
+    protected = "protected-c02" if mode == "c02" else "protected"
+    cases.append((protected, None, root / f"{protected}.bin", blank, 4, 0, 1, 4))
     env = {k: v for k, v in os.environ.items() if not k.startswith("SMARTLOCK_")}
     for scenario, source, output, expected, reads, writes, blocked, code in cases:
         args = [helper, "--smartlock", renode, root / "boot.elf", "--eeprom", scenario,

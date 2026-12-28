@@ -89,8 +89,9 @@ void reset(void) {
     if(!send(0x5a) || !send(0xc3)) done(0xe6);
     stop();
     if(probe(0xa0)) {
-        if(!large || read_pair(15) != 0xffff || read_pair(0) != 0xffff) done(0xe7);
-        done(0x57);
+        // Both the addressed byte and the wrapped byte must remain erased.
+        if(read_pair(15) != 0xffff || read_pair(large ? 0 : 8) != 0xffff) done(0xe7);
+        done(large ? 0x57 : 0x52);
     }
     wait_ready();
     PAGE = read_pair(large ? 0 : 8);

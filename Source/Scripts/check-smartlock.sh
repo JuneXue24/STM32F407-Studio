@@ -22,7 +22,7 @@ done
 for mode in sweep combo absent lesson; do
     "$1" --smartlock "$2" --keypad "$mode"
 done
-for mode in c04 c02 protected absent; do
+for mode in c04 c02 protected protected-c02 absent; do
     "$1" --smartlock "$2" --eeprom "$mode"
 done
 for mode in w25q16 w25q32 w25q64 w25q128 absent; do

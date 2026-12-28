@@ -22,6 +22,7 @@ def build(root):
 
 def exercise(root, helper, renode, mode):
     size, header, slot = MODES[mode]
+    protected = "protected-c02" if mode == "c02" else "protected"
     # Guards outside the two records must survive even explicit factory reset.
     blank = bytearray([255]) * size
     blank[0], blank[header - 1], blank[slot + 2], blank[-1] = 1, 2, 3, 4
@@ -40,7 +41,7 @@ def exercise(root, helper, renode, mode):
         before = source.read_bytes()
         output = root / f"{mode}-{label}.bin"
         command = [helper, "--smartlock", renode, program + ".elf",
-                   "--eeprom", "protected" if protect else mode,
+                   "--eeprom", protected if protect else mode,
                    "--eeprom-in", source, "--eeprom-out", output]
         if cut is not None:
             command += ["--eeprom-cut-ms", str(cut)]
@@ -61,12 +62,13 @@ def exercise(root, helper, renode, mode):
         print(f"PASS {mode} · {label} · {writes} commits · {size} bytes checked", flush=True)
         source = output
 
+    step("protected-boot", "boot", blank, 0x14, 0, protect=True)
     step("initialize", "boot", ready, 0x10, 1)
-    if mode == "c04":
-        step("protected", "store", ready, 0x14, 0, protect=True)
+    step("protected-store", "store", ready, 0x14, 0, protect=True)
     step("interrupted-store", "store", ready, None, 0, cut=1)
     step("empty-slot", "boot", ready, 0x16, 0)
     step("enroll", "store", stored, 0x11, 1)
+    step("protected-clear", "clear", stored, 0x14, 0, protect=True)
     step("reboot", "boot", stored, 0x12, 0)
     step("duplicate", "store", stored, 0x12, 0)
     source = root / f"{mode}-damaged.bin"

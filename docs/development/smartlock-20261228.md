@@ -199,3 +199,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 7e32679，接续保留的页面草稿。在[镜像对照页](../smartlock/nor.html)读取本地合成 .bin，按选区统计非 FF、非空页、覆盖扇区、变化和含 0 → 1 的字节。点击分组定位变化，十六进制按页查看。按文件长度推算教学容量，不解析凭证、分区用途或擦写历史。
 
 在仓库根目录运行 `node Source/Tests/Headless/smartlock-nor.test.js`，无参数及附加上面四种容量 CLI 导出目录各退出 0。运行 `python3 -B Source/Scripts/check-smartlock-nor-browser.py <合成导出目录> --chromium /usr/bin/chromium` 退出 0。Chromium 156.0.8078.79 离线内存页浅深色，2/4/8/16 MiB 均验证选区、比较、末地址与键盘跨页。另验错容量和损坏输入保留原视图，320、390、768、1280 px 页面无水平溢出。已将 Node 检查加入 headless.yml，PyYAML 解析与步骤断言退出 0。未运行远端 CI 或 Safari。
+
+## 09:32 · C02 写保护与内置探针
+
+核对 22afb5b。新增 `--eeprom protected-c02`，C04 保留 `protected`。按容量分别在 0x0F 和页首 0x08 / 0x00 检查写入被拦截后仍保持原值。导入时两种保护模式均要求保存结果与初始镜像逐字节一致。仅提交仓库内教学源码重建的配套 ELF。
+
+在工作树外副本执行 `bash Scripts/build-smartlock.sh` 退出 0。Source 下 `swift test -j 2` 退出 0，482 项 XCTest、92 项 Swift Testing。使用 Debug 工具及资源副本运行 `--smartlock "$R" --eeprom protected-c02` 和 `--eeprom protected` 分别退出 0。两者均读 6 字节、写 0 次、忙时 NACK 0、拦截 1 次。C02 地址 NACK 2、结果 0x52，C04 地址 NACK 1、结果 0x57。窗口选择器从枚举取值，Mac 待验。
+
+`python3 -B Scripts/check-smartlock-arguments.py "$H"` 退出 0，49 项，含错容量保留输入。根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_firmware.py` 分别加 `-k smartlock` 和 `-k eeprom`，2 项与 1 项均退出 0。`bash -n Scripts/check-smartlock.sh` 退出 0。扩展后的合成记录、冷启动和 Release 尚在运行，暂不宣称整批通过。

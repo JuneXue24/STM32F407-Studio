@@ -72,6 +72,15 @@ def main(helper):
             if result.returncode != 1 or diagnostic not in result.stderr or occupied.read_bytes() != b"keep":
                 raise ValueError(f"{option}: exit {result.returncode}, {result.stderr!r}")
             print("PASS", option, "preserved existing file")
+        for mode, wrong_size in [("protected-c02", 512), ("protected", 256)]:
+            seed = bytes([0xA5]) * wrong_size
+            occupied.write_bytes(seed)
+            result = subprocess.run([helper, "--smartlock", "missing-renode", "boot.elf", "--eeprom", mode,
+                                     "--eeprom-in", occupied.name], cwd=directory,
+                                    env=env, capture_output=True, text=True, timeout=15)
+            if result.returncode != 1 or "容量一致" not in result.stderr or occupied.read_bytes() != seed:
+                raise ValueError(f"{mode}: exit {result.returncode}, {result.stderr!r}")
+            print("PASS", mode, "rejected wrong capacity without changing the input")
         occupied.unlink()
         existing = Path(directory) / "taken.csv"
         existing.write_bytes(b"preserve")

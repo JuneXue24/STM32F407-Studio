@@ -381,7 +381,7 @@ python3 -B Scripts/check-smartlock-nor-browser.py "$out"
 python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H"
 ```
 
-- `--eeprom-in` 只接受与容量精确匹配的普通 .bin，c02 为 256 B，c04 与 protected 为 512 B。无头、按字节地址排列。内置探针固定从空白开始，导入时请显式指定教学 ELF / HEX。型号不匹配、设备断开、已有输出名均拒绝。
+- `--eeprom-in` 只接受与容量精确匹配的普通 .bin，c02 与 protected-c02 为 256 B，c04 与 protected 为 512 B。无头、按字节地址排列。内置探针固定从空白开始，导入时请显式指定教学 ELF / HEX。型号不匹配、设备断开、已有输出名均拒绝。
 - `--eeprom-out` 仅在命令行校验通过后另存快照。输入文件保持原样。只有输入时，当前会话的更改不会传回源文件。未指定文件参数时，报告仍只含计数。内置探针用于页回绕和跨界实验，与首次开机标志实验相互独立。
 - [合成开机探针](../../Source/Tests/Fixtures/SmartLock/EEPROMBoot.c) 在 c02 的 0x020 或 c04 的 0x120 读取两个字节。FF FF 才尝试写 A5 5A，读回成功报告 01，已有标志报告 02，其他内容报告 03 并保留，写保护报告 04。这是独立教学约定，不对应课程地址或凭证。测试将每次启动分为独立进程，并检查整个镜像。省略 `--helper` 仅运行同一 Renode 进程的 machine Reset。
 
@@ -408,6 +408,8 @@ python3 -B Scripts/check-smartlock-eeprom.py "$R" --helper "$H" --cut-only
 
 [练习固件](../../Source/Tests/Fixtures/SmartLock/EEPROMRecord.c) 用两页各两个字节演示状态。C02 使用 020 和 028，C04 使用 120 和 130，均为十六进制教学地址。第一处 A5 5A 表示已初始化，第二处 42 BD 表示有示例记录，FF FF 表示空。每次只改一处并等待写周期完成，随后读回。显式清空先擦示例，再擦标志。检查其余字节与原镜像完全一致，包括预置的四处边界数据。
 
+两种容量都做三次写保护对照，分别从空白状态尝试初始化、从已初始化状态尝试保存、从已有记录状态尝试清空。三次都要求写入计数为零，拦截一次，整片镜像与操作前完全一致。脚本随后解除模拟保护，继续正常启动流程。
+
 USART1 单字节结果仅用于这三个探针。10 表示首次初始化，11 为保存示例，12 为已有示例，13 为清空完成，14 为写保护，15 为内容异常且保留原值，16 为已初始化但示例为空。掉电中止不应输出结果。此处 12 与语音模块命令无关。
 
 ### 离线编辑 EEPROM 副本
@@ -424,7 +426,8 @@ USART1 单字节结果仅用于这三个探针。10 表示首次初始化，11 �
 |---|---|---|
 | `c04` | U4 AT24C04A，512 B，每页 16 B | 地址 0x50 / 0x51，顺序读取从 0xFF 进入 0x100 |
 | `c02` | 课程 AT24C02，256 B，每页 8 B | 仅响应 0x50，从 0xFF 回到 0x00 |
-| `protected` | AT24C04A，WP 高 | 写入可收到 ACK，读回仍为 0xFF |
+| `protected` | AT24C04A，WP 高 | 写入可收到 ACK，0x0F 和回绕到的 0x00 保持原值 |
+| `protected-c02` | AT24C02，WP 高 | 写入可收到 ACK，0x0F 和回绕到的 0x08 保持原值 |
 | `absent` | 设备断开 | 寻址无应答，不产生读写 |
 
 [板卡元件表](Components.csv) 标注 U4 为 AT24C04A，课程驱动按 AT24C02 分页。[Atmel 数据手册](https://media.digikey.com/pdf/Data%20Sheets/Atmel%20PDFs/AT24C02A%2C04A%2C08A%2C16A.pdf) 给出两种器件的组织方式。模型假设地址脚接低。SCL 接 PA8，SDA 接 PC9，固件要把 PC9 设为开漏输出，释放后读 IDR。这里使用 GPIO 软件 I²C，和 PB6 / PB7 上的键盘分开。
@@ -436,6 +439,7 @@ USART1 单字节结果仅用于这三个探针。10 表示首次初始化，11 �
 ```bash
 "$H" --smartlock "$R" --eeprom c04
 "$H" --smartlock "$R" --eeprom protected
+"$H" --smartlock "$R" --eeprom protected-c02
 "$H" --smartlock "$R" project.axf project.hex --eeprom c02
 ```
 

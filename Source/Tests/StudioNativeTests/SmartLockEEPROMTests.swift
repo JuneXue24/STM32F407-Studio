@@ -18,6 +18,8 @@ struct SmartLockEEPROMTests {
         #expect(SmartEEPROMMode.c02.capacity == 256)
         #expect(SmartEEPROMMode.c04.capacity == 512)
         #expect(SmartEEPROMMode.protected.capacity == SmartEEPROMMode.c04.capacity)
+        #expect(SmartEEPROMMode.protectedC02.capacity == SmartEEPROMMode.c02.capacity)
+        #expect(SmartEEPROMMode.allCases.filter(\.writeProtected) == [.protected, .protectedC02])
         #expect(SmartEEPROMMode.off.capacity == nil)
         #expect(SmartEEPROMMode.absent.capacity == nil)
     }
@@ -28,6 +30,18 @@ struct SmartLockEEPROMTests {
         #expect(report.rejected == 1 && report.blocked == 0)
     }
 
+    @Test func writeProtectionCounts() throws {
+        var bytes = Data([1,0,0,0, 6,0,0,0, 0,0,0,0, 0,0,0,0, 2,0,0,0, 1,0,0,0])
+        for mode in [SmartEEPROMMode.protected, .protectedC02] {
+            let report = try SmartEEPROMReport(mode: mode, snapshot: bytes)
+            #expect(report.blocked == 1 && report.writes == 0 && report.busy == 0)
+            #expect(throws: LabFailure.self) { try SmartEEPROMReport(mode: .c02, snapshot: bytes) }
+            bytes[12] = 1
+            #expect(throws: LabFailure.self) { try SmartEEPROMReport(mode: mode, snapshot: bytes) }
+            bytes[12] = 0
+        }
+    }
+
     @Test func rejectsCorruption() {
         for bytes in [Data(), valid.dropLast(), valid + Data([0]), Data(repeating: 0, count: 24)] {
             #expect(throws: LabFailure.self) { try SmartEEPROMReport(mode: .c02, snapshot: bytes) }
@@ -35,7 +49,7 @@ struct SmartLockEEPROMTests {
     }
 
     @Test func rejectsImpossibleWrites() {
-        for mode in [SmartEEPROMMode.off, .protected, .absent] {
+        for mode in [SmartEEPROMMode.off, .protected, .protectedC02, .absent] {
             #expect(throws: LabFailure.self) { try SmartEEPROMReport(mode: mode, snapshot: valid) }
         }
         var blocked = valid

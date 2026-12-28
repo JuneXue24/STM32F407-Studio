@@ -1,12 +1,14 @@
 import Foundation
 
 public enum SmartEEPROMMode: String, CaseIterable, Sendable {
-    case off, c04, c02, protected, absent
+    case off, c04, c02, protected, protectedC02 = "protected-c02", absent
+
+    public var writeProtected: Bool { self == .protected || self == .protectedC02 }
 
     public var capacity: Int? {
         switch self {
         case .off, .absent: nil
-        case .c02: 256
+        case .c02, .protectedC02: 256
         case .c04, .protected: 512
         }
     }
@@ -17,6 +19,7 @@ public enum SmartEEPROMMode: String, CaseIterable, Sendable {
         case .c04: "AT24C04A · 512 B · 16 B/页"
         case .c02: "AT24C02 · 256 B · 8 B/页"
         case .protected: "AT24C04A · 写保护"
+        case .protectedC02: "AT24C02 · 写保护"
         case .absent: "设备断开 · NACK"
         }
     }
@@ -33,7 +36,7 @@ public struct SmartEEPROMReport: Sendable {
         }
         guard words[0] == 1,
               mode != .absent || words[1] == 0,
-              mode == .protected || words[5] == 0,
+              mode.writeProtected || words[5] == 0,
               mode == .c02 || mode == .c04 || (words[2] == 0 && words[3] == 0)
         else { throw LabFailure("EEPROM 记录版本或计数与场景不符。") }
         self.mode = mode
@@ -52,8 +55,10 @@ public struct SmartEEPROMReport: Sendable {
             expected = reads == (large ? 10 : 8) && writes == 2 && (10...12).contains(busy)
                 && rejected == (large ? 1 : 2) && row.ram0 == (large ? 0x2404 : 0x2402)
                 && row.ram4 == 0xc3ff && row.ram18 == 0xff96
-        case .protected:
-            expected = reads == 6 && blocked == 1 && rejected == 1 && row.ram0 == 0x57
+        case .protected, .protectedC02:
+            let large = mode == .protected
+            expected = reads == 6 && blocked == 1 && rejected == (large ? 1 : 2)
+                && row.ram0 == (large ? 0x57 : 0x52)
                 && row.ram4 == 0 && row.ram18 == 0
         case .absent:
             expected = rejected == 2 && row.ram0 == 0xaf && row.ram4 == 0 && row.ram18 == 0
