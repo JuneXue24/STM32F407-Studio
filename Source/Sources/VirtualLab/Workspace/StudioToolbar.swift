@@ -14,6 +14,7 @@ struct StudioCommands: Commands {
         CommandMenu("仿真") {
             Button("F401 存储…") { openWindow(id: "smartlock-storage") }
             Button("F401 GPIO 复用…") { openWindow(id: "smartlock-mux") }
+            Button("F401 MG200 指纹…") { openWindow(id: "smartlock-mg200") }
             Button("F401 语音观察…") { openWindow(id: "smartlock-voice") }
             Divider()
             Button("运行或继续", action: model.run).keyboardShortcut("r").disabled(model.busy || model.isRunning || model.firmware == nil)
