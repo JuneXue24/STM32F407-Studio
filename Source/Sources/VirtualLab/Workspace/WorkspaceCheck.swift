@@ -163,6 +163,21 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         tool.performClose(nil)
         check(await waitUntil { !tool.isVisible }, "F401 " + title + "窗口关闭")
     }
+    bench.open(.signals(.switching))
+    check(await waitUntil { !bench.busy } && bench.probe == .signals(.switching)
+          && bench.observeIO && bench.result == nil, "F401 复用自检启用只读观测")
+    bench.open(.mg200)
+    check(await waitUntil { !bench.busy } && bench.probe == .mg200 && bench.fingerprint == .normal
+          && !bench.observeIO && bench.result == nil, "F401 MG200 载入时清除复用选项")
+    bench.fingerprint = .checksum
+    bench.open(.rc522)
+    check(await waitUntil { !bench.busy } && bench.probe == .rc522 && bench.reader == .card
+          && bench.fingerprint == .off && bench.result == nil, "F401 固定卡自检清除指纹场景")
+    bench.reader = .absent
+    bench.open(.keypad)
+    check(await waitUntil { !bench.busy } && bench.probe == .keypad && bench.keypad == .sweep
+          && bench.reader == .off && !bench.key1 && bench.result == nil, "F401 键盘自检清除读卡场景")
+    bench.keypad = .lesson
     guard let voiceWindow = await checkSmartLockMenu(itemTitle: "F401 语音观察…", windowTitle: "F401 语音观察 · SmartLock")
     else {
         check(false, "F401 语音观察菜单、窗口复用或缩放")
@@ -177,8 +192,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(table.rows.count == 3 && ImageRenderer(content: grid).cgImage != nil, "F401 入口表合成示例")
     } catch { check(false, "F401 入口表解析") }
     bench.open(.voice)
-    check(await waitUntil { !bench.busy } && bench.probe == .voice && bench.voice == .normal,
-          "F401 语音自检载入")
+    check(await waitUntil { !bench.busy } && bench.probe == .voice && bench.voice == .normal
+          && bench.keypad == .off && bench.result == nil, "F401 语音自检载入")
     if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_VOICE_RENODE"] {
         do {
             let install = try RenodeInstallation(url: URL(fileURLWithPath: path))

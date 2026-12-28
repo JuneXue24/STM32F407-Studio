@@ -1,7 +1,7 @@
 import Foundation
 import LabCore
 
-/// Synthetic, in-memory fixtures for application-only presentation models.
+/// Synthetic fixtures for application-only presentation models.
 func checkSmartLockNativeModels() throws {
     try checkSmartLockStack()
     try checkSmartLockSync()
@@ -33,6 +33,7 @@ func checkSmartLockNativeModels() throws {
           groups[0].rows.map(\.tick) == [0, 4, 4, 5],
           groups[0].rows.map(\.task) == ["Start", "First", "Second", "IDLE"]
     else { throw LabFailure("调度场景或同刻切入顺序错误") }
+    try checkSmartLockTraceFiles(data)
     for invalid in [schedule + "\nnormal,1,0,Start,3", schedule + String(repeating: " ", count: 262145),
                     schedule.replacingOccurrences(of: "4,Second", with: "3,Second"),
                     schedule.replacingOccurrences(of: "3,4,Second", with: "2,4,Second"),
@@ -89,4 +90,29 @@ private func checkSmartLockStack() throws {
         guard (try? SmartLockRTOSImport.decode(Data(invalid.utf8))) == nil
         else { throw LabFailure("非法 PSP 或历史最小余量未被拒绝") }
     }
+}
+
+private func checkSmartLockTraceFiles(_ data: Data) throws {
+    let manager = FileManager.default
+    let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: folder) }
+    let valid = folder.appendingPathComponent("schedule.csv")
+    let invalid = folder.appendingPathComponent("invalid.csv")
+    let link = folder.appendingPathComponent("link.csv")
+    try data.write(to: valid, options: .withoutOverwriting)
+    try Data(data.dropLast()).write(to: invalid, options: .withoutOverwriting)
+    try manager.createSymbolicLink(at: link, withDestinationURL: valid)
+    var input = SmartLockRTOSImport()
+    input.load(valid)
+    guard input.notice.isEmpty, input.revision == 1 else { throw LabFailure("教学跟踪导入错误") }
+    for bad in [invalid, link, folder] {
+        input.load(bad)
+        guard !input.notice.isEmpty, input.revision == 1,
+              case .schedule(let groups) = input.trace, groups.map(\.mode) == ["normal", "silent"]
+        else { throw LabFailure("无效文件替换了上次教学跟踪") }
+    }
+    input.load(valid)
+    guard input.notice.isEmpty, input.revision == 2, try Data(contentsOf: valid) == data
+    else { throw LabFailure("教学跟踪未恢复或源文件改变") }
 }
