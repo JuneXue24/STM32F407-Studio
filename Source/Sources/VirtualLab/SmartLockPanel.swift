@@ -48,6 +48,7 @@ final class SmartLockBench: ObservableObject {
     @Published var fingerprint = MG200Mode.off
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
+    @Published var voiceDraft = SmartLockVoiceDraft()
     @Published var boots = SmartLockBootHistory()
     // Independent local teaching files survive firmware changes and tool-window dismissal.
     @Published var traceImport = SmartLockRTOSImport()
@@ -110,6 +111,7 @@ final class SmartLockBench: ObservableObject {
                 pulse = false
                 result = nil
                 boots = SmartLockBootHistory()
+                voiceDraft = SmartLockVoiceDraft()
                 index = 0
                 if !continuing { media = SmartLockStorage() }
                 recordLesson = record

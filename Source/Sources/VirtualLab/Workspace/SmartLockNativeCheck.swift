@@ -4,6 +4,7 @@ import LabCore
 /// Synthetic fixtures for application-only presentation models.
 func checkSmartLockNativeModels() throws {
     try checkSmartLockBootHistory()
+    try checkSmartLockVoiceReview()
     try checkSmartLockStack()
     try checkSmartLockSync()
     let sweep = SmartLockKeyPreview(.sweep)
@@ -183,3 +184,52 @@ private let syntheticStack = """
     6,1,384,24,320,242
     7,0,384,24,350,242
     """
+
+private func checkSmartLockVoiceReview() throws {
+    // Synthetic PC5 edges and a separately constructed model snapshot, with two events at one time.
+    var edges = [TraceEvent(time: 0, source: 37, value: 0)]
+    var ns: Int64 = 5_000_000
+    edges.append(TraceEvent(time: ns, source: 37, value: 1))
+    for bit in 0..<8 {
+        let high: Int64 = (0x12 & (1 << bit)) == 0 ? 400_000 : 1_200_000
+        edges.append(TraceEvent(time: ns + high, source: 37, value: 0))
+        ns += 1_600_000
+        edges.append(TraceEvent(time: ns, source: 37, value: 1))
+    }
+    var bytes = Data([1, 0, 0])
+    func event(_ time: Int64, _ kind: NV400Report.Kind, _ code: UInt8) {
+        withUnsafeBytes(of: time.littleEndian) { bytes.append(contentsOf: $0) }
+        bytes.append(kind.rawValue)
+        bytes.append(code)
+    }
+    event(ns, .start, 0x12)
+    event(ns, .rejected, 0x34)
+    event(ns + 80_000_000, .finish, 0x12)
+    let model = try NV400Report(mode: .normal, snapshot: bytes)
+    let timeline = SmartLockVoiceTimeline(decoded: SmartLockVoice.decode(edges), events: model.events, entries: [])
+    guard timeline.commands == [0x12, 0x34], timeline.rows.map(\.ns) == [0, ns, ns, ns + 80_000_000],
+          timeline.rows.map(\.command) == [0x12, 0x12, 0x34, 0x12],
+          timeline.filtered(command: 0x34, includeEntries: false).map(\.detail) == ["忙时拒绝"],
+          timeline.filtered(command: 0x12, includeEntries: true).count == 3
+    else { throw LabFailure("语音命令筛选或同刻事件顺序错误") }
+
+    let manager = FileManager.default
+    let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: folder) }
+    let marker = folder.appendingPathComponent("metadata-only.wav")
+    let link = folder.appendingPathComponent("link.wav")
+    // Single-byte marker for metadata only, no audio content.
+    try Data([1]).write(to: marker, options: .withoutOverwriting)
+    try manager.createSymbolicLink(at: link, withDestinationURL: marker)
+    var draft = SmartLockVoiceDraft()
+    draft.choose(marker, for: 0x12)
+    guard draft.notes[0x12]?.name == marker.lastPathComponent, draft.notes[0x12]?.bytes == 1,
+          draft.notice.isEmpty else { throw LabFailure("本地候选属性错误") }
+    draft.choose(link, for: 0x12)
+    guard draft.notes[0x12]?.name == marker.lastPathComponent, !draft.notice.isEmpty
+    else { throw LabFailure("无效候选替换了已有备注") }
+    draft.remove(0x12)
+    guard draft.notes.isEmpty, draft.notice.isEmpty, try Data(contentsOf: marker) == Data([1])
+    else { throw LabFailure("移除候选影响了源文件") }
+}

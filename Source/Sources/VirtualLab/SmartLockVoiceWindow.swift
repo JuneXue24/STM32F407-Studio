@@ -7,6 +7,7 @@ struct SmartLockVoiceWindow: View {
     @ObservedObject var bench: SmartLockBench
 
     @StudioState private var showEntries = false
+    @StudioState private var showReview = false
 
     private var canConfigure: Bool {
         bench.image != nil && (bench.probe == nil || bench.probe == .voice)
@@ -36,7 +37,13 @@ struct SmartLockVoiceWindow: View {
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             if let run = bench.result {
-                SmartLockVoiceReadout(run: run, probe: bench.probe == .voice)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SmartLockBootNotice(bench: bench)
+                        Button("按命令对照事件与本地候选…") { showReview = true }
+                        SmartLockVoiceReadout(run: run, probe: bench.probe == .voice)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 ContentUnavailableView("暂无启动记录", systemImage: "waveform.path.ecg",
                                        description: Text("选择反馈方式并冷启动，查看命令与忙闲变化。"))
@@ -52,6 +59,7 @@ struct SmartLockVoiceWindow: View {
         }
         .padding(18)
         .disabled(bench.busy)
+        .sheet(isPresented: $showReview) { SmartLockVoiceReviewView(bench: bench) }
         .sheet(isPresented: $showEntries) { SmartLockStartupView(input: $bench.startupImport) }
     }
 }
@@ -63,41 +71,39 @@ struct SmartLockVoiceReadout: View {
     private var complete: Bool { run.trace.overwritten == 0 && run.trace.omitted == 0 }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("上次冷启动").font(.headline)
-                if let voice = run.voice {
-                    Text(voice.summary).monospacedDigit()
-                } else {
-                    Text(run.pc4Injected ? "手动注入 PC4 高电平，未接入反馈模型。" : "未接入 NV400F 反馈模型。")
-                }
-                if let row = run.samples.last {
-                    Text("末次采样 · \(row.milliseconds) ms · PC4 \(row.pc4 ? 1 : 0)")
-                    if probe {
-                        Text(String(format: "合成自检 · 0x%04X · 任务标记 %u", row.ram0, row.ram18))
-                        Text("标记来自独立教学程序，不能证明 FreeRTOS 已调度。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if !run.warnings.isEmpty || run.samples.contains(where: { (3...6).contains($0.exception) }) {
-                    Text("存在仿真告警或处理器故障，请检查启动详情。").foregroundStyle(.orange)
-                }
-                if !complete {
-                    Text("波形存在覆盖或缺失，跳过 PC5 解码。").foregroundStyle(.orange)
-                }
-                let commands = run.voiceCommands
-                section("PC5 命令起点", commands.map(\.summary))
-                section("PC4 模型事件", run.voice?.events.map(\.summary) ?? [])
-                if !run.taskObservations.isEmpty {
-                    section("函数首次入口", run.taskObservations.map(\.summary))
-                    Text("只记录首次到达入口的时刻，不能推断任务切换或返回。")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("上次冷启动").font(.headline)
+            if let voice = run.voice {
+                Text(voice.summary).monospacedDigit()
+            } else {
+                Text(run.pc4Injected ? "手动注入 PC4 高电平，未接入反馈模型。" : "未接入 NV400F 反馈模型。")
+            }
+            if let row = run.samples.last {
+                Text("末次采样 · \(row.milliseconds) ms · PC4 \(row.pc4 ? 1 : 0)")
+                if probe {
+                    Text(String(format: "合成自检 · 0x%04X · 任务标记 %u", row.ram0, row.ram18))
+                    Text("标记来自独立教学程序，不能证明 FreeRTOS 已调度。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 8)
-            .textSelection(.enabled)
+            if !run.warnings.isEmpty || run.samples.contains(where: { (3...6).contains($0.exception) }) {
+                Text("存在仿真告警或处理器故障，请检查启动详情。").foregroundStyle(.orange)
+            }
+            if !complete {
+                Text("波形存在覆盖或缺失，跳过 PC5 解码。").foregroundStyle(.orange)
+            }
+            let commands = run.voiceCommands
+            section("PC5 命令起点", commands.map(\.summary))
+            section("PC4 模型事件", run.voice?.events.map(\.summary) ?? [])
+            if !run.taskObservations.isEmpty {
+                section("函数首次入口", run.taskObservations.map(\.summary))
+                Text("只记录首次到达入口的时刻，不能推断任务切换或返回。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 8)
+        .textSelection(.enabled)
     }
 
     private func section(_ title: String, _ rows: [String]) -> some View {
