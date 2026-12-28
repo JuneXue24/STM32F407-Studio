@@ -2,7 +2,9 @@
 
 ## Mac 原生存储窗口
 
-开发分支新增 SwiftUI 窗口，**待 Xcode 27 与 macOS 27 实测**。以下是待执行步骤。
+2026-12-28 14:33 · 86165cc · Apple Silicon，macOS 27.3 (26C62)，Command Line Tools，Apple Swift 6.4.4，SDK 27.3。签名 Debug 应用在真实桌面两次打开并自动退出。浅色和深色各有 10 项 F401 检查通过，整批退出 0。92 项 Swift Testing 退出 0。工具链无完整 Xcode 和 XCTest，尚未达到最终验收条件。详见[执行记录](../development/smartlock-20261228.md)。
+
+以下清单用于复验。第 1 项中的 Debug 应用和 Swift Testing 已执行。第 2–5 项中自动覆盖了存储独立窗口、两种自检载入、写保护容量、三种练习动作、合成文件导入与另存和 PA0 互斥。文件选择器点击、窗口缩放和主板往返仍需实测。
 
 1. Apple Silicon 上用完整 Xcode 打开 Source/Package.swift，编译 STM32VirtualLab，运行 XCTest 和 Swift Testing。用 Scripts/package-app.sh 构建签名应用，再运行 Scripts/smoke-ui.sh。浅色和深色都应出现 F401 存储窗口、EEPROM 自检、写保护容量和 SPI Flash 自检四项记录。缺少桌面时退出 77，不能计为通过。
 2. 分别从「仿真」菜单和 F401 固件菜单打开「F401 存储…」，确认窗口复用，最窄 520 pt 下可滚动。检查关闭、重开、主板停靠和 F407 / F401 / F103 往返。主工作台固件及其介质不可改变。

@@ -283,3 +283,21 @@ Source 下 Linux 的 swift build --target LabCore -j 2 退出 0。随后将 Flas
 - Source 下 bash Scripts/build-smartlock-records.sh 退出 0。比较原测试构建和应用资源的 Flash 载荷通过。python3 -B -m unittest discover -s Tests/Headless -p test_firmware.py -k eeprom_record_lessons -v 两项退出 0，独立检查提交的三份合成 ELF，以及同一编译器两条构建路径。三份 Debug 资源与源文件分别 cmp 均退出 0。
 - swift test -j 2 --filter SmartLockStorageTests 退出 0，XCTest 三项。swift test -j 2 在 14:28 完成，485 项 XCTest、92 项 Swift Testing，退出 0。swiftc -typecheck 单独检查 SmartLockRecordLesson.swift 退出 0。六份 VirtualLab 文件使用 macOS 目标语法解析退出 0，未链接 Apple SDK。
 - python3 -B Scripts/check-smartlock-records.py "$H" "$R" --bundled 使用已固定的 Linux Debug 工具和三份新增的内置示例，独立批次 native-bundled-records32 正在运行。
+
+## 14:30–14:35 · Apple Silicon 实际应用验证
+
+用户授权在 Mac 临时目录独立检出 86165cc2b3726cd97c426f54acd3801f7a268f46。工作目录与原有工程隔离，只用合成数据。操作系统 macOS 27.3 (26C62)，Apple Swift 6.4.4，SDK 27.3。桌面预检通过。未修改系统开发者目录。Mac 临时检出已核对干净。以下命令在 Source 下执行，变量代表本次专用临时目录。
+
+- swift build -j 4 --product STM32VirtualLab 和 swift build -j 4 --product stm32-lab-check 分别退出 0，arm64 Debug。链接器提示 Command Line Tools 下两个搜索路径不存在，链接成功。LAB_BIN_DIR 指向 swift build --show-bin-path，bash Scripts/package-app.sh "$d/debug" 退出 0。codesign --verify --deep --strict 本地签名验证退出 0。三份 SmartLockRecord*.elf 与应用资源 cmp 均退出 0。未公证、未发布。
+- CFFIXED_USER_HOME 指向临时测试目录，bash Scripts/smoke-ui.sh "$d/debug/STM32F407 Studio.app" 在真实桌面退出 0。14:33:23 两轮完成，浅色和深色各自输出 UI_CHECK_OK。各有十项新增 F401 检查。文件导入和另存通过应用控制层执行，未操作原生文件选择器。自检固件在窗口中载入，未由该脚本启动 Renode。
+- xcodebuild -version、swift 导入 XCTest、包含 LabCoreTests 的 swift test --filter SmartLockStorageTests 均退出 1。系统选用 Command Line Tools，缺少完整 Xcode 和 XCTest。首次仅运行 Swift Testing 也退出 1，默认路径未找到 Testing。以下命令用已有框架与宏插件通过 16 套共 92 项，退出 0。SwiftPM 提示 native 构建系统已弃用。
+
+```sh
+frameworks=/Library/Developer/CommandLineTools/Library/Developer/Frameworks
+macros=/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/testing" --disable-xctest -j 4 \
+    -Xswiftc "-F$frameworks" -Xswiftc -plugin-path -Xswiftc "$macros" \
+    -Xlinker -rpath -Xlinker "$frameworks" -Xlinker "-F$frameworks"
+```
+
+14:35 回到云端时环境列表只有另一台云机，独立临时检出仍为 86165cc。原云机 native-hex-debug、native-hex-release、native-bundled-records32 批次未在这里收集完整结果。Mac 上使用临时 Renode 1.17.1 副本与已签名应用工具运行 --bundled，另行核对整批退出码。
