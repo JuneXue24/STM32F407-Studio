@@ -4,9 +4,10 @@
 
 开发分支 `codex/smartlock-nightly-20261228`，保留 v1.1.1 Build 189。先看[按时间记录的测试和未决事项](docs/development/smartlock-20261228.md)。本轮仅使用隔离教学仿真与合成数据。
 
+- [离线实验室](docs/smartlock/lessons.html)汇集 8 项练习。在仓库根运行 `python3 -B Source/Scripts/pack-smartlock-lessons.py SmartLock-Lab.zip` 另存教学包。
 - 早先的 EEPROM 掉电 6 组、合成记录 27 次启动和 MG200 五种导出已补全退出码。WFI 键盘固件的 Linux Debug 和 Release 各 482 + 91 项，Release F401 全部 34 组和 245 项工具自检均退出 0。
 - 新增 `--eeprom protected-c02` 后 Debug 482 + 92 项、49 项 CLI 参数及五种 EEPROM 探针通过。扩展的 32 次合成记录启动、8 次冷启动、[双副本恢复](docs/smartlock/README.md#合成双副本恢复)18 次启动和新版 Release 仍需汇总整批结果。
-- [EEPROM 编辑器](docs/smartlock/eeprom.html)可预览页尾回绕、重复地址覆盖及掉电结果，只另存副本。双页开机预估与 6 次虚拟 CPU 启动联测通过，双副本练习可预估冲突与修复。[W25Q 对照](docs/smartlock/nor.html)覆盖四种教学容量，另见[掉电与写保护](docs/smartlock/README.md#w25q-掉电和写保护练习)。
+- [EEPROM 编辑器](docs/smartlock/eeprom.html)可预览页尾回绕、重复地址覆盖及掉电结果，只另存副本。双页开机预估与 6 次虚拟 CPU 启动联测通过，18 字节页尾写入已用 C02/C04 模拟 GPIO 验证。双副本练习可预估冲突与修复。[W25Q 对照](docs/smartlock/nor.html)覆盖四种教学容量，另见[掉电与写保护](docs/smartlock/README.md#w25q-掉电和写保护练习)。
 - 离线输入练习可从 [MG200](docs/smartlock/mg200.html)、[换卡与 SPI3](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)进入。
 - [任务时间轴](docs/smartlock/schedule.html)可导入六场景入口表、任务切入、同步和栈 CSV。独立 F401 探针另有[启动异常对照](Source/Firmware/SmartLockRTOS/README.md#启动异常对照)，可比较调度前停留、预挂起和符号缺失。
 - Mac 应用菜单、板型切换、独立窗口、Safari、完整 Xcode 和实板均待验。原始发送 0x12 的同构建 AXF / HEX 仍缺，未核实 J3 或电机接线。勿将独立示例的结果套用于课程工程。

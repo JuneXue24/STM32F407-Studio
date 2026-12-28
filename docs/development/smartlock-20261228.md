@@ -253,3 +253,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 随后在根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0。C02 和 C04 的 768 个起始地址 × 5 个掉电时刻 × 3 种条件共 11,520 种页写预估，用连续 18 字节检查重复覆盖、保护与相邻页不变。`python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0。断网内存页两种外观分别验证页尾、应用与整体撤销、下载逐字节对照。之后仅澄清选项的十六进制前缀及页脚说明。
 
 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_eeprom_bus.py -v` 两项退出 0，检查低地址与高地址的写地址字节、ACK 时钟释放、越界拒绝。独立 Renode 复位与 18 字节页写脚本正在运行，另记整批退出码。
+
+## 10:00 · 离线教学包与 GPIO 页写结果
+
+核对 144ad299ed29bf9ad8fad11be90e631fa134ea8b。Source 下 `python3 -B Scripts/check-smartlock-eeprom.py "$R"` 已整批退出 0。C02、C04 用虚拟 CPU 复位启动，另暂停 CPU 发送模拟 GPIO 序列。C02 从 0xFF，C04 从 0xFF 与 0x1FF 各写 18 字节，5000 µs 后逐字节核对全片。含原复位、页写与 4999、5000、5001 µs 边界检查。
+
+在根目录 `python3 -B Source/Scripts/pack-smartlock-lessons.py <新文件.zip>` 退出 0。仅打包八个指定页面、入口和六份合成示例，未包含用户输入、原始日志、ELF 或 HEX。生成大小 742271 B，SHA-256 为 `b99a0deb10611390c75e603f1eb585162df5d6506de49e74919a2bf7c3aeed85`。未把 ZIP 提交入库或创建 Release。运行 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_bundle.py -v` 三项退出 0，涵盖精确文件清单、链接、CRC、重复构建、合成数据及防覆盖。七份工作流 YAML 本地解析退出 0。
+
+本地 Playwright 内存页初次复用入口页环境加载编辑器时未初始化，检查退出 1。已改用各自独立的断网页面复查。后续接手时需核对长批次的 .exit、.end 与日志，不能仅据末行 PASS 判断成功。工作区测试名为 wp-records32、wp-cold8、mirror-18、eeprom-wp-release、release-wp-elf、release-wp-model、release-wp-selftest 和 release-wp-35。最后四项依赖新版 Release 成功。未新增定时任务。

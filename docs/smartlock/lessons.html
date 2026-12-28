@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SmartLock 离线实验室</title>
+<style>
+:root{color-scheme:light dark;--bg:#edf2f4;--paper:#fff;--ink:#19314a;--dim:#526779;--edge:#c8d5db;--accent:#006759;--tint:#dbf2ed}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1722;--paper:#142635;--ink:#e5f3ff;--dim:#b8cbd6;--edge:#365264;--accent:#83e5cb;--tint:#113b3b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:clamp(16px,4vw,50px)}
+header{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,5vw,42px);letter-spacing:-.03em}
+header p{max-width:40em}
+h2{font-size:20px;margin-top:28px;display:flex;align-items:center;gap:12px}
+h2::after{content:"";height:1px;background:var(--edge);flex:1}
+em,small{font:600 13px ui-monospace,monospace;color:var(--accent);letter-spacing:.09em}
+p,footer{color:var(--dim);font-size:15px}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+a{display:flex;flex-direction:column;text-decoration:none;gap:9px;padding:20px;background:var(--paper);color:inherit;border:1px solid var(--edge);border-radius:14px}
+a:focus-visible,a:hover{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}
+a span{font-weight:600;font-size:14px;color:var(--accent);margin-top:auto;padding-top:10px}
+h3{font-size:19px}aside{padding:14px 16px;border-radius:12px;background:var(--tint);margin-top:18px;overflow-wrap:anywhere}
+svg{width:175px;color:var(--accent)}footer{margin-top:22px}
+@media(max-width:720px){section,header{grid-template-columns:1fr}svg{display:none}a{padding:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>STM32F401　/　SMARTLOCK</small>
+<h1>离线实验室</h1>
+<p>从一次页写开始，观察存储、输入和任务调度。每项练习都可单独打开，完成后用浏览器返回这里。只使用合成教学数据。</p></div>
+<svg viewBox="0 0 180 116" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+<rect x="4" y="5" width="172" height="106" rx="14"/><path d="M18 35h24V19h28v16h29V19h26v16h37M18 58h144M18 95h26V77h34v18h16V77h29v18h39"/>
+<circle cx="45" cy="58" r="5" fill="currentColor"/><circle cx="123" cy="58" r="5" fill="currentColor"/>
+</svg></header>
+<h2><em>01</em> 从页尾写入会发生什么</h2>
+<section>
+<a href="eeprom.html"><h3>AT24C02 与 AT24C04A</h3><p>定位 00F，展开页写练习，比较 4999 与 5000 µs。切换容量时，第二个字节会回到哪一格？</p><span>查看 EEPROM 副本 →</span></a>
+<a href="nor.html"><h3>W25Q 镜像差异</h3><p>选择下一处差异，查看扇区末尾的 00 → FF。试试从 0xFFF 开始只看两个字节。</p><span>对照两份镜像 →</span></a>
+</section>
+<h2><em>02</em> 从输入到外设事件</h2>
+<section>
+<a href="../../Source/Sources/LabCore/Resources/BoardViewerSmartLock.html"><h3>三维触摸键</h3><p>启用「键盘练习」，在板上依次点 2、5、8、0、#。需支持 WebGL 2，也可打开旁边的二维键盘。</p><span>打开三维开发板 →</span></a>
+<a href="../../Source/Sources/LabCore/Resources/SmartLock-Keypad.html"><h3>CY8CMBR3116</h3><p>按下两个键，比较按放前后的通道掩码。切到设备断开场景，观察读取结果。</p><span>查看电容键盘 →</span></a>
+<a href="mg200.html"><h3>MG200 应答</h3><p>放置、采集、抬起三次。在注册时切换应答故障，观察指令与返回帧的差异。</p><span>练习采集与搜索 →</span></a>
+<a href="cards.html"><h3>MFRC522 模拟换卡</h3><p>打开示例序列，观察虚拟卡片进入、移除和再次出现。合成卡片与实际卡片无关。</p><span>安排扫描序列 →</span></a>
+</section>
+<h2><em>03</em> 把入口记录和任务切换分开看</h2>
+<section>
+<a href="startup.html"><h3>GPIO 复用与时序</h3><p>比较中途切换与持续匹配两组示例。为什么末态相同，匹配时长却不同？</p><span>查看启动时间轴 →</span></a>
+<a href="schedule.html"><h3>FreeRTOS 任务观察</h3><p>切换到同步示例，定位首个优先级偏差。再查看栈示例的第 4 和第 7 条记录。</p><span>查看入口、切入、同步与栈 →</span></a>
+</section>
+<!-- bundle-samples -->
+<footer>页面中的演示数据不运行虚拟 CPU。导入记录时请区分脚本导出、手工示例和实板证据。页面不连接物理设备，不要导入真实身份信息。离开前请下载需要保存的教学副本。</footer>
+</main>
+</body>
+</html>

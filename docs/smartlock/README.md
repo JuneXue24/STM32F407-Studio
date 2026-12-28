@@ -1,5 +1,13 @@
 # XYD SmartLock 三维检查与 F401 冷启动
 
+先打开[离线实验室](lessons.html)，可进入 8 项独立练习。需要在未安装开发工具的电脑上使用时，在仓库根目录运行以下命令，输出路径必须尚不存在。
+
+```sh
+python3 -B Source/Scripts/pack-smartlock-lessons.py SmartLock-Lab.zip
+```
+
+把 ZIP 完整解压，打开 SmartLock-Lab/index.html。从 samples 目录选择 C02/C04 双副本掉电示例、两份 W25Q 对照镜像和两份 MG200 合成事件。网页不运行固件，虚拟 CPU 检查需要另备命令行工具和 Renode。脚本仅使用列明的网页与事件示例，四份 .bin 由固定测试数据在内存中生成。不要添加用户固件、私人日志或个人信息。
+
 在开发板上方的板型菜单选择「XYD SmartLock V2.3」。左键拖动旋转，Shift 拖动平移，滚轮或双指缩放。点击元件查看位号、型号、网络和估计尺寸。右上角可输入 PC6、U1.37、MG200、MFRC522 或 P1。正面与背面均采用正交投影。按 0 恢复视角。
 
 离线使用可直接打开 [BoardViewerSmartLock.html](../../Source/Sources/LabCore/Resources/BoardViewerSmartLock.html)。它内嵌了与 Studio 相同的 GLB。屏幕与指示灯保持静态，未产生固件数据。选择器只更换观察对象，运行中的原设备、串口和仪器仍属于原会话。

@@ -10,6 +10,7 @@ on:
       - 'docs/smartlock/schedule.html'
       - 'docs/smartlock/nor.html'
       - 'docs/smartlock/eeprom.html'
+      - 'docs/smartlock/lessons.html'
       - 'docs/smartlock/MG200-*.csv'
       - 'Source/Tests/Fixtures/SmartLock/**'
       - 'Source/Scripts/**'
