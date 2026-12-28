@@ -356,3 +356,11 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 ## 21:31 · 原生字节对照
 
 从 96e1136d68ade20d1b028602efabdab2eeb5d30a 接续。仅修改 Mac 原生网格和共用存储模型。对照按型号保留在内存，未写入的空白不分配整片缓冲。渲染仅比较当前 64 B。新增地址边界、跨页、冷启动、失败回滚和四种 NOR 末字节测试。签名应用检查窗口重开、网格渲染及七次启动后的差异地址。验收结果另记。
+
+## 21:34 · 双外观原生字节对照通过
+
+cd50ba6e236b9ceedc09814822accfc236249abf 在上述 Mac 临时目录以 Xcode 27.3 Debug 运行 STM32VirtualLab-Package，21:32:27 退出 0，xcresult 共 578 项通过（481 XCTest、97 Swift Testing），无失败和跳过。package-app.sh 和 codesign --verify --deep --strict 均退出 0。启用 STUDIO_CHECK_STORAGE_PANELS=1 与 STUDIO_SMARTLOCK_RENODE 运行 smoke-ui.sh，21:34:03 退出 0。两种外观各通过七次 AT24C02 虚拟 CPU 启动，逐次核对 256 B 全片和相对于空白的首屏变化地址，并检查窗口重开后参照仍在。原 Linux 环境切换到 Mac 后无法查询 evening-d470-release，不能计作通过。
+
+## 21:34 · 当前副本与历史运行分开
+
+首次开机练习显示两组原始字节与当前内存状态，历史返回值标记当时的模式。仅在内置合成练习中解释这些地址，外部程序不套用此判定。可选 STUDIO_SMARTLOCK_EEPROM=c04 通过原生控制器校验 512 B 高区，额外覆盖清除时 7 ms 掉电与恢复。结果另记。

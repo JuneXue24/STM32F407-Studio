@@ -92,11 +92,19 @@ struct SmartLockStorageWindow: View {
                 }.pickerStyle(.segmented).labelsHidden()
                 Text("选择操作后点「冷启动」。切换操作会保留工作副本。清除只改动两项合成记录。")
                     .font(.caption).foregroundStyle(.secondary)
-                if let capacity = bench.eeprom.capacity {
-                    Text(capacity == 256 ? "标志 0x020 · 记录 0x028" : "标志 0x120 · 记录 0x130")
-                        .font(.system(.caption, design: .monospaced))
+                if let snapshot = SmartLockRecordSnapshot(bench.media, mode: bench.eeprom) {
+                    Text("当前副本 · " + snapshot.description)
+                        .foregroundStyle(snapshot.state == .inconsistent ? Color.orange : Color.primary)
+                    Text(String(format: "标志 0x%03X  %02X %02X    记录 0x%03X  %02X %02X",
+                                snapshot.flagAddress, snapshot.flag >> 8, snapshot.flag & 255,
+                                snapshot.recordAddress, snapshot.record >> 8, snapshot.record & 255))
+                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                } else {
+                    Text("当前未接入可用的 EEPROM。").foregroundStyle(.secondary)
                 }
                 if let run = bench.result {
+                    Text("上次冷启动 · " + (run.eeprom?.mode.title ?? "未接入 EEPROM"))
+                        .font(.caption).foregroundStyle(.secondary)
                     Text(lesson.summary(run)).font(.headline).textSelection(.enabled)
                 }
             }.padding(6)
@@ -194,5 +202,16 @@ enum SmartLockStoragePanels {
         panel.nameFieldStringValue = "SmartLock-" + part.name + ".bin"
         panel.isExtensionHidden = false
         return panel
+    }
+}
+
+private extension SmartLockRecordSnapshot {
+    var description: String {
+        switch state {
+        case .blank: "两项均为空白"
+        case .initialized: "开机标志有效，记录为空"
+        case .stored: "开机标志和示例记录均有效"
+        case .inconsistent: "字节组合异常，请先核对副本"
+        }
     }
 }

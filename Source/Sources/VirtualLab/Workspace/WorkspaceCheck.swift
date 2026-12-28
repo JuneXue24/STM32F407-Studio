@@ -196,6 +196,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
               "F401 单字节编辑")
         check(bench.media.changes(.c02, containing: 0) == [0x20]
               && bench.media.referenceByte(.c02, at: 0x20) == 0xa5
+              && hexView.comparisonSummary == "本屏 64 B 变化 1 处 · 0x000  FF → FF"
               && ImageRenderer(content: hexView.frame(width: 472, height: 436)).cgImage != nil,
               "F401 窄窗显示单字节对照")
         bench.cutEEPROMPower = true
@@ -235,10 +236,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_RENODE"] {
         do {
             try await checkSmartLockStorageCPU(bench, renode: URL(fileURLWithPath: path))
-            check(true, "F401 窗口与虚拟 CPU 七次冷启动")
+            let count = bench.eeprom == .c04 ? 9 : 7
+            check(true, "F401 窗口与虚拟 CPU \(count) 次冷启动")
         } catch { check(false, "F401 窗口与虚拟 CPU · " + error.localizedDescription) }
     }
-    let stored = bench.media[.c02]?.bytes
+    let activePart = SmartLockMedium(bench.eeprom) ?? .c02
+    let stored = bench.media[activePart]?.bytes
     let firmware = bench.image?.name
     let mainFirmware = model.firmware?.url
     func showsSmartLock(_ view: NSView) -> Bool {
@@ -260,7 +263,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(await waitUntil { model.boardReady && !smartLockVisible() }
               && model.viewerBoardProfile == other && !model.inspectingSmartLock,
               "切回三维板型 " + other.rawValue)
-        check(bench.image?.name == firmware && bench.media[.c02]?.bytes == stored
+        check(bench.image?.name == firmware && bench.media[activePart]?.bytes == stored
               && model.firmware?.url == mainFirmware, "切换板型保留主固件和 F401 副本")
     }
     open(id: "rx-dma-window")

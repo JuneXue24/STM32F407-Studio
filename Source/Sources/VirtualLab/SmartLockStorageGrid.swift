@@ -55,10 +55,11 @@ struct SmartLockStorageGrid: View {
                 Button("上 64 B") { select(start - 64) }.disabled(start == 0)
                 Button("下 64 B") { select(start + 64) }.disabled(start + 64 >= part.capacity)
             }
-            if part.capacity <= 512 && bench.recordLesson != nil {
+            if bench.recordLesson != nil, SmartLockMedium(bench.eeprom) == part,
+               let snapshot = SmartLockRecordSnapshot(bench.media, mode: bench.eeprom) {
                 HStack {
-                    Button("开机标志") { select(part == .c02 ? 0x20 : 0x120) }
-                    Button("示例记录") { select(part == .c02 ? 0x28 : 0x130) }
+                    Button("开机标志") { select(snapshot.flagAddress) }
+                    Button("示例记录") { select(snapshot.recordAddress) }
                 }
             }
             comparison
@@ -96,6 +97,13 @@ struct SmartLockStorageGrid: View {
         .onChange(of: editable) { _, _ in draft = ""; note = "" }
     }
 
+    var comparisonSummary: String? {
+        guard let old = bench.media.referenceByte(part, at: selected),
+              let now = bench.media.byte(part, at: selected) else { return nil }
+        let count = bench.media.changes(part, containing: selected).count
+        return String(format: "本屏 64 B 变化 %d 处 · 0x%@  %02X → %02X", count, label(selected), old, now)
+    }
+
     private var comparison: some View {
         let marked = bench.media.hasReference(part)
         let changes = bench.media.changes(part, containing: selected)
@@ -113,10 +121,8 @@ struct SmartLockStorageGrid: View {
                     Text("可在编辑或冷启动前记下当前内容。").foregroundStyle(.secondary)
                 }
             }
-            if let old = bench.media.referenceByte(part, at: selected), let now = bench.media.byte(part, at: selected) {
-                Text("本屏 64 B 变化 \\(changes.count) 处 · 0x" + label(selected)
-                     + String(format: "  %02X → %02X", old, now))
-                    .font(.system(.caption, design: .monospaced))
+            if let comparisonSummary {
+                Text(comparisonSummary).font(.system(.caption, design: .monospaced))
             }
         }
     }

@@ -99,4 +99,33 @@ struct SmartLockStorageEditingTests {
             #expect(media.changes(part, containing: part.capacity).isEmpty)
         }
     }
+
+    @Test func lessonStateTracksCurrentBytesAcrossCapacityChanges() throws {
+        var media = SmartLockStorage()
+        #expect(SmartLockRecordSnapshot(media, mode: .off) == nil)
+        #expect(SmartLockRecordSnapshot(media, mode: .absent) == nil)
+        for mode in [SmartEEPROMMode.c02, .c04] {
+            let part = try #require(SmartLockMedium(mode))
+            let start = mode == .c02 ? 0x20 : 0x120
+            let slot = mode == .c02 ? 0x28 : 0x130
+            let protected: SmartEEPROMMode = mode == .c02 ? .protectedC02 : .protected
+            let empty = try #require(SmartLockRecordSnapshot(media, mode: mode))
+            #expect(empty.flagAddress == start && empty.recordAddress == slot)
+            #expect(empty.state == .blank)
+            #expect(media[part] == nil)
+            try media.editEEPROM(mode, at: start, hex: "A5")
+            #expect(SmartLockRecordSnapshot(media, mode: mode)?.state == .inconsistent)
+            try media.editEEPROM(mode, at: start + 1, hex: "5A")
+            #expect(SmartLockRecordSnapshot(media, mode: mode)?.state == .initialized)
+            try media.editEEPROM(mode, at: slot, hex: "42")
+            #expect(SmartLockRecordSnapshot(media, mode: mode)?.state == .inconsistent)
+            try media.editEEPROM(mode, at: slot + 1, hex: "BD")
+            let valid = try #require(SmartLockRecordSnapshot(media, mode: protected))
+            #expect(valid.state == .stored)
+            #expect(valid.flag == 0xa55a && valid.record == 0x42bd)
+            try media.editEEPROM(mode, at: start, hex: "FF")
+            try media.editEEPROM(mode, at: start + 1, hex: "FF")
+            #expect(SmartLockRecordSnapshot(media, mode: protected)?.state == .inconsistent)
+        }
+    }
 }

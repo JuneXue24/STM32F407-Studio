@@ -172,3 +172,38 @@ extension SmartLockStorage {
         }
     }
 }
+
+/// Two synthetic pairs used only by the bundled first-boot lesson, never external firmware.
+public struct SmartLockRecordSnapshot: Sendable, Equatable {
+    public enum State: Sendable {
+        case blank, initialized, stored, inconsistent
+    }
+
+    public let flagAddress: Int
+    public let recordAddress: Int
+    public let flag: UInt16
+    public let record: UInt16
+
+    public var state: State {
+        switch (flag, record) {
+        case (0xffff, 0xffff): .blank
+        case (0xa55a, 0xffff): .initialized
+        case (0xa55a, 0x42bd): .stored
+        default: .inconsistent
+        }
+    }
+
+    public init?(_ media: SmartLockStorage, mode: SmartEEPROMMode) {
+        guard let part = SmartLockMedium(mode) else { return nil }
+        func pair(_ address: Int) -> UInt16? {
+            guard let high = media.byte(part, at: address),
+                  let low = media.byte(part, at: address + 1) else { return nil }
+            return UInt16(high) << 8 | UInt16(low)
+        }
+        flagAddress = part == .c02 ? 0x20 : 0x120
+        recordAddress = part == .c02 ? 0x28 : 0x130
+        guard let flag = pair(flagAddress), let record = pair(recordAddress) else { return nil }
+        self.flag = flag
+        self.record = record
+    }
+}

@@ -1,8 +1,10 @@
 # STM32F407 Studio 项目状态
 
+2026-12-28　cd50ba6 的原生字节对照通过 Xcode 578 项，签名 Debug 应用两种外观共完成 14 次首次开机练习冷启动。b9e4d2a 通过系统面板取消、浅色打开与另存交互、菜单复用和缩放重开。
+
 2026-12-28　[Mac 原生 F401 存储窗口](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)已接入 SwiftUI 工作台。997653a 已在 Apple Silicon、macOS 27.3 和 Xcode 27.3 上通过 481 项 XCTest、94 项 Swift Testing。Debug 与 Release 签名应用均通过双外观。1ee9ee5 的 Debug 版另通过两种外观各 7 次原生存储冷启动。
 
-2026-12-28　独立开发分支 `codex/smartlock-nightly-20261228` 延续 Build 189，未发布新构建。[离线实验室](docs/smartlock/lessons.html)汇集八个入口，可生成含六份合成样例的离线 ZIP。新增[EEPROM 持久化与掉电实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)、[离线编辑副本](docs/smartlock/eeprom.html)、[MG200 练习](docs/smartlock/mg200.html)、[换卡实验](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)和[调度与同步时间轴](docs/smartlock/schedule.html)。[开发记录](docs/development/smartlock-20261228.md)列出 Linux 验证结果。原发 0x12 的同构建 AXF/HEX、Mac 桌面和 Safari 仍待验。
+2026-12-28　独立开发分支 `codex/smartlock-nightly-20261228` 延续 Build 189，未发布新构建。[离线实验室](docs/smartlock/lessons.html)汇集八个入口，可生成含六份合成样例的离线 ZIP。新增[EEPROM 持久化与掉电实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)、[离线编辑副本](docs/smartlock/eeprom.html)、[MG200 练习](docs/smartlock/mg200.html)、[换卡实验](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)和[调度与同步时间轴](docs/smartlock/schedule.html)。[开发记录](docs/development/smartlock-20261228.md)列出 Linux 验证结果。原发 0x12 的同构建 AXF/HEX 和 Safari 仍待验。
 
 2026-12-27　主线源码已更新至 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)。已发布的 Mac 安装包仍为 v1.0.0 · Build 187。
 

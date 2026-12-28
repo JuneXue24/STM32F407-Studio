@@ -14,25 +14,44 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
         }
         throw LabFailure("F401 等待超时")
     }
-    var expected = Data(repeating: 0xff, count: 256)
+    let requested = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_EEPROM"] ?? "c02"
+    guard let mode = SmartEEPROMMode(rawValue: requested), mode == .c02 || mode == .c04,
+          let part = SmartLockMedium(mode) else { throw LabFailure("自检容量仅支持 c02 或 c04") }
+    let large = mode == .c04
+    let header = large ? 0x120 : 0x20
+    let slot = large ? 0x130 : 0x28
+    let page = large ? 0x100 : 0
+    var blank = Data(repeating: 0xff, count: part.capacity)
+    if large {
+        // Guard the lower block, both record boundaries and the end of the chip.
+        blank[0x20] = 1
+        blank[header - 1] = 2
+        blank[slot + 2] = 3
+        blank[511] = 4
+    }
+    var expected = blank
     bench.media = SmartLockStorage()
-    bench.media.markReference(.c02)
+    if large { try bench.media.replace(part, bytes: blank, origin: .imported) }
+    bench.media.markReference(part)
+    print("UI_CHECK F401 CPU " + part.name)
     func boot(_ action: SmartLockRecordLesson, code: UInt8?, writes: UInt32,
-              protected: Bool = false) async throws {
+              state: SmartLockRecordSnapshot.State, protected: Bool = false, cut: Int? = nil) async throws {
         bench.open(record: action)
         try await settle()
         guard bench.recordLesson == action else { throw LabFailure("F401 练习切换失败") }
-        bench.eeprom = protected ? .protectedC02 : .c02
-        bench.duration = code == nil ? 1 : 40
-        bench.cutEEPROMPower = code == nil
+        bench.eeprom = protected ? (large ? .protected : .protectedC02) : mode
+        bench.duration = cut ?? 40
+        bench.cutEEPROMPower = cut != nil
         bench.run(install)
         try await settle()
         guard let result = bench.result, result.warnings.isEmpty,
               result.samples.last?.exception == 0, result.eeprom?.writes == writes,
-              result.eepromImage == expected, bench.media[.c02]?.bytes == expected,
+              result.eepromImage == expected, bench.media[part]?.bytes == expected,
               !bench.cutEEPROMPower else { throw LabFailure("F401 冷启动或工作副本异常") }
-        let changes = (0..<64).filter { expected[$0] != 0xff }
-        guard bench.media.hasReference(.c02), bench.media.changes(.c02, containing: 0) == changes else {
+        let changes = (page..<(page + 64)).filter { expected[$0] != blank[$0] }
+        guard result.eeprom?.mode == bench.eeprom,
+              SmartLockRecordSnapshot(bench.media, mode: bench.eeprom)?.state == state,
+              bench.media.hasReference(part), bench.media.changes(part, containing: page) == changes else {
             throw LabFailure("F401 冷启动后对照地址异常")
         }
         if let code {
@@ -44,19 +63,25 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
             guard result.uart1.isEmpty, result.eepromCut == .pending else {
                 throw LabFailure("F401 掉电窗口异常")
             }
-            print("UI_CHECK F401 CPU · 写周期内掉电")
+            print("UI_CHECK F401 CPU · 写周期内掉电 · \(bench.duration) ms")
         }
     }
-    expected[0x20] = 0xa5
-    expected[0x21] = 0x5a
-    try await boot(.boot, code: 0x10, writes: 1)
-    try await boot(.store, code: nil, writes: 0)
-    try await boot(.boot, code: 0x16, writes: 0)
-    expected[0x28] = 0x42
-    expected[0x29] = 0xbd
-    try await boot(.store, code: 0x11, writes: 1)
-    try await boot(.boot, code: 0x12, writes: 0)
-    try await boot(.clear, code: 0x14, writes: 0, protected: true)
-    expected = Data(repeating: 0xff, count: 256)
-    try await boot(.clear, code: 0x13, writes: 2)
+    expected[header] = 0xa5
+    expected[header + 1] = 0x5a
+    try await boot(.boot, code: 0x10, writes: 1, state: .initialized)
+    try await boot(.store, code: nil, writes: 0, state: .initialized, cut: 1)
+    try await boot(.boot, code: 0x16, writes: 0, state: .initialized)
+    expected[slot] = 0x42
+    expected[slot + 1] = 0xbd
+    try await boot(.store, code: 0x11, writes: 1, state: .stored)
+    try await boot(.boot, code: 0x12, writes: 0, state: .stored)
+    try await boot(.clear, code: 0x14, writes: 0, state: .stored, protected: true)
+    if large {
+        expected[slot] = 0xff
+        expected[slot + 1] = 0xff
+        try await boot(.clear, code: nil, writes: 1, state: .initialized, cut: 7)
+        try await boot(.boot, code: 0x16, writes: 0, state: .initialized)
+    }
+    expected = blank
+    try await boot(.clear, code: 0x13, writes: large ? 1 : 2, state: .blank)
 }
