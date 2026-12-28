@@ -29,9 +29,13 @@ struct SmartLockBootPlan: Equatable {
 /// Retain only bounded display fields, never a second firmware image, UART log or storage copy.
 struct SmartLockBootHistory {
     enum Section: String, CaseIterable {
+        case samples = "启动采样"
         case finger = "MG200"
         case reader = "MFRC522"
         case keypad = "CY8CMBR3116"
+        case output = "内部输出"
+        case voice = "语音反馈"
+        case entries = "函数入口"
     }
 
     struct Field {
@@ -49,6 +53,22 @@ struct SmartLockBootHistory {
         let status: String
         let hasIssue: Bool
         let fields: [Section: [Field]]
+    }
+
+    struct Difference {
+        let name: String
+        let before, after: String?
+        var changed: Bool { before != after }
+    }
+
+    static func differences(_ section: Section, from reference: Record?, to current: Record) -> [Difference] {
+        let old = reference?.fields[section] ?? []
+        let new = current.fields[section] ?? []
+        let names = old.map(\.name) + new.map(\.name).filter { name in !old.contains { $0.name == name } }
+        return names.map { name in
+            Difference(name: name, before: old.first { $0.name == name }?.value,
+                       after: new.first { $0.name == name }?.value)
+        }
     }
 
     private(set) var latest: Record?

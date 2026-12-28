@@ -65,20 +65,16 @@ struct SmartLockBootComparison: View {
 
 struct SmartLockComparisonGrid: View {
     typealias Record = SmartLockBootHistory.Record
-    let reference: Record
+    let reference: Record?
     let current: Record
     let section: SmartLockBootHistory.Section
     let changesOnly: Bool
 
     var body: some View {
-        let old = reference.fields[section] ?? []
-        let new = current.fields[section] ?? []
-        let names = old.map(\.name) + new.map(\.name).filter { name in !old.contains { $0.name == name } }
-        let rows = names.filter { name in
-            !changesOnly || old.first { $0.name == name }?.value != new.first { $0.name == name }?.value
-        }
-        if names.isEmpty {
-            Text("两次均无该模块报告。")
+        let all = SmartLockBootHistory.differences(section, from: reference, to: current)
+        let rows = all.filter { !changesOnly || $0.changed }
+        if all.isEmpty {
+            Text("无该组观测记录。")
         } else if rows.isEmpty {
             Text("本组展示字段相同。")
         } else {
@@ -86,21 +82,21 @@ struct SmartLockComparisonGrid: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                     GridRow {
                         Text("观测项")
-                        Text("#\(reference.number)")
+                        if let reference { Text("#\(reference.number)") }
                         Text("#\(current.number)")
                     }.bold()
-                    ForEach(rows, id: \.self) { name in
-                        let a = old.first { $0.name == name }?.value
-                        let b = new.first { $0.name == name }?.value
+                    ForEach(rows, id: \.name) { row in
                         GridRow {
-                            Text(name)
-                            Text(a ?? "—")
-                            Text(b ?? "—").bold(a != b)
+                            Text(row.name)
+                            if reference != nil { Text(row.before ?? "—") }
+                            Text(row.after ?? "—").bold(reference != nil && row.changed)
                         }
                     }
                 }.fixedSize().monospacedDigit().textSelection(.enabled).padding(.bottom, 6)
             }
-            Text("— 表示无记录，粗体表示字段变化。").font(.caption).foregroundStyle(.secondary)
+            if reference != nil {
+                Text("— 表示无记录，粗体表示字段变化。").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

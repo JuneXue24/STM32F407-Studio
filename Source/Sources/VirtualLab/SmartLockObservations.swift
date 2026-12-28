@@ -1,0 +1,74 @@
+import Foundation
+import LabCore
+
+extension SmartLockBootHistory {
+    static func observations(_ run: SmartLockRun, probe: SmartLockBench.Probe?) -> [Section: [Field]] {
+        var fields = inputs(finger: run.mg200, card: run.rfid, keys: run.keypad, key1: run.key1Injected)
+        if let row = run.samples.last {
+            let section: Section? = switch probe {
+            case .mg200: .finger
+            case .rc522: .reader
+            case .keypad: .keypad
+            default: nil
+            }
+            if let section {
+                fields[section]?.append(Field("自检结果码", hex(row.ram0)))
+                switch section {
+                case .finger:
+                    fields[section]?.append(Field("RXNE (B) / IDLE", "\(row.ram4) / \(row.ram18)"))
+                case .reader:
+                    fields[section]?.append(Field("轮询次数", String(row.ram18)))
+                case .keypad:
+                    fields[section]?.append(Field("顺序校验 / 释放", "\(hex(row.ram4)) / \(row.ram18)"))
+                default: break
+                }
+            }
+            let faults = run.samples.filter { (3...6).contains($0.exception) }
+            fields[.samples] = [
+                Field("末次采样 (ms)", String(row.milliseconds)),
+                Field("采样点数", String(run.samples.count)),
+                Field("注入 PA0 脉冲", run.pa0Injected ? "是" : "否"),
+                Field("注入读卡按键", run.key1Injected ? "是" : "否"),
+                Field("手动拉高 PC4", run.pc4Injected ? "是" : "否"),
+                Field("末次 PA0 / PC4", "\(row.pa0 ? 1 : 0) / \(row.pc4 ? 1 : 0)"),
+                Field("末次异常号", String(row.exception)), Field("故障采样点", String(faults.count)),
+                Field("末次 SysTick LOAD", String(row.reload)),
+                Field("PB8 红 / PB9 绿", led(row.red) + " / " + led(row.green)),
+                Field("LCD 指令 / 像素", "\(row.lcd.commands) / \(row.lcd.writes)"),
+                Field("USART1 / 6 TX (B)", "\(run.uart1.count) / \(run.uart6.count)")
+            ]
+        }
+        if let io = run.internalIO {
+            fields[.output] = [
+                Field("统计窗口 (ms)", String(io.milliseconds)),
+                Field("TIM3 CH1 边沿", String(io.tim3ch1.edges)),
+                Field("TIM3 CH1 高 (ns)", String(io.tim3ch1.highNS)),
+                Field("TIM2 CH2 边沿", String(io.tim2ch2.edges)),
+                Field("TIM2 CH2 高 (ns)", String(io.tim2ch2.highNS)),
+                Field("同时高 (ns)", String(io.bothHighNS)),
+                Field("USART2 TX (B)", String(io.usart2Bytes)),
+                Field("复用写入变化", String(io.mux.count)), Field("PB4 末态", io.pb4.status.rawValue),
+                Field("PB3 末态", io.pb3.status.rawValue)
+            ]
+        }
+        let complete = run.trace.overwritten == 0 && run.trace.omitted == 0
+        var audio = [Field("PC5 解码命令数", complete ? String(run.voiceCommands.count) : "波形不全"),
+                     Field("反馈模型", run.voice?.mode.title ?? "未接入")]
+        if let model = run.voice {
+            audio.append(Field("模型 PC4 末态", model.high ? "1" : "0"))
+            for (kind, name) in [(NV400Report.Kind.start, "模型启动"), (.finish, "模型完成"),
+                                 (.rejected, "忙时拒绝"), (.silent, "模型无应答")] {
+                audio.append(Field(name, String(model.events.filter { $0.kind == kind }.count)))
+            }
+        }
+        fields[.voice] = audio
+        fields[.entries] = run.taskObservations.map { entry in
+            Field(entry.name, entry.timeNS.map { "\($0) ns" } ?? "未命中")
+        }
+        return fields
+    }
+
+    private static func led(_ value: Bool?) -> String {
+        value.map { $0 ? "亮" : "灭" } ?? "非输出"
+    }
+}

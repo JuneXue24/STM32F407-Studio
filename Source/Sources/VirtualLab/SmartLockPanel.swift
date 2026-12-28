@@ -164,19 +164,7 @@ final class SmartLockBench: ObservableObject {
             var validationFailed = false
             defer {
                 if let run = sampled {
-                    var fields = SmartLockBootHistory.inputs(finger: run.mg200, card: run.rfid,
-                                                             keys: run.keypad, key1: run.key1Injected)
-                    if let row = run.samples.last {
-                        let section: SmartLockBootHistory.Section? = switch probe {
-                        case .mg200: .finger
-                        case .rc522: .reader
-                        case .keypad: .keypad
-                        default: nil
-                        }
-                        if let section {
-                            fields[section]?.append(.init("自检结果码", hex(row.ram0)))
-                        }
-                    }
+                    let fields = SmartLockBootHistory.observations(run, probe: probe)
                     let fault = run.samples.contains { (3...6).contains($0.exception) }
                     boots.record(plan, status: message, hasIssue: validationFailed || fault || !run.warnings.isEmpty,
                                  fields: fields)

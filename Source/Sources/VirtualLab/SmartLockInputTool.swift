@@ -45,6 +45,7 @@ struct SmartLockInputTool<Options: View, Readout: View>: View {
                         if prior.keypad != bench.keypad {
                             Button("恢复键盘预设 · " + prior.keypad.title) { bench.keypad = prior.keypad }
                         }
+                    default: EmptyView()
                     }
                 }
                 Text("更改预设只影响下一次冷启动，运行中不可输入。仅使用隔离教学数据。")
