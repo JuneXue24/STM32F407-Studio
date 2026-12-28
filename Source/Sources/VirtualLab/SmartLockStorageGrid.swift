@@ -61,6 +61,7 @@ struct SmartLockStorageGrid: View {
                     Button("示例记录") { select(part == .c02 ? 0x28 : 0x130) }
                 }
             }
+            comparison
             ScrollView(.horizontal) {
                 Grid(horizontalSpacing: 6, verticalSpacing: 4) {
                     GridRow {
@@ -95,17 +96,46 @@ struct SmartLockStorageGrid: View {
         .onChange(of: editable) { _, _ in draft = ""; note = "" }
     }
 
+    private var comparison: some View {
+        let marked = bench.media.hasReference(part)
+        let changes = bench.media.changes(part, containing: selected)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Button(marked ? "更新对照" : "设为对照") { bench.media.markReference(part) }
+                    .help("在内存中记住此型号的当前内容，方便冷启动后逐页比较。")
+                if marked {
+                    Button("移除对照") { bench.media.removeReference(part) }
+                    Spacer()
+                    Button("下个变化") {
+                        if let next = changes.first(where: { $0 > selected }) ?? changes.first { select(next) }
+                    }.disabled(changes.isEmpty)
+                } else {
+                    Text("可在编辑或冷启动前记下当前内容。").foregroundStyle(.secondary)
+                }
+            }
+            if let old = bench.media.referenceByte(part, at: selected), let now = bench.media.byte(part, at: selected) {
+                Text("本屏 64 B 变化 \\(changes.count) 处 · 0x" + label(selected)
+                     + String(format: "  %02X → %02X", old, now))
+                    .font(.system(.caption, design: .monospaced))
+            }
+        }
+    }
+
     private func cell(_ offset: Int) -> some View {
         let value = bench.media.byte(part, at: offset)
         let text = value.map { String(format: "%02X", $0) } ?? "––"
+        let old = bench.media.referenceByte(part, at: offset)
+        let changed = old != nil && old != value
+        let detail = changed ? "，对照值 0x" + String(format: "%02X", old ?? 0xff) : ""
         return Button { select(offset) } label: {
-            Text(text).frame(width: 32, height: 22)
+            Text(text).underline(changed).bold(changed).frame(width: 32, height: 22)
                 .foregroundStyle(selected == offset ? Color.white : Color.primary)
                 .background(selected == offset ? Color.accentColor : Color.secondary.opacity(0.09),
                             in: RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("地址 0x" + label(offset) + "，值 0x" + text)
+        .help("0x" + label(offset) + " · 0x" + text + detail)
+        .accessibilityLabel("地址 0x" + label(offset) + "，值 0x" + text + detail)
         .accessibilityAddTraits(selected == offset ? .isSelected : [])
     }
 }

@@ -70,6 +70,11 @@ public struct SmartLockStorage: Sendable {
         public let origin: Origin
     }
 
+    private struct Reference: Sendable {
+        let bytes: Data?
+    }
+
+    private var references: [SmartLockMedium: Reference] = [:]
     private var copies: [SmartLockMedium: Copy] = [:]
 
     public init() {}
@@ -135,5 +140,35 @@ extension SmartLockStorage {
         var bytes = self[part]?.bytes ?? Data(repeating: 0xff, count: part.capacity)
         bytes[bytes.startIndex + address] = value
         try replace(part, bytes: bytes, origin: .edited)
+    }
+}
+
+extension SmartLockStorage {
+    /// Pin a value snapshot for one part. An erased device needs no backing allocation.
+    public mutating func markReference(_ part: SmartLockMedium) {
+        references[part] = Reference(bytes: self[part]?.bytes)
+    }
+
+    public mutating func removeReference(_ part: SmartLockMedium) {
+        references.removeValue(forKey: part)
+    }
+
+    public func hasReference(_ part: SmartLockMedium) -> Bool {
+        references[part] != nil
+    }
+
+    public func referenceByte(_ part: SmartLockMedium, at address: Int) -> UInt8? {
+        guard let reference = references[part], (0..<part.capacity).contains(address) else { return nil }
+        guard let bytes = reference.bytes else { return 0xff }
+        return bytes[bytes.startIndex + address]
+    }
+
+    /// Compare just the visible 64-byte region. Never scan the whole NOR on the UI thread.
+    public func changes(_ part: SmartLockMedium, containing address: Int) -> [Int] {
+        guard hasReference(part), (0..<part.capacity).contains(address) else { return [] }
+        let start = (address / 64) * 64
+        return (start..<min(start + 64, part.capacity)).filter {
+            referenceByte(part, at: $0) != byte(part, at: $0)
+        }
     }
 }

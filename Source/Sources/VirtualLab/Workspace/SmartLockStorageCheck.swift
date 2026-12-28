@@ -16,6 +16,7 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
     }
     var expected = Data(repeating: 0xff, count: 256)
     bench.media = SmartLockStorage()
+    bench.media.markReference(.c02)
     func boot(_ action: SmartLockRecordLesson, code: UInt8?, writes: UInt32,
               protected: Bool = false) async throws {
         bench.open(record: action)
@@ -30,6 +31,10 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
               result.samples.last?.exception == 0, result.eeprom?.writes == writes,
               result.eepromImage == expected, bench.media[.c02]?.bytes == expected,
               !bench.cutEEPROMPower else { throw LabFailure("F401 冷启动或工作副本异常") }
+        let changes = (0..<64).filter { expected[$0] != 0xff }
+        guard bench.media.hasReference(.c02), bench.media.changes(.c02, containing: 0) == changes else {
+            throw LabFailure("F401 冷启动后对照地址异常")
+        }
         if let code {
             guard result.uart1 == Data([code]), result.eepromCut == nil else {
                 throw LabFailure("F401 状态字节异常")

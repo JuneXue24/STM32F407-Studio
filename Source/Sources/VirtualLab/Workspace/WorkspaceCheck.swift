@@ -190,9 +190,14 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         let hexView = SmartLockStorageGrid(bench: bench, part: .c02)
         check(ImageRenderer(content: hexView.frame(width: 472, height: 380)).cgImage != nil,
               "F401 十六进制窗口窄幅渲染")
+        bench.media.markReference(.c02)
         try bench.media.editEEPROM(.c02, at: 0x20, hex: "A4")
         check(bench.media.byte(.c02, at: 0x20) == 0xa4 && bench.media.byte(.c02, at: 0x21) == 0x5a,
               "F401 单字节编辑")
+        check(bench.media.changes(.c02, containing: 0) == [0x20]
+              && bench.media.referenceByte(.c02, at: 0x20) == 0xa5
+              && ImageRenderer(content: hexView.frame(width: 472, height: 436)).cgImage != nil,
+              "F401 窄窗显示单字节对照")
         bench.cutEEPROMPower = true
         bench.pulse = true
         check(!bench.canCutPower && !bench.cutEEPROMPower, "F401 掉电与 PA0 互斥")
@@ -224,6 +229,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         storageWindow.performClose(nil)
         check(await waitUntil { !storageWindow.isVisible }, "F401 关闭存储窗口")
         let reopened = await checkSmartLockMenu()
+        check(bench.media.changes(.c02, containing: 0) == [0x20], "F401 重开保留对照")
         check(reopened != nil && bench.media[.c02]?.bytes == edited, "F401 重新打开保留编辑副本")
     } catch { check(false, "F401 存储副本读写 · " + error.localizedDescription) }
     if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_RENODE"] {
