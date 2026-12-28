@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import LabCore
 
 // Run from the signed application so Bundle and WKWebView use production resources.
@@ -200,6 +201,31 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             try await checkSmartLockStorageCPU(bench, renode: URL(fileURLWithPath: path))
             check(true, "F401 窗口与虚拟 CPU 七次冷启动")
         } catch { check(false, "F401 窗口与虚拟 CPU · " + error.localizedDescription) }
+    }
+    let stored = bench.media[.c02]?.bytes
+    let firmware = bench.image?.name
+    let mainFirmware = model.firmware?.url
+    func showsSmartLock(_ view: NSView) -> Bool {
+        if let web = view as? WKWebView, web.url?.lastPathComponent == "BoardViewerSmartLock.html",
+           !web.isLoading, !web.isHiddenOrHasHiddenAncestor { return true }
+        return view.subviews.contains { showsSmartLock($0) }
+    }
+    func smartLockVisible() -> Bool {
+        NSApp.windows.contains { window in
+            guard window.isVisible, let root = window.contentView else { return false }
+            return showsSmartLock(root)
+        }
+    }
+    for other in [BoardProfile.mini103, .xyd407] {
+        model.switchViewerBoard(nil)
+        check(!model.boardReady && model.checkedWires.isEmpty, "F401 清除上一板型就绪标志")
+        check(await waitUntil { smartLockVisible() }, "独立板卡窗口显示 F401")
+        model.switchViewerBoard(other)
+        check(await waitUntil { model.boardReady && !smartLockVisible() }
+              && model.viewerBoardProfile == other && !model.inspectingSmartLock,
+              "切回三维板型 " + other.rawValue)
+        check(bench.image?.name == firmware && bench.media[.c02]?.bytes == stored
+              && model.firmware?.url == mainFirmware, "切换板型保留主固件和 F401 副本")
     }
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")

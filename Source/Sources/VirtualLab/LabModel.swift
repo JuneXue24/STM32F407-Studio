@@ -217,12 +217,18 @@ final class LabModel: ObservableObject {
     @Published var cameraRevision = 0
     // The independent F401 runner never changes the workbench firmware target.
     let smartLock = SmartLockBench()
-    @Published var inspectingSmartLock = false
+    @Published private(set) var inspectingSmartLock = false
     @Published var viewerBoardProfile: BoardProfile = .xyd407
     @Published var viewerPinSearch = ""
     var boardViewerState = Board3DViewerState(profile: .xyd407)
-    func switchViewerBoard(_ profile: BoardProfile) {
-        guard profile != viewerBoardProfile else { return }
+    func switchViewerBoard(_ choice: BoardProfile?) {
+        let inspecting = choice == nil
+        if inspecting != inspectingSmartLock {
+            boardReady = false
+            checkedWires = ""
+            inspectingSmartLock = inspecting
+        }
+        guard let profile = choice, profile != viewerBoardProfile else { return }
         boardViewerState.switchProfile(to: profile)
         viewerBoardProfile = profile
         savedCamera = nil

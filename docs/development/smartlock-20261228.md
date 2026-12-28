@@ -326,3 +326,7 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 - 997653afc0b649f73b75b61f02fcacd5a50195e8 在 Mac 完整 Xcode 环境执行 swift test -c release -j 3 --scratch-path "$d/release-tests"，14:47:08 退出 0。481 项 XCTest 和 94 项 Swift Testing 通过。LAB_BIN_DIR 指向 Release 输出目录，bash Scripts/package-app.sh 与 codesign --verify --deep --strict 分别退出 0。14:48:38 bash Scripts/smoke-ui.sh "$app" 退出 0，浅色和深色每轮通过 12 项 F401 检查及整体 UI_CHECK_OK。仅本地临时签名，未发布。
 - 1ee9ee5eac88065c5ba00c06e60aaaf821db3de1 已快进并复核远端。另一个独立目录用上节 Xcode Debug 命令构建，14:46:45 退出 0，xcresult 仍为 575 项通过，0 失败、0 跳过。打包退出 0。设置 STUDIO_SMARTLOCK_RENODE 为临时 Renode 1.17.1 副本，bash Scripts/smoke-ui.sh "$app" 在 14:48:12 退出 0。每种外观分别由原生 SmartLockBench 运行 7 次，观察 0x10、1 ms 掉电、0x16、0x11、0x12、0x14、0x13。逐次比对模拟 EEPROM 和应用副本的全部 256 字节，检查代码只在冒烟模式启用。
 - 下一步专测 F407 → F401 → F103 → F401 → F407 三维切换和失效回调。已有工程可能有本地 Build 190 改动，继续只在独立开发分支工作。缺少原始同构建课程镜像，未验证 0x12 原问题或任何实板接线。此处 0x12 仅为合成存储记录有效的状态字节，与 NV400F 命令无关。
+
+## 14:50 · 原生板型切换候选
+
+核对 ebec9adfc10b0ae6b86b628853f078aa057e21fe。F401 入口原来只改 inspectingSmartLock，可能留下上一板型的就绪标志。将板型选择统一到 switchViewerBoard，离开或进入 F401 时清掉旧标志和投影。主板按型号重建视图，销毁时解除 WebKit 引用，异步结果在更新模型前复核活动板型。新增真实窗口的 F407 → F401 → F103 → F401 → F407 路径检查。仅改原生 Swift 代码，不改网页资源。git diff --check 通过，Mac 结果后记。

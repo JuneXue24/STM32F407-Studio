@@ -33,6 +33,7 @@ struct BoardSceneView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.web = nil
         view.configuration.userContentController.removeScriptMessageHandler(forName: "board")
         view.navigationDelegate = nil
         view.stopLoading()
@@ -43,6 +44,9 @@ struct BoardSceneView: NSViewRepresentable {
         var duration: Int
         weak var web: WKWebView?
         private(set) var loadedProfile: BoardProfile = .xyd407
+        private var active: Bool {
+            web != nil && !model.inspectingSmartLock && model.viewerBoardProfile == loadedProfile
+        }
         private var ready = false
         private var lastState = ""
         var dark = false
@@ -71,14 +75,15 @@ struct BoardSceneView: NSViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.isMainFrame, let event = message.body as? [String: Any] else { return }
+            guard active, message.webView === web, message.frameInfo.isMainFrame, let event = message.body as? [String: Any] else { return }
             if event["ready"] as? Bool == true {
                 let descriptor = Board3DDescriptor.forProfile(loadedProfile)
                 web?.evaluateJavaScript(BoardOverlay.script) { [weak self] _, error in
-                    guard let self else { return }
+                    guard let self, active else { return }
                     if let error { model.report(error) }
                     model.boardReady = error == nil
-                    ready = true
+                    ready = error == nil
+                    guard ready else { return }
                     lastState = ""
                     lastPins = ""
                     lastSearch = ""
@@ -99,8 +104,9 @@ struct BoardSceneView: NSViewRepresentable {
                 let descriptor = Board3DDescriptor.forProfile(loadedProfile)
                 if let pin = Pin(name), loadedProfile == .xyd407 {
                     Task { [weak self] in
-                        guard let self else { return }
+                        guard let self, active else { return }
                         let lines = await model.pinCard(pin)
+                        guard active else { return }
                         web?.callAsyncJavaScript("window.studioReading(id, lines)", arguments: [
                             "id": serial, "lines": lines
                         ], in: nil, in: .page, completionHandler: nil)
@@ -163,7 +169,7 @@ struct BoardSceneView: NSViewRepresentable {
         }
 
         func refresh() {
-            guard ready, let web else { return }
+            guard active, ready, let web else { return }
             let descriptor = Board3DDescriptor.forProfile(loadedProfile)
             if revision != model.cameraRevision {
                 let action = revision < 0 ? "restore" : model.cameraAction
@@ -199,7 +205,7 @@ struct BoardSceneView: NSViewRepresentable {
                     "dark": dark, "names": headers, "used": used, "visible": model.showPins, "wired": model.highlightPins,
                     "wires": wires
                 ], in: nil, in: .page) { [weak self] result in
-                    guard let self, lastPins == key, lastWires == wires else { return }
+                    guard let self, active, lastPins == key, lastWires == wires else { return }
                     switch result {
                     case .success(let value): self.model.checkedWires = value as? String ?? ""
                     case .failure(let error): self.model.report(error)
@@ -221,7 +227,9 @@ struct BoardSceneView: NSViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            guard active, web === webView else { return }
             ready = false
+            model.boardReady = false
             lastState = ""
             webView.reload()
         }

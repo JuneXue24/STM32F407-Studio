@@ -14,10 +14,7 @@ struct BoardDock: View {
             HStack(spacing:10){
                 Picker("板型", selection: Binding(
                     get: { model.inspectingSmartLock ? nil : Optional(model.viewerBoardProfile) },
-                    set: { (profile: BoardProfile?) in
-                        model.inspectingSmartLock = profile == nil
-                        if let profile { model.switchViewerBoard(profile) }
-                    }
+                    set: { model.switchViewerBoard($0) }
                 )) {
                     Text("F407").tag(Optional(BoardProfile.xyd407))
                     Text("F103").tag(Optional(BoardProfile.mini103))
@@ -53,7 +50,7 @@ struct BoardDock: View {
             if model.inspectingSmartLock {
                 SmartLockPanel(model: model, bench: model.smartLock)
             } else {
-                BoardSceneView(model:model,duration:model.duration).frame(maxWidth:.infinity,maxHeight:.infinity)
+                BoardSceneView(model:model,duration:model.duration).id(model.viewerBoardProfile).frame(maxWidth:.infinity,maxHeight:.infinity)
                 if model.viewerBoardProfile == .xyd407 {
                     if model.showJumpers && model.jumperModule == nil {
                         Button("前往「我的模块」接入模块") {
