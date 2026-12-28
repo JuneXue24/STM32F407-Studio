@@ -1,5 +1,21 @@
 # SmartLock 模型验收记录
 
+## Mac 原生复验入口
+
+在独立检出目录的 Source 下执行。需要已配置的 Xcode 27 与 macOS 27 桌面。每条命令使用新的临时目录，若要指定已有的父目录可设置 STUDIO_CHECK_OUTPUT。脚本会打印目录路径并保留 xcresult、汇总、签名应用、日志和最终退出码。Release 测试打开 ENABLE_TESTABILITY，不用于发布。CPU 场景分别执行，第二个参数选择一组，第三个参数指向 Renode 1.17.1。
+
+```sh
+bash Scripts/check-smartlock-mac.sh Debug panels
+bash Scripts/check-smartlock-mac.sh Release c02 "$R"
+bash Scripts/check-smartlock-mac.sh Debug c04 "$R"
+bash Scripts/check-smartlock-mac.sh Debug nor "$R"
+bash Scripts/check-smartlock-mac.sh Debug voice "$R"
+```
+
+- 2a0c67f 的 Xcode Release 测试构建通过 579 项和两种外观共 14 次 AT24C02 启动。
+- 05058dd 的 Debug 签名应用在两种外观各完成四种 W25Q 编程、擦除和另存，再分别并接 EEPROM 冷启动。第二次不发 SPI 事务，核对全片保留。
+- 1b59d64 的 Debug 应用用仿真菜单打开语音观察窗口，两种外观各验证四种 NV400F 模型反馈。内置自检只产生合成标记，未验证课程代码的 FreeRTOS 调度。上述结果来自各自的 Xcode 与 smoke-ui.sh 调用。
+
 ## Mac 原生存储窗口
 
 2026-12-28 21:30 · b9e4d2a · Xcode Debug 575 项通过。签名应用已通过真实菜单动作、窗口复用和重开、520 × 460 pt、异常镜像与防覆盖。浅色和深色均检查系统面板取消。浅色额外完成系统「打开」「保存」按钮交互，逐字节核对结果。

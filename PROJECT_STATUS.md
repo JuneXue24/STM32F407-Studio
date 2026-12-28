@@ -1,5 +1,7 @@
 # STM32F407 Studio 项目状态
 
+2026-12-28　原生 NV400F 观察已接入仿真菜单。1b59d64 的 Xcode Debug 通过 579 项和两种外观共 8 次反馈自检。05058dd 完成 16 次 W25Q 启动。2a0c67f 的 Debug、Release 测试各通过 579 项，分别验证 C04A 18 次、C02 14 次。见 [Mac 复验入口](docs/smartlock/ACCEPTANCE.md#mac-原生复验入口)。
+
 2026-12-28　cd50ba6 的原生字节对照通过 Xcode 578 项，签名 Debug 应用两种外观共完成 14 次首次开机练习冷启动。b9e4d2a 通过系统面板取消、浅色打开与另存交互、菜单复用和缩放重开。
 
 2026-12-28　[Mac 原生 F401 存储窗口](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)已接入 SwiftUI 工作台。997653a 已在 Apple Silicon、macOS 27.3 和 Xcode 27.3 上通过 481 项 XCTest、94 项 Swift Testing。Debug 与 Release 签名应用均通过双外观。1ee9ee5 的 Debug 版另通过两种外观各 7 次原生存储冷启动。
