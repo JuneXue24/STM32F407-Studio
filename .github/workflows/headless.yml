@@ -9,6 +9,7 @@ on:
       - 'docs/smartlock/cards.html'
       - 'docs/smartlock/schedule.html'
       - 'docs/smartlock/nor.html'
+      - 'docs/smartlock/eeprom.html'
       - 'docs/smartlock/MG200-*.csv'
       - 'Source/Tests/Fixtures/SmartLock/**'
       - 'Source/Scripts/**'
@@ -54,6 +55,8 @@ jobs:
         run: node Source/Tests/Headless/smartlock-schedule.test.js
       - name: Check W25Q offline range comparisons
         run: node Source/Tests/Headless/smartlock-nor.test.js
+      - name: Check EEPROM dual-page lesson predictions
+        run: node Source/Tests/Headless/smartlock-eeprom.test.js
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

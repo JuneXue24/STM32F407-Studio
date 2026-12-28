@@ -27,6 +27,11 @@ section,aside{background:var(--panel);border:1px solid var(--line);border-radius
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
 .pad,aside{padding:18px}
 aside>*+*{margin-top:16px}
+#preview{display:grid;gap:6px;padding:10px;background:var(--soft);border-radius:9px}
+#preview span{display:block;font-size:14px}
+#preview strong{color:var(--accent)}
+#preview[data-error=true]{background:var(--tint)}
+#preview[data-error=true] strong{color:var(--warm)}
 hr{border:0;border-top:1px solid var(--line)}
 code,input[type=text],table,.data{font:14px/1.6 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
 input[type=text]{width:5em;text-transform:uppercase}
@@ -74,10 +79,16 @@ footer{padding:16px 0}
 <div class="actions"><label>新值 0x <input id="byte" type="text" maxlength="12" autocomplete="off" spellcheck="false"></label><button class="primary" id="apply">写入副本</button></div>
 <div class="actions"><button id="undo">撤销</button><button id="redo">重做</button><button id="restore">还原此页</button></div>
 <p id="count"></p><hr>
-<h2>首次开机练习</h2>
-<p id="marker"></p>
-<button id="jump">定位合成标志</button>
-<p>FF FF 允许初始化，A5 5A 表示已初始化。其他值由练习固件保留并报告异常。标志仅适用于配套合成探针。</p>
+<h2>双页记录练习</h2>
+<div class="actions"><button id="jump">定位标志</button><code id="marker"></code></div>
+<div class="actions"><button id="slot-jump">定位记录</button><code id="slot"></code></div>
+<label><input type="checkbox" id="protect"> 按写保护预估</label>
+<div id="preview" role="status">
+<strong id="state"></strong>
+<span id="boot"></span><span id="store"></span><span id="clear"></span>
+</div>
+<p>仅预估 EEPROMRecord.c 的三个独立操作。每行从当前副本出发，给出 USART1 预计返回的十六进制值和写入次数。假设供电不中断。勾选保护只影响预估，不改变编辑权限或下载内容。</p>
+<p>标志 A5 5A 表示已初始化，记录 42 BD 表示已保存示例。两处均为 FF FF 才会在开机时初始化。单标志探针 EEPROMBoot.c 使用另外的返回码。</p>
 </aside>
 </div>
 <footer>只打开 256 或 512 字节的合成教学镜像。编辑仅改变内存副本，点击下载后再用 <code>--eeprom-in</code> 载入。离线修改不经过 I²C 总线、页写回绕或写保护逻辑。关闭页面会丢弃编辑。</footer>
@@ -86,7 +97,37 @@ footer{padding:16px 0}
 "use strict";
 const el = id => document.getElementById(id);
 const hex = (n, width=2) => n.toString(16).toUpperCase().padStart(width, "0");
+// Mirrors only the independent EEPROMRecord.c lesson, without mutating the image.
+function predict(flag,record,protectedMode){
+  const empty=flag===0xffff&&record===0xffff;
+  const ready=flag===0xa55a&&record===0xffff;
+  const stored=flag===0xa55a&&record===0x42bd;
+  const outcome=(code,writes=0)=>protectedMode&&writes?[0x14,0]:[code,writes];
+  const state=empty?"空白，等待首次开机":ready?"已初始化，记录为空":stored?"已有示例记录":"内容异常，开机与保存均保留原值";
+  return {
+    state,invalid:!(empty||ready||stored),
+    boot:empty?outcome(0x10,1):ready?outcome(0x16):stored?outcome(0x12):outcome(0x15),
+    store:ready?outcome(0x11,1):stored?outcome(0x12):outcome(0x15),
+    clear:outcome(0x13,Number(flag!==0xffff)+Number(record!==0xffff))
+  };
+}
 let base, bytes, pageSize, marker, index, cells, past, future, generation = 0;
+function preview(){
+  const slot=marker+pageSize;
+  const pair=at=>bytes[at]*256+bytes[at+1];
+  const label=at=>"0x"+hex(at,3)+"　"+hex(bytes[at])+" "+hex(bytes[at+1]);
+  el("marker").textContent=label(marker);
+  el("slot").textContent=label(slot);
+  const prediction=predict(pair(marker),pair(slot),el("protect").checked);
+  el("preview").dataset.error=String(prediction.invalid);
+  el("state").textContent=prediction.state;
+  for(const [id,action] of [["boot","开机"],["store","保存"],["clear","清空"]]){
+    const [code,writes]=prediction[id];
+    const reason=code===0x14?"，保护拦截":code===0x15?"，保留原值":"";
+    el(id).textContent=action+" · 0x"+hex(code)+" · 写入 "+writes+" 次"+reason;
+  }
+}
+el("protect").onchange=preview;
 const dirty = () => bytes.some((value, i) => value !== base[i]);
 function notice(text, error="") {
   el("status").textContent = text;
@@ -116,11 +157,12 @@ function refresh(i, reveal=false) {
   el("count").textContent = "与初始镜像相比，已改动 " + changed + " 字节";
   el("undo").disabled = !past.length;
   el("redo").disabled = !future.length;
-  el("marker").textContent = "0x" + hex(marker,3) + "　" + hex(bytes[marker]) + " " + hex(bytes[marker+1]);
+  preview();
   select(i, reveal);
 }
 function openImage(data, message) {
   generation++;
+  el("protect").checked = false;
   base = data;
   bytes = data.slice();
   pageSize = data.length / 32;
@@ -222,6 +264,7 @@ el("go").onclick = () => {
   select(parseInt(value,16),true);
   notice("已定位。");
 };
+el("slot-jump").onclick = () => { select(marker+pageSize,true); notice("已定位到合成记录的首字节。"); };
 el("jump").onclick = () => { select(marker,true); notice("已定位到合成标志的首字节。"); };
 for (const [input,button] of [["address","go"],["byte","apply"]]) {
   el(input).onkeydown = event => { if (event.key === "Enter") el(button).click(); };

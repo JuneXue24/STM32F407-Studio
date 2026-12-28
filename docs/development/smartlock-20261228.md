@@ -207,3 +207,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 在工作树外副本执行 `bash Scripts/build-smartlock.sh` 退出 0。Source 下 `swift test -j 2` 退出 0，482 项 XCTest、92 项 Swift Testing。使用 Debug 工具及资源副本运行 `--smartlock "$R" --eeprom protected-c02` 和 `--eeprom protected` 分别退出 0。两者均读 6 字节、写 0 次、忙时 NACK 0、拦截 1 次。C02 地址 NACK 2、结果 0x52，C04 地址 NACK 1、结果 0x57。窗口选择器从枚举取值，Mac 待验。
 
 `python3 -B Scripts/check-smartlock-arguments.py "$H"` 退出 0，49 项，含错容量保留输入。根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_firmware.py` 分别加 `-k smartlock` 和 `-k eeprom`，2 项与 1 项均退出 0。`bash -n Scripts/check-smartlock.sh` 退出 0。扩展后的合成记录、冷启动和 Release 尚在运行，暂不宣称整批通过。
+
+## 09:35 · 双页开机预估与五种 EEPROM 探针
+
+核对 110c25a。用相同的 Debug 资源副本补测 `--smartlock "$R" --eeprom <场景>`。c02、c04、absent 分别退出 0，结果 0x2402、0x2404、0xAF。连同前两组保护，五种内置探针均通过。
+
+编辑器中区分单标志开机与 EEPROMRecord.c 双页规则，标志和记录均可定位。独立预估开机、保存、清空，不修改数据。根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0，8 种组合 × 2 种保护状态 × 3 种操作。新增 headless.yml 步骤，PyYAML 解析与步骤断言退出 0。`python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0，Chromium 156 断网内存页浅深色，覆盖两种容量、打开新文件时清除预估保护、异常记录、撤销、逐字节下载与 320 至 1440 px。48 个预估是逻辑测试，虚拟 CPU 验收另记。

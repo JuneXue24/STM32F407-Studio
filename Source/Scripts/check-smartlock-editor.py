@@ -21,6 +21,47 @@ def download(page, expected):
         raise AssertionError("downloaded image differs from edited bytes")
 
 
+def prediction(page):
+    # Compare the two records independently. Protected writes fail only when attempted.
+    for size, marker, slot in [(256, 0x20, 0x28), (512, 0x120, 0x130)]:
+        data = bytearray([255]) * size
+        data[0], data[-1] = 0x55, 0xaa
+        load(page, bytes(data))
+        expect(page.locator("#marker")).to_contain_text(f"0x{marker:03X}")
+        expect(page.locator("#slot")).to_contain_text(f"0x{slot:03X}")
+        expect(page.locator("#boot")).to_contain_text("0x10 · 写入 1 次")
+        expect(page.locator("#store")).to_contain_text("0x15 · 写入 0 次")
+        page.check("#protect")
+        expect(page.locator("#boot")).to_contain_text("0x14 · 写入 0 次")
+        expect(page.locator("#clear")).to_contain_text("0x13 · 写入 0 次")
+        data[marker:marker+2] = bytes.fromhex("a55a")
+        load(page, bytes(data))
+        expect(page.locator("#protect")).not_to_be_checked()
+        expect(page.locator("#boot")).to_contain_text("0x16")
+        expect(page.locator("#store")).to_contain_text("0x11 · 写入 1 次")
+        data[slot:slot+2] = bytes.fromhex("42bd")
+        load(page, bytes(data))
+        expect(page.locator("#boot")).to_contain_text("0x12")
+        expect(page.locator("#clear")).to_contain_text("0x13 · 写入 2 次")
+        page.click("#slot-jump")
+        expect(page.locator("#address")).to_have_value(f"{slot:03X}")
+        page.fill("#byte", "43")
+        page.click("#apply")
+        expect(page.locator("#state")).to_contain_text("内容异常")
+        expect(page.locator("#boot")).to_contain_text("0x15")
+        expect(page.locator("#store")).to_contain_text("0x15")
+        page.check("#protect")
+        expect(page.locator("#clear")).to_contain_text("0x14 · 写入 0 次")
+        expect(page.locator("#boot")).to_contain_text("0x15")
+        damaged = data.copy()
+        damaged[slot] = 0x43
+        download(page, bytes(damaged))
+        page.click("#undo")
+        expect(page.locator("#state")).to_contain_text("已有示例记录")
+        expect(page.locator("#store")).to_contain_text("0x12")
+        download(page, bytes(data))
+
+
 def exercise(page):
     page.set_content(HTML.read_text(encoding="utf-8"))
     expect(page.locator("#rows tr")).to_have_count(32)
@@ -74,6 +115,7 @@ def exercise(page):
     download(page, sample)
     load(page, b"\xff" * 512)
     expect(page.locator("#model")).to_contain_text("512 B")
+    prediction(page)
     for width in [320, 390, 860, 1024, 1440]:
         page.set_viewport_size({"width": width, "height": 800})
         if page.evaluate("document.documentElement.scrollWidth") > width:
