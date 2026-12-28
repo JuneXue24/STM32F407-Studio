@@ -1,5 +1,9 @@
 # SmartLock 后续开发
 
+## 2026-12-29 00:30 · Mac 原生第一轮
+
+后续从 `codex/smartlock-native-20261229` 最新远端头接续，保留 v1.1.1 Build 189。先读[本轮实现、检查和接口缺口](docs/development/smartlock-20261229.md)。已加入 GPIO 复用、MG200、MFRC522、触摸键盘和 FreeRTOS 原生观察窗口。仅做云端语法和合成纯逻辑检查，Mac 未验收。第二轮仍只写 Mac 端，不扩展仿真底层或网页。
+
 ## 2026-12-28 云端接续
 
 开发分支 `codex/smartlock-nightly-20261228`，保留 v1.1.1 Build 189。先看[按时间记录的测试和未决事项](docs/development/smartlock-20261228.md)。本轮仅使用隔离教学仿真与合成数据。
