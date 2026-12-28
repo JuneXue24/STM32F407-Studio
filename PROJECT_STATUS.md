@@ -1,6 +1,6 @@
 # STM32F407 Studio 项目状态
 
-2026-12-28　[Mac 原生 F401 存储窗口](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)已接入 SwiftUI 工作台。86165cc 在 Apple Silicon、macOS 27.3 上完成 Debug 编译、签名、两种外观的实际窗口冒烟测试和 92 项 Swift Testing。完整 Xcode 和 Mac XCTest 待验。
+2026-12-28　[Mac 原生 F401 存储窗口](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)已接入 SwiftUI 工作台。997653a 已在 Apple Silicon、macOS 27.3 和 Xcode 27.3 上通过 481 项 XCTest、94 项 Swift Testing。签名 Debug 应用在两种外观下实际打开，检查独立窗口、十六进制渲染与文件副本。
 
 2026-12-28　独立开发分支 `codex/smartlock-nightly-20261228` 延续 Build 189，未发布新构建。[离线实验室](docs/smartlock/lessons.html)汇集八个入口，可生成含六份合成样例的离线 ZIP。新增[EEPROM 持久化与掉电实验](docs/smartlock/README.md#eeprom-跨复位与跨冷启动)、[离线编辑副本](docs/smartlock/eeprom.html)、[MG200 练习](docs/smartlock/mg200.html)、[换卡实验](docs/smartlock/cards.html)、[三维触摸键](docs/smartlock/README.md#离线触摸键盘实验)和[调度与同步时间轴](docs/smartlock/schedule.html)。[开发记录](docs/development/smartlock-20261228.md)列出 Linux 验证结果。原发 0x12 的同构建 AXF/HEX、Mac 桌面和 Safari 仍待验。
 

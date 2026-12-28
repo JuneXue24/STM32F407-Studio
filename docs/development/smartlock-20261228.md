@@ -307,3 +307,12 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 已核对远端 4f29d5d32017b2cf117c6f77077f9eb04d7cc159。切回的云机没有旧工作树，使用新检出继续。Git HTTPS 缺少登录信息，使用已连接 GitHub 服务核对每个文件的对象哈希与整棵目录树，只快进同一分支。原云机两份未提交的十六进制编辑代码和 XCTest 保留，当前检出恢复编辑功能，并用 Apple 命令行工具可执行的 Swift Testing 覆盖地址和编辑边界。
 
 本次变更加入 64 B 原生网格、开机标志和示例记录定位、可写 EEPROM 副本单字节编辑、只读 W25Q，增加窄窗口渲染与导出内容检查。git diff --check 通过。构建和实跑结果另记，不能套用 86165cc 的通过记录。
+
+## 14:43 · 997653afc0b649f73b75b61f02fcacd5a50195e8 完整 Xcode 和桌面
+
+14:39 检出候选后，Mac 已切换至完整 Xcode，首次构建和 Swift Testing 因许可未接受均退出 69。用户完成首次启动，许可与启动状态检查均退出 0。Xcode 27.3 (27C47)，macOS 27.3 arm64，SDK 27.3。未更改本地原工程。以下各项独立核对退出 0。
+
+- 14:42:21 在 Source 下 swift test --build-system native -j 4 --scratch-path "$d/xcode-tests" 完成，481 项 XCTest、94 项 Swift Testing。
+- 14:42:33 执行 xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath "$d/DerivedData" -resultBundlePath "$d/xcode-hex.xcresult" -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- test。xcrun xcresulttool get test-results summary 确认 575 项通过，0 失败，0 跳过。同一套测试通过两次，不合计。
+- 14:43:05 使用上面 Xcode 生成的 Debug 目录作为 LAB_BIN_DIR，bash Scripts/package-app.sh 输出临时签名应用，bash Scripts/smoke-ui.sh 在两种实际桌面外观均出现 UI_CHECK_OK，含各 12 项 F401 记录。窄幅检查针对 472 × 380 pt 网格渲染，不代表手动缩放或点击文件选择器。Release 测试单独记录。
+- 较早的 86165cc 签名 Debug 工具与临时 Renode 1.17.1 副本，在 14:36:21 完成 check-smartlock-records.py --bundled 的 32 次冷启动，在 14:42:50 完成 check-smartlock.sh 的 35 组内置检查。均无外部课程文件。

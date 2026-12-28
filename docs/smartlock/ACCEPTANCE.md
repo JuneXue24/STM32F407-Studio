@@ -2,7 +2,9 @@
 
 ## Mac 原生存储窗口
 
-2026-12-28 14:33 · 86165cc · Apple Silicon，macOS 27.3 (26C62)，Command Line Tools，Apple Swift 6.4.4，SDK 27.3。签名 Debug 应用在真实桌面两次打开并自动退出。浅色和深色各有 10 项 F401 检查通过，整批退出 0。92 项 Swift Testing 退出 0。工具链无完整 Xcode 和 XCTest，尚未达到最终验收条件。详见[执行记录](../development/smartlock-20261228.md)。
+2026-12-28 14:43 · 997653a · Apple Silicon，macOS 27.3，完整 Xcode 27.3 (27C47)。STM32VirtualLab-Package 方案 Debug 测试成功。xcresult 为 575 项通过、0 失败、0 跳过。独立 SwiftPM Debug 同样通过 481 项 XCTest、94 项 Swift Testing。Xcode 产物打包并本地签名，真实桌面浅、深外观分别执行 12 项 F401 检查，含 472 × 380 pt 网格渲染、单字节编辑、另存全片和原文件比对。此前 86165cc 的应用工具通过 32 次随包合成固件冷启动和 35 组 F401，均退出 0。
+
+2026-12-28 14:33 · 86165cc · Apple Silicon，macOS 27.3 (26C62)，Command Line Tools，Apple Swift 6.4.4，SDK 27.3。签名 Debug 应用在真实桌面两次打开并自动退出。浅色和深色各有 10 项 F401 检查通过，整批退出 0。92 项 Swift Testing 退出 0。当时尚无完整 Xcode，本项已在 14:43 补验。详见[执行记录](../development/smartlock-20261228.md)。
 
 以下清单用于复验。第 1 项中的 Debug 应用和 Swift Testing 已执行。第 2–5 项中自动覆盖了存储独立窗口、两种自检载入、写保护容量、三种练习动作、合成文件导入与另存和 PA0 互斥。文件选择器点击、窗口缩放和主板往返仍需实测。
 
