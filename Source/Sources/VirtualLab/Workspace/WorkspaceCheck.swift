@@ -150,13 +150,19 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     }
     check(true, "F401 仿真菜单、窗口复用与尺寸切换")
     let bench = model.smartLock
-    guard let muxWindow = await checkSmartLockMenu(itemTitle: "F401 GPIO 复用…", windowTitle: "F401 GPIO 复用 · SmartLock")
-    else {
-        check(false, "F401 GPIO 复用菜单、窗口复用或缩放")
-        return
+    do {
+        try checkSmartLockNativeModels()
+        check(true, "F401 键盘预设与 FreeRTOS 教学跟踪")
+    } catch { check(false, error.localizedDescription) }
+    for title in ["GPIO 复用", "MG200 指纹", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
+        guard let tool = await checkSmartLockMenu(itemTitle: "F401 " + title + "…",
+                                                 windowTitle: "F401 " + title + " · SmartLock") else {
+            check(false, "F401 " + title + "菜单、窗口复用或缩放")
+            return
+        }
+        tool.performClose(nil)
+        check(await waitUntil { !tool.isVisible }, "F401 " + title + "窗口关闭")
     }
-    muxWindow.performClose(nil)
-    check(await waitUntil { !muxWindow.isVisible }, "F401 GPIO 复用窗口关闭")
     guard let voiceWindow = await checkSmartLockMenu(itemTitle: "F401 语音观察…", windowTitle: "F401 语音观察 · SmartLock")
     else {
         check(false, "F401 语音观察菜单、窗口复用或缩放")

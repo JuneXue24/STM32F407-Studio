@@ -1,0 +1,93 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SmartLockTraceView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var input: SmartLockRTOSImport
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("FreeRTOS 教学跟踪").font(.title2.bold())
+                Spacer()
+                Button("导入 CSV…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.commaSeparatedText]
+                    panel.allowsMultipleSelection = false
+                    panel.canChooseDirectories = false
+                    panel.resolvesAliases = false
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    input.load(url)
+                }
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("仅导入独立合成实验记录，最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")
+                .font(.callout).foregroundStyle(.secondary)
+            if !input.notice.isEmpty { Text(input.notice).foregroundStyle(.orange) }
+            Group {
+                switch input.trace {
+                case .schedule(let groups):
+                    SmartLockScheduleView(groups: groups)
+                case nil:
+                    ContentUnavailableView("暂无跟踪", systemImage: "list.number",
+                        description: Text("选择 check-smartlock-schedule.py 导出的 schedule.csv。"))
+                }
+            }.id(input.revision)
+        }.padding(18).frame(width: 640, height: 520)
+    }
+}
+
+private struct SmartLockScheduleView: View {
+    let groups: [SmartLockRTOSImport.Scenario]
+    @StudioState private var selected = 0
+    @StudioState private var index = 0
+
+    var body: some View {
+        let rows = groups[selected].rows
+        Picker("场景", selection: Binding(get: { selected }, set: { index = 0; selected = $0 })) {
+            ForEach(groups.indices, id: \.self) { i in
+                Text(groups[i].mode).tag(i)
+            }
+        }.pickerStyle(.segmented)
+        HStack {
+            Text("共 \(rows.count) 次切入")
+            Spacer()
+            ForEach(["Start", "First", "Second", "IDLE"], id: \.self) { task in
+                let hits = rows.indices.filter { rows[$0].task == task }
+                Button("\(task) · \(hits.count)") {
+                    if let next = hits.first(where: { $0 > index }) ?? hits.first { index = next }
+                }.disabled(hits.isEmpty).help("定位下一次切入，末尾回到首次")
+            }
+        }
+        Stepper("第 \(index + 1) 条 · \(rows[index].task) · \(rows[index].tick) tick · 优先级 \(rows[index].priority)",
+                value: $index, in: 0...(rows.count - 1))
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(rows.indices, id: \.self) { i in
+                        let row = rows[i]
+                        Button {
+                            index = i
+                        } label: {
+                            HStack {
+                                Text("#\(i + 1)").frame(width: 60, alignment: .leading)
+                                Text(row.task).frame(width: 90, alignment: .leading)
+                                Text("优先级 \(row.priority)")
+                                Spacer()
+                                Text("\(row.tick) tick · \(row.tick * 200) µs")
+                            }.padding(6).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .background(index == i ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .id(i)
+                    }
+                }
+            }
+            .onChange(of: index) { _, i in proxy.scrollTo(i, anchor: .center) }
+            .onChange(of: selected) { _, _ in proxy.scrollTo(0, anchor: .top) }
+        }
+        Text("5 kHz 节拍，同一节拍按原序号显示。切入次数不能换算为 CPU 使用率。")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}

@@ -7,6 +7,9 @@ struct SmartLockTasksWindow: View {
     @ObservedObject var bench: SmartLockBench
     @StudioState private var showTable = false
 
+    @StudioState private var showTrace = false
+    @StudioState private var input = SmartLockRTOSImport()
+
     private var entries: [String: UInt32] { bench.image?.taskEntries ?? [:] }
     private var available: Bool { bench.probe == nil && !entries.isEmpty }
 
@@ -16,6 +19,7 @@ struct SmartLockTasksWindow: View {
             Button("入口表…") { showTable = true }
             Button("打开固件…") { bench.open() }
         } content: {
+            Button("查看教学跟踪 CSV…") { showTrace = true }
             Toggle("下次冷启动只读观测函数入口", isOn: $bench.observeTasks)
                 .disabled(!available)
             if available {
@@ -45,6 +49,7 @@ struct SmartLockTasksWindow: View {
             Text("只记录首次到达入口的虚拟时间。未命中仅限本次窗口。进入调度器不能证明任务已切入、返回或阻塞。")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        .sheet(isPresented: $showTrace) { SmartLockTraceView(input: $input) }
         .sheet(isPresented: $showTable) { SmartLockStartupView() }
     }
 }
