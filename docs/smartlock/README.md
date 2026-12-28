@@ -6,6 +6,8 @@
 python3 -B Source/Scripts/pack-smartlock-lessons.py SmartLock-Lab.zip
 ```
 
+开发者若已安装 Python Playwright 和 Chromium，可在根目录执行 `python3 -B Source/Scripts/check-smartlock-lessons-browser.py --chromium /path/to/chromium`。脚本从仓库构建内存包，核对链接、入口页四种宽度和两种外观，分别在独立断网页面导入六份样例。它不读取外部压缩包，也不覆盖系统文件管理器、Safari 或 Mac 应用的实际打开流程。
+
 把 ZIP 完整解压，打开 SmartLock-Lab/index.html。从 samples 目录选择 C02/C04 双副本掉电示例、两份 W25Q 对照镜像和两份 MG200 合成事件。网页不运行固件，虚拟 CPU 检查需要另备命令行工具和 Renode。脚本仅使用列明的网页与事件示例，四份 .bin 由固定测试数据在内存中生成。不要添加用户固件、私人日志或个人信息。
 
 在开发板上方的板型菜单选择「XYD SmartLock V2.3」。左键拖动旋转，Shift 拖动平移，滚轮或双指缩放。点击元件查看位号、型号、网络和估计尺寸。右上角可输入 PC6、U1.37、MG200、MFRC522 或 P1。正面与背面均采用正交投影。按 0 恢复视角。

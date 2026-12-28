@@ -261,3 +261,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 在根目录 `python3 -B Source/Scripts/pack-smartlock-lessons.py <新文件.zip>` 退出 0。仅打包八个指定页面、入口和六份合成示例，未包含用户输入、原始日志、ELF 或 HEX。生成大小 742271 B，SHA-256 为 `b99a0deb10611390c75e603f1eb585162df5d6506de49e74919a2bf7c3aeed85`。未把 ZIP 提交入库或创建 Release。运行 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_bundle.py -v` 三项退出 0，涵盖精确文件清单、链接、CRC、重复构建、合成数据及防覆盖。七份工作流 YAML 本地解析退出 0。
 
 本地 Playwright 内存页初次复用入口页环境加载编辑器时未初始化，检查退出 1。已改用各自独立的断网页面复查。后续接手时需核对长批次的 .exit、.end 与日志，不能仅据末行 PASS 判断成功。工作区测试名为 wp-records32、wp-cold8、mirror-18、eeprom-wp-release、release-wp-elf、release-wp-model、release-wp-selftest 和 release-wp-35。最后四项依赖新版 Release 成功。未新增定时任务。
+
+## 14:17–14:18 · 手动接续，核对上次完整批次
+
+从 0bcbc6d19139f0648a96df774a092174c8b91cf1 继续，fetch 后远端一致。Linux x86_64、Swift 6.2.3，无 xcodebuild。请求配置沿用 GPT-6.3 Astra High，实际模型、推理与服务档位不可独立核验。用户指定后续以 Mac 原生集成为主，独立网页停止扩展。以下为本次开始前已运行完的测试，按 .exit、.end 与日志复核，均退出 0。
+
+- 在 Source 下运行的 check-smartlock-mirror.py 在 10:09:48 结束，18 次通过。check-smartlock-records.py 在 10:10:01 结束，32 次通过。check-smartlock-eeprom.py 的 --cold-only 在 10:14:25 结束，8 次通过。
+- 10:36:45 完成 swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1，482 项 XCTest 和 92 项 Swift Testing。Release EEPROM 固件与模型均通过 cmp。10:37:01 工具 --self-test Firmware/board-fixture.elf 通过 245 项。10:48:08 执行完 bash Scripts/check-smartlock.sh "$PWD/.build/release/stm32-lab-check" "$R" 共 35 组。
+- 旧批次 python3 -B -m unittest discover -s Tests/Headless -v 通过 84 项，六个 smartlock-*.test.js 分别退出 0。上次留下的辅助脚本 check-smartlock-lessons-browser.py --chromium /usr/bin/chromium 于 10:04:42 结束，Chromium 156 两种外观下 8 个链接及 6 份内存样例通过。仅保留现有检查。以上均不作为 Mac 最终验收。

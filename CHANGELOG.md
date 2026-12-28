@@ -4,6 +4,12 @@
 
 按版本和构建号倒序排列。每个构建先概括用户可见的变化，缩进条目按开发顺序列出同一构建的实现、修复和发布记录。只有标为「正式发布」的版本有独立的 GitHub Release。早期压缩包保留在历史提交中。
 
+## 2026-12-28 · SmartLock 开发分支，未发布
+
+- [离线实验室](docs/smartlock/lessons.html)收录八项练习。可[生成教学包](docs/smartlock/README.md)，包含六份固定样例。
+- AT24C02、AT24C04A 与四种容量 W25Q 支持显式保存和再次载入。可在[EEPROM 编辑器](docs/smartlock/eeprom.html)预览页写回绕和掉电，检查双副本冲突，在[W25Q 对照页](docs/smartlock/nor.html)检查分区和字节差异。
+- 新增 MG200 错帧诊断、虚拟卡切换和触摸键盘练习，以及[任务切换、同步和栈观察](docs/smartlock/schedule.html)。独立示例使用合成数据。课程原始故障和 Mac 窗口见[待验收记录](next.md)。
+
 ## [v1.1.1 · Build 189](docs/releases/v1.1.1.md) · 2026-12-27 · 开发分支，未发布
 
 - [离线时间轴](docs/smartlock/startup.html)可导入单次复用 CSV。支持按序号定位、缩放、平移和查看配置变化，截断的前段标为未知。与启动对照表分开保存本页状态。

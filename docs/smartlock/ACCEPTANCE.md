@@ -1,5 +1,9 @@
 # SmartLock 模型验收记录
 
+## C02 写保护与扩展存储回归
+
+2026-12-28 北京时间 10:48:08结束，14:18 核对。Linux SwiftPM Release 482 项 XCTest、92 项 Swift Testing、245 项工具自检、35 组 F401 全部退出 0。合成记录 32 次启动、冷启动 8 组、双副本 18 次启动均完成。此批次在 Mac 原生存储入口开发前执行，未验收 AppKit、SwiftUI 或 Xcode。
+
 ## WFI 键盘固件和 Release 复测
 
 2026-12-28 07:56 · Debian 13 · Renode 1.17.1。Debug 和 Release 资源均与提交的键盘 ELF 逐字节相同，SwiftPM 两种配置各通过 482 项 XCTest 和 91 项 Swift Testing。最终 Release 的 34 组 F401 测试包含按键扫描、同时按键、断开和长按退格复位。09:26 补测 Release 工具自检 245 项。各命令退出 0。详细范围见[执行记录](../development/smartlock-20261228.md)。
