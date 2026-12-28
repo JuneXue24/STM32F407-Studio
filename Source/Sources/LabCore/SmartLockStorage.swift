@@ -1,0 +1,107 @@
+import Foundation
+
+/// The F401 bench keeps one working copy per simulated part, never a path to the original.
+public enum SmartLockMedium: Hashable, Sendable {
+    case c02, c04, flash(NORFlashModel)
+
+    public init?(_ mode: SmartEEPROMMode) {
+        switch mode {
+        case .c02, .protectedC02: self = .c02
+        case .c04, .protected: self = .c04
+        case .off, .absent: return nil
+        }
+    }
+
+    public init?(_ mode: SmartNORMode) {
+        guard case .chip(let part) = mode else { return nil }
+        self = .flash(part)
+    }
+
+    public var capacity: Int {
+        switch self {
+        case .c02: 256
+        case .c04: 512
+        case .flash(let part): part.capacityBytes
+        }
+    }
+
+    public var name: String {
+        switch self {
+        case .c02: "AT24C02"
+        case .c04: "AT24C04A"
+        case .flash(let part): part.title
+        }
+    }
+
+    public func read(from url: URL) throws -> Data {
+        try checkURL(url)
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, info.fileSize == capacity else {
+            throw LabFailure("请选择与 \(name) 容量一致的普通 .bin 文件（\(capacity) B）。")
+        }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let bytes = try file.read(upToCount: capacity + 1), bytes.count == capacity else {
+            throw LabFailure("存储镜像长度不符。")
+        }
+        return bytes
+    }
+
+    public func saveCopy(_ data: Data, to url: URL) throws {
+        try checkURL(url)
+        guard data.count == capacity else { throw LabFailure("镜像容量错误。") }
+        try data.write(to: url, options: .withoutOverwriting)
+    }
+
+    private func checkURL(_ url: URL) throws {
+        guard url.isFileURL, url.pathExtension.lowercased() == "bin" else {
+            throw LabFailure("请选择本地 .bin 文件。")
+        }
+    }
+}
+
+public struct SmartLockStorage: Sendable {
+    public enum Origin: String, Sendable {
+        case imported = "导入副本", boot = "上次冷启动", edited = "编辑副本"
+    }
+
+    public struct Copy: Sendable {
+        public let bytes: Data
+        public let origin: Origin
+    }
+
+    private var copies: [SmartLockMedium: Copy] = [:]
+
+    public init() {}
+
+    public var hasCopies: Bool { !copies.isEmpty }
+
+    public subscript(_ medium: SmartLockMedium) -> Copy? { copies[medium] }
+
+    public mutating func replace(_ medium: SmartLockMedium, bytes: Data, origin: Origin) throws {
+        guard bytes.count == medium.capacity else { throw LabFailure("存储镜像容量不符。") }
+        copies[medium] = Copy(bytes: bytes, origin: origin)
+    }
+
+    public mutating func clear(_ medium: SmartLockMedium) {
+        copies[medium] = nil
+    }
+
+    public func seed(_ medium: SmartLockMedium?, selfTest: Bool) -> Data? {
+        guard let medium else { return nil }
+        if !selfTest, let copy = copies[medium] { return copy.bytes }
+        return Data(repeating: 0xff, count: medium.capacity)
+    }
+
+    /// Update both devices together only after a complete run. Failed captures preserve the input.
+    public mutating func accept(eeprom: SmartEEPROMMode, eepromImage: Data?,
+                                nor: SmartNORMode, norImage: Data?) throws {
+        var next = self
+        for (part, bytes) in [(SmartLockMedium(eeprom), eepromImage), (SmartLockMedium(nor), norImage)] {
+            if part == nil && bytes == nil { continue }
+            guard let part, let bytes else { throw LabFailure("存储快照与接入状态不符。") }
+            try next.replace(part, bytes: bytes, origin: .boot)
+        }
+        self = next
+    }
+}

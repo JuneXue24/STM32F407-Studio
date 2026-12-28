@@ -44,6 +44,11 @@ struct VirtualLabApp: App {
                 .preferredColorScheme(scheme)
                 .onAppear { model.detached = true }.onDisappear { model.detached = false }
         }.defaultSize(width: 850, height: 680)
+        Window("F401 存储 · SmartLock", id: "smartlock-storage") {
+            SmartLockStorageWindow(model: model, bench: model.smartLock)
+                .frame(minWidth: 520, minHeight: 460)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 660, height: 640)
         Window("虚拟仪器 · STM32F407", id: "instrument-window") {
             InstrumentsView(lab: model, instrument: model.instruments, standalone: true)
                 .frame(minWidth: 660, minHeight: 550).preferredColorScheme(scheme)

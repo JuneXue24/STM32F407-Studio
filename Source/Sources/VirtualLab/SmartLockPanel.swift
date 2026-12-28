@@ -30,19 +30,34 @@ final class SmartLockBench: ObservableObject {
         didSet { if voice != .off { raisePC4 = false } }
     }
     @Published var nor = SmartNORMode.off
-    @Published var eeprom = SmartEEPROMMode.off
+    @Published var eeprom = SmartEEPROMMode.off {
+        didSet { if !canCutPower { cutEEPROMPower = false } }
+    }
+    @Published var media = SmartLockStorage()
+    @Published var cutEEPROMPower = false
+    @Published private(set) var mediaReport = ""
+    var canCutPower: Bool {
+        probe == nil && eeprom.capacity != nil && !pulse && !raisePC4 && !key1
+    }
     @Published var keypad = KeypadMode.off
     @Published var reader = RC522Mode.off { didSet { if reader == .off { key1 = false } } }
-    @Published var key1 = false
+    @Published var key1 = false {
+        didSet { if !canCutPower { cutEEPROMPower = false } }
+    }
     @Published var fingerprint = MG200Mode.off
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
     @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
     @Published var index = 0
-    @Published var pulse = false
-    @Published var raisePC4 = false
+    @Published var pulse = false {
+        didSet { if !canCutPower { cutEEPROMPower = false } }
+    }
+    @Published var raisePC4 = false {
+        didSet { if !canCutPower { cutEEPROMPower = false } }
+    }
     @Published var observeIO = false
     @Published var observeTasks = false
+    static let durations = [1, 5, 7, 10, 40, 100, 500, 1000]
     @Published var duration = 1000
     @Published var showLCD = false
 
@@ -63,22 +78,14 @@ final class SmartLockBench: ObservableObject {
             guard panel.runModal() == .OK else { return }
             url = panel.url
         }
-        showLCD = false
-        image = nil
-        probe = nil
-        voice = .off
-        nor = .off
-        eeprom = .off
-        keypad = .off
-        reader = .off
-        key1 = false
-        fingerprint = .off
-        raisePC4 = false
-        observeIO = false
-        observeTasks = false
-        pulse = false
-        result = nil
-        index = 0
+        if probe == nil && media.hasCopies {
+            let alert = NSAlert()
+            alert.messageText = "切换固件会清空所有型号的存储副本"
+            alert.informativeText = "如需保留，请取消后在「F401 存储」中另存。已导入的原文件不会改变。"
+            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: "切换固件")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         busy = true
         message = "检查向量和加载范围…"
         Task {
@@ -86,6 +93,17 @@ final class SmartLockBench: ObservableObject {
             do {
                 guard let url else { throw LabFailure("未找到 F401 自检固件。") }
                 let loaded = try await Task.detached { try SmartLockImage(url: url) }.value
+                showLCD = false
+                key1 = false
+                raisePC4 = false
+                observeIO = false
+                observeTasks = false
+                pulse = false
+                result = nil
+                index = 0
+                media = SmartLockStorage()
+                mediaReport = ""
+                cutEEPROMPower = false
                 self.image = loaded
                 self.probe = selected
                 if case .signals = selected { observeIO = true }
@@ -118,8 +136,13 @@ final class SmartLockBench: ObservableObject {
         let io = observeIO
         let observe = probe == nil && observeTasks
         let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor, sound = voice
+        let copies = media
+        let selfTest = probe != nil
+        let cut = cutEEPROMPower && canCutPower
+        cutEEPROMPower = false
         let press = key1 && reader != .off && probe == nil
         result = nil
+        mediaReport = ""
         index = 0
         busy = true
         message = "Renode 冷启动 · \(ms) ms" + (inject ? "，随后输入 PA0 脉冲" : "")
@@ -130,9 +153,17 @@ final class SmartLockBench: ObservableObject {
                     try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
                                      raisePC4: manual, fingerprint: mode, reader: rf, key1: press,
                                      keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound,
-                                     observeTasks: observe, observeIO: io)
+                                     observeTasks: observe, observeIO: io,
+                                     eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
+                                     norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
+                                     cutEEPROMPower: cut)
                 }.value
                 result = run
+                @MainActor func acceptMedia() throws {
+                    try self.media.accept(eeprom: storage, eepromImage: run.eepromImage,
+                                     nor: flash, norImage: run.norImage)
+                    self.mediaReport = selfTest ? "内置自检每次从空白开始，结果可另存。" : "完成的写入保留在工作副本中，原文件未改变。"
+                }
                 if case .signals(let mode) = probe {
                     try mode.validate(run)
                     message = "双定时器自检通过 · " + mode.title
@@ -147,12 +178,14 @@ final class SmartLockBench: ObservableObject {
                 if probe == .nor {
                     guard let report = run.nor, let row = run.samples.last else { throw LabFailure("缺少 SPI Flash 记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
+                    try acceptMedia()
                     message = "SPI Flash 自检符合预期 · " + flash.title
                     return
                 }
                 if probe == .eeprom {
                     guard let report = run.eeprom, let row = run.samples.last else { throw LabFailure("缺少 EEPROM 记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
+                    try acceptMedia()
                     message = "EEPROM 自检符合预期 · " + storage.title
                     return
                 }
@@ -181,7 +214,12 @@ final class SmartLockBench: ObservableObject {
                     message = "LCD 六色条自检通过 · 57,600 像素"
                     return
                 }
-                if run.samples.contains(where: { (3...6).contains($0.exception) }) {
+                let fault = run.samples.contains(where: { (3...6).contains($0.exception) })
+                if storage.capacity != nil || flash.capacity != nil {
+                    if fault { mediaReport = "发现处理器故障，保留启动前的副本。" }
+                    else { try acceptMedia() }
+                }
+                if fault {
                     message = "采样发现处理器故障，请查看异常号和 PC。"
                 } else if run.pc4Injected {
                     message = "已手动向 PC4 输入高电平。" + (run.warnings.isEmpty ? "" : "存在告警，见详情。")
@@ -190,6 +228,33 @@ final class SmartLockBench: ObservableObject {
                 } else {
                     message = probe == .gpio ? "时钟、节拍、EXTI0 和 LED 自检通过。" : "采样完成，仅反映启动窗口。"
                 }
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    func readCopy(_ part: SmartLockMedium, from url: URL) {
+        guard !busy, image != nil, probe == nil else { return }
+        busy = true
+        message = "正在读取 " + part.name + " 教学镜像…"
+        Task {
+            defer { busy = false }
+            do {
+                let bytes = try await Task.detached { try part.read(from: url) }.value
+                try media.replace(part, bytes: bytes, origin: .imported)
+                message = "已导入 " + part.name + " 副本，下一次冷启动使用。"
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    func saveCopy(_ part: SmartLockMedium, to url: URL) {
+        guard !busy, let bytes = media[part]?.bytes else { return }
+        busy = true
+        message = "正在保存副本…"
+        Task {
+            defer { busy = false }
+            do {
+                try await Task.detached { try part.saveCopy(bytes, to: url) }.value
+                message = "已另存 " + part.name + " 副本。"
             } catch { message = error.localizedDescription }
         }
     }
@@ -239,15 +304,16 @@ final class SmartLockBench: ObservableObject {
                     lines.append("探针结果 \(hex(row.ram0)) · PC4 采样位 \(row.ram4) · 合成任务标记 \(row.ram18)")
                 }
             }
+            if !mediaReport.isEmpty { lines.append(mediaReport) }
             if let flash = result.nor {
-                lines += [flash.summary, flash.details, "U10 实物型号待核。每次冷启动从空白存储开始，结束后不保留内容。"]
+                lines += [flash.summary, flash.details, "U10 实物型号待核。"]
                 if probe == .nor, let row = result.samples.last {
                     lines.append("固件结果 \(hex(row.ram0)) · 读回 JEDEC \(hex(row.ram4)) · 边界校验 \(hex(row.ram18))")
                 }
             }
             if let storage = result.eeprom {
                 lines.append(storage.summary)
-                lines.append("每次冷启动使用新的空白 EEPROM，结束后不保存数据。")
+                if let cut = result.eepromCut { lines.append("EEPROM 掉电 · " + cut.summary) }
                 if probe == .eeprom, let row = result.samples.last {
                     lines.append("固件结果 \(hex(row.ram0)) · 页首 \(hex(row.ram4)) · 跨界 \(hex(row.ram18))")
                 }
@@ -297,6 +363,7 @@ final class SmartLockBench: ObservableObject {
 struct SmartLockPanel: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
+    @Environment(\.openWindow) private var openWindow
 
 
     var body: some View {
@@ -363,6 +430,7 @@ struct SmartLockPanel: View {
                         }
                     }
                     Divider()
+                    Button("F401 存储…") { openWindow(id: "smartlock-storage") }
                     Button("载入 EEPROM 自检") { bench.open(.eeprom) }
                     Menu("EEPROM 场景") {
                         Picker("下一次冷启动", selection: $bench.eeprom) {
@@ -383,7 +451,7 @@ struct SmartLockPanel: View {
                 }.fixedSize()
                 if bench.probe == nil {
                     Picker("时长", selection: $bench.duration) {
-                        ForEach([10,100,500,1000], id: \.self) { Text("\($0) ms").tag($0) }
+                        ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
                     }.labelsHidden().fixedSize()
                     Toggle("PA0", isOn: $bench.pulse).disabled(bench.key1 && bench.reader != .off).help("启动后拉高 10 ms，再释放 10 ms")
                 }
@@ -486,6 +554,12 @@ struct SmartLockPanel: View {
             }
             if bench.voice != (bench.result?.voice?.mode ?? .off) {
                 Text("下一次冷启动 · NV400F " + bench.voice.title).foregroundStyle(.secondary)
+            }
+            if bench.cutEEPROMPower && bench.canCutPower {
+                Text("下次冷启动结束时模拟 EEPROM 掉电").foregroundStyle(.orange)
+            }
+            if let cut = bench.result?.eepromCut {
+                Text("EEPROM 掉电 · " + cut.summary)
             }
             if let flash = bench.result?.nor {
                 Text(flash.summary).lineLimit(2).textSelection(.enabled)

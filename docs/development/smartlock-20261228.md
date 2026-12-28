@@ -269,3 +269,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 - 在 Source 下运行的 check-smartlock-mirror.py 在 10:09:48 结束，18 次通过。check-smartlock-records.py 在 10:10:01 结束，32 次通过。check-smartlock-eeprom.py 的 --cold-only 在 10:14:25 结束，8 次通过。
 - 10:36:45 完成 swift test -c release -j 1 -Xswiftc -no-whole-module-optimization -Xswiftc -num-threads -Xswiftc 1，482 项 XCTest 和 92 项 Swift Testing。Release EEPROM 固件与模型均通过 cmp。10:37:01 工具 --self-test Firmware/board-fixture.elf 通过 245 项。10:48:08 执行完 bash Scripts/check-smartlock.sh "$PWD/.build/release/stm32-lab-check" "$R" 共 35 组。
 - 旧批次 python3 -B -m unittest discover -s Tests/Headless -v 通过 84 项，六个 smartlock-*.test.js 分别退出 0。上次留下的辅助脚本 check-smartlock-lessons-browser.py --chromium /usr/bin/chromium 于 10:04:42 结束，Chromium 156 两种外观下 8 个链接及 6 份内存样例通过。仅保留现有检查。以上均不作为 Mac 最终验收。
+
+## 14:24 · Mac 原生窗口接入 F401 冷启动
+
+已核对 b948b19734a2ff00cb6e4bf057d53ddb82d0b971。SwiftUI 新窗口从仿真菜单和面板进入，共用 SmartLockBench。按型号分隔工作副本，写保护沿用同型号镜像，断开不抹除。校验失败不切走当前固件。文件读写和 Renode 在后台执行。新增一次性 EEPROM 掉电、启动时长选项和原生工作台冒烟检查。
+
+Source 下 Linux 的 swift build --target LabCore -j 2 退出 0。随后将 Flash 名称改用内置 title 并补 hasCopies。首次 Debug 编译已链接的 .build/debug/STM32VirtualLabPackageTests.xctest LabCoreTests.SmartLockStorageTests 三项退出 0，覆盖副本隔离、成对快照失败回滚、文件长度、符号链接及禁止覆盖。最终全量 Debug 另计。swiftc -frontend -parse -target arm64-apple-macosx27.0 对本次五个 VirtualLab 文件退出 0。Linux 没有 Apple SDK，尚未类型检查 SwiftUI、运行 Xcode 或打开真实窗口。下一步参见原生验收清单。

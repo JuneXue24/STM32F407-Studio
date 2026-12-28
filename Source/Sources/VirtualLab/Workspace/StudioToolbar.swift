@@ -2,6 +2,7 @@ import LabCore
 import SwiftUI
 
 struct StudioCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -11,6 +12,8 @@ struct StudioCommands: Commands {
             Button("另存为…") { model.saveProject(asCopy: true) }.keyboardShortcut("s", modifiers: [.command, .shift])
         }
         CommandMenu("仿真") {
+            Button("F401 存储…") { openWindow(id: "smartlock-storage") }
+            Divider()
             Button("运行或继续", action: model.run).keyboardShortcut("r").disabled(model.busy || model.isRunning || model.firmware == nil)
             Button("复位并重新加载") { model.load(start: model.isRunning, fresh: true) }
                 .keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.busy || model.firmware == nil)

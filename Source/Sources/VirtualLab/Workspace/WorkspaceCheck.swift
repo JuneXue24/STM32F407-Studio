@@ -143,6 +143,20 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let serialCheck = SerialCheckSheet(uart: 1, data: Data([65,66]), received: 2)
     check(ImageRenderer(content: edit).cgImage != nil && ImageRenderer(content: serialCheck).cgImage != nil,
           "HEX 编辑与串口校验窗口")
+    open(id: "smartlock-storage")
+    check(await waitUntil {
+        NSApp.windows.contains { $0.isVisible && $0.title == "F401 存储 · SmartLock" }
+    }, "F401 存储独立窗口")
+    let bench = model.smartLock
+    bench.open(.eeprom)
+    check(await waitUntil { !bench.busy } && bench.probe == .eeprom && bench.eeprom == .c04
+          && !bench.canCutPower && !bench.media.hasCopies, "F401 存储载入 EEPROM 自检")
+    bench.eeprom = .protectedC02
+    check(SmartLockMedium(bench.eeprom) == .c02 && bench.eeprom.writeProtected,
+          "F401 存储切换写保护容量")
+    bench.open(.nor)
+    check(await waitUntil { !bench.busy } && bench.probe == .nor && bench.eeprom == .off
+          && bench.nor == .chip(.w25q64), "F401 存储切换 SPI Flash 自检")
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
     check(SerialDMAWindow.checkRendering(), "接收缓冲区、IDLE 时间与 DMA 事件")

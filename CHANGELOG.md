@@ -6,6 +6,7 @@
 
 ## 2026-12-28 · SmartLock 开发分支，未发布
 
+- Mac 原生「F401 存储」窗口与主面板共用工作副本，支持两种 EEPROM、四种 W25Q 的连续冷启动、导入、另存和一次性 EEPROM 掉电。原生构建与窗口验收待完成。
 - [离线实验室](docs/smartlock/lessons.html)收录八项练习。可[生成教学包](docs/smartlock/README.md)，包含六份固定样例。
 - AT24C02、AT24C04A 与四种容量 W25Q 支持显式保存和再次载入。可在[EEPROM 编辑器](docs/smartlock/eeprom.html)预览页写回绕和掉电，检查双副本冲突，在[W25Q 对照页](docs/smartlock/nor.html)检查分区和字节差异。
 - 新增 MG200 错帧诊断、虚拟卡切换和触摸键盘练习，以及[任务切换、同步和栈观察](docs/smartlock/schedule.html)。独立示例使用合成数据。课程原始故障和 Mac 窗口见[待验收记录](next.md)。
