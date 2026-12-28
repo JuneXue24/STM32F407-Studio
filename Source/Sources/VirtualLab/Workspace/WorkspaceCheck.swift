@@ -195,6 +195,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         edited[0x20] = 0xa4
         check(saved && snapshot == edited && original == sample, "F401 另存副本不改写原文件")
     } catch { check(false, "F401 存储副本读写") }
+    if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_RENODE"] {
+        do {
+            try await checkSmartLockStorageCPU(bench, renode: URL(fileURLWithPath: path))
+            check(true, "F401 窗口与虚拟 CPU 七次冷启动")
+        } catch { check(false, "F401 窗口与虚拟 CPU · " + error.localizedDescription) }
+    }
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
     check(SerialDMAWindow.checkRendering(), "接收缓冲区、IDLE 时间与 DMA 事件")

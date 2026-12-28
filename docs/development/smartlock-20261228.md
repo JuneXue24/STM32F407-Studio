@@ -316,3 +316,7 @@ STUDIO_SWIFT_TESTING_ONLY=1 swift test --build-system native --scratch-path "$d/
 - 14:42:33 执行 xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath "$d/DerivedData" -resultBundlePath "$d/xcode-hex.xcresult" -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- test。xcrun xcresulttool get test-results summary 确认 575 项通过，0 失败，0 跳过。同一套测试通过两次，不合计。
 - 14:43:05 使用上面 Xcode 生成的 Debug 目录作为 LAB_BIN_DIR，bash Scripts/package-app.sh 输出临时签名应用，bash Scripts/smoke-ui.sh 在两种实际桌面外观均出现 UI_CHECK_OK，含各 12 项 F401 记录。窄幅检查针对 472 × 380 pt 网格渲染，不代表手动缩放或点击文件选择器。Release 测试单独记录。
 - 较早的 86165cc 签名 Debug 工具与临时 Renode 1.17.1 副本，在 14:36:21 完成 check-smartlock-records.py --bundled 的 32 次冷启动，在 14:42:50 完成 check-smartlock.sh 的 35 组内置检查。均无外部课程文件。
+
+## 14:45 · 原生应用与 F401 虚拟 CPU 联测候选
+
+远端 efd6ee2ad1b0b87eb8daded7992b77841ec83814 已记录完整 Xcode 结果。可选 STUDIO_SMARTLOCK_RENODE 只在工作台冒烟模式中启用。沿用同一 SmartLockBench 和窗口的异步运行入口，逐次检查状态字节、异常、写入次数、全片副本和一次性掉电状态。未传变量时不启动虚拟 CPU。候选通过 git diff --check，运行结果后记。

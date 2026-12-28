@@ -15,6 +15,16 @@
 
 5. 在原生窗口检查三份首次开机练习的切换，按[使用说明](../../使用说明.md)核对合成状态码。冒烟测试通过控制层读写临时合成副本，不能覆盖系统文件选择器和用户点击。命令行可在 Source 下运行 `python3 -B Scripts/check-smartlock-records.py "$H" "$R" --bundled` 复测内置资源，重建时用 `bash Scripts/build-smartlock-records.sh`。
 
+### 原生控制层与虚拟 CPU 联测
+
+在 Source 目录选用测试构建和 Renode 1.17.1。仅使用合成数据。命令会在浅、深外观各运行一次。
+
+```sh
+STUDIO_SMARTLOCK_RENODE="$R" bash Scripts/smoke-ui.sh "$app"
+```
+
+应依次看到 0x10、写周期内掉电、0x16、0x11、0x12、0x14、0x13。每次检查 256 字节的工作副本和仿真器输出。该步骤通过原生窗口共用的控制器调用冷启动，不自动点击系统文件面板。
+
 ## C02 写保护与扩展存储回归
 
 2026-12-28 北京时间 10:48:08 结束，14:18 核对。Linux SwiftPM Release 482 项 XCTest、92 项 Swift Testing、245 项工具自检、35 组 F401 全部退出 0。合成记录 32 次启动、冷启动 8 组、双副本 18 次启动均完成。此批次在 Mac 原生存储入口开发前执行，未验收 AppKit、SwiftUI 或 Xcode。
