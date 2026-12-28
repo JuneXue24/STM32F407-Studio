@@ -29,9 +29,11 @@ struct SmartLockTraceView: View {
                 switch input.trace {
                 case .schedule(let groups):
                     SmartLockScheduleView(groups: groups)
+                case .sync(let points):
+                    SmartLockSyncView(points: points)
                 case nil:
                     ContentUnavailableView("暂无跟踪", systemImage: "list.number",
-                        description: Text("选择 check-smartlock-schedule.py 导出的 schedule.csv。"))
+                        description: Text("选择独立实验导出的 schedule.csv 或 sync.csv。"))
                 }
             }.id(input.revision)
         }.padding(18).frame(width: 640, height: 520)
@@ -88,6 +90,44 @@ private struct SmartLockScheduleView: View {
             .onChange(of: selected) { _, _ in proxy.scrollTo(0, anchor: .top) }
         }
         Text("5 kHz 节拍，同一节拍按原序号显示。切入次数不能换算为 CPU 使用率。")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct SmartLockSyncView: View {
+    let points: [SmartLockRTOSImport.SyncPoint]
+
+    var body: some View {
+        let issues = points.indices.filter { !points[$0].issues.isEmpty }
+        ScrollViewReader { proxy in
+            HStack {
+                Text("同步观察点 · \(points.count) 条 · \(issues.count) 处偏差").font(.headline)
+                Spacer()
+                Button("定位首个偏差") {
+                    if let first = issues.first { proxy.scrollTo(first, anchor: .center) }
+                }.disabled(issues.isEmpty)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(points.indices, id: \.self) { i in
+                        let point = points[i]
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("#\(i + 1) · \(point.event)").bold()
+                                Spacer()
+                                Text("\(point.tick) tick · \(point.task)")
+                            }
+                            Text("优先级 \(point.priority) · 对端\(point.peer) · 事件值 \(point.value)")
+                            if !point.issues.isEmpty {
+                                Text(point.issues.joined(separator: "，")).foregroundStyle(.orange)
+                            }
+                            Divider()
+                        }.id(i)
+                    }
+                }.monospacedDigit().textSelection(.enabled)
+            }
+        }
+        Text("按 5 kHz 教学实验核对优先级继承、事件位、信号量和等待时长。对端状态不能单独证明阻塞原因。")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

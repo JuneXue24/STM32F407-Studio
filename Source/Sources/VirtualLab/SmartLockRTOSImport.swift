@@ -16,6 +16,7 @@ struct SmartLockRTOSImport {
 
     enum Trace {
         case schedule([Scenario])
+        case sync([SyncPoint])
     }
 
     private(set) var trace: Trace?
@@ -55,6 +56,8 @@ struct SmartLockRTOSImport {
         switch header {
         case "mode,sequence,tick_5000hz,task,priority":
             return .schedule(try schedule(rows))
+        case "sequence,tick_5000hz,task,priority,peer,event,value":
+            return .sync(try sync(rows))
         default: throw invalid
         }
     }
@@ -94,5 +97,51 @@ struct SmartLockRTOSImport {
             }
         }
         return groups
+    }
+}
+
+extension SmartLockRTOSImport {
+    struct SyncPoint {
+        let tick, priority, value: Int
+        let task, peer, event: String
+        let issues: [String]
+    }
+
+    private static func sync(_ rows: [[String]]) throws -> [SyncPoint] {
+        // Only these synthetic event names and tasks are valid. Show deviations in measured fields.
+        let plan: [(name: String, label: String, priority: Int, peer: String, value: Int)] = [
+            ("wait_queue", "等待队列", 3, "就绪", 0),
+            ("mutex_owned", "持有互斥量", 1, "阻塞", 0),
+            ("received", "收到字节", 3, "就绪", 42),
+            ("priority_inherited", "继承优先级", 3, "阻塞", 0),
+            ("mutex_acquired", "取得互斥量", 3, "就绪", 0),
+            ("priority_restored", "恢复优先级", 1, "阻塞", 0),
+            ("event_received", "收到事件位", 3, "就绪", 4),
+            ("event_cleared", "事件位清除", 1, "阻塞", 0),
+            ("semaphore_taken", "取得信号量", 3, "就绪", 0),
+            ("queue_empty", "队列为空", 1, "阻塞", 0),
+            ("receive_timeout", "接收超时", 3, "挂起", 5)
+        ]
+        let states = ["ready": "就绪", "blocked": "阻塞", "suspended": "挂起"]
+        guard rows.count == plan.count else { throw LabFailure("需要完整的 11 个同步观察点。") }
+        var points: [SyncPoint] = []
+        for (i, f) in rows.enumerated() {
+            let expected = plan[i]
+            guard f.count == 7, f[0] == String(i + 1), let tick = number(f[1], max: 5000),
+                  tick >= (points.last?.tick ?? 0), f[2] == (i.isMultiple(of: 2) ? "Consume" : "Produce"),
+                  let priority = number(f[3], max: 4), let peer = states[f[4]],
+                  f[5] == expected.name, let value = number(f[6], max: 255) else {
+                throw LabFailure("第 \(i + 2) 行同步事件格式或顺序错误。")
+            }
+            var issues: [String] = []
+            if priority != expected.priority { issues.append("优先级应为 \(expected.priority)") }
+            if peer != expected.peer { issues.append("对端应为" + expected.peer) }
+            if value != expected.value { issues.append("值应为 \(expected.value)") }
+            if i == 4 && tick - points[3].tick < 2 { issues.append("互斥量等待不足 2 节拍") }
+            if i == 10 && tick - points[8].tick < 5 { issues.append("队列等待不足 5 节拍") }
+            points.append(SyncPoint(tick: tick, priority: priority, value: value,
+                                    task: f[2], peer: peer, event: expected.label, issues: issues))
+        }
+        return points
     }
 }

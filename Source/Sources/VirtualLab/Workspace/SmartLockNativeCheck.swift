@@ -3,6 +3,7 @@ import LabCore
 
 /// Synthetic, in-memory fixtures for application-only presentation models.
 func checkSmartLockNativeModels() throws {
+    try checkSmartLockSync()
     let sweep = SmartLockKeyPreview(.sweep)
     let combo = SmartLockKeyPreview(.combo)
     let lesson = SmartLockKeyPreview(.lesson)
@@ -40,4 +41,30 @@ func checkSmartLockNativeModels() throws {
         guard (try? SmartLockRTOSImport.decode(Data(invalid.utf8))) == nil
         else { throw LabFailure("无效任务切入记录未被拒绝") }
     }
+}
+
+private func checkSmartLockSync() throws {
+    let sync = """
+    sequence,tick_5000hz,task,priority,peer,event,value
+    1,0,Consume,3,ready,wait_queue,0
+    2,0,Produce,1,blocked,mutex_owned,0
+    3,0,Consume,3,ready,received,42
+    4,0,Produce,3,blocked,priority_inherited,0
+    5,2,Consume,3,ready,mutex_acquired,0
+    6,2,Produce,1,blocked,priority_restored,0
+    7,2,Consume,3,ready,event_received,4
+    8,2,Produce,1,blocked,event_cleared,0
+    9,2,Consume,3,ready,semaphore_taken,0
+    10,2,Produce,1,blocked,queue_empty,0
+    11,7,Consume,3,suspended,receive_timeout,5
+    """
+    let deviations = sync.replacingOccurrences(of: "3,blocked,priority_inherited", with: "1,ready,priority_inherited")
+        .replacingOccurrences(of: "11,7", with: "11,6")
+    let bad = sync.replacingOccurrences(of: "received,42", with: "unknown,42")
+    guard case .sync(let valid) = try SmartLockRTOSImport.decode(Data(sync.utf8)),
+          valid.allSatisfy({ $0.issues.isEmpty }),
+          case .sync(let points) = try SmartLockRTOSImport.decode(Data(deviations.utf8)),
+          points[3].issues.count == 2, points[10].issues.count == 1,
+          (try? SmartLockRTOSImport.decode(Data(bad.utf8))) == nil
+    else { throw LabFailure("同步观察点校验错误") }
 }
