@@ -58,15 +58,7 @@ struct SmartLockBootWindow: View {
     private func report(_ current: SmartLockBootHistory.Record) -> some View {
         let history = bench.boots
         let reference = history.reference?.number == current.number ? nil : history.reference
-        HStack {
-            Text("采样报告 #\(current.number)").font(.headline)
-            Spacer()
-            if let pinned = history.pinned {
-                Button("解除固定 #\(pinned.number)") { bench.boots.unpin() }
-            }
-            Button("固定本次为基准") { bench.boots.pinLatest() }
-                .disabled(history.pinned?.number == current.number)
-        }
+        SmartLockReportHeader(bench: bench, number: current.number)
         if !current.hasIssue { Text(current.status).textSelection(.enabled) }
         if let reference {
             let changes = current.plan.changes(from: reference.plan)
@@ -93,6 +85,8 @@ struct SmartLockBootWindow: View {
                                 changesOnly: changedOnly && reference != nil)
         if section == .samples, let run = bench.result {
             samples(run)
+        } else if section == .parameters {
+            Text("此处仅列出启动时提交的参数。实际注入、模型反馈和 CPU 采样请分别查看对应观测组。")
         } else if section == .output {
             Text("内部计数覆盖整次启动，末态只表示最后一刻的配置。未接入外设执行器。")
         } else if section == .entries {

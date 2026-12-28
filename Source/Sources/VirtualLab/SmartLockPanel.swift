@@ -331,6 +331,12 @@ final class SmartLockBench: ObservableObject {
                       "MSP \(hex(image.initialSP)) · Reset \(hex(image.reset))"]
         }
         if let result {
+            if let latest = boots.latest {
+                lines.append("采样报告 #\(latest.number) · " + latest.status)
+                if let reason = boots.failure { lines.append("最近一次冷启动失败，仍显示上述报告。" + reason) }
+                let changes = bootPlan.changes(from: latest.plan)
+                if !changes.isEmpty { lines.append("待用参数已有改动 · " + changes.joined(separator: "、")) }
+            }
             lines.append(result.version)
             lines += result.internalIO?.lines ?? []
             lines += result.taskObservations.map(\.summary)
@@ -379,7 +385,7 @@ final class SmartLockBench: ObservableObject {
                 }
             }
             if result.pc4Injected { lines.append("启动后手动拉高 PC4，先推进 50 ms，随后保持高电平，未模拟语音模块应答。") }
-            if result.trace.overwritten > 0 { lines.append("波形已发生覆盖，跳过命令解码。") }
+            if result.trace.overwritten > 0 || result.trace.omitted > 0 { lines.append("波形存在覆盖或缺失，跳过命令解码。") }
             lines += result.voiceCommands.prefix(32).map(\.summary)
             for row in result.samples {
                 lines.append(row.summary)

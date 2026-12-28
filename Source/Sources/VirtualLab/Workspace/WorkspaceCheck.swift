@@ -152,9 +152,16 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     let bench = model.smartLock
     do {
         try checkSmartLockNativeModels()
-        check(true, "F401 键盘预设与 FreeRTOS 教学跟踪")
+        check(true, "F401 输入预设、启动对照、语音事件与 FreeRTOS 教学跟踪")
     } catch { check(false, error.localizedDescription) }
-    for title in ["启动对照", "GPIO 复用", "MG200 指纹", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
+    guard let comparison = await checkSmartLockMenu(itemTitle: "F401 启动对照…",
+                                                     windowTitle: "F401 启动对照 · SmartLock"),
+          let fingerTool = await checkSmartLockMenu(itemTitle: "F401 MG200 指纹…",
+                                                    windowTitle: "F401 MG200 指纹 · SmartLock") else {
+        check(false, "F401 启动对照与指纹窗口复用")
+        return
+    }
+    for title in ["GPIO 复用", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
         guard let tool = await checkSmartLockMenu(itemTitle: "F401 " + title + "…",
                                                  windowTitle: "F401 " + title + " · SmartLock") else {
             check(false, "F401 " + title + "菜单、窗口复用或缩放")
@@ -169,17 +176,34 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.mg200)
     check(await waitUntil { !bench.busy } && bench.probe == .mg200 && bench.fingerprint == .normal
           && !bench.observeIO && bench.result == nil, "F401 MG200 载入时清除复用选项")
+    bench.startupImport.load(nil)
     let fingerPlan = bench.bootPlan
-    bench.boots.record(fingerPlan, status: "合成界面检查", hasIssue: false, fields: [:])
+    bench.boots.record(fingerPlan, status: "界面自检合成数据", hasIssue: false, fields: [:])
     bench.boots.pinLatest()
     bench.fingerprint = .checksum
     check(bench.bootPlan.changes(from: fingerPlan) == ["MG200"] && bench.boots.reference?.plan == fingerPlan,
           "F401 待用指纹预设不改变基准")
 
+    bench.boots.record(bench.bootPlan, status: "界面自检合成数据", hasIssue: true, fields: [:])
+    if let current = bench.boots.latest {
+        let grid = SmartLockComparisonGrid(reference: bench.boots.reference, current: current,
+                                           section: .parameters, changesOnly: true)
+        check(comparison.isVisible && fingerTool.isVisible && model.smartLock === bench
+              && ImageRenderer(content: grid.frame(width: 472, height: 260)).cgImage != nil,
+              "F401 双窗口共用控制器及参数变化表")
+    } else { check(false, "F401 缺少合成对照数据") }
+    fingerTool.performClose(nil)
+    check(await waitUntil { !fingerTool.isVisible } && comparison.isVisible
+          && bench.boots.reference?.plan == fingerPlan, "F401 关闭指纹窗口保留对照基准")
     bench.open(.rc522)
     check(await waitUntil { !bench.busy } && bench.probe == .rc522 && bench.reader == .card
           && bench.boots.reference == nil && bench.boots.latest == nil
           && bench.fingerprint == .off && bench.result == nil, "F401 固定卡自检清除指纹场景")
+    check(bench.startupImport.example && bench.startupImport.table?.rows.count == 3,
+          "F401 更换固件保留独立入口表")
+    bench.startupImport.clear()
+    comparison.performClose(nil)
+    check(await waitUntil { !comparison.isVisible }, "F401 关闭启动对照窗口")
     bench.reader = .absent
     bench.open(.keypad)
     check(await waitUntil { !bench.busy } && bench.probe == .keypad && bench.keypad == .sweep

@@ -30,6 +30,7 @@ struct SmartLockBootPlan: Equatable {
 struct SmartLockBootHistory {
     enum Section: String, CaseIterable {
         case samples = "启动采样"
+        case parameters = "提交的参数"
         case finger = "MG200"
         case reader = "MFRC522"
         case keypad = "CY8CMBR3116"
@@ -85,6 +86,15 @@ struct SmartLockBootHistory {
     }
 
     mutating func record(_ plan: SmartLockBootPlan, status: String, hasIssue: Bool, fields: [Section: [Field]]) {
+        var fields = fields
+        fields[.parameters] = [
+            Field("初始时长 (ms)", String(plan.milliseconds)),
+            Field("MG200", plan.finger.title), Field("MFRC522", plan.reader.title),
+            Field("读卡按键", plan.key1 ? "开" : "关"), Field("键盘", plan.keypad.title),
+            Field("NV400F", plan.voice.title), Field("PA0 脉冲", plan.pulse ? "开" : "关"),
+            Field("手动 PC4", plan.manualPC4 ? "开" : "关"),
+            Field("内部观测", plan.io ? "开" : "关"), Field("入口观测", plan.tasks ? "开" : "关")
+        ]
         failure = nil
         previous = latest
         latest = Record(number: (latest?.number ?? 0) + 1, plan: plan, status: status,

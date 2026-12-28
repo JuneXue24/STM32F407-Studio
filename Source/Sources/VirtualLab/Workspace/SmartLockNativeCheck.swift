@@ -152,6 +152,11 @@ private func checkSmartLockBootHistory() throws {
           history.reference?.plan == first, history.latest?.fields[.reader] == nil,
           second.changes(from: second).isEmpty else { throw LabFailure("固定报告或恢复错误") }
     guard let last = history.latest else { throw LabFailure("缺少采样记录") }
+    let params = SmartLockBootHistory.differences(.parameters, from: history.reference, to: last)
+    guard params.filter(\.changed).count == 6,
+          params.first?.before == "160", params.first?.after == "900",
+          params.first(where: { $0.name == "读卡按键" })?.after == "开"
+    else { throw LabFailure("已提交参数与报告来源混淆") }
     let changes = SmartLockBootHistory.differences(.keypad, from: history.reference, to: last)
     guard changes.count == 4, changes.allSatisfy({ $0.changed && $0.after == nil }),
           changes[2].before == "2" else { throw LabFailure("未接入的键盘被误作零计数") }

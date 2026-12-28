@@ -22,6 +22,23 @@ struct SmartLockBootNotice: View {
     }
 }
 
+struct SmartLockReportHeader: View {
+    @ObservedObject var bench: SmartLockBench
+    let number: Int
+
+    var body: some View {
+        HStack {
+            Text("采样报告 #\(number)").font(.headline)
+            Spacer()
+            if let pinned = bench.boots.pinned {
+                Button("解除固定 #\(pinned.number)") { bench.boots.unpin() }
+            }
+            Button("固定本次为基准") { bench.boots.pinLatest() }
+                .disabled(bench.boots.pinned?.number == number)
+        }
+    }
+}
+
 struct SmartLockBootComparison: View {
     @ObservedObject var bench: SmartLockBench
     let section: SmartLockBootHistory.Section
@@ -30,15 +47,7 @@ struct SmartLockBootComparison: View {
     var body: some View {
         if let current = bench.boots.latest {
             let reference = bench.boots.reference
-            HStack {
-                Text("采样报告 #\(current.number)").font(.headline)
-                Spacer()
-                if let pinned = bench.boots.pinned {
-                    Button("解除固定 #\(pinned.number)") { bench.boots.unpin() }
-                }
-                Button("固定本次为基准") { bench.boots.pinLatest() }
-                    .disabled(bench.boots.pinned?.number == current.number)
-            }
+            SmartLockReportHeader(bench: bench, number: current.number)
             if let reference, reference.number != current.number {
                 let changes = current.plan.changes(from: reference.plan)
                 DisclosureGroup("与 #\(reference.number) 对照 · " + section.rawValue) {
