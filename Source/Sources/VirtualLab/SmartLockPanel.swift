@@ -26,6 +26,7 @@ final class SmartLockBench: ObservableObject {
     }
 
     @Published private(set) var probe: Probe?
+    @Published private(set) var recordLesson: SmartLockRecordLesson?
     @Published var voice = NV400Mode.off {
         didSet { if voice != .off { raisePC4 = false } }
     }
@@ -66,10 +67,14 @@ final class SmartLockBench: ObservableObject {
         return rows[index]
     }
 
-    func open(_ selected: Probe? = nil) {
+    func open(_ selected: Probe? = nil, record: SmartLockRecordLesson? = nil) {
         guard !busy else { return }
         let url: URL?
-        if let selected {
+        let continuing = recordLesson != nil && record != nil
+        if let record {
+            guard selected == nil else { return }
+            url = Board.asset(record.asset, "elf")
+        } else if let selected {
             url = Board.asset(selected.asset, "elf")
         } else {
             let panel = NSOpenPanel()
@@ -78,7 +83,7 @@ final class SmartLockBench: ObservableObject {
             guard panel.runModal() == .OK else { return }
             url = panel.url
         }
-        if probe == nil && media.hasCopies {
+        if !continuing && probe == nil && media.hasCopies {
             let alert = NSAlert()
             alert.messageText = "切换固件会清空所有型号的存储副本"
             alert.informativeText = "如需保留，请取消后在「F401 存储」中另存。已导入的原文件不会改变。"
@@ -101,15 +106,19 @@ final class SmartLockBench: ObservableObject {
                 pulse = false
                 result = nil
                 index = 0
-                media = SmartLockStorage()
+                if !continuing { media = SmartLockStorage() }
+                recordLesson = record
                 mediaReport = ""
                 cutEEPROMPower = false
                 self.image = loaded
                 self.probe = selected
                 if case .signals = selected { observeIO = true }
                 voice = selected == .voice ? .normal : .off
-                nor = selected == .nor ? .chip(.w25q64) : .off
-                eeprom = selected == .eeprom ? .c04 : .off
+                if !continuing {
+                    nor = selected == .nor ? .chip(.w25q64) : .off
+                    eeprom = record != nil ? .c02 : (selected == .eeprom ? .c04 : .off)
+                    duration = record != nil ? 40 : 1000
+                }
                 keypad = selected == .keypad ? .sweep : .off
                 reader = selected == .rc522 ? .card : .off
                 fingerprint = selected == .mg200 ? .normal : .off
@@ -304,6 +313,7 @@ final class SmartLockBench: ObservableObject {
                     lines.append("探针结果 \(hex(row.ram0)) · PC4 采样位 \(row.ram4) · 合成任务标记 \(row.ram18)")
                 }
             }
+            if let recordLesson { lines.append(recordLesson.summary(result)) }
             if !mediaReport.isEmpty { lines.append(mediaReport) }
             if let flash = result.nor {
                 lines += [flash.summary, flash.details, "U10 实物型号待核。"]
@@ -430,6 +440,10 @@ struct SmartLockPanel: View {
                         }
                     }
                     Divider()
+                    Button("首次开机练习…") {
+                        bench.open(record: .boot)
+                        openWindow(id: "smartlock-storage")
+                    }
                     Button("F401 存储…") { openWindow(id: "smartlock-storage") }
                     Button("载入 EEPROM 自检") { bench.open(.eeprom) }
                     Menu("EEPROM 场景") {

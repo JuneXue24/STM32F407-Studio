@@ -51,8 +51,27 @@ class FirmwareBuildTests(unittest.TestCase):
     def test_eeprom_record_lessons(self):
         build = runpy.run_path(str(SCRIPTS / "check-smartlock-records.py"))["build"]
         build(self.work)
-        images = {self.check_elf(self.work / (name + ".elf"), 0x20018000)
-                  for name in ("boot", "store", "clear")}
+        # Compare Flash payloads from the two build paths using the same compiler.
+        (self.work / "Scripts").mkdir()
+        (self.work / "Firmware").mkdir()
+        target = self.work / "Sources/LabCore/Resources"
+        target.mkdir(parents=True)
+        script = shutil.copy(SCRIPTS / "build-smartlock-records.sh", self.work / "Scripts")
+        shutil.copytree(SOURCE / "Tests/Fixtures/SmartLock", self.work / "Tests/Fixtures/SmartLock")
+        shutil.copy(SOURCE / "Firmware/smartlock-eeprom.c", self.work / "Firmware")
+        subprocess.run(["bash", script], cwd=self.work, check=True)
+        images = set()
+        for name in ("boot", "store", "clear"):
+            image = self.check_elf(self.work / (name + ".elf"), 0x20018000)
+            rebuilt = target / f"SmartLockRecord{name.title()}.elf"
+            self.assertEqual(image, self.check_elf(rebuilt, 0x20018000), name)
+            images.add(image)
+        self.assertEqual(len(images), 3)
+
+    def test_bundled_eeprom_record_lessons(self):
+        resources = SOURCE / "Sources/LabCore/Resources"
+        images = {self.check_elf(resources / f"SmartLockRecord{name}.elf", 0x20018000)
+                  for name in ("Boot", "Store", "Clear")}
         self.assertEqual(len(images), 3)
 
     @unittest.skipUnless(shutil.which("arm-none-eabi-gcc"), "requires Arm GNU Toolchain")

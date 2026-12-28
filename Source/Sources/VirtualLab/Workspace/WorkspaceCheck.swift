@@ -157,6 +157,36 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.nor)
     check(await waitUntil { !bench.busy } && bench.probe == .nor && bench.eeprom == .off
           && bench.nor == .chip(.w25q64), "F401 存储切换 SPI Flash 自检")
+    bench.open(record: .boot)
+    check(await waitUntil { !bench.busy } && bench.recordLesson == .boot && bench.eeprom == .c02
+          && bench.canCutPower, "F401 开机练习准备")
+    do {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("synthetic.bin")
+        let copy = directory.appendingPathComponent("copy.bin")
+        var sample = Data(repeating: 0xff, count: 256)
+        sample[0x20] = 0xa5
+        sample[0x21] = 0x5a
+        try sample.write(to: source, options: .withoutOverwriting)
+        bench.readCopy(.c02, from: source)
+        check(await waitUntil { !bench.busy } && bench.media[.c02]?.bytes == sample, "F401 导入合成副本")
+        for action in [SmartLockRecordLesson.store, .clear] {
+            bench.open(record: action)
+            check(await waitUntil { !bench.busy } && bench.recordLesson == action
+                  && bench.media[.c02]?.bytes == sample, "F401 保留副本 · " + action.rawValue)
+        }
+        bench.cutEEPROMPower = true
+        bench.pulse = true
+        check(!bench.canCutPower && !bench.cutEEPROMPower, "F401 掉电与 PA0 互斥")
+        bench.pulse = false
+        bench.saveCopy(.c02, to: copy)
+        let saved = await waitUntil { !bench.busy }
+        let snapshot = try Data(contentsOf: copy)
+        let original = try Data(contentsOf: source)
+        check(saved && snapshot == sample && original == sample, "F401 另存副本不改写原文件")
+    } catch { check(false, "F401 存储副本读写") }
     open(id: "rx-dma-window")
     check(await waitUntil { model.dmaWindowVisible }, "串口 DMA 与 IDLE 窗口")
     check(SerialDMAWindow.checkRendering(), "接收缓冲区、IDLE 时间与 DMA 事件")

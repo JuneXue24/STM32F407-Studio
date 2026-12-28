@@ -126,6 +126,7 @@ def main():
     parser.add_argument("helper", type=Path)
     parser.add_argument("renode", type=Path)
     parser.add_argument("--case", choices=MODES)
+    parser.add_argument("--bundled", action="store_true", help="run the three native app resources without compiling")
     parser.add_argument("--editor", action="store_true", help="instead test an offline editor to CLI round trip")
     parser.add_argument("--chromium", help="optional Chromium executable for --editor")
     args = parser.parse_args()
@@ -135,7 +136,13 @@ def main():
     modes = [args.case] if args.case else MODES
     with tempfile.TemporaryDirectory(prefix="smart-records-") as temp:
         root = Path(temp)
-        build(root)
+        if args.bundled:
+            resources = Path(__file__).resolve().parents[1] / "Sources/LabCore/Resources"
+            for action in ("boot", "store", "clear"):
+                image = resources / f"SmartLockRecord{action.title()}.elf"
+                (root / f"{action}.elf").write_bytes(image.read_bytes())
+        else:
+            build(root)
         if not args.editor:
             for mode in modes:
                 exercise(root, helper, renode, mode)

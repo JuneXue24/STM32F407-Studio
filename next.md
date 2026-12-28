@@ -4,7 +4,7 @@
 
 开发分支 `codex/smartlock-nightly-20261228`，保留 v1.1.1 Build 189。先看[按时间记录的测试和未决事项](docs/development/smartlock-20261228.md)。本轮仅使用隔离教学仿真与合成数据。
 
-- **Mac 原生存储入口** 已接入「仿真 → F401 存储…」和「F401 固件 → F401 存储…」。[原生验收清单](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)列出 Xcode、签名应用和人工交互待验项。下一步把合成首次开机练习和十六进制编辑直接放到这个窗口。
+- **Mac 原生存储入口** 已接入「仿真 → F401 存储…」和「F401 固件 → F401 存储…」。[原生验收清单](docs/smartlock/ACCEPTANCE.md#mac-原生存储窗口)列出 Xcode、签名应用和人工交互待验项。「载入固件 → 首次开机练习」已使用随应用打包的合成 ELF。下一步在原生窗口查看十六进制内容并编辑 EEPROM 副本。
 - **当前优先** 把存储镜像接到 Mac 原生 F401 面板，沿用同一个 SmartLockBench。最终使用 Xcode 27 和 macOS 27 实际验收。停止扩大独立网页范围，Chromium 只作辅助检查。
 - [离线实验室](docs/smartlock/lessons.html)汇集 8 项练习。在仓库根运行 `python3 -B Source/Scripts/pack-smartlock-lessons.py SmartLock-Lab.zip` 另存教学包。
 - 早先的 EEPROM 掉电 6 组、合成记录 27 次启动和 MG200 五种导出已补全退出码。WFI 键盘固件的 Linux Debug 和 Release 各 482 + 91 项，Release F401 全部 34 组和 245 项工具自检均退出 0。

@@ -20,6 +20,7 @@ struct SmartLockStorageWindow: View {
                 Spacer()
                 Menu("载入固件") {
                     Button("打开教学 AXF / ELF / HEX…") { bench.open() }
+                    Button("首次开机练习") { bench.open(record: .boot) }
                     Button("EEPROM 自检") { bench.open(.eeprom) }
                     Button("SPI Flash 自检") { bench.open(.nor) }
                 }.fixedSize()
@@ -41,6 +42,9 @@ struct SmartLockStorageWindow: View {
                         Picker("启动时长", selection: $bench.duration) {
                             ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
                         }
+                    }
+                    if let lesson = bench.recordLesson {
+                        lessonControls(lesson)
                     }
                     configuration
                     if let part {
@@ -70,7 +74,32 @@ struct SmartLockStorageWindow: View {
         .padding(18)
         .disabled(bench.busy)
         .onAppear { selectProbe() }
+        .onChange(of: bench.recordLesson) { _, item in if item != nil { flash = false } }
         .onChange(of: bench.probe) { _, _ in selectProbe() }
+    }
+
+    private func lessonControls(_ lesson: SmartLockRecordLesson) -> some View {
+        GroupBox("首次开机练习") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("下一次操作", selection: Binding(
+                    get: { lesson },
+                    set: { choice in if choice != lesson { bench.open(record: choice) } }
+                )) {
+                    ForEach(SmartLockRecordLesson.allCases, id: \.self) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }.pickerStyle(.segmented).labelsHidden()
+                Text("选择操作后点「冷启动」。切换操作会保留工作副本。清除只改动两项合成记录。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let capacity = bench.eeprom.capacity {
+                    Text(capacity == 256 ? "标志 0x020 · 记录 0x028" : "标志 0x120 · 记录 0x130")
+                        .font(.system(.caption, design: .monospaced))
+                }
+                if let run = bench.result {
+                    Text(lesson.summary(run)).font(.headline).textSelection(.enabled)
+                }
+            }.padding(6)
+        }
     }
 
     private func selectProbe() {
@@ -95,7 +124,7 @@ struct SmartLockStorageWindow: View {
             }.disabled(bench.image == nil || (bench.probe != nil && bench.probe != .eeprom))
             Toggle("下次冷启动结束时模拟 EEPROM 掉电一次", isOn: $bench.cutEEPROMPower)
                 .disabled(!bench.canCutPower)
-            Text("掉电会丢弃尚未完成的页写。限外部教学固件，需关闭 PA0、手动 PC4 和 KEY1。")
+            Text("掉电会丢弃尚未完成的页写。限教学固件和首次开机练习，需关闭 PA0、手动 PC4 和 KEY1。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

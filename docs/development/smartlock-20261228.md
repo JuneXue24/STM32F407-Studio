@@ -275,3 +275,11 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 已核对 b948b19734a2ff00cb6e4bf057d53ddb82d0b971。SwiftUI 新窗口从仿真菜单和面板进入，共用 SmartLockBench。按型号分隔工作副本，写保护沿用同型号镜像，断开不抹除。校验失败不切走当前固件。文件读写和 Renode 在后台执行。新增一次性 EEPROM 掉电、启动时长选项和原生工作台冒烟检查。
 
 Source 下 Linux 的 swift build --target LabCore -j 2 退出 0。随后将 Flash 名称改用内置 title 并补 hasCopies。首次 Debug 编译已链接的 .build/debug/STM32VirtualLabPackageTests.xctest LabCoreTests.SmartLockStorageTests 三项退出 0，覆盖副本隔离、成对快照失败回滚、文件长度、符号链接及禁止覆盖。最终全量 Debug 另计。swiftc -frontend -parse -target arm64-apple-macosx27.0 对本次五个 VirtualLab 文件退出 0。Linux 没有 Apple SDK，尚未类型检查 SwiftUI、运行 Xcode 或打开真实窗口。下一步参见原生验收清单。
+
+## 14:28 · Mac 首次开机练习与独立资源
+
+已核对 57e49b5ea7e1018935e42a2972a35b37a5a42bd4。沿用 Tests/Fixtures/SmartLock/EEPROMRecord.c 的三种动作，切换练习动作时保留工作副本。状态码说明仅用于明确载入的内置练习，不按外部固件名推断。Mac 冒烟测试补充合成副本读写和切换动作。原生文件选择、窗口和虚拟 CPU 的联合流程待 Mac 验收。
+
+- Source 下 bash Scripts/build-smartlock-records.sh 退出 0。比较原测试构建和应用资源的 Flash 载荷通过。python3 -B -m unittest discover -s Tests/Headless -p test_firmware.py -k eeprom_record_lessons -v 两项退出 0，独立检查提交的三份合成 ELF，以及同一编译器两条构建路径。三份 Debug 资源与源文件分别 cmp 均退出 0。
+- swift test -j 2 --filter SmartLockStorageTests 退出 0，XCTest 三项。swift test -j 2 在 14:28 完成，485 项 XCTest、92 项 Swift Testing，退出 0。swiftc -typecheck 单独检查 SmartLockRecordLesson.swift 退出 0。六份 VirtualLab 文件使用 macOS 目标语法解析退出 0，未链接 Apple SDK。
+- python3 -B Scripts/check-smartlock-records.py "$H" "$R" --bundled 使用已固定的 Linux Debug 工具和三份新增的内置示例，独立批次 native-bundled-records32 正在运行。
