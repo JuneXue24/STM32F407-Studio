@@ -48,6 +48,7 @@ final class SmartLockBench: ObservableObject {
     @Published var fingerprint = MG200Mode.off
     @Published private(set) var busy = false
     @Published private(set) var result: SmartLockRun?
+    @Published var boots = SmartLockBootHistory()
     @Published private(set) var message = "打开 AXF、ELF、HEX，或选择内置自检。"
     @Published var index = 0
     @Published var pulse = false {
@@ -105,6 +106,7 @@ final class SmartLockBench: ObservableObject {
                 observeTasks = false
                 pulse = false
                 result = nil
+                boots = SmartLockBootHistory()
                 index = 0
                 if !continuing { media = SmartLockStorage() }
                 recordLesson = record
@@ -127,8 +129,7 @@ final class SmartLockBench: ObservableObject {
         }
     }
 
-    func run(_ install: RenodeInstallation) {
-        guard let image, !busy else { return }
+    var bootPlan: SmartLockBootPlan {
         let ms: Int
         switch probe {
         case .voice: ms = 260
@@ -140,33 +141,61 @@ final class SmartLockBench: ObservableObject {
         case .mg200, .rc522: ms = 100
         case nil: ms = duration
         }
-        let inject = probe == .gpio || pulse
-        let manual = probe == nil && raisePC4
-        let io = observeIO
-        let observe = probe == nil && observeTasks
-        let mode = fingerprint, rf = reader, keys = keypad, storage = eeprom, flash = nor, sound = voice
+        return SmartLockBootPlan(milliseconds: ms, finger: fingerprint, reader: reader, keypad: keypad,
+                                 voice: voice, key1: key1 && reader != .off && probe == nil,
+                                 pulse: probe == .gpio || pulse, manualPC4: probe == nil && raisePC4,
+                                 io: observeIO, tasks: probe == nil && observeTasks)
+    }
+
+    func run(_ install: RenodeInstallation) {
+        guard let image, !busy else { return }
+        let plan = bootPlan
+        let ms = plan.milliseconds, inject = plan.pulse
+        let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
+        let storage = eeprom, flash = nor
         let copies = media
         let selfTest = probe != nil
         let cut = cutEEPROMPower && canCutPower
         cutEEPROMPower = false
-        let press = key1 && reader != .off && probe == nil
-        result = nil
-        mediaReport = ""
-        index = 0
         busy = true
         message = "Renode 冷启动 · \(ms) ms" + (inject ? "，随后输入 PA0 脉冲" : "")
         Task {
-            defer { busy = false }
+            var sampled: SmartLockRun?
+            var validationFailed = false
+            defer {
+                if let run = sampled {
+                    var fields = SmartLockBootHistory.inputs(finger: run.mg200, card: run.rfid,
+                                                             keys: run.keypad, key1: run.key1Injected)
+                    if let row = run.samples.last {
+                        let section: SmartLockBootHistory.Section? = switch probe {
+                        case .mg200: .finger
+                        case .rc522: .reader
+                        case .keypad: .keypad
+                        default: nil
+                        }
+                        if let section {
+                            fields[section]?.append(.init("自检结果码", hex(row.ram0)))
+                        }
+                    }
+                    let fault = run.samples.contains { (3...6).contains($0.exception) }
+                    boots.record(plan, status: message, hasIssue: validationFailed || fault || !run.warnings.isEmpty,
+                                 fields: fields)
+                }
+                busy = false
+            }
             do {
                 let run = try await Task.detached(priority: .userInitiated) {
                     try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
-                                     raisePC4: manual, fingerprint: mode, reader: rf, key1: press,
+                                     raisePC4: plan.manualPC4, fingerprint: mode, reader: rf, key1: plan.key1,
                                      keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound,
-                                     observeTasks: observe, observeIO: io,
+                                     observeTasks: plan.tasks, observeIO: plan.io,
                                      eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
                                      norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
                                      cutEEPROMPower: cut)
                 }.value
+                sampled = run
+                mediaReport = ""
+                index = 0
                 result = run
                 @MainActor func acceptMedia() throws {
                     try self.media.accept(eeprom: storage, eepromImage: run.eepromImage,
@@ -237,7 +266,15 @@ final class SmartLockBench: ObservableObject {
                 } else {
                     message = probe == .gpio ? "时钟、节拍、EXTI0 和 LED 自检通过。" : "采样完成，仅反映启动窗口。"
                 }
-            } catch { message = error.localizedDescription }
+            } catch {
+                if sampled == nil {
+                    boots.fail(error.localizedDescription)
+                    message = "启动失败，" + (result == nil ? "无采样。" : "保留上次采样。") + error.localizedDescription
+                } else {
+                    validationFailed = true
+                    message = "本次已有采样，检查失败。" + error.localizedDescription
+                }
+            }
         }
     }
 

@@ -1,0 +1,101 @@
+import Foundation
+import LabCore
+
+/// Parameters captured before dispatch. These describe requests, never CPU observations.
+struct SmartLockBootPlan: Equatable {
+    let milliseconds: Int
+    let finger: MG200Mode
+    let reader: RC522Mode
+    let keypad: KeypadMode
+    let voice: NV400Mode
+    let key1, pulse, manualPC4, io, tasks: Bool
+
+    func changes(from old: Self) -> [String] {
+        var names: [String] = []
+        if finger != old.finger { names.append("MG200") }
+        if reader != old.reader { names.append("MFRC522") }
+        if key1 != old.key1 { names.append("读卡按键") }
+        if keypad != old.keypad { names.append("触摸键盘") }
+        if voice != old.voice { names.append("NV400F") }
+        if pulse != old.pulse { names.append("PA0") }
+        if manualPC4 != old.manualPC4 { names.append("手动 PC4") }
+        if io != old.io { names.append("内部通道观测") }
+        if tasks != old.tasks { names.append("入口观测") }
+        if milliseconds != old.milliseconds { names.append("启动时长") }
+        return names
+    }
+}
+
+/// Retain only bounded display fields, never a second firmware image, UART log or storage copy.
+struct SmartLockBootHistory {
+    enum Section: String, CaseIterable {
+        case finger = "MG200"
+        case reader = "MFRC522"
+        case keypad = "CY8CMBR3116"
+    }
+
+    struct Field {
+        let name: String
+        let value: String
+        init(_ name: String, _ value: String) {
+            self.name = name
+            self.value = value
+        }
+    }
+
+    struct Record {
+        let number: Int
+        let plan: SmartLockBootPlan
+        let status: String
+        let hasIssue: Bool
+        let fields: [Section: [Field]]
+    }
+
+    private(set) var latest: Record?
+    private(set) var previous: Record?
+    private(set) var pinned: Record?
+    private(set) var failure: String?
+    var reference: Record? { pinned ?? previous }
+
+    mutating func pinLatest() { pinned = latest }
+    mutating func unpin() { pinned = nil }
+
+    mutating func fail(_ reason: String) {
+        failure = reason
+    }
+
+    mutating func record(_ plan: SmartLockBootPlan, status: String, hasIssue: Bool, fields: [Section: [Field]]) {
+        failure = nil
+        previous = latest
+        latest = Record(number: (latest?.number ?? 0) + 1, plan: plan, status: status,
+                        hasIssue: hasIssue, fields: fields)
+    }
+
+    static func inputs(finger: MG200Report?, card: RC522Report?, keys: KeypadReport?,
+                       key1: Bool) -> [Section: [Field]] {
+        var fields: [Section: [Field]] = [:]
+        if let mg = finger {
+            fields[.finger] = [
+                Field("模型场景", mg.mode.title), Field("PC1 / PC0", "\(mg.powered ? 1 : 0) / \(mg.detected ? 1 : 0)"),
+                Field("请求 / 拒绝", "\(mg.requests) / \(mg.rejected)"),
+                Field("TX / RX (B)", "\(mg.transmitted.count) / \(mg.received.count)"),
+                Field("待发 (B)", String(mg.pending)), Field("登记数", String(mg.registered))
+            ]
+        }
+        if let rf = card {
+            fields[.reader] = [
+                Field("模型场景", rf.mode.title), Field("按键注入", key1 ? "已注入" : "未注入"),
+                Field("PD2", rf.released ? "已释放" : "复位中"),
+                Field("天线使能位", String(rf.antenna)), Field("SPI 读 / 写", "\(rf.reads) / \(rf.writes)"),
+                Field("忽略 (B)", String(rf.ignored))
+            ]
+        }
+        if let keys {
+            fields[.keypad] = [
+                Field("模型场景", keys.mode.title), Field("完整读取", String(keys.reads)),
+                Field("NACK", String(keys.nacks)), Field("XRES 拉低", String(keys.resets))
+            ]
+        }
+        return fields
+    }
+}

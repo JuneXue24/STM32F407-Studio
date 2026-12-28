@@ -3,6 +3,7 @@ import LabCore
 
 /// Synthetic fixtures for application-only presentation models.
 func checkSmartLockNativeModels() throws {
+    try checkSmartLockBootHistory()
     try checkSmartLockStack()
     try checkSmartLockSync()
     let sweep = SmartLockKeyPreview(.sweep)
@@ -115,4 +116,31 @@ private func checkSmartLockTraceFiles(_ data: Data) throws {
     input.load(valid)
     guard input.notice.isEmpty, input.revision == 2, try Data(contentsOf: valid) == data
     else { throw LabFailure("教学跟踪未恢复或源文件改变") }
+}
+
+private func checkSmartLockBootHistory() throws {
+    let first = SmartLockBootPlan(milliseconds: 160, finger: .normal, reader: .card, keypad: .sweep,
+                                  voice: .off, key1: false, pulse: false, manualPC4: false, io: false, tasks: false)
+    let second = SmartLockBootPlan(milliseconds: 900, finger: .stale, reader: .absent, keypad: .lesson,
+                                   voice: .off, key1: true, pulse: false, manualPC4: false, io: true, tasks: false)
+    let mg = try MG200Report(mode: .normal, snapshot: Data([2,1,0,0,0,0,0,1,0]))
+    let rf = try RC522Report(mode: .card, snapshot: Data([1,0,1,3,4,0,0,0,7,0,0,0,1,0,0,0]))
+    let keys = try KeypadReport(mode: .sweep, snapshot: Data([1,0,0,0,130,0,0,0,2,0,0,0,1,0,0,0]))
+    var history = SmartLockBootHistory()
+    let fields = SmartLockBootHistory.inputs(finger: mg, card: rf, keys: keys, key1: false)
+    history.record(first, status: "合成样本", hasIssue: false, fields: fields)
+    history.pinLatest()
+    history.fail("无采样")
+    guard history.previous == nil, history.failure != nil, history.latest?.plan == first,
+          fields[.finger]?[2].value == "0 / 1", fields[.reader]?[4].value == "4 / 7",
+          fields[.keypad]?[1].value == "130",
+          second.changes(from: first) == ["MG200", "MFRC522", "读卡按键", "触摸键盘", "内部通道观测", "启动时长"]
+    else { throw LabFailure("启动失败未保留报告或预设对照错误") }
+    history.record(second, status: "检查失败", hasIssue: true, fields: [:])
+    history.record(second, status: "恢复", hasIssue: false, fields: [:])
+    guard history.failure == nil, history.latest?.number == 3, history.previous?.hasIssue == true,
+          history.reference?.plan == first, history.latest?.fields[.reader] == nil,
+          second.changes(from: second).isEmpty else { throw LabFailure("固定报告或恢复错误") }
+    history.unpin()
+    guard history.reference?.number == 2 else { throw LabFailure("解除固定未回到相邻报告") }
 }
