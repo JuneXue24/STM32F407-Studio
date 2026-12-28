@@ -1,0 +1,105 @@
+import AppKit
+import LabCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Only displays the local summary. Nothing here loads firmware, runs a board or changes the bench.
+struct SmartLockStartupView: View {
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var table: SmartLockStartupTable?
+    @StudioState private var notice = ""
+    @StudioState private var example = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("启动入口对照", systemImage: "tablecells").font(.title2.bold())
+                Spacer()
+                Button("合成示例") { load(example: true) }
+                Button("导入 TSV…") { load(example: false) }
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("导入 compare-smartlock-startup.py --scheduler 的摘要。最多六个场景，16 KiB。")
+                .font(.caption).foregroundStyle(.secondary)
+            if !notice.isEmpty { Text(notice).foregroundStyle(.orange) }
+            if let table {
+                Text(example ? "合成示例 · 手工数据" : "本地摘要 · 未验证来源固件")
+                    .font(.headline)
+                SmartLockStartupGrid(table: table)
+            } else {
+                ContentUnavailableView("尚未选择入口表", systemImage: "tablecells",
+                                       description: Text("仅接受本地摘要，无需选择 AXF、HEX 或原始运行日志。"))
+            }
+            Text("PC4 采样在 1000 ms。manual 额外显示 1050 ms。PC5 计数是 0x12 次数 / 解码总数。")
+            Text("函数行显示首次入口时间（ms）。无符号表示缺少观测点，未命中仅指本次窗口。到达调度器入口不代表任务已运行。")
+                .foregroundStyle(.secondary)
+        }
+        .padding(18)
+        .frame(width: 610, height: 510)
+    }
+
+    private func load(example: Bool) {
+        do {
+            let next: SmartLockStartupTable
+            if example {
+                next = try Self.sample()
+            } else {
+                let panel = NSOpenPanel()
+                panel.title = "选择启动入口摘要"
+                panel.allowedContentTypes = [.tabSeparatedText]
+                panel.allowsMultipleSelection = false
+                panel.canChooseDirectories = false
+                panel.resolvesAliases = false
+                guard panel.runModal() == .OK, let url = panel.url else { return }
+                next = try SmartLockStartupTable(url: url)
+            }
+            table = next
+            self.example = example
+            notice = ""
+        } catch {
+            let reason = (error as? LabFailure)?.localizedDescription ?? "无法读取本地摘要。"
+            notice = reason + (table == nil ? "" : " 仍显示上一份表。")
+        }
+    }
+
+    static func sample() throws -> SmartLockStartupTable {
+        let fields = ["场景", "PC4 采样", "PC5 解出 0x12/总数", "模型启动/结束"] + SmartLockStartupTable.functions
+        let rows = [
+            "normal\t0\t1/1\t1/1\t0.400\t0.420\t0.440\t1.500\t111.000\t111.010",
+            "stuck\t1\t1/1\t1/0\t0.400\t0.420\t0.440\t1.500\t未命中\t未命中",
+            "manual\t0→1\t1/1\t未接入\t0.400\t0.420\t无符号\t1.500\t未命中\t未命中"
+        ]
+        return try SmartLockStartupTable(data: Data(([fields.joined(separator: "\t")] + rows).joined(separator: "\n").utf8))
+    }
+}
+
+struct SmartLockStartupGrid: View {
+    let table: SmartLockStartupTable
+
+    var body: some View {
+        let labels = ["PC4 采样", "PC5 计数", "模型启动/结束"] + SmartLockStartupTable.functions
+        ScrollView([.horizontal, .vertical]) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 9) {
+                GridRow {
+                    Text("场景")
+                    ForEach(table.rows) { row in Text(row.id) }
+                }.bold()
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(labels.indices, id: \.self) { i in
+                    GridRow {
+                        Text(labels[i]).foregroundStyle(.secondary)
+                        ForEach(table.rows) { row in
+                            let value = ([row.pin, row.commands, row.feedback] + row.entries)[i]
+                            Text(value)
+                                .foregroundStyle(value == "无符号" ? Color.orange : Color.primary)
+                                .accessibilityLabel(row.id + " " + labels[i] + " " + value)
+                        }
+                    }
+                }
+            }
+            .font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
+            .padding(8)
+        }
+    }
+}

@@ -6,6 +6,8 @@ struct SmartLockVoiceWindow: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
 
+    @StudioState private var showEntries = false
+
     private var canConfigure: Bool {
         bench.image != nil && (bench.probe == nil || bench.probe == .voice)
     }
@@ -15,6 +17,7 @@ struct SmartLockVoiceWindow: View {
             HStack {
                 Label("NV400F 观察", systemImage: "waveform").font(.title2.bold())
                 Spacer()
+                Button("入口表…") { showEntries = true }
                 Button("载入语音自检") { bench.open(.voice) }
                 if let install = model.install {
                     Button("冷启动") { bench.run(install) }.disabled(!canConfigure)
@@ -49,6 +52,7 @@ struct SmartLockVoiceWindow: View {
         }
         .padding(18)
         .disabled(bench.busy)
+        .sheet(isPresented: $showEntries) { SmartLockStartupView() }
     }
 }
 

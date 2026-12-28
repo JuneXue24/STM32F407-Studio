@@ -156,6 +156,11 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         return
     }
     check(true, "F401 语音观察菜单、窗口复用与缩放")
+    do {
+        let table = try SmartLockStartupView.sample()
+        let grid = SmartLockStartupGrid(table: table).frame(width: 560, height: 312)
+        check(table.rows.count == 3 && ImageRenderer(content: grid).cgImage != nil, "F401 入口表合成示例")
+    } catch { check(false, "F401 入口表解析") }
     bench.open(.voice)
     check(await waitUntil { !bench.busy } && bench.probe == .voice && bench.voice == .normal,
           "F401 语音自检载入")
