@@ -233,3 +233,9 @@ EEPROM 首次开机探针首次链接时 --gc-sections 丢弃向量表，改为 
 核对 7fac197。使用固定 8 字节教学记录，将键盘示例、MG200 模拟编号和虚拟牌组 A/B 的四字节示例放在两页。只读、初始化和修复使用三个独立 ELF。仅在明确执行修复且有一份可识别时复制。两份冲突、同时损坏均保留，不提供身份判定或执行机构输出。
 
 仓库根目录 `python3 -B -m unittest discover -s Source/Tests/Headless -p test_smartlock_mirror.py -v` 3 项退出 0。改用 `-p test_firmware.py -k eeprom` 2 项退出 0，涵盖六个练习程序的编译、ELF 向量与组内差异。Source 下启动 `python3 -B Scripts/check-smartlock-mirror.py "$H" "$R"`，使用同一 Debug 副本。第一组 C02 在 7 ms 模拟掉电，已完成 1 次写入，第二页未提交，256 字节全量比对通过。其余场景仍在运行，尚无整批退出码。
+
+## 09:49 · 离线双副本状态检查
+
+核对 47cf5f5。根目录 `node Source/Tests/Headless/smartlock-eeprom.test.js` 退出 0，在原 48 项双页预估之外增加 64 种双副本组合。两种容量各检查 4 × 4 种记录对、保护开关，预估过程不得改变任何字节。运行 `python3 -B Source/Scripts/check-smartlock-editor.py --chromium /usr/bin/chromium` 退出 0，断网内存页浅深色均验证新建掉电与冲突示例、定位、改动后取消替换、撤销及下载全量比对。
+
+另核对运行中的独立仿真，C02 掉电后只读识别单份有效记录，执行修复时提交 1 页并通过整片比对。原双页开机练习已通过 C02 的 16 个场景。整批退出码另记。

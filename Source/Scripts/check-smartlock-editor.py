@@ -62,6 +62,38 @@ def prediction(page):
         download(page, bytes(data))
 
 
+def mirror(page):
+    page.click("#mirror summary")
+    for chip, size, first, second in [("c02", 256, 64, 72), ("c04", 512, 320, 336)]:
+        page.click("#"+chip)
+        expect(page.locator("#mirror-inspect")).to_contain_text("0x30")
+        page.click("#mirror-cut")
+        expect(page.locator("#mirror-inspect")).to_contain_text("0x33")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x35")
+        page.check("#protect")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x39")
+        expected = bytearray([255]) * size
+        expected[first:first+8] = bytes.fromhex("D1 25 80 07 12 34 56 78")
+        download(page, bytes(expected))
+        page.click("#mirror-conflict")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x38")
+        expect(page.locator("#protect")).not_to_be_checked()
+        expected[second:second+8] = bytes.fromhex("D1 25 80 08 20 26 12 28")
+        page.click("#backup-jump")
+        expect(page.locator("#address")).to_have_value(f"{second:03X}")
+        page.click("#primary-jump")
+        expect(page.locator("#address")).to_have_value(f"{first:03X}")
+        page.fill("#byte", "D0")
+        page.click("#apply")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x36")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.click("#mirror-cut")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x36")
+        page.click("#undo")
+        expect(page.locator("#mirror-repair")).to_contain_text("0x38")
+        download(page, bytes(expected))
+
+
 def exercise(page):
     page.set_content(HTML.read_text(encoding="utf-8"))
     expect(page.locator("#rows tr")).to_have_count(32)
@@ -116,6 +148,7 @@ def exercise(page):
     load(page, b"\xff" * 512)
     expect(page.locator("#model")).to_contain_text("512 B")
     prediction(page)
+    mirror(page)
     for width in [320, 390, 860, 1024, 1440]:
         page.set_viewport_size({"width": width, "height": 800})
         if page.evaluate("document.documentElement.scrollWidth") > width:
