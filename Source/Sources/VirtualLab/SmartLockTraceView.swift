@@ -62,10 +62,52 @@ private struct SmartLockScheduleView: View {
     let groups: [SmartLockRTOSImport.Scenario]
     @StudioState private var selected = 0
     @StudioState private var index = 0
+    @StudioState private var tick = ""
+    @StudioState private var compare = false
 
     var body: some View {
         let rows = groups[selected].rows
-        Picker("场景", selection: Binding(get: { selected }, set: { index = 0; selected = $0 })) {
+        if groups.count > 1 {
+            Toggle("对照各场景首次切入节拍", isOn: $compare)
+        }
+        if compare {
+            overview
+        } else {
+            browser(rows)
+        }
+    }
+
+    private var overview: some View {
+        ScrollView {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 14) {
+                GridRow {
+                    Text("场景")
+                    Text("总次数")
+                    Text("Start")
+                    Text("First")
+                    Text("Second")
+                    Text("IDLE")
+                }.bold()
+                ForEach(groups.indices, id: \.self) { i in
+                    let group = groups[i]
+                    GridRow {
+                        Button(group.mode) { index = 0; selected = i; tick = ""; compare = false }
+                        Text(String(group.rows.count))
+                        Text(group.firstTick("Start"))
+                        Text(group.firstTick("First"))
+                        Text(group.firstTick("Second"))
+                        Text(group.firstTick("IDLE"))
+                    }
+                }
+            }.padding().monospacedDigit()
+            Text("每节拍 200 µs。点击场景查看原始序号。未切入仅表示该文件里未找到记录。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func browser(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
+        Picker("场景", selection: Binding(get: { selected }, set: { index = 0; tick = ""; selected = $0 })) {
             ForEach(groups.indices, id: \.self) { i in
                 Text(groups[i].mode).tag(i)
             }
@@ -79,6 +121,15 @@ private struct SmartLockScheduleView: View {
                     if let next = hits.first(where: { $0 > index }) ?? hits.first { index = next }
                 }.disabled(hits.isEmpty).help("定位下一次切入，末尾回到首次")
             }
+        }
+        let match = groups[selected].locate(tick)
+        HStack {
+            TextField("节拍 0–740", text: $tick).frame(width: 112)
+            Button("定位到该节拍或之后") { if let match { index = match } }.disabled(match == nil)
+            if !tick.isEmpty && match == nil { Text("无匹配或输入有误").foregroundStyle(.orange) }
+            Spacer()
+            let sameTick = rows.filter { $0.tick == rows[index].tick }.count
+            Text("同节拍 \(sameTick) 条")
         }
         Stepper("第 \(index + 1) 条 · \(rows[index].task) · \(rows[index].tick) tick · 优先级 \(rows[index].priority)",
                 value: $index, in: 0...(rows.count - 1))
@@ -114,20 +165,27 @@ private struct SmartLockScheduleView: View {
 
 private struct SmartLockSyncView: View {
     let points: [SmartLockRTOSImport.SyncPoint]
+    @StudioState private var issuesOnly = false
+    @StudioState private var current: Int?
 
     var body: some View {
         let issues = points.indices.filter { !points[$0].issues.isEmpty }
+        let visible = issuesOnly ? issues : Array(points.indices)
         ScrollViewReader { proxy in
             HStack {
-                Text("同步观察点 · \(points.count) 条 · \(issues.count) 处偏差").font(.headline)
+                Text("同步 · \(points.count) 条 · \(issues.count) 条有偏差").font(.headline)
+                Toggle("仅偏差", isOn: $issuesOnly).disabled(issues.isEmpty)
                 Spacer()
-                Button("定位首个偏差") {
-                    if let first = issues.first { proxy.scrollTo(first, anchor: .center) }
+                Button(current == nil ? "定位首个偏差" : "下一处偏差") {
+                    if let next = issues.first(where: { $0 > (current ?? -1) }) ?? issues.first {
+                        current = next
+                        proxy.scrollTo(next, anchor: .center)
+                    }
                 }.disabled(issues.isEmpty)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(points.indices, id: \.self) { i in
+                    ForEach(visible, id: \.self) { i in
                         let point = points[i]
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -136,11 +194,18 @@ private struct SmartLockSyncView: View {
                                 Text("\(point.tick) tick · \(point.task)")
                             }
                             Text("优先级 \(point.priority) · 对端\(point.peer) · 事件值 \(point.value)")
+                            if i == 4 || i == 10 {
+                                let start = i == 4 ? 3 : 8
+                                let ticks = point.tick - points[start].tick
+                                Text("距 #\(start + 1) 已过 \(ticks) tick · \(ticks * 200) µs")
+                            }
                             if !point.issues.isEmpty {
                                 Text(point.issues.joined(separator: "，")).foregroundStyle(.orange)
                             }
                             Divider()
-                        }.id(i)
+                        }.padding(3)
+                            .background(current == i ? Color.accentColor.opacity(0.16) : Color.clear)
+                            .id(i)
                     }
                 }.monospacedDigit().textSelection(.enabled)
             }
@@ -192,7 +257,10 @@ private struct SmartLockStackView: View {
                 }
             }.padding(8).monospacedDigit().textSelection(.enabled)
         }
-        Text("比较首尾两次深度 0。PSP 回到原位，最小余量仍记录此前的低点。")
+        if let start = points.first, let end = points.last, let low = points.map(\.free).min() {
+            Text("相对首点，PSP 最多下移 " + size(start.free - low) + "，返回后历史最小余量为 " + size(end.minimum))
+                .monospacedDigit()
+        }
         Text("仅反映独立任务在七个观察点的记录，不能推断 MSP 用量或实际程序的栈安全余量。")
             .font(.caption).foregroundStyle(.secondary)
     }

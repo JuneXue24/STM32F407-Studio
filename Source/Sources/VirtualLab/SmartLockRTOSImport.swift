@@ -12,6 +12,17 @@ struct SmartLockRTOSImport {
     struct Scenario {
         let mode: String
         var rows: [Switch] = []
+
+        /// The first row at or after this tick, including the first of any simultaneous switches.
+        func locate(_ text: String) -> Int? {
+            guard let tick = Int(text), (0...740).contains(tick), String(tick) == text else { return nil }
+            return rows.firstIndex { $0.tick >= tick }
+        }
+
+        func firstTick(_ task: String) -> String {
+            guard let row = rows.first(where: { $0.task == task }) else { return "未切入" }
+            return String(row.tick)
+        }
     }
 
     enum Kind: String, CaseIterable {

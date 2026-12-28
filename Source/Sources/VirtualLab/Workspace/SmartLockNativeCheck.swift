@@ -31,6 +31,9 @@ func checkSmartLockNativeModels() throws {
     let data = Data(("\u{feff}" + schedule.replacingOccurrences(of: "\n", with: "\r\n")).utf8)
     guard case .schedule(let groups) = try SmartLockRTOSImport.decode(data),
           groups.map(\.mode) == ["normal", "silent"],
+          groups[0].locate("4") == 1, groups[0].locate("3") == 1, groups[0].locate("6") == nil,
+          groups[1].locate("740") == 1, groups[1].locate("-1") == nil, groups[1].locate("01") == nil,
+          groups[1].firstTick("Second") == "未切入", groups[0].firstTick("First") == "4",
           groups[0].rows.map(\.tick) == [0, 4, 4, 5],
           groups[0].rows.map(\.task) == ["Start", "First", "Second", "IDLE"]
     else { throw LabFailure("调度场景或同刻切入顺序错误") }
