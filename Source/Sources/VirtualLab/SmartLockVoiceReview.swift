@@ -74,3 +74,34 @@ struct SmartLockVoiceDraft {
         }
     }
 }
+
+/// Only closed, matching model intervals count toward measured BUSY time.
+struct SmartLockBusyReview {
+    var lines: [String] = []
+    init(_ report: NV400Report, entries: [SmartLockEntry]) {
+        var start: NV400Report.Event?
+        var total: Int64 = 0
+        var count = 0
+        for event in report.events {
+            switch event.kind {
+            case .start: start = event
+            case .finish:
+                guard let first = start, first.command == event.command,
+                      first.timeNS <= event.timeNS else { continue }
+                total += event.timeNS - first.timeNS
+                count += 1
+                let hits = entries.filter {
+                    guard let t = $0.timeNS else { return false }
+                    return t >= first.timeNS && t < event.timeNS
+                }.map(\.name)
+                lines.append(String(format: "0x%02X · %lld–%lld ns", first.command, first.timeNS, event.timeNS)
+                             + (hits.isEmpty ? "" : " · 首次入口 " + hits.joined(separator: "、")))
+                start = nil
+            case .silent, .rejected: break
+            }
+        }
+        let level = report.mode == .inverted ? "低" : "高"
+        lines.insert("PC4 \(level)忙 · 完整区间 \(count) 段 · 共 \(total) ns", at: 0)
+        if let start { lines.append("自 \(start.timeNS) ns 起未见结束，不计入总时长。") }
+    }
+}

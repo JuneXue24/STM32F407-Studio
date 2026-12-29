@@ -7,12 +7,12 @@ struct SmartLockTraceView: View {
     @Binding var input: SmartLockRTOSImport
     @StudioState private var importing = false
 
-    static func importPanel() -> NSOpenPanel {
+    static func importPanel(multiple: Bool = true) -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.title = "导入 FreeRTOS 教学跟踪"
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.allowsMultipleSelection = true
-        panel.message = "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。"
+        panel.allowsMultipleSelection = multiple
+        panel.message = multiple ? "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。" : "请选择一份任务切入、同步或栈 CSV。"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.resolvesAliases = false
@@ -25,6 +25,16 @@ struct SmartLockTraceView: View {
         return (response, response == .OK ? panel.urls : [])
     }
 
+    private func chooseFiles(multiple: Bool) {
+        guard let parent = NSApp.keyWindow, !importing else { return }
+        importing = true
+        Task { @MainActor in
+            defer { importing = false }
+            let (_, urls) = await Self.choose(Self.importPanel(multiple: multiple), for: parent)
+            if !urls.isEmpty { input.load(urls) }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -33,15 +43,8 @@ struct SmartLockTraceView: View {
                 if !input.kinds.contains(.schedule) {
                     Button("载入切入示例") { input.loadScheduleExample() }
                 }
-                Button("导入 CSV…") {
-                    guard let parent = NSApp.keyWindow, !importing else { return }
-                    importing = true
-                    Task { @MainActor in
-                        defer { importing = false }
-                        let (_, urls) = await Self.choose(Self.importPanel(), for: parent)
-                        if !urls.isEmpty { input.load(urls) }
-                    }
-                }.disabled(importing)
+                Button("导入 CSV…") { chooseFiles(multiple: false) }.disabled(importing)
+                Button("批量导入…") { chooseFiles(multiple: true) }.disabled(importing)
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("仅导入独立合成实验记录，每份最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")

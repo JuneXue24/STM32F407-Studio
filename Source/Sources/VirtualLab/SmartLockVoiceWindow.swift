@@ -75,6 +75,7 @@ struct SmartLockVoiceReadout: View {
             Text("上次冷启动").font(.headline)
             if let voice = run.voice {
                 Text(voice.summary).monospacedDigit()
+                section("BUSY 与首次入口 · 含起点，不含终点", SmartLockBusyReview(voice, entries: run.taskObservations).lines)
             } else {
                 Text(run.pc4Injected ? "手动注入 PC4 高电平，未接入反馈模型。" : "未接入 NV400F 反馈模型。")
             }

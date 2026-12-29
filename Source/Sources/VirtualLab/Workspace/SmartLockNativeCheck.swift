@@ -145,7 +145,8 @@ private func checkSmartLockTraceFiles(_ data: Data, parent: NSWindow) async thro
     else { throw LabFailure("三组教学文件未正确共存") }
     if ProcessInfo.processInfo.environment["STUDIO_CHECK_STORAGE_PANELS"] == "1" ||
        ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive" {
-        try await checkSmartLockTracePanel(&input, files: [valid, sync, stack], parent: parent)
+        var trial = input
+        try await checkSmartLockTracePanel(&trial, files: [valid, sync, stack], parent: parent)
     }
     input.select(.stack)
     input.load(invalid)
@@ -296,8 +297,9 @@ private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files:
         return copy.resolvingSymlinksInPath()
     }
     let previous = input.revision
-    let panel = SmartLockTraceView.importPanel()
-    guard panel.allowsMultipleSelection, panel.canChooseFiles, !panel.canChooseDirectories,
+    let single = ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "single"
+    let panel = SmartLockTraceView.importPanel(multiple: !single)
+    guard panel.allowsMultipleSelection == !single, panel.canChooseFiles, !panel.canChooseDirectories,
           !panel.resolvesAliases, panel.allowedContentTypes == [.commaSeparatedText]
     else { throw LabFailure("教学跟踪多选面板配置错误") }
     let trace = NSPanel(contentViewController: NSHostingController(
@@ -307,7 +309,7 @@ private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files:
     try await Task.sleep(for: .milliseconds(400))
     guard trace.sheetParent === parent, trace.isVisible else { throw LabFailure("教学跟踪表单未显示") }
     panel.directoryURL = folder
-    let interactive = ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive"
+    let interactive = single || ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive"
     let timer = Timer(timeInterval: interactive ? 60 : 1.5, repeats: false) { _ in
         MainActor.assumeIsolated { panel.cancel(nil) }
     }
@@ -317,7 +319,15 @@ private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files:
     guard trace.isVisible, trace.sheetParent === parent, trace.attachedSheet == nil
     else { throw LabFailure("关闭导入面板后未回到跟踪表单") }
     print("UI_CHECK F401 返回教学跟踪表单")
-    if interactive {
+    if single {
+        guard response == .OK, selection.count == 1,
+              selection.first?.resolvingSymlinksInPath().path == copies.first?.path
+        else { throw LabFailure("请选择临时 schedule.csv") }
+        input.load(selection)
+        guard input.revision == previous + 1, input.selection == .schedule, input.kinds.count == 3,
+              input.notice.isEmpty else { throw LabFailure("单选导入失败") }
+        print("UI_CHECK F401 单选确认并保留同步与栈")
+    } else if interactive {
         guard response == .OK, selection.count == 3,
               Set(selection.map { $0.resolvingSymlinksInPath().path }) == Set(copies.map(\.path))
         else { throw LabFailure("只允许选择本次三份临时教学跟踪") }

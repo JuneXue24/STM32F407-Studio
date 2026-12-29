@@ -244,6 +244,10 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                     throw LabFailure("未取得本次 NV400F 启动结果")
                 }
                 try run.validateVoice()
+                guard let feedback = run.voice else { throw LabFailure("缺少反馈") }
+                let summary = SmartLockBusyReview(feedback, entries: run.taskObservations)
+                let closed = feedback.events.filter { $0.kind == .finish }.count
+                check(summary.lines.first?.contains("共 " + String(closed * 80_000_000) + " ns") == true, "F401 BUSY 完整时长")
                 let view = SmartLockVoiceReadout(run: run, probe: true).frame(width: 472, height: 420)
                 check(ImageRenderer(content: view).cgImage != nil, "F401 NV400F 反馈与命令 · " + mode.rawValue)
             }
