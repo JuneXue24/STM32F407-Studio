@@ -1,5 +1,5 @@
 import Foundation
-import LabCore
+@testable import LabCore
 import Testing
 
 struct SmartLockPlaybackTests {
@@ -49,5 +49,33 @@ struct SmartLockPlaybackTests {
             let completed = low + start + finish
             #expect(throws: LabFailure.self) { try NV400Report(mode: mode, snapshot: completed) }
         }
+    }
+}
+
+extension SmartLockPlaybackTests {
+    @Test func checkpointRequiresMatchingPinAndTime() throws {
+        func row(_ high: Bool) -> SmartLockSample {
+            SmartLockSample(milliseconds: 40, pc: 0, paIDR: 0, pbMode: 0, pbODR: 0,
+                            reload: 0, ram0: 0, ram4: 0, exception: 0, hclk: nil,
+                            lcd: SmartLockLCD(), pc4: high, ram18: 0)
+        }
+        for mode in [NV400Mode.normal, .inverted] {
+            let high = mode == .normal
+            let header = Data([1, high ? 1 : 0, 0])
+            let report = try NV400Report(mode: mode, snapshot: header + event(30_000_000, 0))
+            let point = try VoiceCheckpoint(sample: row(high), feedback: report)
+            #expect(point.summary.contains("· 忙 ·"))
+            #expect(throws: LabFailure.self) { try VoiceCheckpoint(sample: row(!high), feedback: report) }
+            let future = try NV400Report(mode: mode, snapshot: header + event(40_000_001, 0))
+            #expect(throws: LabFailure.self) { try VoiceCheckpoint(sample: row(high), feedback: future) }
+        }
+    }
+
+    @Test func faultCheckpointsEndAfterTimeout() {
+        #expect(VoiceCheckpoint.times(.off).isEmpty)
+        #expect(VoiceCheckpoint.times(.silent) == [75])
+        #expect(VoiceCheckpoint.times(.stuck) == [40,75,165])
+        #expect(VoiceCheckpoint.times(.normal) == [40,75,125,165])
+        #expect(VoiceCheckpoint.times(.inverted) == VoiceCheckpoint.times(.normal))
     }
 }

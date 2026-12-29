@@ -259,6 +259,34 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                 check(abs(summary.durationNS - Int64(closed) * 80_000_000) <= Int64(closed) * 1_000, "F401 BUSY 完整时长")
                 let view = SmartLockVoiceReadout(run: run, probe: true).frame(width: 472, height: 420)
                 check(ImageRenderer(content: view).cgImage != nil, "F401 NV400F 反馈与命令 · " + mode.rawValue)
+                let lastBoot = bench.boots.latest?.number ?? 0
+                if mode == .normal {
+                    bench.startVoiceSteps(install)
+                    guard await waitUntil({ bench.inputStep == 0 || !bench.busy }), let session = bench.lesson else {
+                        throw LabFailure(bench.message)
+                    }
+                    session.cancel()
+                    guard await waitUntil({ !bench.busy }), bench.boots.latest?.number == lastBoot,
+                          bench.boots.failure?.contains("取消") == true, bench.result?.voiceSteps.isEmpty == true
+                    else { throw LabFailure("取消观察未保留普通启动报告") }
+                }
+                bench.startVoiceSteps(install)
+                let times = VoiceCheckpoint.times(mode)
+                for (index, ms) in times.enumerated() {
+                    guard await waitUntil({ bench.inputStep == index || !bench.busy }),
+                          let session = bench.lesson, let point = bench.voicePoint,
+                          point.sample.milliseconds == ms, point.feedback.mode == mode,
+                          !session.submit(index + 1) else { throw LabFailure("未到达语音检查点 · " + bench.message) }
+                    print("UI_CHECK 语音暂停", mode.rawValue, point.summary, point.result)
+                    bench.confirmInput(index, session: session)
+                }
+                guard await waitUntil({ !bench.busy }), let guided = bench.result,
+                      bench.boots.latest?.number == lastBoot + 1, bench.boots.failure == nil,
+                      guided.voiceSteps.count == times.count, guided.samples.map(\.milliseconds) == times + [260],
+                      guided.uart1 == run.uart1, guided.voice?.events.map(\.kind) == feedback.events.map(\.kind)
+                else { throw LabFailure("分步与普通语音自检不一致 · " + bench.message) }
+                try guided.validateVoice()
+                check(true, "F401 NV400F 分步观察 · " + mode.rawValue)
             }
             bench.sequence = SmartLockInputSequence()
             bench.voice = .normal

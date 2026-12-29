@@ -79,6 +79,9 @@ extension SmartLockBootHistory {
         let complete = run.trace.overwritten == 0 && run.trace.omitted == 0
         var audio = [Field("PC5 解码命令数", complete ? String(run.voiceCommands.count) : "波形不全"),
                      Field("反馈模型", run.voice?.mode.title ?? "未接入")]
+        for point in run.voiceSteps {
+            audio.append(Field("分步 \(point.sample.milliseconds) ms", point.summary + " · " + point.result))
+        }
         if let model = run.voice {
             audio.append(Field("模型 PC4 末态", model.high ? "1" : "0"))
             for (kind, name) in [(NV400Report.Kind.start, "模型启动"), (.finish, "模型完成"),

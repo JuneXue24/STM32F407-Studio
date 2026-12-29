@@ -161,9 +161,18 @@ final class SmartLockBench: ObservableObject {
     func confirmInput(_ step: Int, session: SmartLockInputSession) {
         guard lesson === session, inputStep == step, session.submit(step) else { return }
         inputStep = nil
+        voicePoint = nil
     }
 
     @Published private(set) var practiceKey: KeypadPractice?
+
+    @Published private(set) var voicePoint: VoiceCheckpoint?
+
+    func startVoiceSteps(_ install: RenodeInstallation) {
+        guard !busy, image != nil, probe == .voice, voice != .off else { return }
+        lesson = SmartLockInputSession()
+        run(install)
+    }
 
     func startKeys(_ install: RenodeInstallation, key: KeypadPractice) {
         guard !busy, image != nil, probe == .keypad else { return }
@@ -190,8 +199,20 @@ final class SmartLockBench: ObservableObject {
 
     func run(_ install: RenodeInstallation) {
         guard let image, !busy else { return }
+        let voiceInput: (@Sendable (Int, VoiceCheckpoint) throws -> Void)?
+        if let session = lesson, probe == .voice {
+            voiceInput = { [weak self] step, point in
+                try session.wait(step) { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.lesson === session else { session.cancel(); return }
+                        self.voicePoint = point
+                        self.inputStep = step
+                    }
+                }
+            }
+        } else { voiceInput = nil }
         let input: (@Sendable (Int) throws -> Void)?
-        if let session = lesson {
+        if let session = lesson, probe != .voice {
             input = { [weak self] step in
                 try session.wait(step) { [weak self] in
                     Task { @MainActor [weak self] in
@@ -217,6 +238,7 @@ final class SmartLockBench: ObservableObject {
             var sampled: SmartLockRun?
             var validationFailed = false
             defer {
+                voicePoint = nil
                 practiceKey = nil
                 lesson = nil
                 inputStep = nil
@@ -238,7 +260,7 @@ final class SmartLockBench: ObservableObject {
                                      norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
                                      cutEEPROMPower: cut, touchInput: cards || practice != nil ? nil : input,
                                      cardInput: cards ? input : nil, practice: practice,
-                                     keyInput: practice == nil ? nil : input)
+                                     keyInput: practice == nil ? nil : input, voiceInput: voiceInput)
                 }.value
                 sampled = run
                 mediaReport = ""

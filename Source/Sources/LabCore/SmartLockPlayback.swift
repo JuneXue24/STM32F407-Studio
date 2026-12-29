@@ -125,3 +125,55 @@ extension SmartLockRun {
               row.ram0 == code, row.ram4 == levels, row.ram18 == tasks else { throw invalid }
     }
 }
+
+/// Paused CPU and feedback snapshot from the same virtual instant.
+public struct VoiceCheckpoint: Sendable {
+    public let sample: SmartLockSample
+    public let feedback: NV400Report
+
+    public static func times(_ mode: NV400Mode) -> [Int] {
+        switch mode {
+        case .normal, .inverted: [40, 75, 125, 165]
+        case .silent: [75]
+        case .stuck: [40, 75, 165]
+        case .off: []
+        }
+    }
+
+    public var summary: String {
+        let busy = feedback.high != (feedback.mode == .inverted)
+        return "\(sample.milliseconds) ms · PC4 \(sample.pc4 ? 1 : 0) · \(busy ? "忙" : "闲") · 合成任务标记 \(sample.ram18)"
+    }
+
+    public var result: String {
+        switch sample.ram0 {
+        case 0: "固件运行中"
+        case 0xe1: "未检测到忙信号 · 0xE1"
+        case 0xe2: "等待空闲超时 · 0xE2"
+        default: "固件结果 " + hex(sample.ram0)
+        }
+    }
+
+    init(sample: SmartLockSample, feedback: NV400Report) throws {
+        let ms = sample.milliseconds
+        let events = feedback.events
+        let silent = feedback.mode == .silent
+        let stuck = feedback.mode == .stuck
+        let expected: [NV400Report.Kind]
+        if silent { expected = [.silent] }
+        else if ms == 40 { expected = [.start] }
+        else if ms == 75 || stuck { expected = [.start, .rejected] }
+        else if ms == 125 { expected = [.start, .rejected, .finish] }
+        else { expected = [.start, .rejected, .finish, .start] }
+        let commands: [UInt8] = [0x12, 0x80, 0x12, 0x34]
+        let code: UInt32 = silent ? 0xe1 : (stuck && ms == 165 ? 0xe2 : 0)
+        guard Self.times(feedback.mode).contains(ms), sample.pc4 == feedback.high,
+              sample.ram0 == code, sample.ram18 == (!stuck && ms >= 125 ? 1 : 0),
+              events.map(\.kind) == expected, events.map(\.command) == Array(commands.prefix(expected.count)),
+              events.allSatisfy({ $0.timeNS <= Int64(ms) * 1_000_000 }) else {
+            throw LabFailure("NV400F 在 \(ms) ms 的命令、PC4 或合成任务标记不符。")
+        }
+        self.sample = sample
+        self.feedback = feedback
+    }
+}

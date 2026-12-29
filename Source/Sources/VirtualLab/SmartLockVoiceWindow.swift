@@ -33,6 +33,12 @@ struct SmartLockVoiceWindow: View {
                     Text(mode.title).tag(mode)
                 }
             }.disabled(!canConfigure)
+            if bench.probe == .voice, let install = model.install {
+                HStack {
+                    Button("分步观察 BUSY") { bench.startVoiceSteps(install) }
+                    Text("按当前反馈模式暂停采样，继续后沿用同一次启动。").font(.caption)
+                }
+            }
             Text("PC5 解码表示命令已发送。PC4 反馈来自教学模型。模拟播放为 80 ms，无音频。")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
@@ -59,6 +65,29 @@ struct SmartLockVoiceWindow: View {
         }
         .padding(18)
         .disabled(bench.busy)
+        .overlay {
+            if bench.probe == .voice, let session = bench.lesson {
+                VStack(spacing: 12) {
+                    if let point = bench.voicePoint, let step = bench.inputStep {
+                        let count = VoiceCheckpoint.times(point.feedback.mode).count
+                        Text("暂停观察 · \(step + 1) / \(count)").font(.headline)
+                        Text(point.summary).monospacedDigit()
+                        Text(point.result)
+                        ForEach(point.feedback.events.indices, id: \.self) { i in
+                            Text(point.feedback.events[i].summary).font(.callout)
+                        }
+                        Button(step + 1 == count ? "完成采样" : "继续观察") {
+                            bench.confirmInput(step, session: session)
+                        }.buttonStyle(.borderedProminent)
+                        Text("每步等待 45 秒，超时后保留上次报告。").font(.caption)
+                        Button("取消观察") { session.cancel() }
+                    } else {
+                        ProgressView("正在推进虚拟 CPU…")
+                    }
+                }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .onDisappear { if bench.probe == .voice { bench.lesson?.cancel() } }
         .sheet(isPresented: $showReview) { SmartLockVoiceReviewView(bench: bench) }
         .sheet(isPresented: $showEntries) { SmartLockStartupView(input: $bench.startupImport) }
     }
@@ -75,6 +104,9 @@ struct SmartLockVoiceReadout: View {
             Text("上次冷启动").font(.headline)
             if let voice = run.voice {
                 Text(voice.summary).monospacedDigit()
+                if !run.voiceSteps.isEmpty {
+                    section("分步观察 · 虚拟时间", run.voiceSteps.map { $0.summary + " · " + $0.result })
+                }
                 section("BUSY 与首次入口 · 含起点，不含终点", SmartLockBusyReview(voice, entries: run.taskObservations).lines)
             } else {
                 Text(run.pc4Injected ? "手动注入 PC4 高电平，未接入反馈模型。" : "未接入 NV400F 反馈模型。")

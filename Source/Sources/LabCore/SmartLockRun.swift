@@ -28,6 +28,7 @@ public struct SmartLockRun: Sendable {
     public let samples: [SmartLockSample]
     public let uart1, uart6: Data
     public let voice: NV400Report?
+    public let voiceSteps: [VoiceCheckpoint]
     public let internalIO: SmartLockIO?
     public let taskObservations: [SmartLockEntry]
     public let nor: SmartNORReport?
@@ -62,7 +63,11 @@ public struct SmartLockRun: Sendable {
                 eepromSeed: Data? = nil, norSeed: Data? = nil,
                 cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil,
                 cardInput: (@Sendable (Int) throws -> Void)? = nil,
-                practice: KeypadPractice? = nil, keyInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+                practice: KeypadPractice? = nil, keyInput: (@Sendable (Int) throws -> Void)? = nil,
+                voiceInput: (@Sendable (Int, VoiceCheckpoint) throws -> Void)? = nil) throws {
+        guard voiceInput == nil || (voiceMode != .off && milliseconds == 260 && !pulsePA0 &&
+                !raisePC4 && !key1 && !cutEEPROMPower && touchInput == nil && cardInput == nil && keyInput == nil)
+        else { throw LabFailure("分步反馈仅支持独立 NV400F 语音自检。") }
         guard (practice == nil) == (keyInput == nil),
               practice == nil || (keypadMode == .sweep && milliseconds == 160 && !pulsePA0 && !key1
                 && !raisePC4 && !cutEEPROMPower && cardInput == nil && touchInput == nil) else {
@@ -264,6 +269,23 @@ public struct SmartLockRun: Sendable {
                 if step == 2 { try send("sysbus.keypad SetPracticeMask 0") }
             }
         }
+        func snapshotVoice() throws -> NV400Report {
+            let file = root.appendingPathComponent("voice.bin")
+            if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+            try send("sysbus.voice Snapshot")
+            return try NV400Report(mode: voiceMode, snapshot: Data(contentsOf: file))
+        }
+        var checkpoints = [VoiceCheckpoint]()
+        if let voiceInput {
+            for (index, time) in VoiceCheckpoint.times(voiceMode).enumerated() {
+                try advance(time - elapsed, high: false)
+                guard let row = rows.last else { throw LabFailure("缺少语音检查点。") }
+                let point = try VoiceCheckpoint(sample: row, feedback: snapshotVoice())
+                checkpoints.append(point)
+                try voiceInput(index, point)
+            }
+        }
+        voiceSteps = checkpoints
         try advance(milliseconds - elapsed, high: false)
         if pulsePA0 {
             try advance(10, high: true)
@@ -325,8 +347,7 @@ public struct SmartLockRun: Sendable {
             norImage = output
         } else { norImage = nil }
         if voiceMode != .off {
-            try send("sysbus.voice Snapshot")
-            voice = try NV400Report(mode: voiceMode, snapshot: Data(contentsOf: root.appendingPathComponent("voice.bin")))
+            voice = try snapshotVoice()
         } else {
             voice = nil
         }
