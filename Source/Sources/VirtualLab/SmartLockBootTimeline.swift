@@ -54,6 +54,7 @@ extension SmartLockBootHistory {
 struct SmartLockBootTimeline: View {
     typealias History = SmartLockBootHistory
     let records: [History.Record]
+    let reference: Int
     let pinned: Int?
     let compare: (History.Section, Int, Int) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -61,23 +62,47 @@ struct SmartLockBootTimeline: View {
     @StudioState private var key: History.Difference.Key?
     @StudioState private var selectedNumber: Int?
     @StudioState private var changesOnly = false
+    @StudioState private var issuesOnly = false
+    @StudioState private var samePlan = false
 
-    init(records: [History.Record], initial: History.Section, pinned: Int?,
+    init(records: [History.Record], reference: Int, initial: History.Section, pinned: Int?,
          compare: @escaping (History.Section, Int, Int) -> Void) {
         self.records = records
+        self.reference = reference
         self.pinned = pinned
         self.compare = compare
         _group = StudioState(wrappedValue: initial)
     }
 
+    private typealias Point = History.FieldTimeline.Point
+
+    private func clearFilters() {
+        changesOnly = false
+        samePlan = false
+        issuesOnly = false
+    }
+
+    private func reveal(_ point: Point, visible: [Point]) {
+        if !visible.contains(where: { $0.id == point.id }) { clearFilters() }
+        selectedNumber = point.id
+    }
+
+    private func extrema(_ title: String, value: UInt64, points: [Point], visible: [Point]) -> some View {
+        Menu(title) {
+            ForEach(points.filter { $0.measurement?.value == value }) { point in
+                Button("#\(point.id) · \(point.value ?? "")") { reveal(point, visible: visible) }
+            }
+        }
+    }
+
     var body: some View {
         let timeline = History.FieldTimeline(records: records, section: group)
+        let baseline = records.first { $0.number == reference }
         let selected = timeline.fields.first { $0.id == key } ?? timeline.fields.first
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("字段历史").font(.title2.bold())
                 Spacer()
-                Toggle("仅起点、断档和变化", isOn: $changesOnly)
                 Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
@@ -93,17 +118,36 @@ struct SmartLockBootTimeline: View {
             if let selected {
                 let points = timeline.points(for: selected.id)
                 let visible = points.filter { point in
-                    !changesOnly || point.changed || point.previous.map { point.id - $0 > 1 } != false
+                    if issuesOnly && !point.hasIssue { return false }
+                    if samePlan {
+                        guard let baseline,
+                              records.first(where: { $0.number == point.id })?.plan == baseline.plan else { return false }
+                    }
+                    return !changesOnly || point.changed || point.previous.map { point.id - $0 > 1 } != false
+                }
+                HStack {
+                    Toggle("起点、断档和变化", isOn: $changesOnly)
+                    Toggle("异常或告警", isOn: $issuesOnly)
+                    Toggle("同 A #\(reference) 参数", isOn: $samePlan).disabled(baseline == nil && !samePlan)
+                    Spacer()
+                    Text("\(visible.count) / \(points.count)").monospacedDigit()
                 }
                 let measurements = points.compactMap(\.measurement)
                 if let unit = measurements.first?.unit, measurements.allSatisfy({ $0.unit == unit }),
                    let low = measurements.map(\.value).min(), let high = measurements.map(\.value).max() {
-                    Text("全部报告中的数值范围 \(low)–\(high) \(unit.rawValue) · 有效 \(measurements.count) / \(points.count)")
-                        .monospacedDigit()
-                }
-                if let first = measurements.first, measurements.allSatisfy({ $0.unit == first.unit }) {
-                    SmartLockBootTrend(points: points, selected: $selectedNumber) { point in
-                        if !visible.contains(where: { $0.id == point.id }) { changesOnly = false }
+                    HStack {
+                        Text("全体范围 \(low)–\(high) \(unit.rawValue) · 有效 \(measurements.count) / \(points.count)")
+                            .monospacedDigit()
+                        Spacer()
+                        Menu("定位极值") {
+                            extrema("最小值", value: low, points: points, visible: visible)
+                            if low != high {
+                                extrema("最大值", value: high, points: points, visible: visible)
+                            }
+                        }.fixedSize()
+                    }
+                    SmartLockBootTrend(points: points, selected: selectedNumber) { point in
+                        reveal(point, visible: visible)
                     }
                 }
                 ScrollViewReader { proxy in
@@ -131,6 +175,11 @@ struct SmartLockBootTimeline: View {
                         .listRowBackground(point.id == selectedNumber ? Color.accentColor.opacity(0.15) : Color.clear)
                         .id(point.id)
                     }
+                    .overlay {
+                        if visible.isEmpty {
+                            Button("没有匹配项，清除列表筛选") { clearFilters() }
+                        }
+                    }
                     .onChange(of: selectedNumber) { _, number in
                         if let number { proxy.scrollTo(number, anchor: .center) }
                     }
@@ -140,17 +189,19 @@ struct SmartLockBootTimeline: View {
             }
             Text("按报告编号排列。每行与上一份保留的报告比较，筛选不改变参照。未保留的报告不参与推断。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 590, height: 520)
+        }.padding(18).frame(width: 600, height: 540)
         .onChange(of: group) { _, _ in key = nil; selectedNumber = nil }
         .onChange(of: key) { _, _ in selectedNumber = nil }
         .onChange(of: changesOnly) { _, enabled in if enabled { selectedNumber = nil } }
+        .onChange(of: issuesOnly) { _, enabled in if enabled { selectedNumber = nil } }
+        .onChange(of: samePlan) { _, enabled in if enabled { selectedNumber = nil } }
     }
 }
 
 private struct SmartLockBootTrend: View {
     typealias Point = SmartLockBootHistory.FieldTimeline.Point
     let points: [Point]
-    @Binding var selected: Int?
+    let selected: Int?
     let reveal: (Point) -> Void
 
     var body: some View {
@@ -175,7 +226,6 @@ private struct SmartLockBootTrend: View {
                             if let position = positions[i] {
                                 Button {
                                     reveal(point)
-                                    selected = point.id
                                 } label: {
                                     Image(systemName: point.hasIssue ? "exclamationmark.triangle.fill" : "circle.fill")
                                         .foregroundStyle(point.hasIssue ? Color.orange : Color.accentColor)

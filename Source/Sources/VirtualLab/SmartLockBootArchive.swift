@@ -66,7 +66,7 @@ struct SmartLockBootArchive: View {
             SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
         }
         .sheet(isPresented: $timeline) {
-            SmartLockBootTimeline(records: records, initial: section, pinned: bench.boots.pinned?.number) { group, a, b in
+            SmartLockBootTimeline(records: records, reference: left, initial: section, pinned: bench.boots.pinned?.number) { group, a, b in
                 section = group
                 left = a
                 right = b
