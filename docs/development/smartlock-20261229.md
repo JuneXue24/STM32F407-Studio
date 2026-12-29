@@ -229,3 +229,9 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 - 87d5caf 入口表六场景。23:22:54 Debug、23:24:01 Release。23:25:25 浅色 UI_CHECK_OK，退出 0。逐列切换基准进行渲染检查，验证 ±1 µs、0、1050 ms、缺测和错误文件导入保留。
 - ba5c58369ceb8fda92b657ead393e2d21c9f2a00 节拍内首差异。23:25:20 Debug、23:26:33 Release。23:25:55 浅色、23:26:37 深色 STUDIO_UI_CHECK，STUDIO_CHECK_STORAGE_PANELS=1，均 UI_CHECK_OK、退出 0。验证同节拍第八次切入分歧、短序列缺项、无记录与索引越界。以上三次源码均沿用 f485185 的 Xcode 命令，两种配置各 589 通过、0 失败跳过，测试、打包、签名检查退出 0。临时 Studio-B203e-Mac.zip 解压检查退出 0，SHA-256 2520355028806351f6d4dee6479ad69a7bfde8df6875a148ae62ca086cec9f95。
 - 普通 Release 通过 FreeRTOS 窗口选择入口表示例，以 normal 为基准，xPortStartScheduler 的 off 和 inverted 显示 −0.001 与 +0.001 ms，manual 缺少 Start_TaskFunction 符号。切入示例从 4 tick 的差异跳回 normal #2 First，优先级 2、800 µs。两种示例独立，均为手工合成，不证明原课程同构建固件或实板行为。
+
+## Build 204 · 原生教学跟踪示例
+
+- 前置 c9dc16f（Build 203），23:30:15 Debug、23:31:24 Release。23:30:55 签名浅色验收退出 0，普通 Release 由末处 740 tick 进入 silent 第 2 条 IDLE，再勾选对照回到第 3/3 处 740 tick。新跟踪从第 1 处开始。一份重复 fetch 长时间未完成，另一临时工作树已取回同一 SHA 并检查差异，结束卡住的 fetch。
+- 5c64134713e2197c6074e6efeaec62162348d79a，23:32:58 Debug、23:34:08 Release。两次源码均用 macOS 27.3 arm64、Xcode 27.3，沿用 Build 203 命令。Debug 与 Release 各 589 通过，0 失败跳过，测试、打包和签名检查退出 0。Xcode Debug 日志含 IDELaunchSession 诊断启动等待警告。临时 Studio-B204-Mac.zip 解压检查退出 0，SHA-256 4d7a0db1b27d06c056283cd9a3b2b95d0d6ce389ef495867e49191d713bc80a2。
+- STUDIO_CHECK_PROJECT_DIR 取临时目录、STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_UI_CHECK 浅色 23:33:32、深色 23:33:59，签名 Debug 退出 0。检查三类示例共存、重复载入、同步异常、正常值和移除保留。普通 Release 菜单载入三处偏差，过滤显示 #4、#7、#11，两个同步选项均禁用。再载入栈示例，切换字节后容量 1536 B，每层数组 96 B，PSP 最多下移 360 B，返回后历史最小余量 968 B。示例仅为合成教学输入。
