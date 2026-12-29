@@ -173,8 +173,7 @@ struct SmartLockBootArchive: View {
             Toggle("仅变化", isOn: $changesOnly).disabled(same)
             Button("各组变化…") { overview = true }.disabled(same)
             Spacer()
-            Button("固定 A 为共享基准") { bench.boots.pin(number: a.number) }
-                .disabled(bench.boots.pinned?.number == a.number)
+            SmartLockPinButton(bench: bench, target: a.number, title: "固定 A 为共享基准")
         }
         ScrollViewReader { proxy in
             ScrollView {

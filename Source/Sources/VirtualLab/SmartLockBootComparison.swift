@@ -31,10 +31,9 @@ struct SmartLockReportHeader: View {
             Text("采样报告 #\(number)").font(.headline)
             Spacer()
             if let pinned = bench.boots.pinned {
-                Button("解除固定 #\(pinned.number)") { bench.boots.unpin() }
+                SmartLockPinButton(bench: bench, target: nil, title: "解除固定 #\(pinned.number)")
             }
-            Button("固定本次为基准") { bench.boots.pinLatest() }
-                .disabled(bench.boots.pinned?.number == number)
+            SmartLockPinButton(bench: bench, target: number, title: "固定本次为基准")
         }
     }
 }
@@ -123,5 +122,49 @@ struct SmartLockComparisonGrid: View {
                 Text("— 表示无记录，粗体表示字段变化。").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// Replacing the only reference to an older report needs an explicit decision.
+struct SmartLockPinButton: View {
+    @ObservedObject var bench: SmartLockBench
+    let target: Int?
+    let title: String
+    @StudioState private var pending: Change?
+
+    private struct Change: Identifiable {
+        let id = UUID()
+        let session: UUID
+        let old: Int
+        let target: Int?
+    }
+
+    var body: some View {
+        Button(title) {
+            if let fixed = bench.boots.pinned, !bench.boots.recent.contains(where: { $0.number == fixed.number }) {
+                pending = Change(session: bench.boots.session, old: fixed.number, target: target)
+            } else {
+                apply(target)
+            }
+        }
+        .disabled(bench.busy || bench.boots.pinned?.number == target)
+        .alert(item: $pending) { change in
+            let action = change.target.map { "改为固定 #\($0)" } ?? "解除固定"
+            return Alert(
+                title: Text("旧基准 #\(change.old) 将移出历史"),
+                message: Text("该报告已不在最近 12 份中。\(action)后，它的摘要将无法从当前会话找回。"),
+                primaryButton: .destructive(Text(action)) {
+                    guard !bench.busy, bench.boots.session == change.session,
+                          bench.boots.pinned?.number == change.old, target == change.target else { return }
+                    apply(change.target)
+                },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
+    }
+
+    private func apply(_ number: Int?) {
+        if let number { bench.boots.pin(number: number) }
+        else { bench.boots.unpin() }
     }
 }
