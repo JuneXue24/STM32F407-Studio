@@ -164,19 +164,34 @@ private struct SmartLockSamplePair: View {
     let locate: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @StudioState private var showLCD = false
+    @StudioState private var selectedField: Field?
     @StudioState private var onlyChanges = true
 
     private struct Field: Identifiable {
         let id: String
         let before: String
         let after: String
+        let transitions: [Transition]
+    }
+
+    private struct Transition: Identifiable {
+        let id: Int
+        let old: String
+        let new: String
     }
 
     private var fields: [Field] {
         let a = samples[first]
         let b = samples[last]
         func field(_ name: String, _ value: (SmartLockSample) -> String) -> Field {
-            Field(id: name, before: value(a), after: value(b))
+            var changes: [Transition] = []
+            var prior = value(a)
+            for index in (first + 1)...last {
+                let next = value(samples[index])
+                if prior != next { changes.append(Transition(id: index, old: prior, new: next)) }
+                prior = next
+            }
+            return Field(id: name, before: value(a), after: value(b), transitions: changes)
         }
         func led(_ value: Bool?) -> String { value.map { $0 ? "亮" : "灭" } ?? "非输出" }
         return [
@@ -196,10 +211,34 @@ private struct SmartLockSamplePair: View {
         ]
     }
 
+    private func transitions(_ field: Field) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(field.id) · \(field.transitions.count) 次采样变化").font(.headline)
+                Spacer()
+                Button("返回对照") { selectedField = nil }.keyboardShortcut(.cancelAction)
+            }
+            List(field.transitions) { change in
+                let i = change.id
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("\(change.old) → \(change.new)").bold().monospacedDigit()
+                    HStack {
+                        Button("#\(i) · \(samples[i - 1].milliseconds) ms") { locate(i - 1) }
+                        Text("→")
+                        Button("#\(i + 1) · \(samples[i].milliseconds) ms") { locate(i) }
+                    }.buttonStyle(.bordered)
+                }
+            }
+            Text("只计相邻暂停点读数不同的次数。两次读数之间可能发生其他变化。点序号可定位到工作台。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 460, height: 360)
+    }
+
     var body: some View {
         let a = samples[first]
         let b = samples[last]
-        let rows = fields.filter { !onlyChanges || $0.before != $0.after }
+        let rows = fields.filter { !onlyChanges || !$0.transitions.isEmpty }
+        let faults = (first...last).filter { (3...6).contains(samples[$0].exception) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("采样对照 · #\(first + 1) → #\(last + 1)").font(.title2.bold())
@@ -207,18 +246,36 @@ private struct SmartLockSamplePair: View {
                 Toggle("仅变化", isOn: $onlyChanges)
             }
             Text("\(a.milliseconds) ms → \(b.milliseconds) ms · 间隔 \(b.milliseconds - a.milliseconds) ms")
+            HStack {
+                Text("区间共 \(last - first + 1) 点 · 故障采样 \(faults.count) 点")
+                if !faults.isEmpty {
+                    Menu("定位故障") {
+                        ForEach(faults, id: \.self) { i in
+                            Button("#\(i + 1) · 异常号 \(samples[i].exception)") { locate(i) }
+                        }
+                    }.fixedSize()
+                }
+            }
             ScrollView {
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 9) {
                     GridRow {
                         Text("采样项")
                         Text("#\(first + 1)")
                         Text("#\(last + 1)")
+                        Text("区间变化")
                     }.bold()
                     ForEach(rows) { row in
                         GridRow {
                             Text(row.id)
                             Text(row.before)
                             Text(row.after).bold(row.before != row.after)
+                            if row.transitions.isEmpty {
+                                Text("0")
+                            } else {
+                                Button("\(row.transitions.count) 次" + (row.before == row.after ? " · 已恢复" : "")) {
+                                    selectedField = row
+                                }.buttonStyle(.link)
+                            }
                         }
                     }
                 }.monospacedDigit().textSelection(.enabled)
@@ -234,7 +291,10 @@ private struct SmartLockSamplePair: View {
                 Button("定位 #\(first + 1)") { locate(first) }
                 Button("定位 #\(last + 1)") { locate(last) }
             }
-        }.padding(18).frame(width: 500, height: 443)
+        }.padding(18).frame(width: 550, height: 475)
+        .sheet(item: $selectedField) { field in
+            transitions(field)
+        }
         .sheet(isPresented: $showLCD) {
             SmartLockLCDComparison(a: a.lcd, b: b.lcd, first: first, last: last)
         }
