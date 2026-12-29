@@ -8,6 +8,7 @@ struct SmartLockBootWindow: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.openWindow) private var openWindow
     @StudioState private var section = Section.samples
+    @StudioState private var locatingSamples = false
     @StudioState private var browsing = false
     @StudioState private var changedOnly = false
 
@@ -34,6 +35,9 @@ struct SmartLockBootWindow: View {
             } else {
                 Text("尚无采样。每次冷启动都会重新执行固件。")
             }
+        }
+        .sheet(isPresented: $locatingSamples) {
+            SmartLockSampleBrowser(bench: bench)
         }
         .sheet(isPresented: $browsing) {
             SmartLockBootArchive(bench: bench)
@@ -111,7 +115,11 @@ struct SmartLockBootWindow: View {
     @ViewBuilder
     private func samples(_ run: SmartLockRun) -> some View {
         Divider()
-        Text("本次采样点 · 与 F401 工作台联动").font(.headline)
+        HStack {
+            Text("本次采样点 · 与 F401 工作台联动").font(.headline)
+            Spacer()
+            Button("查找采样…") { locatingSamples = true }.disabled(run.samples.isEmpty || bench.busy)
+        }
         if let i = run.samples.firstIndex(where: { (3...6).contains($0.exception) }) {
             Button("定位首个处理器故障采样点") { bench.index = i }
         }
