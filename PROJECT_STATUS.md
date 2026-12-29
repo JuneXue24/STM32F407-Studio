@@ -1,5 +1,7 @@
 # STM32F407 Studio 项目状态
 
+2026-12-29　v1.1.1 Build 203，Mac 开发分支 ba5c583。四模块分步练习、独立 EEPROM 副本、虚拟 CPU 摘要、六场景入口差值和任务切入定位已接入原生窗口。[验收记录](docs/development/smartlock-20261229.md#build-203--分步采样与任务切入定位)。
+
 2026-12-29　v1.1.1 Build 196，Mac 原生开发分支，源码 79c72a6。支持恢复六型号存储工程、EEPROM 批量编辑和撤销、异常实验、BUSY 区间与函数入口对照。Xcode Debug、Release 各 582 项通过。参见[验收与单文件边界](docs/development/smartlock-20261229.md#单文件跟进)。
 
 2026-12-29　Mac 原生应用接续至 271dc20。F401 启动对照加入存储请求、实际读写与复用时长。FreeRTOS 观察窗口可直接加载同节拍示例，跨场景查看原序号。最终 Xcode Debug 与 Release 各 582 项通过。自 229002e 起各批次共 80 次合成虚拟 CPU 启动。详见[分批验收](docs/development/smartlock-20261229.md#存储与探针联测)。保留 v1.1.1 Build 189，未发布。
