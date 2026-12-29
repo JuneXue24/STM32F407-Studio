@@ -86,11 +86,13 @@ struct SmartLockTraceView: View {
             Group {
                 switch input.trace {
                 case .schedule(let groups):
-                    SmartLockScheduleView(groups: groups)
+                    SmartLockScheduleView(groups: groups, cursor: $input.scheduleCursor)
                 case .sync(let points):
-                    SmartLockSyncView(points: points)
+                    SmartLockSyncView(points: points, issuesOnly: $input.syncCursor.issuesOnly,
+                                      span: $input.syncCursor.span, current: $input.syncCursor.current)
                 case .stack(let points):
-                    SmartLockStackView(points: points)
+                    SmartLockStackView(points: points, bytes: $input.stackCursor.bytes,
+                                       compareDepth: $input.stackCursor.compareDepth)
                 case nil:
                     ContentUnavailableView("暂无跟踪", systemImage: "list.number",
                         description: Text("选择独立实验导出的 schedule.csv、sync.csv 或 stack.csv。"))
@@ -100,26 +102,9 @@ struct SmartLockTraceView: View {
     }
 }
 
-/// Enter a scenario and select its source row in a single view-state update.
-struct SmartLockScheduleCursor {
-    var selected = 0
-    var index = 0
-    var query = ""
-    var compare = false
-    var differenceIndex = 0
-
-    mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
-        guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
-        selected = group
-        index = row
-        query = String(groups[group].rows[row].tick)
-        compare = false
-    }
-}
-
 private struct SmartLockScheduleView: View {
     let groups: [SmartLockRTOSImport.Scenario]
-    @StudioState private var cursor = SmartLockScheduleCursor()
+    @Binding var cursor: SmartLockScheduleCursor
 
     var body: some View {
         let rows = groups[cursor.selected].rows
@@ -226,9 +211,9 @@ private struct SmartLockScheduleView: View {
 
 private struct SmartLockSyncView: View {
     let points: [SmartLockRTOSImport.SyncPoint]
-    @StudioState private var issuesOnly = false
-    @StudioState private var span: SmartLockRTOSImport.WaitSpan?
-    @StudioState private var current: Int?
+    @Binding var issuesOnly: Bool
+    @Binding var span: SmartLockRTOSImport.WaitSpan?
+    @Binding var current: Int?
 
     var body: some View {
         let issues = points.indices.filter { !points[$0].issues.isEmpty }
@@ -285,6 +270,11 @@ private struct SmartLockSyncView: View {
                     }
                 }.monospacedDigit().textSelection(.enabled)
             }
+            .onAppear {
+                if let target = span?.start ?? current, visible.contains(target) {
+                    proxy.scrollTo(target, anchor: span == nil ? .center : .top)
+                }
+            }
             .onChange(of: span?.id) { _, _ in
                 if let target = span?.start ?? current ?? visible.first {
                     proxy.scrollTo(target, anchor: span == nil ? .center : .top)
@@ -299,8 +289,8 @@ private struct SmartLockSyncView: View {
 private struct SmartLockStackView: View {
     typealias Point = SmartLockRTOSImport.StackPoint
     let points: [Point]
-    @StudioState private var bytes = false
-    @StudioState private var compareDepth = false
+    @Binding var bytes: Bool
+    @Binding var compareDepth: Bool
 
     private func size(_ words: Int) -> String {
         bytes ? "\(words * 4) B" : "\(words) 字"

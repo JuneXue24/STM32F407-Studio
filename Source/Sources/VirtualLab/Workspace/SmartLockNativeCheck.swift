@@ -194,6 +194,31 @@ private func checkSmartLockTraceFiles(_ data: Data, parent: NSWindow) async thro
         var trial = input
         try await checkSmartLockTracePanel(&trial, files: [valid, sync, stack], parent: parent)
     }
+    var retained = input
+    retained.scheduleCursor = SmartLockScheduleCursor(selected: 1, index: 1, query: "740", compare: true, differenceIndex: 2)
+    retained.syncCursor.span = SmartLockRTOSImport.WaitSpan.spans.last
+    retained.stackCursor.bytes = true
+    retained.stackCursor.compareDepth = true
+    retained.select(.stack)
+    retained.select(.schedule)
+    retained.load([sync, invalid])
+    guard retained.selection == .schedule, retained.scheduleCursor.differenceIndex == 2,
+          retained.syncCursor.span?.end == 10, retained.stackCursor.compareDepth,
+          retained.revision == 3 else { throw LabFailure("切换或批量失败丢失跟踪位置") }
+    retained.load(sync)
+    guard retained.syncCursor.span == nil, retained.scheduleCursor.index == 1,
+          retained.stackCursor.bytes else { throw LabFailure("单独替换同步记录影响其他类别") }
+    retained.select(.stack)
+    retained.removeCurrent()
+    guard !retained.stackCursor.bytes, !retained.stackCursor.compareDepth,
+          retained.scheduleCursor.query == "740" else { throw LabFailure("移除栈记录重置范围错误") }
+    retained.syncCursor.span = SmartLockRTOSImport.WaitSpan.spans.first
+    retained.load([valid, sync])
+    guard retained.scheduleCursor.selected == 0, retained.scheduleCursor.index == 0,
+          retained.scheduleCursor.query.isEmpty, retained.scheduleCursor.differenceIndex == 0,
+          !retained.scheduleCursor.compare, retained.syncCursor.span == nil,
+          retained.revision == 6 else { throw LabFailure("批量替换未重置跟踪位置") }
+    print("UI_CHECK 三类跟踪位置独立保留、失败回滚与替换重置")
     input.select(.stack)
     input.load(invalid)
     guard input.selection == .stack, case .stack(let frames) = input.trace, frames.count == 7,

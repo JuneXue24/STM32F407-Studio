@@ -1,6 +1,23 @@
 import Foundation
 import LabCore
 
+/// Enter a scenario and select its source row in a single view-state update.
+struct SmartLockScheduleCursor {
+    var selected = 0
+    var index = 0
+    var query = ""
+    var compare = false
+    var differenceIndex = 0
+
+    mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
+        guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
+        selected = group
+        index = row
+        query = String(groups[group].rows[row].tick)
+        compare = false
+    }
+}
+
 /// Local teaching exports only. Never mix an imported trace with the current bench session.
 struct SmartLockRTOSImport {
     struct Switch {
@@ -50,6 +67,30 @@ struct SmartLockRTOSImport {
         let trace: Trace
     }
 
+    // Per-document state survives a tab or window change, never replacement of its source.
+    struct SyncCursor {
+        var issuesOnly = false
+        var span: WaitSpan?
+        var current: Int?
+    }
+
+    struct StackCursor {
+        var bytes = false
+        var compareDepth = false
+    }
+
+    var scheduleCursor = SmartLockScheduleCursor()
+    var syncCursor = SyncCursor()
+    var stackCursor = StackCursor()
+
+    mutating func resetView(_ kind: Kind) {
+        switch kind {
+        case .schedule: scheduleCursor = SmartLockScheduleCursor()
+        case .sync: syncCursor = SyncCursor()
+        case .stack: stackCursor = StackCursor()
+        }
+    }
+
     private var documents: [Kind: Document] = [:]
     private(set) var selection = Kind.schedule
     private(set) var notice = ""
@@ -67,6 +108,7 @@ struct SmartLockRTOSImport {
 
     mutating func removeCurrent() {
         guard documents.removeValue(forKey: selection) != nil else { return }
+        resetView(selection)
         selection = kinds.first ?? .schedule
         revision += 1
         notice = ""
@@ -142,6 +184,7 @@ struct SmartLockRTOSImport {
             let trace = try Self.decode(Data(example.csv.utf8))
             guard trace.kind == example.kind else { throw LabFailure("示例类型错误") }
             documents[example.kind] = Document(name: "合成示例 · " + example.rawValue, trace: trace)
+            resetView(example.kind)
             selection = example.kind
             revision += 1
             notice = ""
@@ -172,6 +215,7 @@ struct SmartLockRTOSImport {
                 if first == nil { first = next.kind }
                 incoming[next.kind] = Document(name: url.lastPathComponent, trace: next)
             }
+            for kind in incoming.keys { resetView(kind) }
             documents.merge(incoming) { _, new in new }
             selection = first ?? selection
             revision += 1
