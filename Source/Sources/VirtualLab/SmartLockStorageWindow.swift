@@ -40,12 +40,14 @@ struct SmartLockStorageWindow: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SmartLockBootNotice(bench: bench)
                     if bench.probe == nil && bench.image != nil {
+                        projectButtons
                         Picker("启动时长", selection: $bench.duration) {
                             ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
                         }
                     }
                     if let lesson = bench.recordLesson {
                         lessonControls(lesson)
+                        experiments
                     }
                     configuration
                     if let part {
@@ -216,6 +218,59 @@ private extension SmartLockRecordSnapshot {
         case .initialized: "开机标志有效，记录为空"
         case .stored: "开机标志和示例记录均有效"
         case .inconsistent: "字节组合异常，请先核对副本"
+        }
+    }
+}
+
+private extension SmartLockStorageWindow {
+    var projectButtons: some View {
+        HStack {
+            Button("另存存储工程…") {
+                let panel = NSSavePanel()
+                panel.nameFieldStringValue = "F401.slstore"
+                panel.message = "请选择新文件，保留已有版本。仅保存本地合成副本与接入型号。"
+                if panel.runModal() == .OK, let url = panel.url { bench.project(at: url, saving: true) }
+            }
+            Button("恢复存储工程…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = false
+                panel.resolvesAliases = false
+                panel.allowedContentTypes = [UTType(filenameExtension: "slstore") ?? .data]
+                guard panel.runModal() == .OK, let url = panel.url else { return }
+                let alert = NSAlert()
+                alert.messageText = "恢复全部存储型号？"
+                alert.informativeText = "将替换内存副本，清除编辑历史和启动对照。原文件不变。"
+                alert.addButton(withTitle: "取消")
+                alert.addButton(withTitle: "恢复工程")
+                if alert.runModal() == .alertSecondButtonReturn { bench.project(at: url, saving: false) }
+            }
+        }
+    }
+
+    var experiments: some View {
+        DisclosureGroup("写周期与异常 · 5 ms 页写模型") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("先选操作，再选预设并冷启动。时间从启动起算，写周期从页写开始起算。")
+                Menu("设置下次实验") {
+                    Button("正常 · 40 ms") { bench.experiment(.normal) }
+                    Button("写保护") { bench.experiment(.protect) }
+                    Button("无应答") { bench.experiment(.absent) }
+                    Button("1 ms 掉电 · 登记时测试") { bench.experiment(.early) }
+                    Button("7 ms 掉电 · 清除时测试") { bench.experiment(.late) }
+                }.disabled(!bench.canCutPower)
+                Text("无应答后从型号菜单重新接入。掉电只执行一次，时长保持至下次修改。")
+                if let snap = SmartLockRecordSnapshot(bench.media, mode: bench.eeprom) {
+                    switch snap.state {
+                    case .blank:
+                        Button("准备首次开机 · 初始化默认标志") { bench.prepareLesson(.boot) }
+                    case .stored, .initialized:
+                        Button("准备恢复默认 · 清除两项记录") { bench.prepareLesson(.clear) }
+                        Text("冷启动完成清除后，再准备首次开机并冷启动。其他地址保留。")
+                    case .inconsistent:
+                        Text("记录异常。请检查标志与记录，或恢复已保存的存储工程。").foregroundStyle(.orange)
+                    }
+                }
+            }.disabled(!bench.canCutPower).font(.callout)
         }
     }
 }

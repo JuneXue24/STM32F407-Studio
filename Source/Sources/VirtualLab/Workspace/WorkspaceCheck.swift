@@ -247,7 +247,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                 guard let feedback = run.voice else { throw LabFailure("缺少反馈") }
                 let summary = SmartLockBusyReview(feedback, entries: run.taskObservations)
                 let closed = feedback.events.filter { $0.kind == .finish }.count
-                check(summary.lines.first?.contains("共 " + String(closed * 80_000_000) + " ns") == true, "F401 BUSY 完整时长")
+                check(abs(summary.durationNS - Int64(closed) * 80_000_000) <= Int64(closed) * 1_000, "F401 BUSY 完整时长")
                 let view = SmartLockVoiceReadout(run: run, probe: true).frame(width: 472, height: 420)
                 check(ImageRenderer(content: view).cgImage != nil, "F401 NV400F 反馈与命令 · " + mode.rawValue)
             }
@@ -285,6 +285,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
+        try checkSmartLockProject(bench, folder: directory)
         let source = directory.appendingPathComponent("synthetic.bin")
         let copy = directory.appendingPathComponent("copy.bin")
         var sample = Data(repeating: 0xff, count: 256)

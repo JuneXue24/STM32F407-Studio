@@ -34,7 +34,8 @@ final class SmartLockBench: ObservableObject {
     @Published var eeprom = SmartEEPROMMode.off {
         didSet { if !canCutPower { cutEEPROMPower = false } }
     }
-    @Published var media = SmartLockStorage()
+    @Published private(set) var edits: [(SmartLockMedium, SmartLockStorage.Copy?)] = []
+    @Published var media = SmartLockStorage() { didSet { edits = [] } }
     @Published var cutEEPROMPower = false
     @Published private(set) var mediaReport = ""
     var canCutPower: Bool {
@@ -660,5 +661,89 @@ struct SmartLockPanel: View {
                 Text(sample.summary).monospacedDigit().textSelection(.enabled).lineLimit(3)
             }
         }.font(.caption).controlSize(.small).padding(.horizontal, 9).padding(.bottom, 7)
+    }
+}
+
+extension SmartLockBench {
+    func project(at url: URL, saving: Bool) {
+        guard !busy, probe == nil, let image else { return }
+        let key = SmartLockProject.key(recordLesson == nil ? image.bytes : nil)
+        let snapshot = SmartLockProject(media: media, eeprom: eeprom, flash: nor)
+        busy = true
+        message = saving ? "正在保存存储工程…" : "正在校验存储工程…"
+        Task {
+            defer { busy = false }
+            do {
+                let restored = try await Task.detached(priority: .userInitiated) {
+                    if saving {
+                        try snapshot.save(url, key: key)
+                        return snapshot
+                    }
+                    return try SmartLockProject.load(url, key: key)
+                }.value
+                if !saving {
+                    media = restored.media
+                    eeprom = restored.eeprom
+                    nor = restored.flash
+                    cutEEPROMPower = false
+                    result = nil
+                    boots = SmartLockBootHistory()
+                    index = 0
+                    mediaReport = ""
+                }
+                message = (saving ? "已另存工程 · " : "已恢复工程 · ") + url.lastPathComponent
+            } catch { message = "存储工程未变更 · " + error.localizedDescription }
+        }
+    }
+
+    func patch(_ part: SmartLockMedium, at address: Int, text: String) throws {
+        guard !busy, probe == nil, image != nil, SmartLockMedium(eeprom) == part,
+              !eeprom.writeProtected, text.utf8.count <= 2048 else { throw LabFailure("当前不可编辑或输入过长。") }
+        let words = text.split(whereSeparator: { $0.isWhitespace })
+        guard !words.isEmpty, address >= 0, address + words.count <= part.capacity
+        else { throw LabFailure("输入为空或超出芯片末尾，未写入。") }
+        var next = media
+        for (i, word) in words.enumerated() {
+            try next.editEEPROM(eeprom, at: address + i, hex: String(word))
+        }
+        let history = Array(edits.suffix(15)) + [(part, media[part])]
+        media = next
+        edits = history
+    }
+
+    func undoPatch(_ part: SmartLockMedium) throws {
+        guard !busy, probe == nil, SmartLockMedium(eeprom) == part, !eeprom.writeProtected,
+              let last = edits.last, last.0 == part else { return }
+        let remaining = Array(edits.dropLast())
+        if let old = last.1 {
+            try media.replace(part, bytes: old.bytes, origin: old.origin)
+        } else { media.clear(part) }
+        edits = remaining
+    }
+}
+
+extension SmartLockBench {
+    enum Experiment { case normal, protect, absent, early, late }
+
+    func experiment(_ choice: Experiment) {
+        guard !busy, recordLesson != nil, canCutPower else { return }
+        let small = SmartLockMedium(eeprom) == .c02
+        cutEEPROMPower = false
+        duration = 40
+        eeprom = small ? .c02 : .c04
+        switch choice {
+        case .normal: break
+        case .protect: eeprom = small ? .protectedC02 : .protected
+        case .absent: eeprom = .absent
+        case .early, .late:
+            duration = choice == .early ? 1 : 7
+            cutEEPROMPower = true
+        }
+    }
+
+    func prepareLesson(_ action: SmartLockRecordLesson) {
+        guard !busy, recordLesson != nil, canCutPower else { return }
+        experiment(.normal)
+        open(record: action)
     }
 }

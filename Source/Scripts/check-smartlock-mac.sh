@@ -45,7 +45,7 @@ codesign --verify --deep --strict "$app"
 mkdir -p "$run/home" "$run/config" "$run/cache"
 scripts="$PWD/Scripts"
 cd "$run"
-CFFIXED_USER_HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache" \
+STUDIO_CHECK_PROJECT_DIR="$run" CFFIXED_USER_HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache" \
     STUDIO_CHECK_STORAGE_PANELS=1 bash "$scripts/smoke-ui.sh" "$app" | tee "$run/desktop.log"
 
 expect_count() {
@@ -57,6 +57,8 @@ expect_count() {
     fi
 }
 expect_count 'UI_CHECK_OK' 2
+expect_count "F401 六型号工程逐字节复核" 2
+expect_count "F401 批量编辑、撤销与异常控制" 2
 expect_count 'F401 教学跟踪多选面板取消' 2
 expect_count 'F401 切入节拍差异与原序号' 2
 expect_count 'F401 教学示例与跨场景跳转' 2

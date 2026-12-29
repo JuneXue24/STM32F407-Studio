@@ -38,7 +38,7 @@ struct SmartLockStorageGrid: View {
     private func applyByte() {
         guard editable, !bench.busy, part.address(address) == selected else { return }
         do {
-            try bench.media.editEEPROM(bench.eeprom, at: selected, hex: draft)
+            try bench.patch(part, at: selected, text: draft)
             note = "已修改副本中的 0x" + label(selected) + "。未执行总线写入。"
             draft = ""
         } catch { note = error.localizedDescription }
@@ -81,12 +81,13 @@ struct SmartLockStorageGrid: View {
                 }.font(.system(.body, design: .monospaced)).padding(4)
             }
             if editable {
+                Text("连续写入 · 每字节两位十六进制，空格分隔。最多撤销 16 步，导入、启动或改变对照会清空撤销。").font(.caption)
                 HStack {
                     Text("0x" + label(selected)).monospaced()
-                    TextField("00–FF", text: $draft).frame(width: 66).monospaced().onSubmit(applyByte)
+                    TextField("例 AA 01 FF", text: $draft).frame(minWidth: 88).monospaced().onSubmit(applyByte)
                     Button("修改副本", action: applyByte)
                         .disabled(part.address(address) != selected || draft.isEmpty)
-                    Text("仅改内存").foregroundStyle(.secondary)
+                    Button("撤销") { do { try bench.undoPatch(part); note = "已撤销上次编辑。" } catch { note = error.localizedDescription } }.disabled(bench.edits.last?.0 != part)
                 }
             } else {
                 Text("只读视图 · 选择可写的 EEPROM 教学副本即可编辑。").foregroundStyle(.secondary)

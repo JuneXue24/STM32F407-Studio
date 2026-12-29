@@ -78,6 +78,7 @@ struct SmartLockVoiceDraft {
 /// Only closed, matching model intervals count toward measured BUSY time.
 struct SmartLockBusyReview {
     var lines: [String] = []
+    private(set) var durationNS: Int64 = 0
     init(_ report: NV400Report, entries: [SmartLockEntry]) {
         var start: NV400Report.Event?
         var total: Int64 = 0
@@ -100,6 +101,7 @@ struct SmartLockBusyReview {
             case .silent, .rejected: break
             }
         }
+        durationNS = total
         let level = report.mode == .inverted ? "低" : "高"
         lines.insert("PC4 \(level)忙 · 完整区间 \(count) 段 · 共 \(total) ns", at: 0)
         if let start { lines.append("自 \(start.timeNS) ns 起未见结束，不计入总时长。") }
