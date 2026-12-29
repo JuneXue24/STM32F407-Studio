@@ -187,6 +187,63 @@ struct SmartLockRTOSImport {
         }
     }
 
+    private struct Snapshot {
+        let kinds: [Kind]
+        let documents: [Kind: Document]
+        let selection: Kind
+        let schedule: SmartLockScheduleCursor
+        let sync: SyncCursor
+        let stack: StackCursor
+    }
+
+    private var previous: Snapshot?
+    private var following: Snapshot?
+    var undoKinds: [Kind] { previous?.kinds ?? [] }
+    var redoKinds: [Kind] { following?.kinds ?? [] }
+
+    private func snapshot(_ kinds: [Kind]) -> Snapshot {
+        Snapshot(kinds: kinds, documents: documents, selection: selection,
+                 schedule: scheduleCursor, sync: syncCursor, stack: stackCursor)
+    }
+
+    private mutating func checkpoint(_ kinds: [Kind]) {
+        previous = snapshot(kinds)
+        following = nil
+    }
+
+    private mutating func restore(_ state: Snapshot) {
+        for kind in state.kinds {
+            documents[kind] = state.documents[kind]
+            switch kind {
+            case .schedule: scheduleCursor = state.schedule
+            case .sync: syncCursor = state.sync
+            case .stack: stackCursor = state.stack
+            }
+        }
+        selection = state.selection
+        revision += 1
+        notice = ""
+    }
+
+    mutating func undoLoad() {
+        guard let previous else { return }
+        following = snapshot(previous.kinds)
+        restore(previous)
+        self.previous = nil
+    }
+
+    mutating func redoLoad() {
+        guard let following else { return }
+        previous = snapshot(following.kinds)
+        restore(following)
+        self.following = nil
+    }
+
+    mutating func forgetHistory() {
+        previous = nil
+        following = nil
+    }
+
     private var documents: [Kind: Document] = [:]
     private(set) var selection = Kind.schedule
     private(set) var notice = ""
@@ -205,7 +262,9 @@ struct SmartLockRTOSImport {
     mutating func dismissNotice() { notice = "" }
 
     mutating func removeCurrent() {
-        guard documents.removeValue(forKey: selection) != nil else { return }
+        guard documents[selection] != nil else { return }
+        checkpoint([selection])
+        documents.removeValue(forKey: selection)
         resetView(selection)
         selection = kinds.first ?? .schedule
         revision += 1
@@ -320,6 +379,7 @@ struct SmartLockRTOSImport {
     }
 
     private mutating func commit(_ incoming: [Kind: Document], selecting first: Kind) {
+        checkpoint(Kind.allCases.filter { incoming[$0] != nil })
         for kind in incoming.keys { resetView(kind) }
         documents.merge(incoming) { _, new in new }
         selection = first

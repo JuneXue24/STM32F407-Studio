@@ -59,6 +59,19 @@ struct SmartLockTraceView: View {
         }
     }
 
+    private var historyMenu: some View {
+        let undo = !input.undoKinds.isEmpty
+        let names = (undo ? input.undoKinds : input.redoKinds).map(\.rawValue).joined(separator: "、")
+        return Menu("历史") {
+            Text("涉及类别 · " + names)
+            Button(undo ? "撤销上次载入或移除" : "重做上次载入或移除") {
+                if undo { input.undoLoad() } else { input.redoLoad() }
+            }
+            Divider()
+            Button("丢弃历史，保留当前记录") { input.forgetHistory() }
+        }.fixedSize()
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -78,6 +91,9 @@ struct SmartLockTraceView: View {
             }
             HStack(alignment: .top) {
                 Button("预览目录…") { chooseFolder() }.disabled(importing)
+                if !input.undoKinds.isEmpty || !input.redoKinds.isEmpty {
+                    historyMenu.disabled(importing)
+                }
                 if !input.kinds.isEmpty {
                     Button(input.mixedBatches ? "多批次来源…" : "来源…") { showingSources = true }
                         .disabled(importing)
