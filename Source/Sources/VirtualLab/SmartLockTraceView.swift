@@ -6,6 +6,8 @@ struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
     @StudioState private var importing = false
+    @StudioState private var filePath = ""
+    @StudioState private var showPath = false
 
     static func importPanel(multiple: Bool = true) -> NSOpenPanel {
         let panel = NSOpenPanel()
@@ -27,6 +29,7 @@ struct SmartLockTraceView: View {
 
     private func chooseFiles(multiple: Bool) {
         guard let parent = NSApp.keyWindow, !importing else { return }
+        NSApp.activate()
         importing = true
         Task { @MainActor in
             defer { importing = false }
@@ -43,9 +46,19 @@ struct SmartLockTraceView: View {
                 if !input.kinds.contains(.schedule) {
                     Button("载入切入示例") { input.loadScheduleExample() }
                 }
-                Button("导入 CSV…") { chooseFiles(multiple: false) }.disabled(importing)
-                Button("批量导入…") { chooseFiles(multiple: true) }.disabled(importing)
+                Button("导入 CSV…") { chooseFiles(multiple: false) }
+                Button("批量导入…") { chooseFiles(multiple: true) }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            DisclosureGroup("从本地路径导入单份 CSV", isExpanded: $showPath) {
+                HStack {
+                    TextField("CSV 文件绝对路径", text: $filePath)
+                    Button("读取文件") {
+                        input.load(URL(fileURLWithPath: filePath))
+                        if input.notice.isEmpty { filePath = ""; showPath = false }
+                    }.disabled(!filePath.hasPrefix("/") || filePath.hasPrefix("//") ||
+                               filePath.contains("\u{0}") || filePath.utf8.count > 4096 || importing)
+                }
             }
             Text("仅导入独立合成实验记录，每份最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")
                 .font(.callout).foregroundStyle(.secondary)
