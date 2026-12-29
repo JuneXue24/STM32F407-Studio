@@ -27,6 +27,12 @@ struct SmartLockSampleBrowser: View {
         }
     }
 
+    private struct Pair: Identifiable {
+        let id: Int
+        let session: UUID
+        let number: Int
+    }
+    @StudioState private var pair: Pair?
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
     @StudioState private var scope = Scope.all
@@ -84,6 +90,11 @@ struct SmartLockSampleBrowser: View {
                             Text("处理器故障").foregroundStyle(.orange)
                         }
                         Spacer()
+                        if i > 0, let number = bench.boots.latest?.number {
+                            Button("对照 #\(i)") {
+                                pair = Pair(id: i, session: bench.boots.session, number: number)
+                            }.buttonStyle(.bordered)
+                        }
                         Button("定位到工作台") {
                             guard !bench.busy, bench.result?.samples.indices.contains(i) == true else { return }
                             bench.index = i
@@ -100,8 +111,100 @@ struct SmartLockSampleBrowser: View {
             Text("变化与前一个原始采样点比较，范围含两端。暂停点之间的变化未知，查找不会推进虚拟 CPU。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 610, height: 480)
+        .sheet(item: $pair) { item in
+            if samples.indices.contains(item.id), item.id > 0,
+               item.session == bench.boots.session, item.number == bench.boots.latest?.number {
+                SmartLockSamplePair(samples: samples, index: item.id) { target in
+                    guard !bench.busy, item.session == bench.boots.session,
+                          item.number == bench.boots.latest?.number,
+                          bench.result?.samples.indices.contains(target) == true else { return }
+                    bench.index = target
+                    pair = nil
+                    dismiss()
+                }
+            } else {
+                Button("报告已更新，返回") { pair = nil }.padding()
+            }
+        }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
         .onChange(of: bench.busy) { _, busy in if busy { dismiss() } }
         .onChange(of: bench.boots.latest?.number) { _, _ in dismiss() }
+    }
+}
+
+private struct SmartLockSamplePair: View {
+    let samples: [SmartLockSample]
+    let index: Int
+    let locate: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var onlyChanges = true
+
+    private struct Field: Identifiable {
+        let id: String
+        let before: String
+        let after: String
+    }
+
+    private var fields: [Field] {
+        let a = samples[index - 1]
+        let b = samples[index]
+        func field(_ name: String, _ value: (SmartLockSample) -> String) -> Field {
+            Field(id: name, before: value(a), after: value(b))
+        }
+        func led(_ value: Bool?) -> String { value.map { $0 ? "亮" : "灭" } ?? "非输出" }
+        return [
+            field("异常号") { String($0.exception) },
+            field("PA0") { $0.pa0 ? "1" : "0" },
+            field("PC4") { $0.pc4 ? "1" : "0" },
+            field("PB8 红") { led($0.red) },
+            field("PB9 绿") { led($0.green) },
+            field("HCLK (Hz)") { $0.hclk.map { String($0) } ?? "待核" },
+            field("SysTick LOAD") { String($0.reload) },
+            field("LCD 指令") { String($0.lcd.commands) },
+            field("LCD 像素写入") { String($0.lcd.writes) },
+            field("LCD 未处理") { String($0.lcd.ignored) },
+            field("LCD 唤醒") { $0.lcd.awake ? "是" : "否" },
+            field("LCD 显示使能") { $0.lcd.enabled ? "是" : "否" },
+            field("PC") { hex($0.pc) }
+        ]
+    }
+
+    var body: some View {
+        let a = samples[index - 1]
+        let b = samples[index]
+        let rows = fields.filter { !onlyChanges || $0.before != $0.after }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("相邻采样 · #\(index) → #\(index + 1)").font(.title2.bold())
+                Spacer()
+                Toggle("仅变化", isOn: $onlyChanges)
+            }
+            Text("\(a.milliseconds) ms → \(b.milliseconds) ms · 间隔 \(b.milliseconds - a.milliseconds) ms")
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 9) {
+                    GridRow {
+                        Text("采样项")
+                        Text("#\(index)")
+                        Text("#\(index + 1)")
+                    }.bold()
+                    ForEach(rows) { row in
+                        GridRow {
+                            Text(row.id)
+                            Text(row.before)
+                            Text(row.after).bold(row.before != row.after)
+                        }
+                    }
+                }.monospacedDigit().textSelection(.enabled)
+                if rows.isEmpty { Text("展示字段均相同。").foregroundStyle(.secondary) }
+            }
+            Text("两列都取自当前启动的暂停点。PC 表示暂停位置，LCD 计数不能证明外部屏幕状态。")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("返回查找") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("定位 #\(index)") { locate(index - 1) }
+                Button("定位 #\(index + 1)") { locate(index) }
+            }
+        }.padding(18).frame(width: 500, height: 443)
     }
 }
