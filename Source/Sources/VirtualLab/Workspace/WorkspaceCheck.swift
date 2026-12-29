@@ -151,7 +151,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(true, "F401 仿真菜单、窗口复用与尺寸切换")
     let bench = model.smartLock
     do {
-        try checkSmartLockNativeModels()
+        try await checkSmartLockNativeModels(parent: storageWindow)
         check(true, "F401 输入预设、启动对照、语音事件与 FreeRTOS 教学跟踪")
     } catch { check(false, error.localizedDescription) }
     guard let comparison = await checkSmartLockMenu(itemTitle: "F401 启动对照…",

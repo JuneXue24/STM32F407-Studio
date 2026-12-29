@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
+    @StudioState private var importing = false
 
     static func importPanel() -> NSOpenPanel {
         let panel = NSOpenPanel()
@@ -18,8 +19,10 @@ struct SmartLockTraceView: View {
         return panel
     }
 
-    static func selection(_ panel: NSOpenPanel, response: NSApplication.ModalResponse) -> [URL] {
-        response == .OK ? panel.urls : []
+    /// Keep the parent trace sheet responsive to AppKit while the file picker is open.
+    static func choose(_ panel: NSOpenPanel, for window: NSWindow) async -> (NSApplication.ModalResponse, [URL]) {
+        let response = await panel.beginSheetModal(for: window)
+        return (response, response == .OK ? panel.urls : [])
     }
 
     var body: some View {
@@ -31,10 +34,14 @@ struct SmartLockTraceView: View {
                     Button("载入切入示例") { input.loadScheduleExample() }
                 }
                 Button("导入 CSV…") {
-                    let panel = Self.importPanel()
-                    let response = panel.runModal()
-                    input.load(Self.selection(panel, response: response))
-                }
+                    guard let parent = NSApp.keyWindow, !importing else { return }
+                    importing = true
+                    Task { @MainActor in
+                        defer { importing = false }
+                        let (_, urls) = await Self.choose(Self.importPanel(), for: parent)
+                        if !urls.isEmpty { input.load(urls) }
+                    }
+                }.disabled(importing)
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("仅导入独立合成实验记录，每份最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")

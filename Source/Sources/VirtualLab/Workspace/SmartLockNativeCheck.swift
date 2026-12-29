@@ -5,7 +5,7 @@ import LabCore
 
 /// Synthetic fixtures for application-only presentation models.
 @MainActor
-func checkSmartLockNativeModels() throws {
+func checkSmartLockNativeModels(parent: NSWindow) async throws {
     try checkSmartLockBootHistory()
     try checkSmartLockVoiceReview()
     try checkSmartLockStack()
@@ -65,7 +65,7 @@ func checkSmartLockNativeModels() throws {
     else { throw LabFailure("内置教学跟踪示例无法显示") }
     print("UI_CHECK F401 教学示例与跨场景跳转")
     print("UI_CHECK F401 切入节拍差异与原序号")
-    try checkSmartLockTraceFiles(data)
+    try await checkSmartLockTraceFiles(data, parent: parent)
     for invalid in [schedule + "\nnormal,1,0,Start,3", schedule + String(repeating: " ", count: 262145),
                     schedule.replacingOccurrences(of: "4,Second", with: "3,Second"),
                     schedule.replacingOccurrences(of: "3,4,Second", with: "2,4,Second"),
@@ -103,7 +103,7 @@ private func checkSmartLockStack() throws {
 }
 
 @MainActor
-private func checkSmartLockTraceFiles(_ data: Data) throws {
+private func checkSmartLockTraceFiles(_ data: Data, parent: NSWindow) async throws {
     let manager = FileManager.default
     let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try manager.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -145,7 +145,7 @@ private func checkSmartLockTraceFiles(_ data: Data) throws {
     else { throw LabFailure("三组教学文件未正确共存") }
     if ProcessInfo.processInfo.environment["STUDIO_CHECK_STORAGE_PANELS"] == "1" ||
        ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive" {
-        try checkSmartLockTracePanel(&input, files: [valid, sync, stack])
+        try await checkSmartLockTracePanel(&input, files: [valid, sync, stack], parent: parent)
     }
     input.select(.stack)
     input.load(invalid)
@@ -285,7 +285,7 @@ private func checkSmartLockVoiceReview() throws {
 }
 
 @MainActor
-private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files: [URL]) throws {
+private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files: [URL], parent: NSWindow) async throws {
     let manager = FileManager.default
     let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try manager.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -300,15 +300,23 @@ private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files:
     guard panel.allowsMultipleSelection, panel.canChooseFiles, !panel.canChooseDirectories,
           !panel.resolvesAliases, panel.allowedContentTypes == [.commaSeparatedText]
     else { throw LabFailure("教学跟踪多选面板配置错误") }
+    let trace = NSPanel(contentViewController: NSHostingController(
+        rootView: SmartLockTraceView(input: .constant(input))))
+    parent.beginSheet(trace, completionHandler: nil)
+    defer { parent.endSheet(trace) }
+    try await Task.sleep(for: .milliseconds(400))
+    guard trace.sheetParent === parent, trace.isVisible else { throw LabFailure("教学跟踪表单未显示") }
     panel.directoryURL = folder
     let interactive = ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive"
     let timer = Timer(timeInterval: interactive ? 60 : 1.5, repeats: false) { _ in
         MainActor.assumeIsolated { panel.cancel(nil) }
     }
-    RunLoop.main.add(timer, forMode: .modalPanel)
+    RunLoop.main.add(timer, forMode: .common)
     defer { timer.invalidate() }
-    let response = panel.runModal()
-    let selection = SmartLockTraceView.selection(panel, response: response)
+    let (response, selection) = await SmartLockTraceView.choose(panel, for: trace)
+    guard trace.isVisible, trace.sheetParent === parent, trace.attachedSheet == nil
+    else { throw LabFailure("关闭导入面板后未回到跟踪表单") }
+    print("UI_CHECK F401 返回教学跟踪表单")
     if interactive {
         guard response == .OK, selection.count == 3,
               Set(selection.map { $0.resolvingSymlinksInPath().path }) == Set(copies.map(\.path))

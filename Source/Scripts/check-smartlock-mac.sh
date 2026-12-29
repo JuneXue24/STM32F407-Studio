@@ -60,6 +60,7 @@ expect_count 'UI_CHECK_OK' 2
 expect_count 'F401 教学跟踪多选面板取消' 2
 expect_count 'F401 切入节拍差异与原序号' 2
 expect_count 'F401 教学示例与跨场景跳转' 2
+expect_count 'F401 返回教学跟踪表单' 2
 expect_count 'F401 系统导入面板取消' 2
 expect_count 'F401 系统另存面板取消' 2
 case "$scenario" in
