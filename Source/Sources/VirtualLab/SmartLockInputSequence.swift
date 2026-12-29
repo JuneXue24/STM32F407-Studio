@@ -50,6 +50,19 @@ struct SmartLockInputSequence {
         var voice: NV400Mode?
     }
 
+    enum Rate: String, CaseIterable {
+        case half = "0.5×", normal = "1×", double = "2×", quadruple = "4×"
+
+        func waitMicroseconds(_ ms: Int) -> Int {
+            switch self {
+            case .half: ms * 2000
+            case .normal: ms * 1000
+            case .double: ms * 500
+            case .quadruple: ms * 250
+            }
+        }
+    }
+
     static let limit = 64
     static let delays = [0, 100, 250, 500, 1000, 2000]
     private(set) var steps: [Step] = []
@@ -167,13 +180,13 @@ struct SmartLockInputSequence {
 }
 
 extension SmartLockBench {
-    func previewInputs(through end: Int? = nil) async {
+    func previewInputs(through end: Int? = nil, rate: SmartLockInputSequence.Rate = .normal) async {
         let plan = sequence.steps
         let last = end ?? (plan.count - 1)
         guard plan.indices.contains(last) else { return }
         while let step = sequence.current, step.id < last, plan.indices.contains(step.id + 1) {
             let next = plan[step.id + 1]
-            do { try await Task.sleep(for: .milliseconds(next.ms - step.ms)) }
+            do { try await Task.sleep(for: .microseconds(rate.waitMicroseconds(next.ms - step.ms))) }
             catch { return }
             guard !Task.isCancelled, sequence.steps == plan, sequence.current == step else { return }
             sequence.seek(next.id)

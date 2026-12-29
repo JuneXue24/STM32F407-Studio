@@ -9,6 +9,8 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var gap = 500
     @StudioState private var inserting = false
     @StudioState private var playing = false
+    @StudioState private var rate = SmartLockInputSequence.Rate.normal
+    @StudioState private var locating = false
     @StudioState private var anchor: Int?
     @StudioState private var selection: ClosedRange<Int>?
     @StudioState private var playbackEnd: Int?
@@ -31,42 +33,7 @@ struct SmartLockSequenceWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("输入时间轴").font(.title2.bold())
-                Spacer()
-                Text("\(script.steps.count) / \(SmartLockInputSequence.limit)").monospacedDigit()
-                HStack(spacing: 5) {
-                    Button { bench.undoScript() } label: { Image(systemName: "arrow.uturn.backward") }
-                        .help("撤销编辑").accessibilityLabel("撤销编辑")
-                        .disabled(!bench.canUndoScript)
-                    Button { bench.redoScript() } label: { Image(systemName: "arrow.uturn.forward") }
-                        .help("重做编辑").accessibilityLabel("重做编辑")
-                        .disabled(!bench.canRedoScript)
-                }.disabled(playing)
-                Menu("练习") {
-                    Menu("内置合成练习") {
-                        ForEach(SmartLockInputSequence.Lesson.allCases, id: \.self) { lesson in
-                            Button(lesson.rawValue) {
-                                preparePreview(lesson.sequence, original: script, lesson: lesson)
-                            }
-                        }
-                    }
-                    Button("从 CSV 导入…") { chooseCSV(saving: false) }
-                    Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
-                    if script.current != nil {
-                        Button(selection == nil ? "查看全程输入变化…" : "查看片段输入变化…") {
-                            showingReview = true
-                        }
-                        clipMenu
-                    }
-                    Divider()
-                    Button("删除末步") { bench.sequence.undo() }.disabled(script.steps.isEmpty)
-                    Button("清空…") { confirmClear = true }.disabled(script.steps.isEmpty)
-                }.fixedSize().disabled(playing)
-                if script.steps.isEmpty {
-                    Button("载入示例") { bench.sequence = .example }
-                }
-            }
+            header
             Text("合成练习 · 需手动另存。预览时间独立于 CPU，播放不会启动固件。")
                 .font(.callout).foregroundStyle(.secondary)
             if !fileNotice.isEmpty {
@@ -76,24 +43,7 @@ struct SmartLockSequenceWindow: View {
                 }
             }
             controls.disabled(playing || script.full)
-            HStack {
-                Button(playing ? "暂停" : "播放") {
-                    if !playing {
-                        playbackEnd = nil
-                        if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
-                    }
-                    playing.toggle()
-                }.disabled(script.steps.count < 2)
-                Button("上一步") { bench.sequence.seek(script.cursor - 1) }
-                    .disabled(playing || script.cursor == 0)
-                Button("下一步") { bench.sequence.seek(script.cursor + 1) }
-                    .disabled(playing || script.cursor + 1 >= script.steps.count)
-                if let step = script.current {
-                    editMenu(step).disabled(playing)
-                }
-                Spacer()
-                Text("\(script.current?.ms ?? 0) ms").monospacedDigit()
-            }
+            playback
             ScrollViewReader { proxy in
                 List(script.steps) { step in
                     Button {
@@ -124,6 +74,14 @@ struct SmartLockSequenceWindow: View {
         }
         .padding(16)
         .disabled(panelOpen)
+        .sheet(isPresented: $locating) {
+            SmartLockInputLocator(script: script) { step in
+                if script.steps.indices.contains(step.id), script.steps[step.id] == step {
+                    bench.sequence.seek(step.id)
+                }
+                locating = false
+            }
+        }
         .sheet(isPresented: $showingReview) {
             if !script.steps.isEmpty {
                 SmartLockInputReview(script: script, range: selection ?? (0...(script.steps.count - 1))) { step in
@@ -140,7 +98,7 @@ struct SmartLockSequenceWindow: View {
         }
         .task(id: playing) {
             guard playing else { return }
-            await bench.previewInputs(through: playbackEnd)
+            await bench.previewInputs(through: playbackEnd, rate: rate)
             if !Task.isCancelled { playing = false }
         }
         .onChange(of: script.steps) { _, _ in
@@ -150,6 +108,75 @@ struct SmartLockSequenceWindow: View {
             playbackEnd = nil
         }
         .onDisappear { playing = false }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("输入时间轴").font(.title2.bold())
+            Spacer()
+            Text("\(script.steps.count) / \(SmartLockInputSequence.limit)").monospacedDigit()
+            HStack(spacing: 5) {
+                Button { bench.undoScript() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .help("撤销编辑").accessibilityLabel("撤销编辑")
+                    .disabled(!bench.canUndoScript)
+                Button { bench.redoScript() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .help("重做编辑").accessibilityLabel("重做编辑")
+                    .disabled(!bench.canRedoScript)
+            }.disabled(playing)
+            Menu("练习") {
+                Menu("内置合成练习") {
+                    ForEach(SmartLockInputSequence.Lesson.allCases, id: \.self) { lesson in
+                        Button(lesson.rawValue) {
+                            preparePreview(lesson.sequence, original: script, lesson: lesson)
+                        }
+                    }
+                }
+                Button("从 CSV 导入…") { chooseCSV(saving: false) }
+                Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
+                if script.current != nil {
+                    Button(selection == nil ? "查看全程输入变化…" : "查看片段输入变化…") {
+                        showingReview = true
+                    }
+                    clipMenu
+                }
+                Divider()
+                Button("删除末步") { bench.sequence.undo() }.disabled(script.steps.isEmpty)
+                Button("清空…") { confirmClear = true }.disabled(script.steps.isEmpty)
+            }.fixedSize().disabled(playing)
+            if script.steps.isEmpty {
+                Button("载入示例") { bench.sequence = .example }
+            }
+        }
+    }
+
+    private var playback: some View {
+        HStack {
+            Button(playing ? "暂停" : "播放") {
+                if !playing {
+                    playbackEnd = nil
+                    if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
+                }
+                playing.toggle()
+            }.disabled(script.steps.count < 2)
+            Button("上一步") { bench.sequence.seek(script.cursor - 1) }
+                .disabled(playing || script.cursor == 0)
+            Button("下一步") { bench.sequence.seek(script.cursor + 1) }
+                .disabled(playing || script.cursor + 1 >= script.steps.count)
+            if let step = script.current {
+                editMenu(step).disabled(playing)
+            }
+            Menu("定位") {
+                Button("按时间和模块查找…") { locating = true }
+                Button("首步") { bench.sequence.seek(0) }
+                Button("末步") { bench.sequence.seek(script.steps.count - 1) }
+                Divider()
+                Picker("预览速度", selection: $rate) {
+                    ForEach(SmartLockInputSequence.Rate.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }.fixedSize().disabled(playing || script.steps.isEmpty)
+            Spacer()
+            Text("\(rate.rawValue) · \(script.current?.ms ?? 0) ms").monospacedDigit()
+        }
     }
 
     @ViewBuilder
@@ -431,5 +458,53 @@ private struct SmartLockInputReview: View {
                 Text(step.action.label)
             }
         }.buttonStyle(.link)
+    }
+}
+
+private struct SmartLockInputLocator: View {
+    @Environment(\.dismiss) private var dismiss
+    let script: SmartLockInputSequence
+    let jump: (SmartLockInputSequence.Step) -> Void
+    @StudioState private var module = ""
+    @StudioState private var query = ""
+
+    var body: some View {
+        let modules = script.steps.isEmpty ? [] : script.review(0...(script.steps.count - 1))
+        let source = modules.first { $0.id == module }?.events ?? script.steps
+        let threshold = query.isEmpty ? 0 : Int(query)
+        let valid = threshold.map { $0 >= 0 && (query.isEmpty || String($0) == query) } ?? false
+        let hits = source.filter { $0.ms >= (threshold ?? 0) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("定位输入").font(.title2.bold())
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Picker("模块", selection: $module) {
+                Text("全部").tag("")
+                ForEach(modules) { Text($0.id).tag($0.id) }
+            }.pickerStyle(.segmented)
+            HStack {
+                TextField("起始毫秒", text: $query).frame(width: 104)
+                Text("ms 及之后")
+                Spacer()
+                Button("定位首条") { if let first = hits.first { jump(first) } }
+                    .disabled(!valid || hits.isEmpty).keyboardShortcut(.defaultAction)
+            }
+            if !valid || hits.isEmpty {
+                ContentUnavailableView(valid ? "该时刻之后无匹配输入" : "请输入非负整数毫秒",
+                                       systemImage: "magnifyingglass")
+            } else {
+                List(hits) { step in
+                    Button { jump(step) } label: {
+                        HStack {
+                            Text("#\(step.id + 1) · \(step.ms) ms").monospacedDigit()
+                            Text(step.action.label)
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.padding(18).frame(width: 500, height: 400)
     }
 }
