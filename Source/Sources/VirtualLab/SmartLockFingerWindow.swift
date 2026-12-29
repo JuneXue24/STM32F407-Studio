@@ -19,7 +19,7 @@ struct SmartLockFingerWindow: View {
             }
             if bench.probe == .mg200, let install = model.install {
                 Button("开始三次手动按放") { bench.startTouches(install) }
-                Text("单次冷启动，使用正常应答。每次输入暂停虚拟时间，首次三次采集后自动完成其余自检。")
+                Text("单次冷启动，使用正常应答。每次输入暂停虚拟时间，前三次采集后自动完成其余自检。")
                     .font(.callout)
             }
             Picker("USART6 场景", selection: $bench.fingerprint) {

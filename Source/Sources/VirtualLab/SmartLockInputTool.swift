@@ -48,7 +48,7 @@ struct SmartLockInputTool<Options: View, Readout: View>: View {
                     default: EmptyView()
                     }
                 }
-                Text("更改预设只影响下一次冷启动，运行中不可输入。仅使用隔离教学数据。")
+                Text("预设在下次冷启动生效。手动练习只在提示时接受输入。仅使用隔离教学数据。")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("请载入本窗口的合成自检，或在 F401 固件菜单打开教学固件。载入自检会重置预设。")
