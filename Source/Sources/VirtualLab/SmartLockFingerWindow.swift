@@ -17,6 +17,11 @@ struct SmartLockFingerWindow: View {
                     Button("断开模块") { bench.fingerprint = .off }
                 }
             }
+            if bench.probe == .mg200, let install = model.install {
+                Button("开始三次手动按放") { bench.startTouches(install) }
+                Text("单次冷启动，使用正常应答。每次输入暂停虚拟时间，首次三次采集后自动完成其余自检。")
+                    .font(.callout)
+            }
             Picker("USART6 场景", selection: $bench.fingerprint) {
                 ForEach(MG200Mode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
                     Text(mode.title).tag(mode)
@@ -26,6 +31,11 @@ struct SmartLockFingerWindow: View {
                 .font(.callout)
         } readout: {
             if let run = bench.result, let mg = run.mg200 {
+                if run.manualTouches {
+                    Text("手动按放 · 前六次 PC0 变化（µs）").font(.headline)
+                    Text(mg.events.filter { $0.kind == .detect }.prefix(6).map { String($0.us) }.joined(separator: " → "))
+                        .monospacedDigit()
+                }
                 Text(mg.summary).monospacedDigit().textSelection(.enabled)
                 if bench.probe == .mg200, let row = run.samples.last {
                     Text("自检固件 · \(hex(row.ram0)) · RXNE 接收 \(row.ram4) B · IDLE \(row.ram18) 次")
@@ -37,5 +47,22 @@ struct SmartLockFingerWindow: View {
                 Text("上次未接入 MG200 模型。")
             }
         }
+        .overlay {
+            if let session = bench.lesson {
+                VStack(spacing: 12) {
+                    if let step = bench.touchStep {
+                        Text("第 \(step / 2 + 1) 次采集 · 虚拟时间暂停在 \(SmartLockRun.touchTimes[step]) ms").font(.headline)
+                        Button(step.isMultiple(of: 2) ? "按放手指" : "移开手指") {
+                            bench.confirmTouch(step, session: session)
+                        }.buttonStyle(.borderedProminent)
+                        Text("每步等待 45 秒，超时后保留上次报告。").font(.callout)
+                    } else {
+                        ProgressView("正在推进虚拟 CPU…")
+                    }
+                    Button("取消练习") { session.cancel() }
+                }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .onDisappear { bench.lesson?.cancel() }
     }
 }

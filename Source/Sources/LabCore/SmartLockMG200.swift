@@ -18,6 +18,8 @@ public enum MG200Mode: String, CaseIterable, Sendable {
 
 public struct MG200Report: Sendable {
     public let mode: MG200Mode
+    public let manual: Bool
+    public var scenario: String { manual ? "三次手动按放 · 其余自动" : mode.title }
     public let powered, detected: Bool
     public let registered: Int
     public let rejected: Int
@@ -29,13 +31,14 @@ public struct MG200Report: Sendable {
 
     // Snapshot header, then (time_us, tag, value) records. Only tag 1 represents bytes actually
     // delivered to the virtual USART. Partial replies must remain visible.
-    public init(mode: MG200Mode, snapshot: Data) throws {
+    public init(mode: MG200Mode, snapshot: Data, manual: Bool = false) throws {
         guard snapshot.count >= 9, snapshot.count <= 9 + 6*65536, (snapshot.count-9).isMultiple(of: 6) else {
             throw LabFailure("MG200 采样长度异常。")
         }
         let bytes = Array(snapshot)
         guard mode != .off, bytes[0] == 2, bytes[1] <= 1, bytes[2] <= bytes[1],
               bytes[5] <= 8, bytes[6] == 0, bytes[4] == 0 || (bytes[4] == 1 && bytes[3] == 0) else { throw LabFailure("MG200 记录溢出或格式异常。") }
+        self.manual = manual
         self.mode = mode
         powered = bytes[1] == 1
         detected = bytes[2] == 1
@@ -115,7 +118,7 @@ public struct MG200Report: Sendable {
     }
 
     public var summary: String {
-        "MG200 · \(mode.title) · PC1 \(powered ? 1 : 0) · PC0 \(detected ? 1 : 0) · 请求 \(requests) · RX \(received.count) B · 已登记 \(registered) 个 ID · 拒绝 \(rejected) · 待发 \(pending) B"
+        "MG200 · \(scenario) · PC1 \(powered ? 1 : 0) · PC0 \(detected ? 1 : 0) · 请求 \(requests) · RX \(received.count) B · 已登记 \(registered) 个 ID · 拒绝 \(rejected) · 待发 \(pending) B"
     }
 }
 
@@ -132,6 +135,15 @@ extension SmartLockRun {
     public func validateMG200() throws {
         guard let mg = mg200, let last = samples.last, last.exception == 0, warnings.isEmpty,
               mg.powered, mg.detected == (mg.mode != .absent), mg.pending == 0 else { throw LabFailure("MG200 自检异常或应答未结束。") }
+        if manualTouches {
+            let edges = mg.events.filter { $0.kind == .detect }.prefix(6)
+            guard edges.map(\.value) == [1, 0, 1, 0, 1, 0],
+                  edges.map({ Int($0.us) }) == Self.touchTimes.map({ $0 * 1000 }),
+                  samples.map(\.milliseconds) == Self.touchTimes + [100],
+                  samples.map(\.ram4) == [0, 8, 8, 16, 16, 24, 136] else {
+                throw LabFailure("手动按放的 PC0 边沿或 USART6 分段计数异常。")
+            }
+        }
         let expected: (code: UInt32, requests: Int, bytes: Int, templates: Int)
         switch mg.mode {
         case .off: throw LabFailure("MG200 自检需要连接模型。")

@@ -155,8 +155,35 @@ final class SmartLockBench: ObservableObject {
                                  eeprom: eeprom, nor: nor, cutEEPROMPower: cutEEPROMPower && canCutPower)
     }
 
+    @Published private(set) var lesson: SmartLockFingerSession?
+    @Published private(set) var touchStep: Int?
+
+    func confirmTouch(_ step: Int, session: SmartLockFingerSession) {
+        guard lesson === session, touchStep == step, session.submit(step) else { return }
+        touchStep = nil
+    }
+
+    func startTouches(_ install: RenodeInstallation) {
+        guard !busy, image != nil, probe == .mg200 else { return }
+        fingerprint = .normal
+        let session = SmartLockFingerSession()
+        lesson = session
+        run(install)
+    }
+
     func run(_ install: RenodeInstallation) {
         guard let image, !busy else { return }
+        let input: (@Sendable (Int) throws -> Void)?
+        if let session = lesson {
+            input = { [weak self] step in
+                try session.wait(step) { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.lesson === session else { session.cancel(); return }
+                        self.touchStep = step
+                    }
+                }
+            }
+        } else { input = nil }
         let plan = bootPlan
         let ms = plan.milliseconds, inject = plan.pulse
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
@@ -171,6 +198,8 @@ final class SmartLockBench: ObservableObject {
             var sampled: SmartLockRun?
             var validationFailed = false
             defer {
+                lesson = nil
+                touchStep = nil
                 if let run = sampled {
                     let fields = SmartLockBootHistory.observations(run, probe: probe)
                     let fault = run.samples.contains { (3...6).contains($0.exception) }
@@ -187,7 +216,7 @@ final class SmartLockBench: ObservableObject {
                                      observeTasks: plan.tasks, observeIO: plan.io,
                                      eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
                                      norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
-                                     cutEEPROMPower: cut)
+                                     cutEEPROMPower: cut, touchInput: input)
                 }.value
                 sampled = run
                 mediaReport = ""
@@ -237,7 +266,7 @@ final class SmartLockBench: ObservableObject {
                 }
                 if probe == .mg200 {
                     try run.validateMG200()
-                    message = "MG200 自检符合预期 · " + mode.title
+                    message = run.manualTouches ? "MG200 三次手动按放通过 · 其余自动" : "MG200 自检符合预期 · " + mode.title
                     return
                 }
                 if probe == .lcd {

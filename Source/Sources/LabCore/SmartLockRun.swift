@@ -38,6 +38,8 @@ public struct SmartLockRun: Sendable {
     public let keypad: KeypadReport?
     public let rfid: RC522Report?
     public let key1Injected: Bool
+    public static let touchTimes = [1, 5, 7, 11, 13, 17]
+    public let manualTouches: Bool
     public let mg200: MG200Report?
     public let warnings: String
     public let version: String
@@ -51,7 +53,10 @@ public struct SmartLockRun: Sendable {
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
                 voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
                 eepromSeed: Data? = nil, norSeed: Data? = nil,
-                cutEEPROMPower: Bool = false) throws {
+                cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+        manualTouches = touchInput != nil
+        guard !manualTouches || (fingerprint == .normal && milliseconds == 100 && !pulsePA0 && !key1
+            && !raisePC4 && !cutEEPROMPower) else { throw LabFailure("手动按放需要 MG200 正常自检配置。") }
         guard !cutEEPROMPower || (eepromSeed != nil && !pulsePA0 && !raisePC4 && !key1) else {
             throw LabFailure("EEPROM 掉电实验要求单次推进并提供教学镜像。")
         }
@@ -206,7 +211,16 @@ public struct SmartLockRun: Sendable {
                 pbODR: w[3], reload: w[4], ram0: w[5], ram4: w[6], exception: w[7] & 511, hclk: clock.ahb, lcd: lcd, pc4: w[11] & 16 != 0, ram18: w[12]))
         }
         if key1 { try send("sysbus.gpioPortC OnGPIO 13 true") }
-        try advance(milliseconds, high: false)
+        if let touchInput {
+            try send("sysbus.mg200 BeginLesson")
+            for (step, time) in Self.touchTimes.enumerated() {
+                try advance(time - elapsed, high: false)
+                try touchInput(step)
+                try send("sysbus.mg200 LessonTouch " + (step.isMultiple(of: 2) ? "true" : "false"))
+            }
+            try send("sysbus.mg200 EndLesson")
+        }
+        try advance(milliseconds - elapsed, high: false)
         if pulsePA0 {
             try advance(10, high: true)
             try advance(10, high: false)
@@ -227,7 +241,7 @@ public struct SmartLockRun: Sendable {
         }
         if fingerprint != .off {
             try send("sysbus.mg200 Snapshot")
-            mg200 = try MG200Report(mode: fingerprint, snapshot: Data(contentsOf: root.appendingPathComponent("mg200.bin")))
+            mg200 = try MG200Report(mode: fingerprint, snapshot: Data(contentsOf: root.appendingPathComponent("mg200.bin")), manual: manualTouches)
         } else {
             mg200 = nil
         }

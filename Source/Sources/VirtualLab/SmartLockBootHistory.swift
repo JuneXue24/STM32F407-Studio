@@ -123,7 +123,7 @@ struct SmartLockBootHistory {
         var fields: [Section: [Field]] = [:]
         if let mg = finger {
             fields[.finger] = [
-                Field("模型场景", mg.mode.title), Field("PC1 / PC0", "\(mg.powered ? 1 : 0) / \(mg.detected ? 1 : 0)"),
+                Field("模型场景", mg.scenario), Field("PC1 / PC0", "\(mg.powered ? 1 : 0) / \(mg.detected ? 1 : 0)"),
                 Field("请求 / 拒绝", "\(mg.requests) / \(mg.rejected)"),
                 Field("TX / RX (B)", "\(mg.transmitted.count) / \(mg.received.count)"),
                 Field("待发 (B)", String(mg.pending)), Field("登记数", String(mg.registered))

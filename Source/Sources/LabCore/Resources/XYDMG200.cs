@@ -31,7 +31,7 @@ namespace Antmicro.Renode.Peripherals.Lab
         public void Reset()
         {
             serial.Enabled = touch.Enabled = false;
-            power = pressed = overflow = false;
+            power = pressed = overflow = manual = false;
             Detect.Unset();
             used = pending = captures = rejected = 0;
             history.Clear();
@@ -47,7 +47,25 @@ namespace Antmicro.Renode.Peripherals.Lab
             // Template IDs survive a power cycle. Incomplete packets and captures do not.
             used = pending = captures = 0;
             SetTouch(false);
-            if(power && scenario != "absent") Arm(touch, 3000);
+            if(power && !manual && scenario != "absent") Arm(touch, 3000);
+        }
+
+        private bool manual;
+
+        public void BeginLesson()
+        {
+            manual = true;
+            touch.Enabled = false;
+        }
+
+        public void LessonTouch(bool value)
+        {
+            if(manual && power) SetTouch(value);
+        }
+
+        public void EndLesson()
+        {
+            manual = false;
         }
 
         private void SetTouch(bool value)
@@ -149,7 +167,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             var value = reply[reply.Length - pending];
             pending--;
             if(pending != 0) Arm(serial, 87); // 115200 8N1, rounded to microseconds.
-            else if(releaseAfterReply && pressed)
+            else if(!manual && releaseAfterReply && pressed)
             {
                 SetTouch(false);
                 Arm(touch, 3000);

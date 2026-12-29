@@ -113,4 +113,36 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
     }
     bench.boots.unpin()
     guard bench.boots.reference?.number == scenarios.count - 1 else { throw LabFailure("解除固定未回到上一份报告") }
+    if group == "finger" {
+        func prompt(_ index: Int) async throws -> SmartLockFingerSession {
+            for _ in 0..<300 {
+                if let session = bench.lesson, bench.touchStep == index { return session }
+                if !bench.busy { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            bench.lesson?.cancel()
+            throw LabFailure("未到达手动按放步骤 " + String(index) + " · " + bench.message)
+        }
+        defer { bench.lesson?.cancel() }
+        bench.startTouches(install)
+        let first = try await prompt(0)
+        first.cancel()
+        try await settle()
+        guard bench.boots.latest?.number == scenarios.count, bench.result?.mg200?.mode == .timeout,
+              bench.boots.failure?.contains("取消") == true else { throw LabFailure("取消后未保留上次报告") }
+        bench.startTouches(install)
+        for i in SmartLockRun.touchTimes.indices {
+            let session = try await prompt(i)
+            guard session !== first, !session.submit(i + 1) else { throw LabFailure("手动输入接受了错误步骤") }
+            bench.confirmTouch(i, session: session)
+            guard !session.submit(i) else { throw LabFailure("手动输入重复提交") }
+        }
+        try await settle()
+        guard let run = bench.result, run.manualTouches, bench.boots.failure == nil,
+              bench.boots.latest?.number == scenarios.count + 1 else { throw LabFailure(bench.message) }
+        print("UI_CHECK MG200 PC0 µs", run.mg200?.events.filter { $0.kind == .detect }.prefix(6).map(\.us) ?? [])
+        print("UI_CHECK MG200 RXNE", run.samples.map(\.ram4))
+        try run.validateMG200()
+        print("UI_CHECK MG200 手动按放、错序拒绝与取消恢复")
+    }
 }
