@@ -227,22 +227,38 @@ private struct SmartLockScheduleView: View {
 private struct SmartLockSyncView: View {
     let points: [SmartLockRTOSImport.SyncPoint]
     @StudioState private var issuesOnly = false
+    @StudioState private var span: SmartLockRTOSImport.WaitSpan?
     @StudioState private var current: Int?
 
     var body: some View {
         let issues = points.indices.filter { !points[$0].issues.isEmpty }
-        let visible = issuesOnly ? issues : Array(points.indices)
+        let visible = span.map { Array($0.start...$0.end) } ?? (issuesOnly ? issues : Array(points.indices))
         ScrollViewReader { proxy in
             HStack {
                 Text("同步 · \(points.count) 条 · \(issues.count) 条有偏差").font(.headline)
-                Toggle("仅偏差", isOn: $issuesOnly).disabled(issues.isEmpty)
+                Toggle("仅偏差", isOn: $issuesOnly).disabled(issues.isEmpty || span != nil)
                 Spacer()
                 Button(current == nil ? "定位首个偏差" : "下一处偏差") {
                     if let next = issues.first(where: { $0 > (current ?? -1) }) ?? issues.first {
                         current = next
                         proxy.scrollTo(next, anchor: .center)
                     }
-                }.disabled(issues.isEmpty)
+                }.disabled(issues.isEmpty || span != nil)
+            }
+            HStack {
+                ForEach(SmartLockRTOSImport.WaitSpan.spans) { item in
+                    Button("\(item.title) #\(item.start + 1)–\(item.end + 1)") {
+                        span = item
+                    }.disabled(span?.id == item.id)
+                }
+                if span != nil {
+                    Button("返回列表") { span = nil }
+                }
+            }
+            if let span, let elapsed = span.elapsed(points) {
+                Text("观察点间隔 \(elapsed) tick · \(elapsed * 200) µs · 预期至少 \(span.minimumTicks) tick")
+                    .foregroundStyle(elapsed < span.minimumTicks ? Color.orange : Color.primary)
+                    .monospacedDigit()
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -255,10 +271,9 @@ private struct SmartLockSyncView: View {
                                 Text("\(point.tick) tick · \(point.task)")
                             }
                             Text("优先级 \(point.priority) · 对端\(point.peer) · 事件值 \(point.value)")
-                            if i == 4 || i == 10 {
-                                let start = i == 4 ? 3 : 8
-                                let ticks = point.tick - points[start].tick
-                                Text("距 #\(start + 1) 已过 \(ticks) tick · \(ticks * 200) µs")
+                            if span == nil, let bound = SmartLockRTOSImport.WaitSpan.spans.first(where: { $0.end == i }),
+                               let ticks = bound.elapsed(points) {
+                                Text("距 #\(bound.start + 1) 已过 \(ticks) tick · \(ticks * 200) µs")
                             }
                             if !point.issues.isEmpty {
                                 Text(point.issues.joined(separator: "，")).foregroundStyle(.orange)
@@ -270,8 +285,13 @@ private struct SmartLockSyncView: View {
                     }
                 }.monospacedDigit().textSelection(.enabled)
             }
+            .onChange(of: span?.id) { _, _ in
+                if let target = span?.start ?? current ?? visible.first {
+                    proxy.scrollTo(target, anchor: span == nil ? .center : .top)
+                }
+            }
         }
-        Text("按 5 kHz 教学实验核对优先级继承、事件位、信号量和等待时长。对端状态不能单独证明阻塞原因。")
+        Text("按 5 kHz 计算观察点间隔。观察点不一定在 API 调用边界，无法据此确定精确阻塞时长。")
             .font(.caption).foregroundStyle(.secondary)
     }
 }
@@ -280,6 +300,7 @@ private struct SmartLockStackView: View {
     typealias Point = SmartLockRTOSImport.StackPoint
     let points: [Point]
     @StudioState private var bytes = false
+    @StudioState private var compareDepth = false
 
     private func size(_ words: Int) -> String {
         bytes ? "\(words * 4) B" : "\(words) 字"
@@ -290,33 +311,57 @@ private struct SmartLockStackView: View {
             Text("Frames · 容量 " + size(Point.capacity) + " · 每层数组 " + size(Point.local))
                 .font(.headline)
             Spacer()
+            Toggle("同深度对照", isOn: $compareDepth)
             Picker("单位", selection: $bytes) {
                 Text("32 位字").tag(false)
                 Text("字节").tag(true)
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }
         ScrollView {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 16) {
-                GridRow {
-                    Text("序号")
-                    Text("深度")
-                    Text("PSP 距低地址端")
-                    Text("历史最小余量")
-                    Text("当前 / 容量")
-                }.bold()
-                ForEach(points.indices, id: \.self) { i in
-                    let point = points[i]
+            if compareDepth {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 14) {
                     GridRow {
-                        Text("#\(i + 1)")
-                        Text(String(point.depth))
-                        Text(size(point.free))
-                        Text(size(point.minimum))
-                        ProgressView(value: Double(point.free), total: Double(Point.capacity))
-                            .frame(width: 140)
-                            .accessibilityLabel("PSP 距低地址端")
+                        Text("深度")
+                        Text("观察点")
+                        Text("PSP 距低地址端")
+                        Text("历史最小余量")
+                    }.bold()
+                    ForEach(SmartLockRTOSImport.StackPair.pairs(points)) { pair in
+                        let before = points[pair.start]
+                        let after = points[pair.end]
+                        GridRow {
+                            Text(String(before.depth))
+                            Text("#\(pair.start + 1) → #\(pair.end + 1)")
+                            Text(size(before.free) + " → " + size(after.free))
+                            Text(size(before.minimum) + " → " + size(after.minimum))
+                        }
                     }
-                }
-            }.padding(8).monospacedDigit().textSelection(.enabled)
+                }.padding(8).monospacedDigit().textSelection(.enabled)
+                Text("深度 3 只有一个观察点。返回同一深度时，PSP 可以恢复，历史最小余量保留曾经达到的低值。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 16) {
+                    GridRow {
+                        Text("序号")
+                        Text("深度")
+                        Text("PSP 距低地址端")
+                        Text("历史最小余量")
+                        Text("当前 / 容量")
+                    }.bold()
+                    ForEach(points.indices, id: \.self) { i in
+                        let point = points[i]
+                        GridRow {
+                            Text("#\(i + 1)")
+                            Text(String(point.depth))
+                            Text(size(point.free))
+                            Text(size(point.minimum))
+                            ProgressView(value: Double(point.free), total: Double(Point.capacity))
+                                .frame(width: 140)
+                                .accessibilityLabel("PSP 距低地址端")
+                        }
+                    }
+                }.padding(8).monospacedDigit().textSelection(.enabled)
+            }
         }
         if let start = points.first, let end = points.last, let low = points.map(\.free).min() {
             Text("相对首点，PSP 最多下移 " + size(start.free - low) + "，返回后历史最小余量为 " + size(end.minimum))

@@ -124,15 +124,23 @@ private func checkSmartLockSync() throws {
           valid.allSatisfy({ $0.issues.isEmpty }),
           case .sync(let points) = try SmartLockRTOSImport.decode(Data(deviations.utf8)),
           points[3].issues.count == 2, points[10].issues.count == 1,
+          SmartLockRTOSImport.WaitSpan.spans.compactMap({ $0.elapsed(valid) }) == [2, 5],
+          SmartLockRTOSImport.WaitSpan.spans.compactMap({ $0.elapsed(points) }) == [2, 4],
+          SmartLockRTOSImport.WaitSpan.spans.compactMap({ $0.elapsed([]) }).isEmpty,
           (try? SmartLockRTOSImport.decode(Data(bad.utf8))) == nil
     else { throw LabFailure("同步观察点校验错误") }
+    print("UI_CHECK 互斥量与队列观察区间正常和偏差")
 }
 
 private func checkSmartLockStack() throws {
     let stack = SmartLockRTOSImport.syntheticStack
     guard case .stack(let points) = try SmartLockRTOSImport.decode(Data(stack.utf8)),
-          points.first?.free == points.last?.free, points.last?.minimum == 242
+          points.first?.free == points.last?.free, points.last?.minimum == 242,
+          SmartLockRTOSImport.StackPair.pairs(points).map(\.start) == [0, 1, 2],
+          SmartLockRTOSImport.StackPair.pairs(points).map(\.end) == [6, 5, 4],
+          SmartLockRTOSImport.StackPair.pairs([]).isEmpty
     else { throw LabFailure("栈观察点回退错误") }
+    print("UI_CHECK 栈观察点三组深度配对")
     for bad in ["349,242", "350,243", "350,0", "384,242"] {
         let invalid = stack.replacingOccurrences(of: "350,242", with: bad)
         guard (try? SmartLockRTOSImport.decode(Data(invalid.utf8))) == nil

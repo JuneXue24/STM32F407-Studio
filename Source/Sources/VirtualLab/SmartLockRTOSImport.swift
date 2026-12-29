@@ -261,6 +261,23 @@ extension SmartLockRTOSImport {
         let issues: [String]
     }
 
+    /// Bounds in the teaching export, not timestamps of RTOS API calls.
+    struct WaitSpan: Identifiable {
+        let start, end, minimumTicks: Int
+        let title: String
+        var id: Int { end }
+
+        static let spans = [
+            Self(start: 3, end: 4, minimumTicks: 2, title: "互斥量"),
+            Self(start: 8, end: 10, minimumTicks: 5, title: "队列")
+        ]
+
+        func elapsed(_ points: [SyncPoint]) -> Int? {
+            guard points.indices.contains(start), points.indices.contains(end) else { return nil }
+            return points[end].tick - points[start].tick
+        }
+    }
+
     private static func sync(_ rows: [[String]]) throws -> [SyncPoint] {
         // Only these synthetic event names and tasks are valid. Show deviations in measured fields.
         let plan: [(name: String, label: String, priority: Int, peer: String, value: Int)] = [
@@ -291,8 +308,10 @@ extension SmartLockRTOSImport {
             if priority != expected.priority { issues.append("优先级应为 \(expected.priority)") }
             if peer != expected.peer { issues.append("对端应为" + expected.peer) }
             if value != expected.value { issues.append("值应为 \(expected.value)") }
-            if i == 4 && tick - points[3].tick < 2 { issues.append("互斥量等待不足 2 节拍") }
-            if i == 10 && tick - points[8].tick < 5 { issues.append("队列等待不足 5 节拍") }
+            if let span = WaitSpan.spans.first(where: { $0.end == i }),
+               tick - points[span.start].tick < span.minimumTicks {
+                issues.append(span.title + "等待不足 " + String(span.minimumTicks) + " 节拍")
+            }
             points.append(SyncPoint(tick: tick, priority: priority, value: value,
                                     task: f[2], peer: peer, event: expected.label, issues: issues))
         }
@@ -305,6 +324,19 @@ extension SmartLockRTOSImport {
         let depth, free, minimum: Int
         static let capacity = 384
         static let local = 24
+    }
+
+    struct StackPair: Identifiable {
+        let start, end: Int
+        var id: Int { start }
+
+        /// Match by observed depth. The innermost point has no second sample.
+        static func pairs(_ points: [StackPoint]) -> [Self] {
+            points.indices.compactMap { i in
+                guard let j = points.lastIndex(where: { $0.depth == points[i].depth }), j > i else { return nil }
+                return Self(start: i, end: j)
+            }
+        }
     }
 
     private static func stack(_ rows: [[String]]) throws -> [StackPoint] {
