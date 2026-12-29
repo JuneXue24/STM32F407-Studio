@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。历史字段已支持同单位数值差和范围。下一步接入数值字段的原生趋势图，标明报告编号与断档，不跨缺项连接。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。字段趋势可点选定位。下一步补充同参数对照、数值极值定位与异常报告筛选。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 
