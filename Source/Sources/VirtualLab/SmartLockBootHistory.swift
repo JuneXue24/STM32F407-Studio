@@ -237,3 +237,20 @@ struct SmartLockBootHistory {
         return fields
     }
 }
+
+extension SmartLockBootHistory {
+    struct StepSummary {
+        let newest: Int
+        let count: Int
+        let warnings: Int
+    }
+
+    func reports(for step: SmartLockInputSequence.Step) -> StepSummary? {
+        let matches = available.filter { record in
+            guard case .timeline(let origin) = record.plan.input else { return false }
+            return origin == step
+        }
+        guard let newest = matches.first else { return nil }
+        return StepSummary(newest: newest.number, count: matches.count, warnings: matches.filter(\.hasIssue).count)
+    }
+}

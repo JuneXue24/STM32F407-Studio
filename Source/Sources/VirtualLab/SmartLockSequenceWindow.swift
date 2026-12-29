@@ -68,6 +68,7 @@ struct SmartLockSequenceWindow: View {
                             Text("#\(step.id + 1) · \(step.ms) ms").monospacedDigit()
                             Text(step.action.label)
                             Spacer()
+                            reportBadge(step)
                             if selection?.contains(step.id) == true {
                                 Image(systemName: "scissors").accessibilityLabel("已选片段")
                             } else if anchor == step.id {
@@ -132,6 +133,46 @@ struct SmartLockSequenceWindow: View {
         .onDisappear { playing = false }
     }
 
+    @ViewBuilder
+    private func reportBadge(_ step: SmartLockInputSequence.Step) -> some View {
+        if let summary = bench.boots.reports(for: step) {
+            let warning = summary.warnings > 0
+            Label("#\(summary.newest)", systemImage: warning ? "exclamationmark.triangle" : "doc.text")
+                .font(.caption).monospacedDigit()
+                .foregroundStyle(warning ? Color.orange : Color.secondary)
+                .help("最近匹配 #\(summary.newest) · 共 \(summary.count) 份，含告警 \(summary.warnings) 份")
+                .accessibilityLabel("匹配报告 \(summary.count) 份，含告警 \(summary.warnings) 份")
+        } else {
+            Image(systemName: "doc.badge.ellipsis")
+                .foregroundStyle(.secondary)
+                .help("当前固件会话没有保留匹配报告")
+                .accessibilityLabel("未保留匹配报告")
+        }
+    }
+
+    private var coverageMenu: some View {
+        let steps = script.steps
+        let summaries = steps.map { bench.boots.reports(for: $0) }
+        let missing = steps.indices.filter { summaries[$0] == nil }
+        let warnings = steps.indices.filter { (summaries[$0]?.warnings ?? 0) > 0 }
+        let reported = steps.indices.filter { summaries[$0] != nil }
+        return Menu("匹配报告 · \(reported.count) / \(steps.count) 步") {
+            jumpMenuItem("有报告", indices: reported)
+            jumpMenuItem("含告警", indices: warnings)
+            jumpMenuItem("无保留报告", indices: missing)
+            Divider()
+            Text("只统计当前固件会话仍保留的报告")
+        }
+    }
+
+    private func jumpMenuItem(_ title: String, indices: [Int]) -> some View {
+        Button("下一步 · \(title)（\(indices.count)）") {
+            if let target = indices.first(where: { $0 > script.cursor }) ?? indices.first {
+                bench.sequence.seek(target)
+            }
+        }.disabled(indices.isEmpty)
+    }
+
     private var header: some View {
         HStack {
             Text("输入时间轴").font(.title2.bold())
@@ -153,6 +194,7 @@ struct SmartLockSequenceWindow: View {
                         }
                     }
                 }
+                if !script.steps.isEmpty { coverageMenu }
                 Button("单步自检报告…") { showReports = true }
                 Button("从 CSV 导入…") { chooseCSV(saving: false) }
                 Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
