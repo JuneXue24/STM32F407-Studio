@@ -18,6 +18,7 @@ struct StudioCommands: Commands {
             Button("F401 MG200 指纹…") { openWindow(id: "smartlock-mg200") }
             Button("F401 MFRC522 读卡…") { openWindow(id: "smartlock-rc522") }
             Button("F401 触摸键盘…") { openWindow(id: "smartlock-keypad") }
+            Button("F401 输入时间轴…") { openWindow(id: "smartlock-sequence") }
             Button("F401 FreeRTOS 观察…") { openWindow(id: "smartlock-tasks") }
             Button("F401 语音观察…") { openWindow(id: "smartlock-voice") }
             Divider()

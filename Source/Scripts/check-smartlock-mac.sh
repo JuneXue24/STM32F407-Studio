@@ -57,6 +57,8 @@ expect_count() {
     fi
 }
 expect_count 'UI_CHECK_OK' 2
+expect_count 'F401 输入时间轴回放与边界' 2
+expect_count 'F401 输入时间轴跨窗口保留与错配拒绝' 2
 expect_count "F401 六型号工程逐字节复核" 2
 expect_count "F401 批量编辑、撤销与异常控制" 2
 expect_count 'F401 教学跟踪多选面板取消' 2

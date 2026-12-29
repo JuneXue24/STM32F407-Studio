@@ -17,6 +17,7 @@ struct SmartLockBootWindow: View {
                 Button("MG200 指纹") { openWindow(id: "smartlock-mg200") }
                 Button("MFRC522 读卡") { openWindow(id: "smartlock-rc522") }
                 Button("触摸键盘") { openWindow(id: "smartlock-keypad") }
+                Button("输入时间轴") { openWindow(id: "smartlock-sequence") }
                 Button("GPIO 复用") { openWindow(id: "smartlock-mux") }
                 Button("语音观察") { openWindow(id: "smartlock-voice") }
                 Button("FreeRTOS 观察") { openWindow(id: "smartlock-tasks") }

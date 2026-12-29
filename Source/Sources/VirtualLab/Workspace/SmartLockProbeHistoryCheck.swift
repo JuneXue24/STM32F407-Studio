@@ -67,15 +67,21 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
         scenarios = ["sweep", "combo", "absent", "lesson"]
     default: throw LabFailure("未识别的原生自检组")
     }
+    defer { bench.sequence = SmartLockInputSequence() }
     bench.open(probe)
     try await settle()
     guard bench.probe == probe, bench.boots.latest == nil else { throw LabFailure("加载输入探针失败") }
     for (index, scenario) in scenarios.enumerated() {
+        let action: SmartLockInputSequence.Action
         switch probe {
-        case .mg200: bench.fingerprint = MG200Mode(rawValue: scenario) ?? .off
-        case .rc522: bench.reader = RC522Mode(rawValue: scenario) ?? .off
-        case .keypad: bench.keypad = KeypadMode(rawValue: scenario) ?? .off
+        case .mg200: action = .finger(MG200Mode(rawValue: scenario) ?? .off)
+        case .rc522: action = .card(RC522Mode(rawValue: scenario) ?? .off)
+        case .keypad: action = .keys(KeypadMode(rawValue: scenario) ?? .off)
         default: throw LabFailure("输入探针类型错误")
+        }
+        bench.sequence.append(action, delay: 250)
+        guard bench.sequence.current?.action == action, bench.prepareInputStep() else {
+            throw LabFailure("时间轴输入未交给对应探针")
         }
         let run = try await sample()
         guard let row = run.samples.last, let latest = bench.boots.latest, latest.number == index + 1,

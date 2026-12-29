@@ -161,7 +161,12 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(false, "F401 启动对照与指纹窗口复用")
         return
     }
-    for title in ["GPIO 复用", "MFRC522 读卡", "触摸键盘", "FreeRTOS 观察"] {
+    do {
+        try await checkSmartLockSequence(bench)
+        check(true, "F401 输入时间轴回放与边界")
+    } catch { check(false, error.localizedDescription) }
+    bench.sequence = .example
+    for title in ["GPIO 复用", "MFRC522 读卡", "触摸键盘", "输入时间轴", "FreeRTOS 观察"] {
         guard let tool = await checkSmartLockMenu(itemTitle: "F401 " + title + "…",
                                                  windowTitle: "F401 " + title + " · SmartLock") else {
             check(false, "F401 " + title + "菜单、窗口复用或缩放")
@@ -173,6 +178,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.signals(.switching))
     check(await waitUntil { !bench.busy } && bench.probe == .signals(.switching)
           && bench.observeIO && bench.result == nil, "F401 复用自检启用只读观测")
+    check(bench.sequence.steps.count == 6 && bench.sequence.cursor == 0 && !bench.prepareInputStep(),
+          "F401 输入时间轴跨窗口保留与错配拒绝")
+    bench.sequence = SmartLockInputSequence()
     if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_PROBE_RENODE"] {
         do {
             let install = try RenodeInstallation(url: URL(fileURLWithPath: path))
@@ -237,7 +245,8 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         do {
             let install = try RenodeInstallation(url: URL(fileURLWithPath: path))
             for mode in [NV400Mode.normal, .inverted, .stuck, .silent] {
-                bench.voice = mode
+                bench.sequence.append(.voice(mode), delay: 250)
+                guard bench.prepareInputStep(), bench.voice == mode else { throw LabFailure("时间轴语音输入错误") }
                 bench.run(install)
                 guard await waitUntil({ !bench.busy }), bench.boots.failure == nil,
                       let run = bench.result, run.voice?.mode == mode else {
@@ -251,6 +260,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                 let view = SmartLockVoiceReadout(run: run, probe: true).frame(width: 472, height: 420)
                 check(ImageRenderer(content: view).cgImage != nil, "F401 NV400F 反馈与命令 · " + mode.rawValue)
             }
+            bench.sequence = SmartLockInputSequence()
             bench.voice = .normal
             check(bench.result?.voice?.mode == .silent, "F401 语音切换配置不改写上次反馈")
         } catch { check(false, "F401 NV400F 联测 · " + error.localizedDescription) }
