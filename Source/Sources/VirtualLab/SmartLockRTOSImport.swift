@@ -172,6 +172,7 @@ struct SmartLockRTOSImport {
     }
 
     struct SyncCursor {
+        var showExpectations = false
         var task = ""
         var reason: SyncIssue?
         var issuesOnly = false
@@ -473,6 +474,14 @@ extension SmartLockRTOSImport {
     struct SyncPoint: Equatable {
         let tick, priority, value: Int
         let task, peer, event: String
+        struct Expectation: Equatable {
+            let priority: Int
+            let peer: String
+            let value: Int
+        }
+
+        let expected: Expectation
+
         struct Finding: Equatable {
             let reason: SyncIssue
             let message: String
@@ -540,7 +549,9 @@ extension SmartLockRTOSImport {
                 findings.append(.init(reason: .wait, message: span.title + "等待不足 \(span.minimumTicks) 节拍"))
             }
             points.append(SyncPoint(tick: tick, priority: priority, value: value,
-                                    task: f[2], peer: peer, event: expected.label, findings: findings))
+                                    task: f[2], peer: peer, event: expected.label,
+                                    expected: .init(priority: expected.priority, peer: expected.peer,
+                                                    value: expected.value), findings: findings))
         }
         return points
     }

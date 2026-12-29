@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 206 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。同步观察支持按任务和偏差原因筛选。下一步把各观察点的教学期望和实测字段并列显示，便于理解判定依据。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。同步字段对照已实现。下一步补齐栈观察点定位和余量变化对照，区分当前 PSP 与历史最小余量。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

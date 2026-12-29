@@ -132,7 +132,8 @@ struct SmartLockTraceView: View {
                 case .schedule(let groups):
                     SmartLockScheduleView(groups: groups, cursor: $input.scheduleCursor)
                 case .sync(let points):
-                    SmartLockSyncView(points: points, task: $input.syncCursor.task,
+                    SmartLockSyncView(points: points, showExpectations: $input.syncCursor.showExpectations,
+                                      task: $input.syncCursor.task,
                                       reason: $input.syncCursor.reason, issuesOnly: $input.syncCursor.issuesOnly,
                                       span: $input.syncCursor.span, current: $input.syncCursor.current)
                 case .stack(let points):
@@ -370,6 +371,7 @@ private struct SmartLockScheduleView: View {
 private struct SmartLockSyncView: View {
     let points: [SmartLockRTOSImport.SyncPoint]
     typealias Issue = SmartLockRTOSImport.SyncIssue
+    @Binding var showExpectations: Bool
     @Binding var task: String
     @Binding var reason: Issue?
     @Binding var issuesOnly: Bool
@@ -417,6 +419,7 @@ private struct SmartLockSyncView: View {
                 Text("显示 \(visible.count) / \(points.count) 条").font(.headline)
                 if span == nil { Text("其中 \(issues.count) 条有偏差") }
                 Spacer()
+                Toggle("教学期望", isOn: $showExpectations)
                 Button(current == nil ? "定位首个偏差" : "下一处偏差") {
                     if let next = issues.first(where: { $0 > (current ?? -1) }) ?? issues.first {
                         current = next
@@ -452,13 +455,17 @@ private struct SmartLockSyncView: View {
                                 Spacer()
                                 Text("\(point.tick) tick · \(point.task)")
                             }
-                            Text("优先级 \(point.priority) · 对端\(point.peer) · 事件值 \(point.value)")
-                            if span == nil, let bound = SmartLockRTOSImport.WaitSpan.spans.first(where: { $0.end == i }),
-                               let ticks = bound.elapsed(points) {
-                                Text("距 #\(bound.start + 1) 已过 \(ticks) tick · \(ticks * 200) µs")
-                            }
-                            if !point.issues.isEmpty {
-                                Text(point.issues.joined(separator: "，")).foregroundStyle(.orange)
+                            if showExpectations {
+                                SmartLockSyncFields(points: points, index: i)
+                            } else {
+                                Text("优先级 \(point.priority) · 对端\(point.peer) · 事件值 \(point.value)")
+                                if span == nil, let bound = SmartLockRTOSImport.WaitSpan.spans.first(where: { $0.end == i }),
+                                   let ticks = bound.elapsed(points) {
+                                    Text("距 #\(bound.start + 1) 已过 \(ticks) tick · \(ticks * 200) µs")
+                                }
+                                if !point.issues.isEmpty {
+                                    Text(point.issues.joined(separator: "，")).foregroundStyle(.orange)
+                                }
                             }
                             Divider()
                         }.padding(3)
@@ -707,5 +714,41 @@ private struct SmartLockTraceDifferences: View {
                 }.monospacedDigit().textSelection(.enabled)
             }.overlay { if visible.isEmpty { Text("此类无改动").foregroundStyle(.secondary) } }
         }.padding(18).frame(width: 560, height: 440)
+    }
+}
+
+private struct SmartLockSyncFields: View {
+    let points: [SmartLockRTOSImport.SyncPoint]
+    let index: Int
+
+    var body: some View {
+        let point = points[index]
+        return Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 5) {
+            GridRow {
+                Text("字段")
+                Text("记录值")
+                Text("教学期望")
+                Text("判定")
+            }.foregroundStyle(.secondary)
+            field(.priority, String(point.priority), String(point.expected.priority))
+            field(.peer, point.peer, point.expected.peer)
+            field(.value, String(point.value), String(point.expected.value))
+            if let span = SmartLockRTOSImport.WaitSpan.spans.first(where: { $0.end == index }),
+               let ticks = span.elapsed(points) {
+                field(.wait, "\(ticks) tick", "至少 \(span.minimumTicks) tick")
+                Text("\(span.title) · #\(span.start + 1) 到 #\(span.end + 1) · \(ticks * 200) µs")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.monospacedDigit()
+    }
+
+    private func field(_ reason: SmartLockRTOSImport.SyncIssue, _ actual: String, _ expected: String) -> some View {
+        let differs = points[index].findings.contains { $0.reason == reason }
+        return GridRow {
+            Text(reason.rawValue)
+            Text(actual)
+            Text(expected)
+            Text(differs ? "偏差" : "符合").foregroundStyle(differs ? Color.orange : Color.secondary)
+        }
     }
 }
