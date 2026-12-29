@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。启动历史可任选两份浏览。下一步按告警、观测类别和编号查找报告，补充跨组变化概览。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。启动历史可按条件定位报告。下一步为两份报告增加跨组变化概览，区分新增、缺失和改值。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

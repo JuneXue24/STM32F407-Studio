@@ -9,6 +9,7 @@ struct SmartLockBootArchive: View {
     @StudioState private var left: Int
     @StudioState private var right: Int
     @StudioState private var section = Section.parameters
+    @StudioState private var searching = false
     @StudioState private var changesOnly = false
 
     init(bench: SmartLockBench) {
@@ -27,6 +28,7 @@ struct SmartLockBootArchive: View {
                 Text("启动历史").font(.title2.bold())
                 Text("最近 \(bench.boots.recent.count) / \(SmartLockBootHistory.capacity) 份")
                 Spacer()
+                Button("查找报告…") { searching = true }.disabled(records.isEmpty)
                 Button("最近两次") {
                     if let current = records.first {
                         right = current.number
@@ -57,6 +59,9 @@ struct SmartLockBootArchive: View {
             Text("仅保留采样摘要。A、B 的选择不改变当前启动或其他窗口。固定 A 会更新所有 F401 窗口的基准。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 620, height: 490)
+        .sheet(isPresented: $searching) {
+            SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
+        }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
     }
 
@@ -105,5 +110,86 @@ struct SmartLockBootArchive: View {
         Text("#\(record.number) · \(record.status)")
             .foregroundStyle(record.hasIssue ? Color.orange : Color.primary)
             .textSelection(.enabled)
+    }
+}
+
+private struct SmartLockBootSearch: View {
+    typealias Section = SmartLockBootHistory.Section
+    typealias Record = SmartLockBootHistory.Record
+    @ObservedObject var bench: SmartLockBench
+    @Binding var left: Int
+    @Binding var right: Int
+    @Binding var section: Section
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var query = ""
+    @StudioState private var group: Section?
+    @StudioState private var issuesOnly = false
+    @StudioState private var matchingPlan = false
+
+    private func groups(_ record: Record) -> [Section] {
+        Section.allCases.filter { record.fields[$0]?.isEmpty == false }
+    }
+
+    var body: some View {
+        let records = bench.boots.available
+        let reference = records.first { $0.number == left }
+        let number = query.hasPrefix("#") ? String(query.dropFirst()) : query
+        let hits = records.filter { record in
+            if issuesOnly && !record.hasIssue { return false }
+            if matchingPlan && record.plan != reference?.plan { return false }
+            if let group, !groups(record).contains(group) { return false }
+            return query.isEmpty || String(record.number) == number
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("查找启动报告 · \(hits.count) / \(records.count)").font(.title2.bold())
+                Spacer()
+                Button("清除筛选") {
+                    query = ""
+                    group = nil
+                    issuesOnly = false
+                    matchingPlan = false
+                }
+                Button("返回对照") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                TextField("编号或 #编号", text: $query).frame(width: 120)
+                Picker("包含", selection: $group) {
+                    Text("任意观测组").tag(nil as Section?)
+                    ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }
+                Toggle("仅异常或告警", isOn: $issuesOnly)
+            }
+            Toggle("与 A #\(left) 提交的参数相同", isOn: $matchingPlan)
+                .disabled(reference == nil && !matchingPlan)
+            List(hits, id: \.number) { record in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("#\(record.number)").bold()
+                        if record.number == bench.boots.pinned?.number { Text("固定基准") }
+                        if record.hasIssue { Text("异常或告警").foregroundStyle(.orange) }
+                        Spacer()
+                        Button("设为 A") { select(record, asLeft: true) }
+                        Button("设为 B") { select(record, asLeft: false) }
+                    }.buttonStyle(.bordered)
+                    Text(record.status).lineLimit(2).help(record.status)
+                    Text(groups(record).map(\.rawValue).joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(.vertical, 4)
+            }.overlay {
+                if hits.isEmpty {
+                    Text("没有匹配的报告，请检查编号或调整筛选。").foregroundStyle(.secondary)
+                }
+            }
+            Text("相同参数仅比较提交项，不代表存储内容、输入时机或结果相同。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 550, height: 450)
+    }
+
+    private func select(_ record: Record, asLeft: Bool) {
+        guard bench.boots.available.contains(where: { $0.number == record.number }) else { return }
+        if asLeft { left = record.number } else { right = record.number }
+        if let group { section = group }
+        dismiss()
     }
 }
