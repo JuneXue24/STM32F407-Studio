@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 206 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。同步字段对照已实现。下一步补齐栈观察点定位和余量变化对照，区分当前 PSP 与历史最小余量。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。已补齐同步期望和栈双点对照。下一步整理 Mac 跟踪窗口源码，拆出各类视图并保持同一目标的工程收录。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

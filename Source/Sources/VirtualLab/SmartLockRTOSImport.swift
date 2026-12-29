@@ -181,6 +181,8 @@ struct SmartLockRTOSImport {
     }
 
     struct StackCursor {
+        var reference = 0
+        var focus = 0
         var bytes = false
         var compareDepth = false
     }
