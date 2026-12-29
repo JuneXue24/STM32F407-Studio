@@ -1,7 +1,7 @@
 import SwiftUI
 
-struct SmartLockFolderSheet: View {
-    let preview: SmartLockRTOSImport.FolderPreview
+struct SmartLockBatchSheet: View {
+    let preview: SmartLockRTOSImport.BatchPreview
     typealias Kind = SmartLockRTOSImport.Kind
     let existing: [SmartLockRTOSImport.Document]
     let confirm: (Set<Kind>) -> Void
@@ -22,7 +22,7 @@ struct SmartLockFolderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("教学跟踪目录预览").font(.title2.bold())
+            Text("预览 · " + preview.title).font(.title2.bold())
             HStack {
                 Button("全选") { selected = Set(Kind.allCases) }
                 Button("仅新增或变化") { selected = changed }
@@ -56,7 +56,7 @@ struct SmartLockFolderSheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             Divider()
             HStack {
-                Toggle(kind.exportFilename, isOn: Binding(
+                Toggle(preview.name(for: kind), isOn: Binding(
                     get: { selected.contains(kind) },
                     set: { include in
                         if include { selected.insert(kind) } else { selected.remove(kind) }
@@ -76,7 +76,7 @@ struct SmartLockFolderSheet: View {
                     Text(current?.trace.overview ?? "未载入")
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading) {
-                    Text("目录").foregroundStyle(.secondary)
+                    Text(preview.source.rawValue).foregroundStyle(.secondary)
                     Text(trace.overview)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.monospacedDigit().textSelection(.enabled)
@@ -142,7 +142,7 @@ private struct SmartLockTraceDifferences: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(row.id) · \(row.change)").bold()
                     if let before = row.before { Text("当前 · \(before)").foregroundStyle(.secondary) }
-                    if let after = row.after { Text("目录 · \(after)") }
+                    if let after = row.after { Text("待载入 · \(after)") }
                 }.monospacedDigit().textSelection(.enabled)
             }.overlay { if visible.isEmpty { Text("此类无改动").foregroundStyle(.secondary) } }
         }.padding(18).frame(width: 560, height: 440)

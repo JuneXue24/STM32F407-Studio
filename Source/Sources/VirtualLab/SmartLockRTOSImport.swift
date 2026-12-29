@@ -606,10 +606,30 @@ extension SmartLockRTOSImport {
 
 extension SmartLockRTOSImport {
     /// A preview owns the parsed records. Confirmation never reopens a changed file.
-    struct FolderPreview: Identifiable {
+    struct BatchPreview: Identifiable {
         let id = UUID()
         let baseRevision: Int
         let traces: [Kind: Trace]
+        let examples: [Kind: Example]
+        var source: Source { examples.isEmpty ? .folder : .example }
+        var title: String { examples[.sync]?.rawValue ?? "教学跟踪目录" }
+
+        func name(for kind: Kind) -> String {
+            examples[kind].map { "合成示例 · " + $0.rawValue } ?? kind.exportFilename
+        }
+
+        init(deviations: Bool, baseRevision: Int) throws {
+            let chosen: [Example] = [.schedule, deviations ? .deviations : .sync, .stack]
+            var result: [Kind: Trace] = [:]
+            for example in chosen {
+                let trace = try SmartLockRTOSImport.decode(Data(example.csv.utf8))
+                guard trace.kind == example.kind else { throw LabFailure("示例类别错误。") }
+                result[example.kind] = trace
+            }
+            self.traces = result
+            self.examples = Dictionary(uniqueKeysWithValues: chosen.map { ($0.kind, $0) })
+            self.baseRevision = baseRevision
+        }
 
         init(folder: URL, baseRevision: Int) throws {
             guard folder.isFileURL, (folder.host ?? "").isEmpty || folder.host == "localhost" else {
@@ -633,13 +653,25 @@ extension SmartLockRTOSImport {
                 result[kind] = trace
             }
             self.traces = result
+            self.examples = [:]
             self.baseRevision = baseRevision
         }
     }
 
-    mutating func preview(folder: URL) -> FolderPreview? {
+    mutating func previewExamples(deviations: Bool) -> BatchPreview? {
         do {
-            let result = try FolderPreview(folder: folder, baseRevision: revision)
+            let result = try BatchPreview(deviations: deviations, baseRevision: revision)
+            notice = ""
+            return result
+        } catch {
+            notice = "内置组合无法读取，已保留当前记录。"
+            return nil
+        }
+    }
+
+    mutating func preview(folder: URL) -> BatchPreview? {
+        do {
+            let result = try BatchPreview(folder: folder, baseRevision: revision)
             notice = ""
             return result
         } catch {
@@ -648,9 +680,9 @@ extension SmartLockRTOSImport {
         }
     }
 
-    mutating func apply(_ preview: FolderPreview, including selected: Set<Kind> = Set(Kind.allCases)) {
+    mutating func apply(_ preview: BatchPreview, including selected: Set<Kind> = Set(Kind.allCases)) {
         guard preview.baseRevision == revision else {
-            notice = "预览后记录已有变化，请重新选择目录。"
+            notice = "记录已有变化，请重新预览。"
             return
         }
         guard let first = Kind.allCases.first(where: selected.contains),
@@ -659,7 +691,7 @@ extension SmartLockRTOSImport {
             return
         }
         let incoming = preview.traces.filter { selected.contains($0.key) }.mapValues {
-            Document(source: .folder, batch: revision + 1, name: $0.kind.exportFilename, trace: $0)
+            Document(source: preview.source, batch: revision + 1, name: preview.name(for: $0.kind), trace: $0)
         }
         commit(incoming, selecting: first)
     }

@@ -9,7 +9,7 @@ struct SmartLockTraceView: View {
     @StudioState private var filePath = ""
     @StudioState private var showingSources = false
     @StudioState private var showPath = false
-    @StudioState private var folderPreview: SmartLockRTOSImport.FolderPreview?
+    @StudioState private var batchPreview: SmartLockRTOSImport.BatchPreview?
 
     static func importPanel(multiple: Bool = true) -> NSOpenPanel {
         let panel = NSOpenPanel()
@@ -44,7 +44,7 @@ struct SmartLockTraceView: View {
         Task { @MainActor in
             defer { importing = false }
             let (_, urls) = await Self.choose(panel, for: parent)
-            if let folder = urls.first { folderPreview = input.preview(folder: folder) }
+            if let folder = urls.first { batchPreview = input.preview(folder: folder) }
         }
     }
 
@@ -83,7 +83,9 @@ struct SmartLockTraceView: View {
                             .disabled(input.kinds.contains(example.kind))
                     }
                     Divider()
-                    Text("切换同类示例前请先移除当前记录")
+                    Button("预览组合 · 正常同步…") { batchPreview = input.previewExamples(deviations: false) }
+                    Button("预览组合 · 三处偏差…") { batchPreview = input.previewExamples(deviations: true) }
+                    Text("预览组合可替换指定类别")
                 }.fixedSize().disabled(importing)
                 Button("导入 CSV…") { chooseFiles(multiple: false) }
                 Button("批量导入…") { chooseFiles(multiple: true) }
@@ -149,10 +151,10 @@ struct SmartLockTraceView: View {
         .sheet(isPresented: $showingSources) {
             SmartLockTraceSources(input: $input)
         }
-        .sheet(item: $folderPreview) { preview in
-            SmartLockFolderSheet(preview: preview, existing: input.entries) { selected in
+        .sheet(item: $batchPreview) { preview in
+            SmartLockBatchSheet(preview: preview, existing: input.entries) { selected in
                 input.apply(preview, including: selected)
-                folderPreview = nil
+                batchPreview = nil
             }
         }
     }
