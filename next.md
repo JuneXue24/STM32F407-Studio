@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 205 · 第二阶段
 
-从 codex/smartlock-native-20261229 最新推送接续，基线 6cd6c8e。已实现三文件目录预览，下一步改进多场景差异定位和原序号导航。[本轮开发记录](docs/development/smartlock-20261230.md)。本轮只改 Mac 源码和交接文档，未编译、未测试，未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。已实现目录预览、场景筛选和节拍定位。下一步支持同一节拍内多条切入的逐条并排查看与定点回跳。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

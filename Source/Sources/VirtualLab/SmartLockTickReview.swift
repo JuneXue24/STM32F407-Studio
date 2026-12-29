@@ -51,7 +51,16 @@ struct SmartLockTickDifference: Identifiable {
 struct SmartLockTickReview: View {
     let groups: [SmartLockRTOSImport.Scenario]
     @Binding var position: Int
+    @Binding var query: String
     let navigate: (Int, Int) -> Void
+
+    init(groups: [SmartLockRTOSImport.Scenario], position: Binding<Int>,
+         query: Binding<String> = .constant(""), navigate: @escaping (Int, Int) -> Void) {
+        self.groups = groups
+        _position = position
+        _query = query
+        self.navigate = navigate
+    }
 
     var body: some View {
         let ticks = SmartLockTickDifference.compare(groups)
@@ -68,6 +77,22 @@ struct SmartLockTickReview: View {
                 Button("上一处") { position = index - 1 }.disabled(index == 0)
                 Button("下一处") { position = index + 1 }.disabled(index + 1 == ticks.count)
                 Button("末处") { position = ticks.count - 1 }.disabled(index + 1 == ticks.count)
+            }
+            let target = Int(query).flatMap { tick -> Int? in
+                guard (0...740).contains(tick), String(tick) == query else { return nil }
+                return ticks.firstIndex { $0.id >= tick }
+            }
+            HStack {
+                TextField("节拍 0–740", text: $query).frame(width: 110)
+                Button("定位到该节拍或之后的差异") {
+                    if let target { position = target }
+                }.disabled(target == nil)
+                if let target {
+                    Text("目标 \(ticks[target].id) tick").monospacedDigit()
+                } else if !query.isEmpty {
+                    Text("无后续差异或输入有误").foregroundStyle(.orange)
+                }
+                Spacer()
             }
             let offset = difference.firstDifference
             Text("该节拍的第 \(offset + 1) 次切入开始不同").font(.callout.bold())

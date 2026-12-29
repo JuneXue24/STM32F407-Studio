@@ -148,8 +148,27 @@ private struct SmartLockScheduleView: View {
     }
 
     private var overview: some View {
-        ScrollView {
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 14) {
+        let indices = cursor.comparisonIndices(groups)
+        return ScrollView {
+            if groups.count > 2 {
+                HStack {
+                    Text("参与对照").bold()
+                    ForEach(groups.indices, id: \.self) { i in
+                        let mode = groups[i].mode
+                        Toggle(mode, isOn: Binding(
+                            get: { !cursor.excludedModes.contains(mode) },
+                            set: { cursor.include(mode, enabled: $0, in: groups) }
+                        ))
+                        .disabled(indices.count <= 2 && indices.contains(i))
+                    }
+                    Spacer()
+                    Button("全选") { cursor.includeAll() }.disabled(indices.count == groups.count)
+                }
+                .padding(.vertical, 6)
+                Text("至少保留两个场景。更换组合时从第一处差异开始。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                 GridRow {
                     Text("场景")
                     Text("总次数")
@@ -158,23 +177,31 @@ private struct SmartLockScheduleView: View {
                     Text("Second")
                     Text("IDLE")
                 }.bold()
-                ForEach(groups.indices, id: \.self) { i in
+                ForEach(indices, id: \.self) { i in
                     let group = groups[i]
                     GridRow {
                         Button(group.mode) { cursor.show(groups, group: i, row: 0) }
                         Text(String(group.rows.count))
-                        Text(group.firstTick("Start"))
-                        Text(group.firstTick("First"))
-                        Text(group.firstTick("Second"))
-                        Text(group.firstTick("IDLE"))
+                        ForEach(["Start", "First", "Second", "IDLE"], id: \.self) { task in
+                            if let row = group.rows.firstIndex(where: { $0.task == task }) {
+                                Button(String(group.rows[row].tick)) { cursor.show(groups, group: i, row: row) }
+                                    .buttonStyle(.link)
+                                    .help("查看 \(group.mode) 的 \(task) 首次切入 · #\(row + 1)")
+                                    .accessibilityLabel("\(group.mode) 的 \(task) 首次切入，第 \(row + 1) 条，节拍 \(group.rows[row].tick)")
+                            } else {
+                                Text("未切入").foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
-            }.padding().monospacedDigit()
-            Text("每节拍 200 µs。点击场景查看原始序号。未切入仅表示该文件里未找到记录。")
+            }.padding(8).monospacedDigit()
+            Text("每节拍 200 µs。点节拍查看该任务首次切入的原始记录。未切入仅限当前文件。")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
-            SmartLockTickReview(groups: groups, position: $cursor.differenceIndex) { group, row in
-                cursor.show(groups, group: group, row: row)
+            SmartLockTickReview(groups: indices.map { groups[$0] }, position: $cursor.differenceIndex,
+                                query: $cursor.differenceQuery) { group, row in
+                guard indices.indices.contains(group) else { return }
+                cursor.show(groups, group: indices[group], row: row)
             }
         }
     }

@@ -8,6 +8,29 @@ struct SmartLockScheduleCursor {
     var query = ""
     var compare = false
     var differenceIndex = 0
+    var differenceQuery = ""
+    private(set) var excludedModes: Set<String> = []
+
+    func comparisonIndices(_ groups: [SmartLockRTOSImport.Scenario]) -> [Int] {
+        groups.indices.filter { !excludedModes.contains(groups[$0].mode) }
+    }
+
+    mutating func include(_ mode: String, enabled: Bool, in groups: [SmartLockRTOSImport.Scenario]) {
+        guard groups.contains(where: { $0.mode == mode }) else { return }
+        if enabled {
+            guard excludedModes.remove(mode) != nil else { return }
+        } else {
+            guard comparisonIndices(groups).count > 2, excludedModes.insert(mode).inserted else { return }
+        }
+        differenceIndex = 0
+        differenceQuery = ""
+    }
+
+    mutating func includeAll() {
+        excludedModes.removeAll()
+        differenceIndex = 0
+        differenceQuery = ""
+    }
 
     mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
         guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
