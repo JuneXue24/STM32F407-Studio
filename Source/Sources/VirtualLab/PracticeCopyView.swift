@@ -8,6 +8,9 @@ struct PracticeCopyView: View {
     @StudioState private var large = false
     @StudioState private var fileStatus = ""
 
+    @StudioState private var sourcePath = ""
+    @StudioState private var showPath = false
+
     var body: some View {
         GroupBox("分步练习 · 独立 EEPROM 副本") {
             VStack(alignment: .leading, spacing: 8) {
@@ -25,6 +28,21 @@ struct PracticeCopyView: View {
                         }.disabled(bench.lastExercise == nil)
                     }
                     Button("从文件冷启动回读…") { read(install) }
+                    DisclosureGroup("从本地路径回读练习副本", isExpanded: $showPath) {
+                        HStack {
+                            TextField("练习副本的绝对路径", text: $sourcePath)
+                                .textFieldStyle(.roundedBorder)
+                            Button("按路径回读") {
+                                let path = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard path.hasPrefix("/"), !path.hasPrefix("//"),
+                                      !path.contains("\0") else {
+                                    fileStatus = "请输入本地文件的绝对路径。"
+                                    return
+                                }
+                                readCopy(URL(fileURLWithPath: path), install: install)
+                            }.disabled(sourcePath.isEmpty)
+                        }
+                    }
                 } else {
                     Text("请先选择 Renode。")
                 }
@@ -47,6 +65,10 @@ struct PracticeCopyView: View {
         panel.title = "选择独立练习副本"
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        readCopy(url, install: install)
+    }
+
+    private func readCopy(_ url: URL, install: RenodeInstallation) {
         do {
             let copy = try PracticeEEPROM.load(url)
             fileStatus = ""
