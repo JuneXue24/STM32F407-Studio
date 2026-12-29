@@ -288,3 +288,41 @@ extension SmartLockInputSequence {
         }
     }
 }
+
+extension SmartLockInputSequence {
+    enum Lesson: String, CaseIterable {
+        case finger = "指纹 · 应答与异常"
+        case card = "读卡 · 放卡和移卡"
+        case keys = "键盘 · 单键与组合"
+        case voice = "语音 · 四种忙闲预设"
+
+        var prompt: String {
+            switch self {
+            case .finger: "找出正常应答之后的旧应答、校验异常和超时，比较最后一次正常预设。"
+            case .card: "区分移卡、校验异常与无完成标志。观察相邻两次放卡是否改变预设。"
+            case .keys: "辨认逐键、组合、长按练习与设备断开。每项都是独立教学预设。"
+            case .voice: "比较两种忙闲极性、持续忙与无应答。这里的间隔只控制预览。"
+            }
+        }
+
+        var sequence: SmartLockInputSequence {
+            let actions: [Action]
+            switch self {
+            case .finger:
+                actions = [.finger(.absent), .finger(.normal), .finger(.stale),
+                           .finger(.checksum), .finger(.timeout), .finger(.normal)]
+            case .card:
+                actions = [.card(.absent), .card(.card), .card(.card), .card(.absent),
+                           .card(.bcc), .card(.timeout), .card(.card)]
+            case .keys:
+                actions = [.keys(.sweep), .keys(.combo), .keys(.lesson), .keys(.absent), .keys(.sweep)]
+            case .voice:
+                actions = [.voice(.normal), .voice(.inverted), .voice(.stuck), .voice(.silent), .voice(.normal)]
+            }
+            var script = SmartLockInputSequence()
+            for action in actions { script.append(action, delay: 1000) }
+            script.seek(0)
+            return script
+        }
+    }
+}

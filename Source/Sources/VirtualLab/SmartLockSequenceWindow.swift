@@ -15,6 +15,7 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var confirmClear = false
     private struct Preview: Identifiable {
         let id = UUID()
+        let lesson: SmartLockInputSequence.Lesson?
         let original: SmartLockInputSequence
         let incoming: SmartLockInputSequence
     }
@@ -43,6 +44,13 @@ struct SmartLockSequenceWindow: View {
                         .disabled(!bench.canRedoScript)
                 }.disabled(playing)
                 Menu("练习") {
+                    Menu("内置合成练习") {
+                        ForEach(SmartLockInputSequence.Lesson.allCases, id: \.self) { lesson in
+                            Button(lesson.rawValue) {
+                                preparePreview(lesson.sequence, original: script, lesson: lesson)
+                            }
+                        }
+                    }
                     Button("从 CSV 导入…") { chooseCSV(saving: false) }
                     Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
                     if script.current != nil {
@@ -203,17 +211,23 @@ struct SmartLockSequenceWindow: View {
                     fileNotice = "已另存 \(snapshot.steps.count) 步合成练习。"
                 } else {
                     let incoming = try SmartLockInputSequence.readCSV(url)
-                    firstStep = 1
-                    lastStep = incoming.steps.count
-                    merge = false
-                    joinDelay = gap
-                    preview = Preview(original: snapshot, incoming: incoming)
+                    preparePreview(incoming, original: snapshot)
                 }
             } catch {
                 fileNotice = (error as? LabFailure)?.localizedDescription ??
                     (saving ? "无法另存练习。" : "无法读取练习，已保留当前步骤。")
             }
         }
+    }
+
+    private func preparePreview(_ incoming: SmartLockInputSequence, original: SmartLockInputSequence,
+                                lesson: SmartLockInputSequence.Lesson? = nil) {
+        guard !incoming.steps.isEmpty else { return }
+        firstStep = 1
+        lastStep = incoming.steps.count
+        merge = false
+        joinDelay = gap
+        preview = Preview(lesson: lesson, original: original, incoming: incoming)
     }
 
     private func previewSheet(_ item: Preview) -> some View {
@@ -223,9 +237,12 @@ struct SmartLockSequenceWindow: View {
         let proposal = merge ? fragment.flatMap { item.original.inserting($0, delay: joinDelay) } : fragment
         let count = lastStep - firstStep + 1
         return VStack(alignment: .leading, spacing: 10) {
-            Text("预览合成练习").font(.title2.bold())
+            Text(item.lesson?.rawValue ?? "预览合成练习").font(.title2.bold())
+            if let lesson = item.lesson {
+                Text(lesson.prompt).font(.callout).foregroundStyle(.secondary)
+            }
             HStack {
-                Stepper("文件起步 #\(firstStep)", value: $firstStep, in: 1...lastStep)
+                Stepper("源起步 #\(firstStep)", value: $firstStep, in: 1...lastStep)
                 Stepper("末步 #\(lastStep)", value: $lastStep, in: firstStep...incoming.steps.count)
                 Button("全选") { firstStep = 1; lastStep = incoming.steps.count }
             }
