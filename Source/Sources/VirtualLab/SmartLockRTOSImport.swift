@@ -107,13 +107,13 @@ struct SmartLockScheduleCursor {
 
 /// Local teaching exports only. Never mix an imported trace with the current bench session.
 struct SmartLockRTOSImport {
-    struct Switch {
+    struct Switch: Equatable {
         let tick: Int
         let task: String
         let priority: Int
     }
 
-    struct Scenario {
+    struct Scenario: Equatable {
         let mode: String
         var rows: [Switch] = []
 
@@ -135,7 +135,7 @@ struct SmartLockRTOSImport {
         case stack = "栈"
     }
 
-    enum Trace {
+    enum Trace: Equatable {
         case schedule([Scenario])
         case sync([SyncPoint])
         case stack([StackPoint])
@@ -461,7 +461,7 @@ struct SmartLockRTOSImport {
 }
 
 extension SmartLockRTOSImport {
-    struct SyncPoint {
+    struct SyncPoint: Equatable {
         let tick, priority, value: Int
         let task, peer, event: String
         let issues: [String]
@@ -526,7 +526,7 @@ extension SmartLockRTOSImport {
 }
 
 extension SmartLockRTOSImport {
-    struct StackPoint {
+    struct StackPoint: Equatable {
         let depth, free, minimum: Int
         static let capacity = 384
         static let local = 24
@@ -614,15 +614,20 @@ extension SmartLockRTOSImport {
         }
     }
 
-    mutating func apply(_ preview: FolderPreview) {
+    mutating func apply(_ preview: FolderPreview, including selected: Set<Kind> = Set(Kind.allCases)) {
         guard preview.baseRevision == revision else {
             notice = "预览后记录已有变化，请重新选择目录。"
             return
         }
-        let incoming = preview.traces.mapValues {
+        guard let first = Kind.allCases.first(where: selected.contains),
+              selected.isSubset(of: Set(preview.traces.keys)) else {
+            notice = "请至少选择一类有效的教学记录。"
+            return
+        }
+        let incoming = preview.traces.filter { selected.contains($0.key) }.mapValues {
             Document(source: .folder, batch: revision + 1, name: $0.kind.exportFilename, trace: $0)
         }
-        commit(incoming, selecting: .schedule)
+        commit(incoming, selecting: first)
     }
 }
 

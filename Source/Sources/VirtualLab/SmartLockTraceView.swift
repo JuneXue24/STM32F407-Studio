@@ -147,8 +147,8 @@ struct SmartLockTraceView: View {
             SmartLockTraceSources(input: $input)
         }
         .sheet(item: $folderPreview) { preview in
-            SmartLockFolderSheet(preview: preview, existing: input.kinds) {
-                input.apply(preview)
+            SmartLockFolderSheet(preview: preview, existing: input.entries) { selected in
+                input.apply(preview, including: selected)
                 folderPreview = nil
             }
         }
@@ -521,33 +521,71 @@ private struct SmartLockStackView: View {
 
 private struct SmartLockFolderSheet: View {
     let preview: SmartLockRTOSImport.FolderPreview
-    let existing: [SmartLockRTOSImport.Kind]
-    let confirm: () -> Void
+    typealias Kind = SmartLockRTOSImport.Kind
+    let existing: [SmartLockRTOSImport.Document]
+    let confirm: (Set<Kind>) -> Void
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var selected = Set(Kind.allCases)
+
+    private var changed: Set<Kind> {
+        Set(Kind.allCases.filter { kind in
+            existing.first(where: { $0.trace.kind == kind })?.trace != preview.traces[kind]
+        })
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("教学跟踪目录预览").font(.title2.bold())
-            Text("以下是已读取的三个文件。确认后一起载入，并重置三类查看位置。")
-            ForEach(SmartLockRTOSImport.Kind.allCases, id: \.self) { kind in
-                if let trace = preview.traces[kind] {
-                    Divider()
-                    HStack {
-                        Text(kind.exportFilename).bold()
-                        Spacer()
-                        Text(existing.contains(kind) ? "将替换" : "新增").foregroundStyle(.secondary)
+            HStack {
+                Button("全选") { selected = Set(Kind.allCases) }
+                Button("仅新增或变化") { selected = changed }
+                Spacer()
+                Text("已选 \(selected.count) 类")
+            }
+            ScrollView {
+                ForEach(Kind.allCases, id: \.self) { kind in
+                    if let trace = preview.traces[kind] {
+                        comparison(trace, current: existing.first { $0.trace.kind == kind })
                     }
-                    Text(trace.overview).monospacedDigit().textSelection(.enabled)
                 }
             }
-            Text("仅检查教学格式，无法证明三份文件来自同一次构建。原文件不会更改。")
+            Text("只重置勾选类别的查看位置。内容一致指解析记录相同，不核验文件来源或构建。")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("载入三份记录", action: confirm)
+                Button("载入所选记录") { confirm(selected) }.disabled(selected.isEmpty)
             }
-        }.padding(20).frame(width: 510)
+        }.padding(18).frame(width: 590, height: 496)
+    }
+
+    private func comparison(_ trace: SmartLockRTOSImport.Trace,
+                            current: SmartLockRTOSImport.Document?) -> some View {
+        let kind = trace.kind
+        let status = current == nil ? "新增" : (current?.trace == trace ? "内容一致" : "有变化")
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            HStack {
+                Toggle(kind.exportFilename, isOn: Binding(
+                    get: { selected.contains(kind) },
+                    set: { include in
+                        if include { selected.insert(kind) } else { selected.remove(kind) }
+                    }
+                )).bold()
+                Spacer()
+                Text(status)
+            }
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading) {
+                    Text(current.map { "当前 · 批次 #\($0.batch)" } ?? "当前").foregroundStyle(.secondary)
+                    Text(current?.trace.overview ?? "未载入")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading) {
+                    Text("目录").foregroundStyle(.secondary)
+                    Text(trace.overview)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.monospacedDigit().textSelection(.enabled)
+        }.padding(.vertical, 3)
     }
 }
 
