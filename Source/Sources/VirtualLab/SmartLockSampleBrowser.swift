@@ -11,6 +11,7 @@ struct SmartLockSampleBrowser: View {
         case leds = "PB8 或 PB9 变化"
         case clock = "HCLK 或 LOAD 变化"
         case lcd = "LCD 计数变化"
+        case display = "LCD 状态变化"
 
         func matches(_ sample: SmartLockSample, previous: SmartLockSample?) -> Bool {
             if self == .all { return true }
@@ -22,17 +23,23 @@ struct SmartLockSampleBrowser: View {
             case .pins: return old.pa0 != sample.pa0 || old.pc4 != sample.pc4
             case .leds: return old.red != sample.red || old.green != sample.green
             case .clock: return old.hclk != sample.hclk || old.reload != sample.reload
-            case .lcd: return old.lcd.commands != sample.lcd.commands || old.lcd.writes != sample.lcd.writes
+            case .lcd:
+                return old.lcd.commands != sample.lcd.commands || old.lcd.writes != sample.lcd.writes ||
+                    old.lcd.ignored != sample.lcd.ignored
+            case .display: return old.lcd.awake != sample.lcd.awake || old.lcd.enabled != sample.lcd.enabled
             }
         }
     }
 
     private struct Pair: Identifiable {
-        let id: Int
+        let id = UUID()
+        let first: Int
+        let last: Int
         let session: UUID
         let number: Int
     }
     @StudioState private var pair: Pair?
+    @StudioState private var marked: Int?
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
     @StudioState private var scope = Scope.all
@@ -78,6 +85,14 @@ struct SmartLockSampleBrowser: View {
                 Spacer()
                 Button("清除筛选") { scope = .all; minimum = ""; maximum = "" }
             }
+            if let marked, samples.indices.contains(marked) {
+                HStack {
+                    Text("已标记 #\(marked + 1) · \(samples[marked].milliseconds) ms")
+                    if !indices.contains(marked) { Text("筛选外").foregroundStyle(.secondary) }
+                    Spacer()
+                    Button("清除标记") { self.marked = nil }
+                }
+            }
             if interval == nil {
                 Text("请输入非负整数毫秒，起点不能晚于终点。").foregroundStyle(.orange)
             }
@@ -90,10 +105,20 @@ struct SmartLockSampleBrowser: View {
                             Text("处理器故障").foregroundStyle(.orange)
                         }
                         Spacer()
-                        if i > 0, let number = bench.boots.latest?.number {
-                            Button("对照 #\(i)") {
-                                pair = Pair(id: i, session: bench.boots.session, number: number)
-                            }.buttonStyle(.bordered)
+                        Button(marked == i ? "已标记" : "标记") { marked = i }
+                            .disabled(marked == i).buttonStyle(.bordered)
+                        if let number = bench.boots.latest?.number {
+                            if i > 0 {
+                                Button("对照前点") {
+                                    pair = Pair(first: i - 1, last: i, session: bench.boots.session, number: number)
+                                }.buttonStyle(.bordered)
+                            }
+                            if let marked, marked != i && marked != i - 1 {
+                                Button("对照 #\(marked + 1)") {
+                                    pair = Pair(first: min(i, marked), last: max(i, marked),
+                                                session: bench.boots.session, number: number)
+                                }.buttonStyle(.bordered)
+                            }
                         }
                         Button("定位到工作台") {
                             guard !bench.busy, bench.result?.samples.indices.contains(i) == true else { return }
@@ -112,9 +137,9 @@ struct SmartLockSampleBrowser: View {
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 610, height: 480)
         .sheet(item: $pair) { item in
-            if samples.indices.contains(item.id), item.id > 0,
+            if samples.indices.contains(item.first), samples.indices.contains(item.last), item.first < item.last,
                item.session == bench.boots.session, item.number == bench.boots.latest?.number {
-                SmartLockSamplePair(samples: samples, index: item.id) { target in
+                SmartLockSamplePair(samples: samples, first: item.first, last: item.last) { target in
                     guard !bench.busy, item.session == bench.boots.session,
                           item.number == bench.boots.latest?.number,
                           bench.result?.samples.indices.contains(target) == true else { return }
@@ -134,7 +159,8 @@ struct SmartLockSampleBrowser: View {
 
 private struct SmartLockSamplePair: View {
     let samples: [SmartLockSample]
-    let index: Int
+    let first: Int
+    let last: Int
     let locate: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @StudioState private var showLCD = false
@@ -147,8 +173,8 @@ private struct SmartLockSamplePair: View {
     }
 
     private var fields: [Field] {
-        let a = samples[index - 1]
-        let b = samples[index]
+        let a = samples[first]
+        let b = samples[last]
         func field(_ name: String, _ value: (SmartLockSample) -> String) -> Field {
             Field(id: name, before: value(a), after: value(b))
         }
@@ -171,12 +197,12 @@ private struct SmartLockSamplePair: View {
     }
 
     var body: some View {
-        let a = samples[index - 1]
-        let b = samples[index]
+        let a = samples[first]
+        let b = samples[last]
         let rows = fields.filter { !onlyChanges || $0.before != $0.after }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("相邻采样 · #\(index) → #\(index + 1)").font(.title2.bold())
+                Text("采样对照 · #\(first + 1) → #\(last + 1)").font(.title2.bold())
                 Spacer()
                 Toggle("仅变化", isOn: $onlyChanges)
             }
@@ -185,8 +211,8 @@ private struct SmartLockSamplePair: View {
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 9) {
                     GridRow {
                         Text("采样项")
-                        Text("#\(index)")
-                        Text("#\(index + 1)")
+                        Text("#\(first + 1)")
+                        Text("#\(last + 1)")
                     }.bold()
                     ForEach(rows) { row in
                         GridRow {
@@ -205,12 +231,12 @@ private struct SmartLockSamplePair: View {
                 Spacer()
                 Button("LCD 对照…") { showLCD = true }
                     .disabled(a.lcd.commands == 0 && b.lcd.commands == 0)
-                Button("定位 #\(index)") { locate(index - 1) }
-                Button("定位 #\(index + 1)") { locate(index) }
+                Button("定位 #\(first + 1)") { locate(first) }
+                Button("定位 #\(last + 1)") { locate(last) }
             }
         }.padding(18).frame(width: 500, height: 443)
         .sheet(isPresented: $showLCD) {
-            SmartLockLCDComparison(a: a.lcd, b: b.lcd, index: index)
+            SmartLockLCDComparison(a: a.lcd, b: b.lcd, first: first, last: last)
         }
     }
 }

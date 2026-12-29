@@ -70,7 +70,8 @@ struct SmartLockFrameDelta {
 struct SmartLockLCDComparison: View {
     let a: SmartLockLCD
     let b: SmartLockLCD
-    let index: Int
+    let first: Int
+    let last: Int
     @Environment(\.dismiss) private var dismiss
     @StudioState private var delta: SmartLockFrameDelta?
     @StudioState private var mask = false
@@ -91,8 +92,8 @@ struct SmartLockLCDComparison: View {
                 Text("新增写入 \(b.writes - a.writes) 次 · 变色 \(delta.changed.count) 像素 · \(delta.bounds)")
                     .monospacedDigit()
                 HStack(spacing: 22) {
-                    frame(a.image, title: "采样 #\(index)")
-                    frame(mask ? delta.mask : b.image, title: mask ? "白色为变色像素" : "采样 #\(index + 1)")
+                    frame(a.image, title: "采样 #\(first + 1)")
+                    frame(mask ? delta.mask : b.image, title: mask ? "白色为变色像素" : "采样 #\(last + 1)")
                 }.frame(maxWidth: .infinity)
                 HStack {
                     Text("(\(pixel % SmartLockLCD.side), \(pixel / SmartLockLCD.side))")
