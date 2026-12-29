@@ -9,6 +9,7 @@ struct SmartLockBootArchive: View {
     @StudioState private var left: Int
     @StudioState private var right: Int
     @StudioState private var section = Section.parameters
+    @StudioState private var timeline = false
     @StudioState private var overview = false
     @StudioState private var searching = false
     @StudioState private var changesOnly = false
@@ -29,6 +30,7 @@ struct SmartLockBootArchive: View {
                 Text("启动历史").font(.title2.bold())
                 Text("最近 \(bench.boots.recent.count) / \(SmartLockBootHistory.capacity) 份")
                 Spacer()
+                Button("字段历史…") { timeline = true }.disabled(records.isEmpty)
                 Button("查找报告…") { searching = true }.disabled(records.isEmpty)
                 Button("最近两次") {
                     if let current = records.first {
@@ -62,6 +64,15 @@ struct SmartLockBootArchive: View {
         }.padding(18).frame(width: 620, height: 490)
         .sheet(isPresented: $searching) {
             SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
+        }
+        .sheet(isPresented: $timeline) {
+            SmartLockBootTimeline(records: records, initial: section, pinned: bench.boots.pinned?.number) { group, a, b in
+                section = group
+                left = a
+                right = b
+                changesOnly = false
+                timeline = false
+            }
         }
         .sheet(isPresented: $overview) {
             if let a = records.first(where: { $0.number == left }),
