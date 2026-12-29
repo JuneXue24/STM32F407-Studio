@@ -12,9 +12,13 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var confirmClear = false
     private struct Preview: Identifiable {
         let id = UUID()
-        let original: [SmartLockInputSequence.Step]
+        let original: SmartLockInputSequence
         let incoming: SmartLockInputSequence
     }
+    @StudioState private var merge = false
+    @StudioState private var firstStep = 1
+    @StudioState private var lastStep = 1
+    @StudioState private var joinDelay = 0
     @StudioState private var preview: Preview?
     @StudioState private var panelOpen = false
     @StudioState private var fileNotice = ""
@@ -134,7 +138,12 @@ struct SmartLockSequenceWindow: View {
                     try snapshot.csvData().write(to: url, options: .atomic)
                     fileNotice = "已另存 \(snapshot.steps.count) 步合成练习。"
                 } else {
-                    preview = Preview(original: snapshot.steps, incoming: try SmartLockInputSequence.readCSV(url))
+                    let incoming = try SmartLockInputSequence.readCSV(url)
+                    firstStep = 1
+                    lastStep = incoming.steps.count
+                    merge = false
+                    joinDelay = gap
+                    preview = Preview(original: snapshot, incoming: incoming)
                 }
             } catch {
                 fileNotice = (error as? LabFailure)?.localizedDescription ??
@@ -145,29 +154,57 @@ struct SmartLockSequenceWindow: View {
 
     private func previewSheet(_ item: Preview) -> some View {
         let incoming = item.incoming
-        let stale = script.steps != item.original
+        let stale = script.steps != item.original.steps || script.cursor != item.original.cursor
+        let fragment = incoming.fragment((firstStep - 1)...(lastStep - 1))
+        let proposal = merge ? fragment.flatMap { item.original.inserting($0, delay: joinDelay) } : fragment
+        let count = lastStep - firstStep + 1
         return VStack(alignment: .leading, spacing: 10) {
             Text("预览合成练习").font(.title2.bold())
-            Text("\(incoming.steps.count) 步 · 总时长 \(incoming.steps.last?.ms ?? 0) ms")
-            List(incoming.steps) { step in
+            HStack {
+                Stepper("文件起步 #\(firstStep)", value: $firstStep, in: 1...lastStep)
+                Stepper("末步 #\(lastStep)", value: $lastStep, in: firstStep...incoming.steps.count)
+                Button("全选") { firstStep = 1; lastStep = incoming.steps.count }
+            }
+            if let step = item.original.current {
                 HStack {
-                    Text("#\(step.id + 1)").frame(width: 36, alignment: .leading)
-                    Text("\(step.ms) ms").frame(width: 86, alignment: .trailing)
-                    Text(step.action.label)
-                }.monospacedDigit()
+                    Toggle("插入当前 #\(step.id + 1) 后", isOn: $merge)
+                    Picker("衔接间隔", selection: $joinDelay) {
+                        ForEach(SmartLockInputSequence.delays, id: \.self) { Text("\($0) ms").tag($0) }
+                    }.disabled(!merge).frame(width: 180)
+                }
+            }
+            if let proposal {
+                Text("载入后共 \(proposal.steps.count) 步 · 总时长 \(proposal.steps.last?.ms ?? 0) ms")
+                List(proposal.steps) { step in
+                    let selected = (proposal.cursor..<(proposal.cursor + count)).contains(step.id)
+                    HStack {
+                        Text("#\(step.id + 1)").frame(width: 36, alignment: .leading)
+                        Text("\(step.ms) ms").frame(width: 86, alignment: .trailing)
+                        Text(step.action.label)
+                        Spacer()
+                        if selected {
+                            Text("源 #\(firstStep + step.id - proposal.cursor)").foregroundStyle(Color.accentColor)
+                        }
+                    }.monospacedDigit()
+                }
+            } else {
+                ContentUnavailableView("合并后超过 64 步", systemImage: "exclamationmark.triangle",
+                    description: Text("最多还能插入 \(SmartLockInputSequence.limit - item.original.steps.count) 步。请缩短片段或取消插入。"))
             }
             Text(stale ? "原时间轴已变化，请取消后重新导入。" :
-                 "将替换当前 \(item.original.count) 步，定位到首步。不会自动播放或启动自检。")
+                 (merge ? "保留原步骤的前置间隔，定位到插入片段的首步。" :
+                  "将替换当前 \(item.original.steps.count) 步，选中片段从 0 ms 开始。"))
             HStack {
                 Spacer()
                 Button("取消") { preview = nil }.keyboardShortcut(.cancelAction)
-                Button("确认载入") {
-                    guard script.steps == item.original, !playing else { return }
-                    bench.sequence = incoming
+                Button(merge ? "确认插入" : "确认替换") {
+                    guard script.steps == item.original.steps, script.cursor == item.original.cursor,
+                          !playing, let proposal else { return }
+                    bench.sequence = proposal
                     preview = nil
-                }.disabled(stale || playing)
+                }.disabled(stale || playing || proposal == nil)
             }
-        }.padding(18).frame(width: 520, height: 420)
+        }.padding(18).frame(width: 550, height: 480)
     }
 
     private var controls: some View {

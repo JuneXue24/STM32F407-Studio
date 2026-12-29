@@ -102,6 +102,26 @@ struct SmartLockInputSequence {
         rebuild(entries, at: index)
     }
 
+    func fragment(_ indices: ClosedRange<Int>) -> Self? {
+        guard steps.indices.contains(indices.lowerBound), steps.indices.contains(indices.upperBound) else { return nil }
+        var result = Self()
+        result.rebuild(Array(timeline[indices]), at: 0)
+        return result
+    }
+
+    func inserting(_ fragment: Self, delay: Int) -> Self? {
+        guard let current, !fragment.steps.isEmpty, Self.delays.contains(delay),
+              steps.count + fragment.steps.count <= Self.limit else { return nil }
+        let index = current.id + 1
+        var entries = timeline
+        var inserted = fragment.timeline
+        inserted[0].delay = delay
+        entries.insert(contentsOf: inserted, at: index)
+        var result = Self()
+        result.rebuild(entries, at: index)
+        return result
+    }
+
     mutating func setInterval(_ delay: Int) {
         guard cursor > 0, current != nil, Self.delays.contains(delay) else { return }
         var entries = timeline
