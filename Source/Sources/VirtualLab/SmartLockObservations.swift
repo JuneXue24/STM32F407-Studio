@@ -28,13 +28,13 @@ extension SmartLockBootHistory {
             }
             let faults = run.samples.filter { (3...6).contains($0.exception) }
             fields[.samples] = [
-                Field("末次采样 (ms)", String(row.milliseconds)),
-                Field("采样点数", String(run.samples.count)),
+                Field("末次采样 (ms)", String(row.milliseconds), unit: .milliseconds),
+                Field("采样点数", String(run.samples.count), unit: .count),
                 Field("注入 PA0 脉冲", run.pa0Injected ? "是" : "否"),
                 Field("注入读卡按键", run.key1Injected ? "是" : "否"),
                 Field("手动拉高 PC4", run.pc4Injected ? "是" : "否"),
                 Field("末次 PA0 / PC4", "\(row.pa0 ? 1 : 0) / \(row.pc4 ? 1 : 0)"),
-                Field("末次异常号", String(row.exception)), Field("故障采样点", String(faults.count)),
+                Field("末次异常号", String(row.exception)), Field("故障采样点", String(faults.count), unit: .count),
                 Field("末次 SysTick LOAD", String(row.reload)),
                 Field("PB8 红 / PB9 绿", led(row.red) + " / " + led(row.green)),
                 Field("LCD 指令 / 像素", "\(row.lcd.commands) / \(row.lcd.writes)"),
@@ -44,40 +44,40 @@ extension SmartLockBootHistory {
         var storage: [Field] = []
         if let e = run.eeprom {
             storage += [
-                Field("EEPROM 模型", e.mode.title), Field("读取 (B)", String(e.reads)),
-                Field("已完成页写", String(e.writes)), Field("忙时 NACK", String(e.busy)),
-                Field("地址 NACK", String(e.rejected)), Field("写保护拦截", String(e.blocked)),
+                Field("EEPROM 模型", e.mode.title), Field("读取 (B)", String(e.reads), unit: .bytes),
+                Field("已完成页写", String(e.writes), unit: .count), Field("忙时 NACK", String(e.busy), unit: .count),
+                Field("地址 NACK", String(e.rejected), unit: .count), Field("写保护拦截", String(e.blocked), unit: .count),
                 Field("掉电结果", run.eepromCut?.summary ?? "未模拟掉电")
             ]
         }
         if let f = run.nor {
             storage += [
-                Field("SPI Flash 模型", f.mode.title), Field("片选期间 (B)", String(f.bytes)),
-                Field("SPI 读取 (B)", String(f.reads)), Field("编程次数", String(f.programs)),
-                Field("擦除次数", String(f.erases)), Field("缺写使能", String(f.missingWEL)),
-                Field("忙时拒绝", String(f.rejectedBusy)), Field("末态 SR1", String(format: "0x%02X", f.status))
+                Field("SPI Flash 模型", f.mode.title), Field("片选期间 (B)", String(f.bytes), unit: .bytes),
+                Field("SPI 读取 (B)", String(f.reads), unit: .bytes), Field("编程次数", String(f.programs), unit: .count),
+                Field("擦除次数", String(f.erases), unit: .count), Field("缺写使能", String(f.missingWEL), unit: .count),
+                Field("忙时拒绝", String(f.rejectedBusy), unit: .count), Field("末态 SR1", String(format: "0x%02X", f.status))
             ]
         }
         if !storage.isEmpty { fields[.storage] = storage }
         if let io = run.internalIO {
             fields[.output] = [
-                Field("统计窗口 (ms)", String(io.milliseconds)),
-                Field("TIM3 CH1 边沿", String(io.tim3ch1.edges)),
-                Field("TIM3 CH1 高 (ns)", String(io.tim3ch1.highNS)),
-                Field("TIM2 CH2 边沿", String(io.tim2ch2.edges)),
-                Field("TIM2 CH2 高 (ns)", String(io.tim2ch2.highNS)),
-                Field("同时高 (ns)", String(io.bothHighNS)),
-                Field("USART2 TX (B)", String(io.usart2Bytes)),
-                Field("复用写入变化", String(io.mux.count)), Field("PB4 末态", io.pb4.status.rawValue),
+                Field("统计窗口 (ms)", String(io.milliseconds), unit: .milliseconds),
+                Field("TIM3 CH1 边沿", String(io.tim3ch1.edges), unit: .count),
+                Field("TIM3 CH1 高 (ns)", String(io.tim3ch1.highNS), unit: .nanoseconds),
+                Field("TIM2 CH2 边沿", String(io.tim2ch2.edges), unit: .count),
+                Field("TIM2 CH2 高 (ns)", String(io.tim2ch2.highNS), unit: .nanoseconds),
+                Field("同时高 (ns)", String(io.bothHighNS), unit: .nanoseconds),
+                Field("USART2 TX (B)", String(io.usart2Bytes), unit: .bytes),
+                Field("复用写入变化", String(io.mux.count), unit: .count), Field("PB4 末态", io.pb4.status.rawValue),
                 Field("PB3 末态", io.pb3.status.rawValue),
-                Field("PB4 复用匹配 (ns)", String(io.mux.pb4MatchedNS)),
-                Field("PB4 匹配期间通道高 (ns)", String(io.mux.pb4HighNS)),
-                Field("PB3 复用匹配 (ns)", String(io.mux.pb3MatchedNS)),
-                Field("PB3 匹配期间通道高 (ns)", String(io.mux.pb3HighNS))
+                Field("PB4 复用匹配 (ns)", String(io.mux.pb4MatchedNS), unit: .nanoseconds),
+                Field("PB4 匹配期间通道高 (ns)", String(io.mux.pb4HighNS), unit: .nanoseconds),
+                Field("PB3 复用匹配 (ns)", String(io.mux.pb3MatchedNS), unit: .nanoseconds),
+                Field("PB3 匹配期间通道高 (ns)", String(io.mux.pb3HighNS), unit: .nanoseconds)
             ]
         }
         let complete = run.trace.overwritten == 0 && run.trace.omitted == 0
-        var audio = [Field("PC5 解码命令数", complete ? String(run.voiceCommands.count) : "波形不全"),
+        var audio = [Field("PC5 解码命令数", complete ? String(run.voiceCommands.count) : "波形不全", unit: .count),
                      Field("反馈模型", run.voice?.mode.title ?? "未接入")]
         for point in run.voiceSteps {
             audio.append(Field("分步 \(point.sample.milliseconds) ms", point.summary + " · " + point.result))
@@ -86,12 +86,12 @@ extension SmartLockBootHistory {
             audio.append(Field("模型 PC4 末态", model.high ? "1" : "0"))
             for (kind, name) in [(NV400Report.Kind.start, "模型启动"), (.finish, "模型完成"),
                                  (.rejected, "忙时拒绝"), (.silent, "模型无应答")] {
-                audio.append(Field(name, String(model.events.filter { $0.kind == kind }.count)))
+                audio.append(Field(name, String(model.events.filter { $0.kind == kind }.count), unit: .count))
             }
         }
         fields[.voice] = audio
         fields[.entries] = run.taskObservations.map { entry in
-            Field(entry.name, entry.timeNS.map { "\($0) ns" } ?? "未命中")
+            Field(entry: entry.name, nanoseconds: entry.timeNS)
         }
         return fields
     }

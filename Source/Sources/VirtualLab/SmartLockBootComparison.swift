@@ -81,6 +81,7 @@ struct SmartLockComparisonGrid: View {
 
     var body: some View {
         let all = SmartLockBootHistory.differences(section, from: reference, to: current)
+        let showDelta = reference != nil && all.contains { $0.delta != nil }
         let rows = all.filter { !changesOnly || $0.changed }
         if all.isEmpty {
             Text("无该组观测记录。")
@@ -93,12 +94,14 @@ struct SmartLockComparisonGrid: View {
                         Text("观测项")
                         if let reference { Text("#\(reference.number)") }
                         Text("#\(current.number)")
+                        if showDelta { Text("后列 − 前列") }
                     }.bold()
                     ForEach(rows) { row in
                         GridRow {
                             Text(row.label)
                             if reference != nil { Text(row.before ?? "—") }
                             Text(row.after ?? "—").bold(reference != nil && row.changed)
+                            if showDelta { Text(row.delta ?? "不适用") }
                         }
                     }
                 }.fixedSize().monospacedDigit().textSelection(.enabled).padding(.bottom, 6)

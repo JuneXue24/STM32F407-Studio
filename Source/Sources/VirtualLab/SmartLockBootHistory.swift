@@ -54,12 +54,42 @@ struct SmartLockBootHistory {
         case entries = "函数入口"
     }
 
+    struct Measurement {
+        enum Unit: String {
+            case milliseconds = "ms", nanoseconds = "ns", bytes = "B", count = "次"
+        }
+        let value: UInt64
+        let unit: Unit
+
+        func delta(from other: Self) -> String? {
+            guard unit == other.unit else { return nil }
+            if value == other.value { return "0 " + unit.rawValue }
+            let greater = value > other.value
+            let magnitude = greater ? value - other.value : other.value - value
+            return (greater ? "+" : "−") + String(magnitude) + " " + unit.rawValue
+        }
+    }
+
     struct Field {
         let name: String
         let value: String
-        init(_ name: String, _ value: String) {
+        let measurement: Measurement?
+        init(_ name: String, _ value: String, unit: Measurement.Unit? = nil) {
+            if let unit, let number = UInt64(value), String(number) == value {
+                measurement = Measurement(value: number, unit: unit)
+            } else {
+                measurement = nil
+            }
             self.name = name
             self.value = value
+        }
+
+        init(entry name: String, nanoseconds: Int64?) {
+            self.name = name
+            self.value = nanoseconds.map { "\($0) ns" } ?? "未命中"
+            self.measurement = nanoseconds.flatMap { UInt64(exactly: $0) }.map {
+                Measurement(value: $0, unit: .nanoseconds)
+            }
         }
     }
 
@@ -81,15 +111,20 @@ struct SmartLockBootHistory {
         var name: String { id.name }
         var label: String { id.occurrence == 1 ? name : "\(name) · 第 \(id.occurrence) 项" }
         let before, after: String?
+        let oldMeasurement, newMeasurement: Measurement?
+        var delta: String? {
+            guard let oldMeasurement else { return nil }
+            return newMeasurement?.delta(from: oldMeasurement)
+        }
         var changed: Bool { before != after }
     }
 
     static func differences(_ section: Section, from reference: Record?, to current: Record) -> [Difference] {
-        func index(_ fields: [Field]) -> [(Difference.Key, String)] {
+        func index(_ fields: [Field]) -> [(Difference.Key, Field)] {
             var counts: [String: Int] = [:]
             return fields.map { field in
                 counts[field.name, default: 0] += 1
-                return (.init(name: field.name, occurrence: counts[field.name, default: 0]), field.value)
+                return (.init(name: field.name, occurrence: counts[field.name, default: 0]), field)
             }
         }
         let old = index(reference?.fields[section] ?? [])
@@ -97,7 +132,10 @@ struct SmartLockBootHistory {
         let before = Dictionary(uniqueKeysWithValues: old)
         let after = Dictionary(uniqueKeysWithValues: new)
         let ordered = old.map { $0.0 } + new.compactMap { before[$0.0] == nil ? $0.0 : nil }
-        return ordered.map { Difference(id: $0, before: before[$0], after: after[$0]) }
+        return ordered.map { key in
+            Difference(id: key, before: before[key]?.value, after: after[key]?.value,
+                       oldMeasurement: before[key]?.measurement, newMeasurement: after[key]?.measurement)
+        }
     }
 
     static let capacity = 12
@@ -130,7 +168,7 @@ struct SmartLockBootHistory {
     mutating func record(_ plan: SmartLockBootPlan, status: String, hasIssue: Bool, fields: [Section: [Field]]) {
         var fields = fields
         fields[.parameters] = [
-            Field("初始时长 (ms)", String(plan.milliseconds)),
+            Field("初始时长 (ms)", String(plan.milliseconds), unit: .milliseconds),
             Field("MG200", plan.finger.title), Field("MFRC522", plan.reader.title),
             Field("读卡按键", plan.key1 ? "开" : "关"), Field("键盘", plan.keypad.title),
             Field("NV400F", plan.voice.title), Field("PA0 脉冲", plan.pulse ? "开" : "关"),

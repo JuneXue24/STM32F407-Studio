@@ -5,6 +5,8 @@ extension SmartLockBootHistory {
         struct Point: Identifiable {
             let id: Int
             let value: String?
+            let measurement: Measurement?
+            let delta: String?
             let hasIssue: Bool
             let previous: Int?
             let note: String
@@ -12,18 +14,16 @@ extension SmartLockBootHistory {
         }
 
         let fields: [Difference]
-        private let indexed: [(Record, [Difference.Key: String])]
+        private let indexed: [(Record, [Difference.Key: Difference])]
 
         init(records: [Record], section: Section) {
             var unique = Set<Difference.Key>()
             var fields: [Difference] = []
-            var indexed: [(Record, [Difference.Key: String])] = []
+            var indexed: [(Record, [Difference.Key: Difference])] = []
             for record in records.sorted(by: { $0.number < $1.number }) {
                 let rows = SmartLockBootHistory.differences(section, from: nil, to: record)
                 fields += rows.filter { unique.insert($0.id).inserted }
-                indexed.append((record, Dictionary(uniqueKeysWithValues: rows.compactMap { row in
-                    row.after.map { (row.id, $0) }
-                })))
+                indexed.append((record, Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })))
             }
             self.fields = fields
             self.indexed = indexed
@@ -32,16 +32,19 @@ extension SmartLockBootHistory {
         func points(for key: Difference.Key) -> [Point] {
             indexed.indices.map { index in
                 let (record, values) = indexed[index]
-                let value = values[key]
+                let value = values[key]?.after
+                let measurement = values[key]?.newMeasurement
                 let previous = index > 0 ? indexed[index - 1] : nil
-                let prior = previous?.1[key]
+                let prior = previous?.1[key]?.after
+                let delta = previous?.1[key]?.newMeasurement.flatMap { measurement?.delta(from: $0) }
                 let note: String
                 if previous == nil { note = "起点" }
                 else if value == nil && prior == nil { note = "均缺失" }
                 else if value == nil { note = "缺失" }
                 else if prior == nil { note = "新增" }
                 else { note = prior == value ? "相同" : "改值" }
-                return Point(id: record.number, value: value, hasIssue: record.hasIssue,
+                return Point(id: record.number, value: value, measurement: measurement, delta: delta,
+                             hasIssue: record.hasIssue,
                              previous: previous?.0.number, note: note, changed: previous != nil && prior != value)
             }
         }
@@ -91,6 +94,12 @@ struct SmartLockBootTimeline: View {
                 let visible = points.filter { point in
                     !changesOnly || point.changed || point.previous.map { point.id - $0 > 1 } != false
                 }
+                let measurements = points.compactMap(\.measurement)
+                if let unit = measurements.first?.unit, measurements.allSatisfy({ $0.unit == unit }),
+                   let low = measurements.map(\.value).min(), let high = measurements.map(\.value).max() {
+                    Text("全部报告中的数值范围 \(low)–\(high) \(unit.rawValue) · 有效 \(measurements.count) / \(points.count)")
+                        .monospacedDigit()
+                }
                 List(visible) { point in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -98,6 +107,9 @@ struct SmartLockBootTimeline: View {
                             if pinned == point.id { Text("固定") }
                             if point.hasIssue { Text("异常或告警").foregroundStyle(.orange) }
                             Text(point.note)
+                            if let delta = point.delta {
+                                Text("Δ " + delta).monospacedDigit()
+                            }
                             Spacer()
                             if let previous = point.previous {
                                 Button("对照 #\(previous) → #\(point.id)") { compare(group, previous, point.id) }
