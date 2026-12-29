@@ -95,6 +95,7 @@ struct PracticeProgressWindow: View {
 
     @StudioState private var moduleFilter: PracticeProgress.Module?
     @StudioState private var status = Status.all
+    @StudioState private var topic: PracticeObservationGuide.Topic?
     @StudioState private var comparison: PracticePassComparison.Pair?
     @StudioState private var selected: PracticeProgress.ReportLink?
     private var progress: PracticeProgress { bench.progress }
@@ -211,7 +212,12 @@ struct PracticeProgressWindow: View {
                             .accessibilityLabel("打开" + module.rawValue + "练习")
                     }
                     ForEach(visibleItems(in: module), id: \.self) { item in
-                        category(item)
+                        VStack(alignment: .leading, spacing: 4) {
+                            category(item)
+                            Button("观察指引…") { topic = .init(outcome: item) }
+                                .buttonStyle(.link)
+                                .accessibilityLabel(item.title + "观察指引")
+                        }
                     }
                 }
                 Divider()
@@ -222,6 +228,9 @@ struct PracticeProgressWindow: View {
                 Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .sheet(item: $topic) { selection in
+            PracticeObservationGuide(topic: selection, latest: progress.latest(selection.outcome))
         }
         .sheet(item: $comparison) { pair in
             PracticePassComparison(pair: pair, bench: bench)
