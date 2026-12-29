@@ -217,3 +217,8 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 ## Build 203 · 四模块分步进度
 
 北京时间 23:10 从 3e0a4b8 继续。7bf04f2 进度窗口，Linux Swift 6.2.3 对新增和修改的界面执行 swiftc -parse，提取 PracticeOutcome 枚举声明与 PracticeProgress 状态代码执行 5040 种排列及各 7 次重复记录断言，退出 0。系统面板复用 .bin 选择配置，STUDIO_CHECK_PRACTICE_PANEL=1 检查取消，interactive 要求系统面板确认唯一合成文件。后续以 Mac 签名应用实测为准。
+
+- 补录 3e0a4b8 Release 23:09:56，Xcode 589 通过、0 失败跳过，测试、打包和签名验证退出 0。
+- f4851858995bbcad5ff47d983a5fbcb9958c2dbf，macOS 27.3 arm64，Xcode 27.3。沿用 Build 197 的 xcodebuild test 命令并加 ENABLE_TESTABILITY=YES。23:14:02 Debug、23:15:06 Release 各 589 通过、0 失败跳过。两套测试、package-app.sh、codesign --verify --deep --strict 均退出 0。临时 Studio-B203-Mac.zip 的 unzip -tq 退出 0，SHA-256 0cae1e935c1e1b1f689bbf4db4e48fa2c31882eca8bbc3103eedece9efe06f82。未发布。
+- Debug 签名应用两次 UI_CHECK_OK，均启用 STUDIO_CHECK_STORAGE_PANELS=1。23:15:45 浅色 keys 联测同时设置 STUDIO_CHECK_PRACTICE_COPY=1 和 STUDIO_CHECK_PRACTICE_PANEL=1，进度窗口菜单、复用、520 × 460 缩放、关闭、系统面板取消与两容量读写对照、取消恢复及进度隔离通过。23:16:51 深色 STUDIO_SMARTLOCK_VOICE_RENODE 四种语音分别计入通过。两次退出 0。
+- 23:18 前普通 Release 从进度窗口进入存储，系统面板定位到上轮临时目录后选中合成 .bin 文件，「回读」按钮可用。点击完成冷启动，显示未执行写入、AT24C02、语音正常反馈、0x040、D1 04、256 B 和本次尚无练习。返回进度仍为 0/4、0/7。此次未复现灰显，未推断先前根因。仅限教学仿真。
