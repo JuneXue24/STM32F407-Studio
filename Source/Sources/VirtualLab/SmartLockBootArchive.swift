@@ -10,6 +10,8 @@ struct SmartLockBootArchive: View {
     @StudioState private var right: Int
     @StudioState private var section = Section.parameters
     @StudioState private var timeline = false
+    @StudioState private var selectedField: SmartLockBootHistory.Difference.Key?
+    @StudioState private var selectedGroup: Section?
     @StudioState private var overview = false
     @StudioState private var searching = false
     @StudioState private var changesOnly = false
@@ -66,7 +68,11 @@ struct SmartLockBootArchive: View {
             SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
         }
         .sheet(isPresented: $timeline) {
-            SmartLockBootTimeline(records: records, reference: left, initial: section, pinned: bench.boots.pinned?.number) { group, a, b in
+            SmartLockBootTimeline(records: records, reference: left, initial: section,
+                                  initialKey: selectedGroup == section ? selectedField : nil,
+                                  pinned: bench.boots.pinned?.number) { group, field, a, b in
+                selectedField = field
+                selectedGroup = group
                 section = group
                 left = a
                 right = b
@@ -115,19 +121,32 @@ struct SmartLockBootArchive: View {
             Button("固定 A 为共享基准") { bench.boots.pin(number: a.number) }
                 .disabled(bench.boots.pinned?.number == a.number)
         }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                status(a)
-                if !same {
-                    status(b)
-                    let changes = b.plan.changes(from: a.plan)
-                    Text(changes.isEmpty ? "提交参数一致" : "参数变化 · " + changes.joined(separator: "、"))
-                } else {
-                    Text("两端为同一报告，仅显示一列。").foregroundStyle(.secondary)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    status(a)
+                    if !same {
+                        status(b)
+                        let changes = b.plan.changes(from: a.plan)
+                        Text(changes.isEmpty ? "提交参数一致" : "参数变化 · " + changes.joined(separator: "、"))
+                    } else {
+                        Text("两端为同一报告，仅显示一列。").foregroundStyle(.secondary)
+                    }
+                    SmartLockComparisonGrid(reference: same ? nil : a, current: b, section: section,
+                                            changesOnly: changesOnly && !same,
+                                            highlighted: selectedGroup == section ? selectedField : nil,
+                                            openHistory: { field in
+                                                selectedGroup = section
+                                                selectedField = field
+                                                timeline = true
+                                            })
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: timeline) { _, visible in
+                if !visible, let selectedField, selectedGroup == section {
+                    proxy.scrollTo(selectedField, anchor: .center)
                 }
-                SmartLockComparisonGrid(reference: same ? nil : a, current: b, section: section,
-                                        changesOnly: changesOnly && !same)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

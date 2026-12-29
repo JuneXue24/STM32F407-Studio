@@ -78,11 +78,16 @@ struct SmartLockComparisonGrid: View {
     let current: Record
     let section: SmartLockBootHistory.Section
     let changesOnly: Bool
+    var highlighted: SmartLockBootHistory.Difference.Key? = nil
+    var openHistory: ((SmartLockBootHistory.Difference.Key) -> Void)? = nil
 
     var body: some View {
         let all = SmartLockBootHistory.differences(section, from: reference, to: current)
         let showDelta = reference != nil && all.contains { $0.delta != nil }
         let rows = all.filter { !changesOnly || $0.changed }
+        if let highlighted, !all.contains(where: { $0.id == highlighted }) {
+            Text("所选字段在当前对照中均无记录。").foregroundStyle(.secondary)
+        }
         if all.isEmpty {
             Text("无该组观测记录。")
         } else if rows.isEmpty {
@@ -98,11 +103,19 @@ struct SmartLockComparisonGrid: View {
                     }.bold()
                     ForEach(rows) { row in
                         GridRow {
-                            Text(row.label)
+                            if let openHistory {
+                                Button(row.label) { openHistory(row.id) }
+                                    .buttonStyle(.link)
+                                    .help("查看此字段的多次启动记录")
+                            } else {
+                                Text(row.label)
+                            }
                             if reference != nil { Text(row.before ?? "—") }
                             Text(row.after ?? "—").bold(reference != nil && row.changed)
                             if showDelta { Text(row.delta ?? "不适用") }
                         }
+                        .background(row.id == highlighted ? Color.accentColor.opacity(0.15) : Color.clear)
+                        .id(row.id)
                     }
                 }.fixedSize().monospacedDigit().textSelection(.enabled).padding(.bottom, 6)
             }

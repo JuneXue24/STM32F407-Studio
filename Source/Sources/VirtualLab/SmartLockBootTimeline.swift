@@ -56,8 +56,9 @@ struct SmartLockBootTimeline: View {
     let records: [History.Record]
     let reference: Int
     let pinned: Int?
-    let compare: (History.Section, Int, Int) -> Void
+    let compare: (History.Section, History.Difference.Key, Int, Int) -> Void
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var query = ""
     @StudioState private var group: History.Section
     @StudioState private var key: History.Difference.Key?
     @StudioState private var selectedNumber: Int?
@@ -65,13 +66,15 @@ struct SmartLockBootTimeline: View {
     @StudioState private var issuesOnly = false
     @StudioState private var samePlan = false
 
-    init(records: [History.Record], reference: Int, initial: History.Section, pinned: Int?,
-         compare: @escaping (History.Section, Int, Int) -> Void) {
+    init(records: [History.Record], reference: Int, initial: History.Section,
+         initialKey: History.Difference.Key?, pinned: Int?,
+         compare: @escaping (History.Section, History.Difference.Key, Int, Int) -> Void) {
         self.records = records
         self.reference = reference
         self.pinned = pinned
         self.compare = compare
         _group = StudioState(wrappedValue: initial)
+        _key = StudioState(wrappedValue: initialKey)
     }
 
     private typealias Point = History.FieldTimeline.Point
@@ -98,10 +101,14 @@ struct SmartLockBootTimeline: View {
     var body: some View {
         let timeline = History.FieldTimeline(records: records, section: group)
         let baseline = records.first { $0.number == reference }
-        let selected = timeline.fields.first { $0.id == key } ?? timeline.fields.first
+        let matches = timeline.fields.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }
+        let selected = matches.first { $0.id == key } ?? matches.first
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("字段历史").font(.title2.bold())
+                TextField("在本组查找字段", text: $query).frame(width: 168)
+                Text("\(matches.count) / \(timeline.fields.count)").monospacedDigit()
+                if !query.isEmpty { Button("清除") { query = "" } }
                 Spacer()
                 Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -111,7 +118,7 @@ struct SmartLockBootTimeline: View {
                 }.frame(width: 210)
                 if let selected {
                     Picker("字段", selection: Binding(get: { selected.id }, set: { key = $0 })) {
-                        ForEach(timeline.fields) { Text($0.label).tag($0.id) }
+                        ForEach(matches) { Text($0.label).tag($0.id) }
                     }
                 }
             }
@@ -163,7 +170,7 @@ struct SmartLockBootTimeline: View {
                                 }
                                 Spacer()
                                 if let previous = point.previous {
-                                    Button("对照 #\(previous) → #\(point.id)") { compare(group, previous, point.id) }
+                                    Button("对照 #\(previous) → #\(point.id)") { compare(group, selected.id, previous, point.id) }
                                 }
                             }
                             if let previous = point.previous, point.id - previous > 1 {
@@ -185,12 +192,13 @@ struct SmartLockBootTimeline: View {
                     }
                 }
             } else {
-                ContentUnavailableView("当前观测组没有字段", systemImage: "list.bullet")
+                ContentUnavailableView(query.isEmpty ? "当前观测组没有字段" : "未找到匹配字段", systemImage: "list.bullet")
             }
             Text("按报告编号排列。每行与上一份保留的报告比较，筛选不改变参照。未保留的报告不参与推断。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 600, height: 540)
         .onChange(of: group) { _, _ in key = nil; selectedNumber = nil }
+        .onChange(of: query) { _, _ in selectedNumber = nil }
         .onChange(of: key) { _, _ in selectedNumber = nil }
         .onChange(of: changesOnly) { _, enabled in if enabled { selectedNumber = nil } }
         .onChange(of: issuesOnly) { _, enabled in if enabled { selectedNumber = nil } }
