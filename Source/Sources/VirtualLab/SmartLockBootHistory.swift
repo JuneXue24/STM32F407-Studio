@@ -87,8 +87,22 @@ struct SmartLockBootHistory {
         }
     }
 
-    private(set) var latest: Record?
-    private(set) var previous: Record?
+    static let capacity = 12
+    let session = UUID()
+    private(set) var recent: [Record] = []
+    var latest: Record? { recent.first }
+    var previous: Record? { recent.dropFirst().first }
+
+    var available: [Record] {
+        guard let pinned, !recent.contains(where: { $0.number == pinned.number }) else { return recent }
+        return recent + [pinned]
+    }
+
+    mutating func pin(number: Int) {
+        guard let found = available.first(where: { $0.number == number }) else { return }
+        pinned = found
+    }
+
     private(set) var pinned: Record?
     private(set) var failure: String?
     var reference: Record? { pinned ?? previous }
@@ -113,9 +127,10 @@ struct SmartLockBootHistory {
             Field("EEPROM 掉电", plan.cutEEPROMPower ? "本次结束时" : "未请求")
         ]
         failure = nil
-        previous = latest
-        latest = Record(number: (latest?.number ?? 0) + 1, plan: plan, status: status,
-                        hasIssue: hasIssue, fields: fields)
+        let report = Record(number: (latest?.number ?? 0) + 1, plan: plan, status: status,
+                            hasIssue: hasIssue, fields: fields)
+        recent.insert(report, at: 0)
+        if recent.count > Self.capacity { recent.removeLast() }
     }
 
     static func inputs(finger: MG200Report?, card: RC522Report?, keys: KeypadReport?,

@@ -1,8 +1,8 @@
 # SmartLock 后续开发
 
-## 2026-12-30 · Build 206 · 第二阶段
+## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。跟踪汇总可预览另存。下一步接续原生 F401 启动历史，核对现有观察字段，补齐离线比较与查找。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。启动历史可任选两份浏览。下一步按告警、观测类别和编号查找报告，补充跨组变化概览。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

@@ -8,6 +8,7 @@ struct SmartLockBootWindow: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.openWindow) private var openWindow
     @StudioState private var section = Section.samples
+    @StudioState private var browsing = false
     @StudioState private var changedOnly = false
 
     var body: some View {
@@ -33,6 +34,9 @@ struct SmartLockBootWindow: View {
             } else {
                 Text("尚无采样。每次冷启动都会重新执行固件。")
             }
+        }
+        .sheet(isPresented: $browsing) {
+            SmartLockBootArchive(bench: bench)
         }
     }
 
@@ -76,7 +80,8 @@ struct SmartLockBootWindow: View {
         } else {
             Text("下一次有采样的冷启动可与本次对照。")
         }
-        Text("仅保留本次、前次及固定摘要。载入固件清空。不保存镜像字节和文件路径。")
+        Button("浏览启动历史…") { browsing = true }
+        Text("保留最近 12 份采样摘要及固定基准。载入固件清空。不保存镜像字节和文件路径。")
             .font(.caption).foregroundStyle(.secondary)
         HStack {
             Picker("观测组", selection: $section) {

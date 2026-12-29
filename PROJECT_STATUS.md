@@ -1,6 +1,6 @@
 # STM32F407 Studio 项目状态
 
-2026-12-30　Build 205–206 仅 Mac 源码开发，未运行构建和测试。[本轮记录](docs/development/smartlock-20261230.md)。此前 589 项通过的数据只适用于相应历史提交。
+2026-12-30　Build 205–207 仅 Mac 源码开发，未运行构建和测试。[本轮记录](docs/development/smartlock-20261230.md)。此前 589 项通过的数据只适用于相应历史提交。
 
 2026-12-29　v1.1.1 Build 204，Mac 原生开发分支 86515d6。FreeRTOS 三类跟踪具有独立示例、区间和深度对照，切换和重开保留查看位置。Xcode 双配置各 589 项通过。[限制与复验](docs/development/smartlock-20261229.md#build-204--原生教学跟踪示例)。
 
