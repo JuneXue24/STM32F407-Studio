@@ -268,6 +268,7 @@ final class SmartLockBench: ObservableObject {
         message = "Renode 冷启动 · \(ms) ms" + (inject ? "，随后输入 PA0 脉冲" : "")
         Task {
             var sampled: SmartLockRun?
+            var validatedExercise: PracticeOutcome?
             var validationFailed = false
             defer {
                 voicePoint = nil
@@ -277,7 +278,11 @@ final class SmartLockBench: ObservableObject {
                 if let run = sampled {
                     let fields = SmartLockBootHistory.observations(run, probe: probe)
                     let fault = run.samples.contains { (3...6).contains($0.exception) }
-                    boots.record(plan, status: message, hasIssue: validationFailed || fault || !run.warnings.isEmpty,
+                    let hasIssue = validationFailed || fault || !run.warnings.isEmpty
+                    if let validatedExercise, !hasIssue {
+                        progress.record(validatedExercise, samples: run.samples)
+                    }
+                    boots.record(plan, status: message, hasIssue: hasIssue,
                                  fields: fields)
                 }
                 busy = false
@@ -298,7 +303,7 @@ final class SmartLockBench: ObservableObject {
                 mediaReport = ""
                 index = 0
                 result = run
-                if probe != nil, let outcome = try PracticeOutcome.validated(run) { progress.record(outcome) }
+                if probe != nil { validatedExercise = try PracticeOutcome.validated(run) }
                 @MainActor func acceptMedia() throws {
                     try self.media.accept(eeprom: storage, eepromImage: run.eepromImage,
                                      nor: flash, norImage: run.norImage)

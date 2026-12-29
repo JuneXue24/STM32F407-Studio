@@ -133,11 +133,12 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
         defer { bench.lesson?.cancel() }
         start()
         let first = try await prompt(0)
+        let beforeCancel = bench.progress
         first.cancel()
         try await settle()
         let retained = keyboard ? bench.result?.keypad?.mode == .lesson
             : (cards ? bench.result?.rfid?.mode == .timeout : bench.result?.mg200?.mode == .timeout)
-        guard bench.boots.latest?.number == scenarios.count, retained,
+        guard bench.boots.latest?.number == scenarios.count, retained, bench.progress == beforeCancel,
               bench.boots.failure?.contains("取消") == true else { throw LabFailure("取消后未保留上次报告") }
         start()
         let times = keyboard ? KeypadPractice.times : (cards ? SmartLockRun.cardTimes : SmartLockRun.touchTimes)
@@ -150,6 +151,10 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
         try await settle()
         guard let run = bench.result, bench.boots.failure == nil,
               bench.boots.latest?.number == scenarios.count + 1 else { throw LabFailure(bench.message) }
+        let category: PracticeOutcome = keyboard ? .keyboard : (cards ? .reader : .finger)
+        guard bench.progress.observations[category] == run.samples.map(PracticeProgress.Observation.init),
+              !run.samples.isEmpty else { throw LabFailure("分步练习 CPU 摘要与实际采样不一致") }
+        print("UI_CHECK 分步采样摘要", category.title, run.samples.count)
         if keyboard {
             guard let keys = run.keypad, keys.practice?.mask == 0x801, let last = run.samples.last,
                   run.samples.map(\.milliseconds) == [10,40,80,160] else { throw LabFailure("分步按键缺少采样") }

@@ -295,11 +295,15 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
                       guided.uart1 == run.uart1, guided.voice?.events.map(\.kind) == feedback.events.map(\.kind)
                 else { throw LabFailure("分步与普通语音自检不一致 · " + bench.message) }
                 try guided.validateVoice()
+                guard let category = try PracticeOutcome.validated(guided),
+                      bench.progress.observations[category] == guided.samples.map(PracticeProgress.Observation.init)
+                else { throw LabFailure("语音分步采样摘要不一致") }
                 check(true, "F401 NV400F 分步观察 · " + mode.rawValue)
             }
             bench.sequence = SmartLockInputSequence()
             bench.voice = .normal
-            check(bench.progress.count(.voice) == 4 && bench.lastExercise == .silent, "四种语音分步练习独立计数")
+            check(bench.progress.count(.voice) == 4 && bench.lastExercise == .silent &&
+                  PracticeProgress.Module.voice.categories.allSatisfy { bench.progress.observations[$0]?.isEmpty == false }, "四种语音分步练习独立计数")
             check(bench.result?.voice?.mode == .silent, "F401 语音切换配置不改写上次反馈")
         } catch { check(false, "F401 NV400F 联测 · " + error.localizedDescription) }
     }

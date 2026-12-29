@@ -5,6 +5,19 @@ import SwiftUI
 struct PracticeProgress: Equatable {
     private(set) var completed: [PracticeOutcome] = []
 
+    struct Observation: Equatable {
+        let milliseconds: Int
+        let pc, exception, result: UInt32
+
+        init(_ sample: SmartLockSample) {
+            milliseconds = sample.milliseconds
+            pc = sample.pc
+            exception = sample.exception
+            result = sample.ram0
+        }
+    }
+    private(set) var observations: [PracticeOutcome: [Observation]] = [:]
+
     enum Module: String, CaseIterable {
         case finger = "MG200 指纹"
         case reader = "MFRC522 读卡"
@@ -30,7 +43,8 @@ struct PracticeProgress: Equatable {
         }
     }
 
-    mutating func record(_ outcome: PracticeOutcome) {
+    mutating func record(_ outcome: PracticeOutcome, samples: [SmartLockSample] = []) {
+        observations[outcome] = samples.map(Observation.init)
         completed.removeAll { $0 == outcome }
         completed.insert(outcome, at: 0)
     }
@@ -67,12 +81,34 @@ struct PracticeProgressWindow: View {
                     }
                     ForEach(module.categories, id: \.self) { item in
                         let done = progress.completed.contains(item)
-                        Label(item.title, systemImage: done ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(done ? Color.primary : Color.secondary)
-                            .accessibilityValue(done ? "已通过" : "待练习")
+                        if done, let rows = progress.observations[item], !rows.isEmpty {
+                            DisclosureGroup {
+                                Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                ForEach(rows.indices, id: \.self) { index in
+                                    let row = rows[index]
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(row.milliseconds) ms · PC " + String(format: "0x%08X", row.pc))
+                                        Text("异常号 \(row.exception) · RAM[0] " + String(format: "0x%08X", row.result))
+                                    }
+                                    .font(.system(.caption, design: .monospaced))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                                    .accessibilityElement(children: .combine)
+                                }
+                            } label: {
+                                Label(item.title + " · 已通过", systemImage: "checkmark.circle.fill")
+                            }
+                        } else {
+                            Label(item.title + " · 待练习", systemImage: "circle")
+                                .foregroundStyle(.secondary)
+                                .accessibilityElement(children: .combine)
+                        }
                     }
                 }
                 Divider()
+                Text("展开已通过项查看采样。RAM[0] 是教学固件的首个结果字，含义随模块而变。")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("最近通过 · " + (bench.lastExercise?.title ?? "暂无"))
                 Button("查看 EEPROM 副本") { openWindow(id: "smartlock-storage") }
                 Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
