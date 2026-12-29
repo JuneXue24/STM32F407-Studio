@@ -188,3 +188,12 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 - 普通 Release 通过 macOS 辅助功能实点默认键 5，按下、继续保持、松开后返回 0x3116，顺序值 0x20，130 次读取、70 次非零、1 次释放。另一次在 40 ms 关闭窗口，重开提示取消并保留上一份报告。
 - 21:22，等待首步超时后，普通 Release 显示「等待分步练习超过 45 秒」，保留上一份报告，开始按钮恢复可用。再次实点键 5 完整通过。只在模型测试覆盖所有选择，分步虚拟 CPU 联测覆盖键 5 和 7 + 9。非连续任意时刻输入，未做实板验证。
 - 本机签名临时包 Studio-B200-Mac.zip 的 unzip -tq 退出 0，SHA-256 7a67634c73488b92091c15e4a2215c556ab92624d99451a1fe9f05abd06e08dc。未发布。实际模型细分、推理与服务档位未独立读取。
+
+## Build 201 · NV400F 分步观察
+
+2026-12-29，codex/smartlock-native-20261229，基线 11e967d，源码 66730196baec56e4a817f486d73831ac2448f0a2。Linux 云端 swiftc -parse 和 git diff --cached --check 均退出 0。未修改自检固件与语音模型。仅在采样点暂停虚拟 CPU 并读取同一时刻的模型快照及固件状态。
+
+- 21:30 起，macOS 27.3 (26C62) arm64 临时目录，Xcode 27.3 (27C47)，沿用 Build 197 的 xcodebuild test、package-app.sh、codesign 命令。21:31:11 Debug 586 项通过，零失败与跳过，退出 0。
+- 21:32:20 Debug 签名应用 STUDIO_UI_CHECK=浅色，STUDIO_SMARTLOCK_VOICE_RENODE 指向临时 Renode.app，退出 0。四种模式分别比较普通与分步启动的事件顺序、串口和固件结果，另验证取消保留、错序拒绝。正常与反相各四次暂停。持续忙在 165 ms 读到 0xE2，无应答在 75 ms 读到 0xE1。均为观察时刻。21:33:19 深色 STUDIO_SMARTLOCK_PROBE=keys 回归退出 0，两批共用 STUDIO_CHECK_PROJECT_DIR，启用 STUDIO_CHECK_STORAGE_PANELS=1。
+- 21:33:59 Release 586 项通过，零失败和跳过，退出 0。两种配置打包和签名检查通过。普通 Release 从仿真菜单实点正常模式，40、75、125、165 ms 的 PC4 为 1、1、0、1，合成任务标记为 0、0、1、1。0x12 于 28.801 ms 开始，0x80 于 57.602 ms 被拒绝，0x12 于 108.801 ms 结束。0x34 自 137.405 ms 至 217.405 ms。完成采样后显示四个观察点和五个模型事件。
+- 临时本机签名包 Studio-B201-Mac.zip，unzip -tq 退出 0，SHA-256 03e120707b885865008d28747c22a9da436bcb0823832be603017b1dccb49e74。未发布。普通 Release 实点仅正常模式。仅合成教学自检，无实际音频、实板和原课程同构建 0x12 AXF / HEX 证据。运行模型细分、推理和服务档位未独立核验。

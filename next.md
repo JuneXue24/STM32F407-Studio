@@ -1,5 +1,9 @@
 # SmartLock 后续开发
 
+## 2026-12-29 · Build 201 · 第二阶段
+
+分支 codex/smartlock-native-20261229，源码 6673019。先 fetch 核对远端。NV400F 分步观察已在四种模式下与普通启动对照，Release 正常模式实点通过。[验收记录](docs/development/smartlock-20261229.md#build-201--nv400f-分步观察)。下一步核对现有 EEPROM 合成记录练习与存储副本隔离机制，推进分步输入结果的显式保存、冷启动回读与取消恢复，避免覆盖用户存储工程。原课程同构建 AXF / HEX、实际硬件仍待验。未发布。
+
 ## 2026-12-29 · Build 200 · 第二阶段
 
 分支 codex/smartlock-native-20261229，源码 72754c6。先 fetch 核对远端。三种分步练习均已集成，键盘单键 5、组合键 7 + 9、关闭及超时恢复已有 Mac 运行证据。[验收记录](docs/development/smartlock-20261229.md#build-200--键盘分步练习)。下一步核对 NV400F 合成命令与 BUSY 时间关系，推进原生分步反馈，再连接合成 EEPROM 练习。原课程同构建 AXF / HEX 和实板仍待验。未发布。
