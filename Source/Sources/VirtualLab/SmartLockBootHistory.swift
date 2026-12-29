@@ -14,10 +14,29 @@ struct SmartLockBootPlan: Equatable {
     var nor: SmartNORMode = .off
     var cutEEPROMPower = false
 
+    enum Input: Equatable {
+        case automatic, touches, cards, voice
+        case keys(KeypadPractice)
+
+        var title: String {
+            switch self {
+            case .automatic: "普通启动"
+            case .touches: "分步按放"
+            case .cards: "分步放卡"
+            case .voice: "分步语音"
+            case .keys(let preset): "分步按键 · " + preset.title
+            }
+        }
+    }
+
+    var input = Input.automatic
+
     /// The cut request is consumed once. Its automatic reset is not a user edit.
     func pendingChanges(from old: Self) -> [String] {
         var expected = old
         expected.cutEEPROMPower = false
+        // Finishing a guided session also clears its one-shot input selection.
+        if input == .automatic { expected.input = .automatic }
         return changes(from: expected)
     }
 
@@ -36,6 +55,7 @@ struct SmartLockBootPlan: Equatable {
         if eeprom != old.eeprom { names.append("EEPROM") }
         if nor != old.nor { names.append("W25Q") }
         if cutEEPROMPower != old.cutEEPROMPower { names.append("EEPROM 掉电") }
+        if input != old.input { names.append("练习方式") }
         return names
     }
 }
@@ -169,6 +189,7 @@ struct SmartLockBootHistory {
         var fields = fields
         fields[.parameters] = [
             Field("初始时长 (ms)", String(plan.milliseconds), unit: .milliseconds),
+            Field("练习方式", plan.input.title),
             Field("MG200", plan.finger.title), Field("MFRC522", plan.reader.title),
             Field("读卡按键", plan.key1 ? "开" : "关"), Field("键盘", plan.keypad.title),
             Field("NV400F", plan.voice.title), Field("PA0 脉冲", plan.pulse ? "开" : "关"),

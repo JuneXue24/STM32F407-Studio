@@ -223,11 +223,22 @@ final class SmartLockBench: ObservableObject {
         case .mg200, .rc522: ms = 100
         case nil: ms = duration
         }
-        return SmartLockBootPlan(milliseconds: ms, finger: fingerprint, reader: reader, keypad: keypad,
+        var plan = SmartLockBootPlan(milliseconds: ms, finger: fingerprint, reader: reader, keypad: keypad,
                                  voice: voice, key1: key1 && reader != .off && probe == nil,
                                  pulse: probe == .gpio || pulse, manualPC4: probe == nil && raisePC4,
                                  io: observeIO, tasks: probe == nil && observeTasks,
                                  eeprom: eeprom, nor: nor, cutEEPROMPower: cutEEPROMPower && canCutPower)
+        if lesson != nil {
+            switch probe {
+            case .mg200: plan.input = .touches
+            case .rc522: plan.input = .cards
+            case .voice: plan.input = .voice
+            case .keypad:
+                if let practiceKey { plan.input = .keys(practiceKey) }
+            default: break
+            }
+        }
+        return plan
     }
 
     @Published private(set) var lesson: SmartLockInputSession?

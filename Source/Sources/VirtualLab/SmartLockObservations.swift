@@ -29,6 +29,10 @@ extension SmartLockBootHistory {
             let faults = run.samples.filter { (3...6).contains($0.exception) }
             fields[.samples] = [
                 Field("末次采样 (ms)", String(row.milliseconds), unit: .milliseconds),
+                Field("手动按放会话", run.manualTouches ? "是" : "否"),
+                Field("分步读卡模型", run.rfid.map { $0.guided ? "是" : "否" } ?? "未接入"),
+                Field("键盘练习预设", run.keypad.map { $0.practice?.title ?? "普通模式" } ?? "未接入"),
+                Field("语音分步观察点", String(run.voiceSteps.count), unit: .count),
                 Field("采样点数", String(run.samples.count), unit: .count),
                 Field("注入 PA0 脉冲", run.pa0Injected ? "是" : "否"),
                 Field("注入读卡按键", run.key1Injected ? "是" : "否"),
