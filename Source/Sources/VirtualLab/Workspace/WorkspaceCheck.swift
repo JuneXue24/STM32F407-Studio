@@ -166,7 +166,13 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(true, "F401 输入时间轴回放与边界")
     } catch { check(false, error.localizedDescription) }
     bench.sequence = .example
-    for title in ["GPIO 复用", "MFRC522 读卡", "触摸键盘", "输入时间轴", "FreeRTOS 观察"] {
+    var progress = PracticeProgress()
+    check(progress.completed.isEmpty && progress.moduleCount == 0, "分步进度初始为空")
+    for item in PracticeOutcome.allCases { progress.record(item) }
+    progress.record(.reader)
+    check(progress.moduleCount == 4 && progress.completed.count == 7 &&
+          progress.count(.voice) == 4 && progress.completed.first == .reader, "分步进度按类别去重并更新最近项")
+    for title in ["分步练习进度", "GPIO 复用", "MFRC522 读卡", "触摸键盘", "输入时间轴", "FreeRTOS 观察"] {
         guard let tool = await checkSmartLockMenu(itemTitle: "F401 " + title + "…",
                                                  windowTitle: "F401 " + title + " · SmartLock") else {
             check(false, "F401 " + title + "菜单、窗口复用或缩放")
@@ -293,6 +299,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             }
             bench.sequence = SmartLockInputSequence()
             bench.voice = .normal
+            check(bench.progress.count(.voice) == 4 && bench.lastExercise == .silent, "四种语音分步练习独立计数")
             check(bench.result?.voice?.mode == .silent, "F401 语音切换配置不改写上次反馈")
         } catch { check(false, "F401 NV400F 联测 · " + error.localizedDescription) }
     }

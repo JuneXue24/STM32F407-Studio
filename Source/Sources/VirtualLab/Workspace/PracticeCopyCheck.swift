@@ -12,6 +12,8 @@ func checkPracticeCopies(_ bench: SmartLockBench, install: RenodeInstallation) a
         throw LabFailure("练习副本核对超时")
     }
     guard let outcome = bench.lastExercise, outcome == .keyboard else { throw LabFailure("未保留键盘练习结果") }
+    let progress = bench.progress
+    guard progress.count(.keyboard) == 1 else { throw LabFailure("未计入键盘练习") }
     let original = bench.media
     defer { bench.media = original }
     let number = bench.boots.latest?.number
@@ -41,6 +43,7 @@ func checkPracticeCopies(_ bench: SmartLockBench, install: RenodeInstallation) a
         try await settle()
         guard bench.verifiedCopy == other, bench.practiceComparison == .differentModule,
               bench.practiceStatus.contains("取消") else { throw LabFailure("取消后丢失练习副本") }
+        guard bench.progress == progress else { throw LabFailure("副本操作不应修改分步进度") }
         print("UI_CHECK 练习副本写入、冷启动、文件回读、隔离与取消", copy.chip)
     }
 }

@@ -64,6 +64,11 @@ struct VirtualLabApp: App {
                 .frame(minWidth: 520, minHeight: 460)
                 .preferredColorScheme(scheme)
         }.defaultSize(width: 680, height: 660)
+        Window("F401 分步练习进度 · SmartLock", id: "smartlock-progress") {
+            PracticeProgressWindow(bench: model.smartLock)
+                .frame(minWidth: 400, minHeight: 380)
+                .preferredColorScheme(scheme)
+        }.defaultSize(width: 510, height: 720)
         Window("F401 输入时间轴 · SmartLock", id: "smartlock-sequence") {
             SmartLockSequenceWindow(model: model, bench: model.smartLock)
                 .frame(minWidth: 520, minHeight: 460)

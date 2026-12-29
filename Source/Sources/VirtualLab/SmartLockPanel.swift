@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
-    @Published private(set) var lastExercise: PracticeOutcome?
+    @Published private(set) var progress = PracticeProgress()
+    var lastExercise: PracticeOutcome? { progress.completed.first }
     @Published private(set) var verifiedCopy: PracticeEEPROM?
     var practiceComparison: PracticeComparison? {
         verifiedCopy.map { PracticeComparison(latest: lastExercise, verified: $0.outcome) }
@@ -297,7 +298,7 @@ final class SmartLockBench: ObservableObject {
                 mediaReport = ""
                 index = 0
                 result = run
-                if probe != nil, let outcome = try PracticeOutcome.validated(run) { lastExercise = outcome }
+                if probe != nil, let outcome = try PracticeOutcome.validated(run) { progress.record(outcome) }
                 @MainActor func acceptMedia() throws {
                     try self.media.accept(eeprom: storage, eepromImage: run.eepromImage,
                                      nor: flash, norImage: run.norImage)
