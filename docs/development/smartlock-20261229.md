@@ -197,3 +197,13 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 - 21:32:20 Debug 签名应用 STUDIO_UI_CHECK=浅色，STUDIO_SMARTLOCK_VOICE_RENODE 指向临时 Renode.app，退出 0。四种模式分别比较普通与分步启动的事件顺序、串口和固件结果，另验证取消保留、错序拒绝。正常与反相各四次暂停。持续忙在 165 ms 读到 0xE2，无应答在 75 ms 读到 0xE1。均为观察时刻。21:33:19 深色 STUDIO_SMARTLOCK_PROBE=keys 回归退出 0，两批共用 STUDIO_CHECK_PROJECT_DIR，启用 STUDIO_CHECK_STORAGE_PANELS=1。
 - 21:33:59 Release 586 项通过，零失败和跳过，退出 0。两种配置打包和签名检查通过。普通 Release 从仿真菜单实点正常模式，40、75、125、165 ms 的 PC4 为 1、1、0、1，合成任务标记为 0、0、1、1。0x12 于 28.801 ms 开始，0x80 于 57.602 ms 被拒绝，0x12 于 108.801 ms 结束。0x34 自 137.405 ms 至 217.405 ms。完成采样后显示四个观察点和五个模型事件。
 - 临时本机签名包 Studio-B201-Mac.zip，unzip -tq 退出 0，SHA-256 03e120707b885865008d28747c22a9da436bcb0823832be603017b1dccb49e74。未发布。普通 Release 实点仅正常模式。仅合成教学自检，无实际音频、实板和原课程同构建 0x12 AXF / HEX 证据。运行模型细分、推理和服务档位未独立核验。
+
+## Build 202 · 分步练习独立 EEPROM 副本
+
+2026-12-29，codex/smartlock-native-20261229，基线 770d66d。源码 e0e03838073d27cd36a8f1565c80aa540cbce8cc。云端 Linux 从 Tests/Fixtures/SmartLock/PracticeEEPROM.c 生成教学固件，重复 bash Source/Scripts/build-smartlock-practice-eeprom.sh 的产物 sha256sum -c 一致，swiftc -parse、git diff --cached --check 退出 0。
+
+- 北京时间 21:49 起，macOS 27.3 (26C62) arm64，Xcode 27.3 (27C47)，按 Build 197 所列 xcodebuild test、package-app.sh、codesign 命令，在独立临时工作树检查。Debug 21:49:50、Release 21:52:30 均 588 项通过，零失败与跳过，退出 0。新增测试覆盖两种容量、七类记录、文件截断、异常字节与拒绝覆盖。
+- Debug 签名应用 STUDIO_UI_CHECK=浅色，STUDIO_SMARTLOCK_PROBE_RENODE、STUDIO_SMARTLOCK_PROBE=keys、STUDIO_CHECK_PRACTICE_COPY=1，21:51:21 退出 0。两种芯片分别执行独立写入、冷启动无写回读、另存、文件回读、取消恢复。核对 0x5A 测试副本、启动报告编号和文件内容。深色 STUDIO_SMARTLOCK_VOICE_RENODE 四模式联测 21:52:29 退出 0，两批共用 STUDIO_CHECK_PROJECT_DIR 和 STUDIO_CHECK_STORAGE_PANELS=1。
+- 普通 Release 实点语音正常分步练习，存储窗口写入 C02 并冷启动核对，系统另存面板成功。逐字节检查 256 B 文件，只有 0x040 起 D1 04，其余均 FF。新进程通过辅助功能选中文件，系统「打开」仍灰显，系统路径定位同样未能确认。取消未导入。未验证物理鼠标操作。
+- 修订 139e0f768194c9e5b1bc146023a60118919a6a21 增加本地绝对路径入口，复用同一格式检查与回读。Xcode Debug 21:56:11、Release 21:57:21 各 588 项通过，零失败与跳过。打包、签名检查、unzip -tq 和 21:57:39 浅色 Debug 键盘及两容量联测均退出 0。临时 Studio-B202b-Mac.zip 的 SHA-256 为 11e4f1084f1de8f492796da298b3f6af02620404b143cb439d840fd84670fede，未发布。
+- 22:01 前在独立进程普通 Release 展开路径栏，relative.bin 提示请输入本地文件的绝对路径。输入前一进程另存的文件路径后，窗口显示「冷启动回读通过，未执行写入。已核对 · AT24C02 · 语音 · 正常反馈 0x040 · D1 04 · 256 B」。随后 Python 逐字节断言退出 0。系统打开面板确认操作仍待验。仅合成教学仿真，未接入实物。实际模型、推理档位与服务层级不可核验。
