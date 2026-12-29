@@ -337,7 +337,7 @@ final class SmartLockBench: ObservableObject {
                         progress.record(validatedExercise, samples: run.samples)
                     }
                     boots.record(plan, status: message, hasIssue: hasIssue,
-                                 fields: fields)
+                                 fields: fields, evidence: SmartLockBootEvidence(plan: plan, run: run))
                 }
                 busy = false
             }

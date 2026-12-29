@@ -119,6 +119,7 @@ struct SmartLockBootHistory {
         let status: String
         let hasIssue: Bool
         let fields: [Section: [Field]]
+        var evidence: SmartLockBootEvidence? = nil
     }
 
     struct Difference: Identifiable {
@@ -185,7 +186,8 @@ struct SmartLockBootHistory {
         failure = reason
     }
 
-    mutating func record(_ plan: SmartLockBootPlan, status: String, hasIssue: Bool, fields: [Section: [Field]]) {
+    mutating func record(_ plan: SmartLockBootPlan, status: String, hasIssue: Bool, fields: [Section: [Field]],
+                         evidence: SmartLockBootEvidence? = nil) {
         var fields = fields
         fields[.parameters] = [
             Field("初始时长 (ms)", String(plan.milliseconds), unit: .milliseconds),
@@ -200,7 +202,7 @@ struct SmartLockBootHistory {
         ]
         failure = nil
         let report = Record(number: (latest?.number ?? 0) + 1, plan: plan, status: status,
-                            hasIssue: hasIssue, fields: fields)
+                            hasIssue: hasIssue, fields: fields, evidence: evidence)
         recent.insert(report, at: 0)
         if recent.count > Self.capacity { recent.removeLast() }
     }
