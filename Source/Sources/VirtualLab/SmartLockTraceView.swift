@@ -7,6 +7,7 @@ struct SmartLockTraceView: View {
     @Binding var input: SmartLockRTOSImport
     @StudioState private var importing = false
     @StudioState private var filePath = ""
+    @StudioState private var showingSources = false
     @StudioState private var showPath = false
     @StudioState private var folderPreview: SmartLockRTOSImport.FolderPreview?
 
@@ -77,6 +78,10 @@ struct SmartLockTraceView: View {
             }
             HStack(alignment: .top) {
                 Button("预览目录…") { chooseFolder() }.disabled(importing)
+                if !input.kinds.isEmpty {
+                    Button(input.mixedBatches ? "多批次来源…" : "来源…") { showingSources = true }
+                        .disabled(importing)
+                }
                 DisclosureGroup("从本地路径导入单份 CSV", isExpanded: $showPath) {
                     HStack {
                         TextField("CSV 文件绝对路径", text: $filePath)
@@ -122,6 +127,9 @@ struct SmartLockTraceView: View {
                 }
             }.id(input.revision)
         }.padding(18).frame(width: 640, height: 540)
+        .sheet(isPresented: $showingSources) {
+            SmartLockTraceSources(input: $input)
+        }
         .sheet(item: $folderPreview) { preview in
             SmartLockFolderSheet(preview: preview, existing: input.kinds) {
                 input.apply(preview)
@@ -524,5 +532,40 @@ private struct SmartLockFolderSheet: View {
                 Button("载入三份记录", action: confirm)
             }
         }.padding(20).frame(width: 510)
+    }
+}
+
+private struct SmartLockTraceSources: View {
+    @Binding var input: SmartLockRTOSImport
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("当前跟踪来源").font(.title2.bold())
+            if input.mixedBatches {
+                Label("这些记录分次载入，请分别解读。", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+            ForEach(input.entries, id: \.trace.kind) { entry in
+                Divider()
+                HStack {
+                    Text(entry.trace.kind.rawValue).bold()
+                    Text("批次 #\(entry.batch) · \(entry.source.rawValue)")
+                    Spacer()
+                    Button("查看记录") {
+                        input.select(entry.trace.kind)
+                        dismiss()
+                    }
+                }
+                Text(entry.name).lineLimit(1).truncationMode(.middle).help(entry.name)
+                Text(entry.trace.overview).monospacedDigit().textSelection(.enabled)
+            }
+            Text("批次号只表示本次会话中的载入操作。相同批次也无法证明来自同一构建或启动。")
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(18).frame(width: 510)
     }
 }

@@ -149,7 +149,16 @@ struct SmartLockRTOSImport {
         }
     }
 
-    private struct Document {
+    enum Source: String {
+        case example = "内置示例"
+        case file = "单份文件"
+        case batch = "多份文件"
+        case folder = "教学目录"
+    }
+
+    struct Document {
+        let source: Source
+        let batch: Int
         let name: String
         let trace: Trace
     }
@@ -183,6 +192,8 @@ struct SmartLockRTOSImport {
     private(set) var notice = ""
     private(set) var revision = 0
     var kinds: [Kind] { Kind.allCases.filter { documents[$0] != nil } }
+    var entries: [Document] { kinds.compactMap { documents[$0] } }
+    var mixedBatches: Bool { Set(entries.map(\.batch)).count > 1 }
     var trace: Trace? { documents[selection]?.trace }
     var filename: String? { documents[selection]?.name }
 
@@ -270,11 +281,9 @@ struct SmartLockRTOSImport {
         do {
             let trace = try Self.decode(Data(example.csv.utf8))
             guard trace.kind == example.kind else { throw LabFailure("示例类型错误") }
-            documents[example.kind] = Document(name: "合成示例 · " + example.rawValue, trace: trace)
-            resetView(example.kind)
-            selection = example.kind
-            revision += 1
-            notice = ""
+            let document = Document(source: .example, batch: revision + 1,
+                                    name: "合成示例 · " + example.rawValue, trace: trace)
+            commit([example.kind: document], selecting: example.kind)
         } catch {
             notice = "内置教学示例无法读取。"
         }
@@ -300,7 +309,8 @@ struct SmartLockRTOSImport {
                     throw LabFailure("重复选择了“" + next.kind.rawValue + "”记录，每种只选一份。")
                 }
                 if first == nil { first = next.kind }
-                incoming[next.kind] = Document(name: url.lastPathComponent, trace: next)
+                incoming[next.kind] = Document(source: urls.count > 1 ? .batch : .file,
+                                               batch: revision + 1, name: url.lastPathComponent, trace: next)
             }
             guard let first else { return }
             commit(incoming, selecting: first)
@@ -549,7 +559,9 @@ extension SmartLockRTOSImport {
             notice = "预览后记录已有变化，请重新选择目录。"
             return
         }
-        let incoming = preview.traces.mapValues { Document(name: $0.kind.exportFilename, trace: $0) }
+        let incoming = preview.traces.mapValues {
+            Document(source: .folder, batch: revision + 1, name: $0.kind.exportFilename, trace: $0)
+        }
         commit(incoming, selecting: .schedule)
     }
 }
