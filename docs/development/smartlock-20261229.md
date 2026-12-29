@@ -239,3 +239,17 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 - d55db0fcd94b148a21104642740b1fc410559d4b，同环境。23:36:53 Debug、23:38:04 Release 各 589 通过，无失败跳过。测试、签名、打包及 unzip -tq 退出 0。Studio-B204b-Mac.zip 的 SHA-256 为 542135983174976dec2561f977749b5ec34b07147884f019e95a586bca58e40b。23:37:27 浅色、23:37:54 深色签名应用 UI_CHECK_OK，退出 0。普通 Release 勾选仅偏差后，队列区间显示 #9–11 和 4 tick / 800 µs，互斥量显示 #4–5 和 2 tick / 400 µs。返回后仍选中仅偏差。切换栈同深度对照与字节单位，#1→#7、#2→#6、#3→#5 分别恢复到 1400、1280、1160 B，历史最小余量均为 968 B。均为合成示例。
 
 - 86515d6225f16a944eae6c55e8a1b000e24f2c0d，23:40:32 Debug、23:41:42 Release 均 589 通过，无失败跳过。沿用本节环境和命令，测试、打包、签名和 unzip -tq 退出 0。临时 Studio-B204c-Mac.zip 的 SHA-256 为 71498ad06e2c172277e20761fde65a1a39c135093c9bc3b43a9019820c122702。23:41:03 浅色、23:41:29 深色 UI_CHECK_OK，退出 0。三类独立状态覆盖单份替换、批量失败、移除与重载。23:42 普通 Release 选择同步偏差例，勾选仅偏差、聚焦队列，再打开栈示例并选字节和同深度对照。返回同步后关闭并重开面板，仍显示 4 tick、800 µs 和仅偏差，切回栈仍为字节及同深度对照。进程退出不保留。
+
+### Mac 独立教学实验导出至原生窗口
+
+2026-12-29 23:44–23:47，macOS 27.3 arm64，Python 3.9.6，Arm GNU Toolchain 16.2.Rel1，FreeRTOS-Kernel V11.1.0 dbf70559b27d39c1fdb68dfb9a32140b6a6777a0，Renode 1.17.1。由 Source 运行以下命令。H 为 Debug stm32-lab-check，R 为 Renode，K 为临时内核目录，out 为新建空目录。固件、跟踪文件和日志均留在临时目录。
+
+```sh
+python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --csv "$out/sync.csv"
+python3 -B Scripts/check-smartlock-sync.py "$H" "$R" "$K" --stack --csv "$out/stack.csv"
+python3 -B Scripts/check-smartlock-schedule.py "$R" "$K" --csv "$out/schedule.csv"
+```
+
+- 前两条均退出 0。第三条原退出 1，Renode 提示主机翻译缓存从 536870912 限制到 134217728。2afb76f87e433381c708ce9b4e31dfb1933ba717 仅在 Darwin 保留并识别每次进程首条精确匹配的提示。单独执行诊断断言退出 0，重复、不同上限、附加错误、其他警告、CPU 错误、非法命令和 Linux 相同提示均继续拒绝。复跑第三条退出 0。
+- 普通 Release 86515d6 在原有同步偏差、栈字节对照示例上使用「批量导入…」同时选择三个文件。normal、inverted、silent、stuck 分别显示 202、202、58、238 次，共 700 次。同步 11 条、零偏差。栈 7 点，PSP 最多下移 78 字，历史最小余量 296 字。切换后三类均显示对应文件名，旧示例筛选、单位和配对开关已重置。导入前后文件 SHA-256 相同。数据来自三个独立实验，不构成原课程 AXF / HEX 或实板证据。
+- 原 Linux 工作区在切换后未列为可附加实例，先前 swift test -c release -j 6 的退出码未知。仅记录已取得的 Mac 结果。请求的模型、推理和服务档位无可核验运行字段。
