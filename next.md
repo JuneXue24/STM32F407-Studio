@@ -2,7 +2,7 @@
 
 ## 2026-12-29 · Build 202 · 第二阶段
 
-分支 codex/smartlock-native-20261229，源码 139e0f7。先 fetch 核对远端。分步结果独立副本已完成两容量联测和 Release C02 跨进程路径回读。[验收记录](docs/development/smartlock-20261229.md#build-202--分步练习独立-eeprom-副本)。下一步复核系统打开面板选取 .bin 时的确认按钮，推进四种练习与已核对副本的结果对照。仅用合成输入。原课程同构建 AXF / HEX、实际硬件仍待验。未发布。
+分支 codex/smartlock-native-20261229，源码 b53fc80。先 fetch 核对远端。分步结果独立副本已完成两容量联测和 Release C02 跨进程路径回读。[验收记录](docs/development/smartlock-20261229.md#build-202--分步练习独立-eeprom-副本)。已增加四种练习与已核对副本的类别对照。继续核对系统面板「回读」和两容量取消恢复，见验收记录末尾。仅用合成输入。原课程同构建 AXF / HEX、实际硬件仍待验。未发布。
 
 ## 2026-12-29 · Build 201 · 第二阶段
 
