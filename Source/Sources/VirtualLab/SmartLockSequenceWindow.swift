@@ -21,6 +21,7 @@ struct SmartLockSequenceWindow: View {
         let original: SmartLockInputSequence
         let incoming: SmartLockInputSequence
     }
+    @StudioState private var restoring = false
     @StudioState private var showingReview = false
     @StudioState private var comparePreview = false
     @StudioState private var merge = false
@@ -43,7 +44,17 @@ struct SmartLockSequenceWindow: View {
                     Button("关闭提示") { fileNotice = "" }
                 }
             }
-            controls.disabled(playing || script.full)
+            ViewThatFits(in: .vertical) {
+                controls.fixedSize(horizontal: false, vertical: true)
+                Menu("添加合成预设") {
+                    Picker("新增间隔", selection: $gap) {
+                        ForEach(SmartLockInputSequence.delays, id: \.self) { Text("\($0) ms").tag($0) }
+                    }
+                    Toggle("插在选中步后", isOn: $inserting)
+                    Divider()
+                    presetOptions
+                }.fixedSize()
+            }.disabled(playing || script.full)
             playback
             ScrollViewReader { proxy in
                 List(script.steps) { step in
@@ -65,6 +76,7 @@ struct SmartLockSequenceWindow: View {
                     }.buttonStyle(.plain)
                     .listRowBackground(step.id == script.cursor ? Color.accentColor.opacity(0.16) : Color.clear)
                 }
+                .frame(minHeight: 80)
                 .overlay { if script.steps.isEmpty { Text("添加合成输入，或载入六步示例。").foregroundStyle(.secondary) } }
                 .onChange(of: script.cursor) { _, i in proxy.scrollTo(i, anchor: .center) }
                 .onAppear { proxy.scrollTo(script.cursor, anchor: .center) }
@@ -75,6 +87,11 @@ struct SmartLockSequenceWindow: View {
         }
         .padding(16)
         .disabled(panelOpen)
+        .sheet(isPresented: $restoring) {
+            if let saved = bench.savedScript {
+                restoreSheet(saved)
+            }
+        }
         .sheet(isPresented: $locating) {
             SmartLockInputLocator(script: script) { step in
                 if script.steps.indices.contains(step.id), script.steps[step.id] == step {
@@ -134,6 +151,10 @@ struct SmartLockSequenceWindow: View {
                 }
                 Button("从 CSV 导入…") { chooseCSV(saving: false) }
                 Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
+                if let saved = bench.savedScript {
+                    Button("对照并还原最近完整快照…") { restoring = true }
+                        .disabled(script.steps == saved.steps)
+                }
                 if script.current != nil {
                     Button(selection == nil ? "查看全程输入变化…" : "查看片段输入变化…") {
                         showingReview = true
@@ -150,8 +171,35 @@ struct SmartLockSequenceWindow: View {
         }
     }
 
+    private func restoreSheet(_ saved: SmartLockInputSequence) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("还原最近完整快照").font(.title2.bold())
+            Text("当前 \(script.steps.count) 步 → 快照 \(saved.steps.count) 步。下方按序号列出还原后的改动。")
+            SmartLockScriptDifferences(original: script, proposal: saved, insertedCount: 0)
+            Text("快照来自最近一次全量另存或完整导入。不会读取或写入磁盘文件。")
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("取消") { restoring = false }.keyboardShortcut(.cancelAction)
+                Button("还原到时间轴") {
+                    guard !playing, bench.savedScript?.steps == saved.steps else { return }
+                    bench.sequence = saved
+                    fileNotice = "已还原完整快照，可撤销本次操作。"
+                    restoring = false
+                }
+            }
+        }.padding(18).frame(width: 540, height: 420)
+    }
+
     private var playback: some View {
-        HStack {
+        ViewThatFits(in: .horizontal) {
+            playbackRow(compact: false)
+            playbackRow(compact: true)
+        }
+    }
+
+    private func playbackRow(compact: Bool) -> some View {
+        HStack(spacing: compact ? 4 : 8) {
             Button(playing ? "暂停" : "播放") {
                 if !playing {
                     playbackEnd = nil
@@ -159,9 +207,11 @@ struct SmartLockSequenceWindow: View {
                 }
                 playing.toggle()
             }.disabled(script.steps.count < 2)
-            Button("上一步") { bench.sequence.seek(script.cursor - 1) }
+            Button(compact ? "‹" : "上一步") { bench.sequence.seek(script.cursor - 1) }
+                .accessibilityLabel("上一步")
                 .disabled(playing || script.cursor == 0)
-            Button("下一步") { bench.sequence.seek(script.cursor + 1) }
+            Button(compact ? "›" : "下一步") { bench.sequence.seek(script.cursor + 1) }
+                .accessibilityLabel("下一步")
                 .disabled(playing || script.cursor + 1 >= script.steps.count)
             if let step = script.current {
                 editMenu(step).disabled(playing)
@@ -176,7 +226,11 @@ struct SmartLockSequenceWindow: View {
                 }
             }.fixedSize().disabled(playing || script.steps.isEmpty)
             Spacer()
-            Text("\(rate.rawValue) · \(script.current?.ms ?? 0) ms").monospacedDigit()
+            if compact {
+                Text(rate.rawValue).monospacedDigit().help("当前 \(script.current?.ms ?? 0) ms")
+            } else {
+                Text("\(rate.rawValue) · \(script.current?.ms ?? 0) ms").monospacedDigit()
+            }
         }
     }
 
@@ -344,24 +398,29 @@ struct SmartLockSequenceWindow: View {
                 Button("放卡") { add(.card(.card)) }
                 Button("移卡") { add(.card(.absent)) }
                 Menu("更多预设") {
-                    ForEach(MG200Mode.allCases.filter { $0 != .off }, id: \.self) { item in
-                        Button("指纹 · " + item.title) { add(.finger(item)) }
-                    }
-                    Divider()
-                    ForEach(RC522Mode.allCases.filter { $0 != .off }, id: \.self) { item in
-                        Button("读卡 · " + item.title) { add(.card(item)) }
-                    }
-                    Divider()
-                    ForEach(KeypadMode.allCases.filter { $0 != .off }, id: \.self) { item in
-                        Button("键盘 · " + item.title) { add(.keys(item)) }
-                    }
-                    Divider()
-                    ForEach(NV400Mode.allCases.filter { $0 != .off }, id: \.self) { item in
-                        Button("语音 · " + item.title) { add(.voice(item)) }
-                    }
+                    presetOptions
                 }.fixedSize()
                 Toggle("插在选中步后", isOn: $inserting).toggleStyle(.checkbox)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var presetOptions: some View {
+        ForEach(MG200Mode.allCases.filter { $0 != .off }, id: \.self) { item in
+            Button("指纹 · " + item.title) { add(.finger(item)) }
+        }
+        Divider()
+        ForEach(RC522Mode.allCases.filter { $0 != .off }, id: \.self) { item in
+            Button("读卡 · " + item.title) { add(.card(item)) }
+        }
+        Divider()
+        ForEach(KeypadMode.allCases.filter { $0 != .off }, id: \.self) { item in
+            Button("键盘 · " + item.title) { add(.keys(item)) }
+        }
+        Divider()
+        ForEach(NV400Mode.allCases.filter { $0 != .off }, id: \.self) { item in
+            Button("语音 · " + item.title) { add(.voice(item)) }
         }
     }
 
