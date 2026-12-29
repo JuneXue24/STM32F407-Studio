@@ -38,6 +38,7 @@ struct SmartLockStorageWindow: View {
             }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    SmartLockBootNotice(bench: bench)
                     if bench.probe == nil && bench.image != nil {
                         Picker("启动时长", selection: $bench.duration) {
                             ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
@@ -63,6 +64,9 @@ struct SmartLockStorageWindow: View {
                     if let report = bench.result?.eeprom { Text(report.summary) }
                     if let cut = bench.result?.eepromCut { Text("EEPROM 掉电 · " + cut.summary) }
                     if let report = bench.result?.nor { Text(report.summary) }
+                    if bench.boots.latest?.fields[.storage] != nil {
+                        SmartLockBootComparison(bench: bench, section: .storage)
+                    }
                     if !bench.mediaReport.isEmpty { Text(bench.mediaReport) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
             }

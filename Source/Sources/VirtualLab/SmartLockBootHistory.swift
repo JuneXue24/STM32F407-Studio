@@ -10,6 +10,17 @@ struct SmartLockBootPlan: Equatable {
     let voice: NV400Mode
     let key1, pulse, manualPC4, io, tasks: Bool
 
+    var eeprom: SmartEEPROMMode = .off
+    var nor: SmartNORMode = .off
+    var cutEEPROMPower = false
+
+    /// The cut request is consumed once. Its automatic reset is not a user edit.
+    func pendingChanges(from old: Self) -> [String] {
+        var expected = old
+        expected.cutEEPROMPower = false
+        return changes(from: expected)
+    }
+
     func changes(from old: Self) -> [String] {
         var names: [String] = []
         if finger != old.finger { names.append("MG200") }
@@ -22,6 +33,9 @@ struct SmartLockBootPlan: Equatable {
         if io != old.io { names.append("内部通道观测") }
         if tasks != old.tasks { names.append("入口观测") }
         if milliseconds != old.milliseconds { names.append("启动时长") }
+        if eeprom != old.eeprom { names.append("EEPROM") }
+        if nor != old.nor { names.append("W25Q") }
+        if cutEEPROMPower != old.cutEEPROMPower { names.append("EEPROM 掉电") }
         return names
     }
 }
@@ -34,6 +48,7 @@ struct SmartLockBootHistory {
         case finger = "MG200"
         case reader = "MFRC522"
         case keypad = "CY8CMBR3116"
+        case storage = "存储读写"
         case output = "内部输出"
         case voice = "语音反馈"
         case entries = "函数入口"
@@ -93,7 +108,9 @@ struct SmartLockBootHistory {
             Field("读卡按键", plan.key1 ? "开" : "关"), Field("键盘", plan.keypad.title),
             Field("NV400F", plan.voice.title), Field("PA0 脉冲", plan.pulse ? "开" : "关"),
             Field("手动 PC4", plan.manualPC4 ? "开" : "关"),
-            Field("内部观测", plan.io ? "开" : "关"), Field("入口观测", plan.tasks ? "开" : "关")
+            Field("内部观测", plan.io ? "开" : "关"), Field("入口观测", plan.tasks ? "开" : "关"),
+            Field("EEPROM", plan.eeprom.title), Field("W25Q", plan.nor.title),
+            Field("EEPROM 掉电", plan.cutEEPROMPower ? "本次结束时" : "未请求")
         ]
         failure = nil
         previous = latest

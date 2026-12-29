@@ -9,7 +9,7 @@ struct SmartLockBootNotice: View {
                 .foregroundStyle(.orange).textSelection(.enabled)
         }
         if let last = bench.boots.latest {
-            let changes = bench.bootPlan.changes(from: last.plan)
+            let changes = bench.bootPlan.pendingChanges(from: last.plan)
             if !changes.isEmpty {
                 Text("相对报告 #\(last.number) 已改动 " + changes.joined(separator: "、") + "。下次冷启动才生效。")
                     .font(.callout).foregroundStyle(.orange)
@@ -66,7 +66,7 @@ struct SmartLockBootComparison: View {
             } else {
                 Text("再冷启动一次可对照报告。")
             }
-            Text("所有 F401 窗口共用基准，重新载入固件后清空。对照不包括存储副本和掉电设置。")
+            Text("所有 F401 窗口共用基准，重新载入固件后清空。仅比较参数与观测摘要，不保存镜像字节。")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

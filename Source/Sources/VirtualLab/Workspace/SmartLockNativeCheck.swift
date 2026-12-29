@@ -133,6 +133,18 @@ private func checkSmartLockBootHistory() throws {
                                   voice: .off, key1: false, pulse: false, manualPC4: false, io: false, tasks: false)
     let second = SmartLockBootPlan(milliseconds: 900, finger: .stale, reader: .absent, keypad: .lesson,
                                    voice: .off, key1: true, pulse: false, manualPC4: false, io: true, tasks: false)
+    var requested = first
+    requested.eeprom = .c04
+    requested.nor = .chip(.w25q64)
+    requested.cutEEPROMPower = true
+    var consumed = requested
+    consumed.cutEEPROMPower = false
+    guard requested.changes(from: first) == ["EEPROM", "W25Q", "EEPROM 掉电"],
+          consumed.pendingChanges(from: requested).isEmpty,
+          consumed.changes(from: requested) == ["EEPROM 掉电"],
+          requested.pendingChanges(from: consumed) == ["EEPROM 掉电"] else {
+        throw LabFailure("存储参数对照或一次性掉电提示错误")
+    }
     let mg = try MG200Report(mode: .normal, snapshot: Data([2,1,0,0,0,0,0,1,0]))
     let rf = try RC522Report(mode: .card, snapshot: Data([1,0,1,3,4,0,0,0,7,0,0,0,1,0,0,0]))
     let keys = try KeypadReport(mode: .sweep, snapshot: Data([1,0,0,0,130,0,0,0,2,0,0,0,1,0,0,0]))

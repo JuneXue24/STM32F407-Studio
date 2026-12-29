@@ -60,3 +60,11 @@ CSV 仅接受 256 KiB 以内的本地普通文件，按现有独立教学脚本�
 ### 后续接手
 
 先检查分支远端 SHA 与工作树。若另获 Mac 验收授权，优先核对原生构建、双外观及窄窗口，连续两次同固件采样和固定后第三次采样、无新采样失败及校验失败的区别、三类文件批量选择及取消、表格在两个窗口间共享、切换固件后备注清理。实时指纹、逐键运行中输入、多卡热切换、任意 UID、连续任务调度与真实语音映射均保留接口缺口。未验证原课程对应 AXF / HEX。
+
+## 09:27 · 用户手动接续原生验收
+
+北京时间 2026-12-29。原云端检出在 d47052c，保留已有 stash。抓取后确认 229002e6f3da7b15fc4bc511a60e5713cc1fd034 从 69474fd 快进 19 个提交，以此为开发基线。未用上一夜独立候选 e24c998 覆盖当前窗口。补查历史记录，d47052c 的 Linux evening-d470-release 退出 0（485 XCTest、94 Swift Testing），e24c998 的 Mac 双外观复用检查退出 0，均仅属旧代码。请求的模型和实际服务配置无法独立核对。
+
+在用户授权的独立临时目录，用 Apple Silicon macOS 27.3 (26C62) 与 Xcode 27.3 (27C47) 运行 229002e。Source 下使用 xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- test，独立 DerivedData 和 xcresult。09:30:10 退出 0，582 项通过，无失败或跳过。package-app.sh、codesign --verify --deep --strict 通过。STUDIO_CHECK_STORAGE_PANELS=1 与 STUDIO_SMARTLOCK_VOICE_RENODE 指向临时 Renode，运行 smoke-ui.sh，09:31:33 退出 0。两种外观均验证八个菜单窗口的复用、520 × 460 pt、基准共享、导入失败保留、文件面板取消和四种合成 NV400F 场景，共八次虚拟 CPU 启动。
+
+启动对照新增 EEPROM、W25Q 和一次性掉电参数，独立显示实际读写与拦截计数。不保留存储字节或路径，一次掉电被消费后不提示用户修改。新增与 CPU 报告核对，结果后记。

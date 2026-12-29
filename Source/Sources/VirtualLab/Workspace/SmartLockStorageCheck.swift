@@ -42,12 +42,20 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
         bench.eeprom = protected ? (large ? .protected : .protectedC02) : mode
         bench.duration = cut ?? 40
         bench.cutEEPROMPower = cut != nil
+        let submitted = bench.bootPlan
         bench.run(install)
         try await settle()
         guard bench.boots.failure == nil, let result = bench.result, result.warnings.isEmpty,
               result.samples.last?.exception == 0, result.eeprom?.writes == writes,
               result.eepromImage == expected, bench.media[part]?.bytes == expected,
               !bench.cutEEPROMPower else { throw LabFailure("F401 冷启动或工作副本异常") }
+        guard let record = bench.boots.latest, record.plan == submitted, !record.hasIssue,
+              record.plan.cutEEPROMPower == (cut != nil),
+              bench.bootPlan.pendingChanges(from: submitted).isEmpty,
+              let fields = record.fields[.storage],
+              fields.first(where: { $0.name == "已完成页写" })?.value == String(writes),
+              fields.first(where: { $0.name == "掉电结果" })?.value == (result.eepromCut?.summary ?? "未模拟掉电")
+        else { throw LabFailure("F401 存储报告与本次冷启动不一致") }
         let changes = (page..<(page + 64)).filter { expected[$0] != blank[$0] }
         guard result.eeprom?.mode == bench.eeprom,
               SmartLockRecordSnapshot(bench.media, mode: bench.eeprom)?.state == state,

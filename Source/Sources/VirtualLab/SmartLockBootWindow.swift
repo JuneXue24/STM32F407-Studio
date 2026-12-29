@@ -13,6 +13,7 @@ struct SmartLockBootWindow: View {
     var body: some View {
         SmartLockTool(model: model, bench: bench, title: "启动对照", canRun: bench.image != nil) {
             Menu("关联窗口") {
+                Button("存储") { openWindow(id: "smartlock-storage") }
                 Button("MG200 指纹") { openWindow(id: "smartlock-mg200") }
                 Button("MFRC522 读卡") { openWindow(id: "smartlock-rc522") }
                 Button("触摸键盘") { openWindow(id: "smartlock-keypad") }
@@ -38,6 +39,9 @@ struct SmartLockBootWindow: View {
         let plan = bench.bootPlan
         return DisclosureGroup("下次冷启动 · 初始 \(plan.milliseconds) ms") {
             VStack(alignment: .leading, spacing: 6) {
+                Text("EEPROM · " + plan.eeprom.title)
+                Text("W25Q · " + plan.nor.title)
+                if plan.cutEEPROMPower { Text("本次结束时模拟 EEPROM 掉电一次") }
                 Text("MG200 · " + plan.finger.title)
                 Text("MFRC522 · " + plan.reader.title + (plan.key1 ? " · 模拟读卡按键" : ""))
                 Text("触摸键盘 · " + plan.keypad.title)
@@ -71,7 +75,7 @@ struct SmartLockBootWindow: View {
         } else {
             Text("下一次有采样的冷启动可与本次对照。")
         }
-        Text("仅保留本次、前次及固定摘要。载入固件清空。未对照存储副本和掉电设置。")
+        Text("仅保留本次、前次及固定摘要。载入固件清空。不保存镜像字节和文件路径。")
             .font(.caption).foregroundStyle(.secondary)
         HStack {
             Picker("观测组", selection: $section) {
@@ -87,6 +91,8 @@ struct SmartLockBootWindow: View {
             samples(run)
         } else if section == .parameters {
             Text("此处仅列出启动时提交的参数。实际注入、模型反馈和 CPU 采样请分别查看对应观测组。")
+        } else if section == .storage {
+            Text("计数来自该次冷启动的模拟设备。字节级变化请在存储窗口设置对照。")
         } else if section == .output {
             Text("内部计数覆盖整次启动，末态只表示最后一刻的配置。未接入外设执行器。")
         } else if section == .entries {

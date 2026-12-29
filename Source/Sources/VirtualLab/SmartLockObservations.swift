@@ -38,6 +38,24 @@ extension SmartLockBootHistory {
                 Field("USART1 / 6 TX (B)", "\(run.uart1.count) / \(run.uart6.count)")
             ]
         }
+        var storage: [Field] = []
+        if let e = run.eeprom {
+            storage += [
+                Field("EEPROM 模型", e.mode.title), Field("读取 (B)", String(e.reads)),
+                Field("已完成页写", String(e.writes)), Field("忙时 NACK", String(e.busy)),
+                Field("地址 NACK", String(e.rejected)), Field("写保护拦截", String(e.blocked)),
+                Field("掉电结果", run.eepromCut?.summary ?? "未模拟掉电")
+            ]
+        }
+        if let f = run.nor {
+            storage += [
+                Field("SPI Flash 模型", f.mode.title), Field("片选期间 (B)", String(f.bytes)),
+                Field("SPI 读取 (B)", String(f.reads)), Field("编程次数", String(f.programs)),
+                Field("擦除次数", String(f.erases)), Field("缺写使能", String(f.missingWEL)),
+                Field("忙时拒绝", String(f.rejectedBusy)), Field("末态 SR1", String(format: "0x%02X", f.status))
+            ]
+        }
+        if !storage.isEmpty { fields[.storage] = storage }
         if let io = run.internalIO {
             fields[.output] = [
                 Field("统计窗口 (ms)", String(io.milliseconds)),

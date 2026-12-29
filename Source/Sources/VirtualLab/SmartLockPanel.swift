@@ -149,7 +149,8 @@ final class SmartLockBench: ObservableObject {
         return SmartLockBootPlan(milliseconds: ms, finger: fingerprint, reader: reader, keypad: keypad,
                                  voice: voice, key1: key1 && reader != .off && probe == nil,
                                  pulse: probe == .gpio || pulse, manualPC4: probe == nil && raisePC4,
-                                 io: observeIO, tasks: probe == nil && observeTasks)
+                                 io: observeIO, tasks: probe == nil && observeTasks,
+                                 eeprom: eeprom, nor: nor, cutEEPROMPower: cutEEPROMPower && canCutPower)
     }
 
     func run(_ install: RenodeInstallation) {
@@ -157,10 +158,10 @@ final class SmartLockBench: ObservableObject {
         let plan = bootPlan
         let ms = plan.milliseconds, inject = plan.pulse
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
-        let storage = eeprom, flash = nor
+        let storage = plan.eeprom, flash = plan.nor
         let copies = media
         let selfTest = probe != nil
-        let cut = cutEEPROMPower && canCutPower
+        let cut = plan.cutEEPROMPower
         cutEEPROMPower = false
         busy = true
         message = "Renode 冷启动 · \(ms) ms" + (inject ? "，随后输入 PA0 脉冲" : "")
