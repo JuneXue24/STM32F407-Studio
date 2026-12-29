@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import sys
 import subprocess
 import tempfile
 
@@ -41,6 +42,14 @@ def check_diagnostics(log):
     # FreeRTOS ARM_CM3 port.c writes 255 for each. Renode implements four bits.
     seen = set()
     for line in log.splitlines():
+        # Renode 1.17.1 on Apple Silicon reports this host limit before the CPU starts.
+        # Keep it visible and reject duplicates, other limits and any trailing diagnostic.
+        if sys.platform == "darwin" and "host_cache" not in seen and re.fullmatch(
+                r"(?:\[[0-9:.]+\] )?\[WARNING\] Translation cache size 536870912 is larger than "
+                r"maximum allowed 134217728\. It will be clamped to maximum", line):
+            print(line, file=sys.stderr)
+            seen.add("host_cache")
+            continue
         match = re.fullmatch(r"(?:\[[0-9:.]+\] )?\[WARNING\] nvic: Trying to set the priority for "
                              r"interrupt (PendSV|SysTick) to 0xFF, but it should be maskable with 0xF0", line)
         if match and match[1] not in seen:
