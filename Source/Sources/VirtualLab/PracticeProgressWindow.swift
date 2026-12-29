@@ -3,6 +3,16 @@ import SwiftUI
 
 /// One entry per validated synthetic category, most recent first.
 struct PracticeProgress: Equatable {
+    struct ReportLink: Equatable, Identifiable {
+        let session: UUID
+        let number: Int
+        var id: String { "\(session.uuidString)-\(number)" }
+
+        func available(in history: SmartLockBootHistory) -> Bool {
+            history.session == session && history.available.contains { $0.number == number }
+        }
+    }
+    private(set) var reports: [PracticeOutcome: ReportLink] = [:]
     private(set) var completed: [PracticeOutcome] = []
 
     struct Observation: Equatable {
@@ -43,7 +53,8 @@ struct PracticeProgress: Equatable {
         }
     }
 
-    mutating func record(_ outcome: PracticeOutcome, samples: [SmartLockSample] = []) {
+    mutating func record(_ outcome: PracticeOutcome, samples: [SmartLockSample] = [], report: ReportLink? = nil) {
+        reports[outcome] = report
         observations[outcome] = samples.map(Observation.init)
         completed.removeAll { $0 == outcome }
         completed.insert(outcome, at: 0)
@@ -59,6 +70,7 @@ struct PracticeProgress: Equatable {
 struct PracticeProgressWindow: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.openWindow) private var openWindow
+    @StudioState private var selected: PracticeProgress.ReportLink?
     private var progress: PracticeProgress { bench.progress }
 
     var body: some View {
@@ -85,6 +97,16 @@ struct PracticeProgressWindow: View {
                             DisclosureGroup {
                                 Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let link = progress.reports[item] {
+                                    if link.available(in: bench.boots) {
+                                        Button("查看通过时的报告 #\(link.number)…") { selected = link }
+                                    } else {
+                                        Text(link.session == bench.boots.session ?
+                                             "该报告已移出历史，保留通过时的采样摘要。" :
+                                             "来自之前的固件会话，仅保留通过时的采样摘要。")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                                 ForEach(rows.indices, id: \.self) { index in
                                     let row = rows[index]
                                     VStack(alignment: .leading, spacing: 2) {
@@ -114,6 +136,13 @@ struct PracticeProgressWindow: View {
                 Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .sheet(item: $selected) { link in
+            if link.available(in: bench.boots) {
+                SmartLockBootArchive(bench: bench, initialReport: link.number)
+            } else {
+                Button("报告已移出，返回进度") { selected = nil }.padding()
+            }
         }
     }
 }

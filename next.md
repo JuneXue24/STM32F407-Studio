@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。已补充超窗报告移出提示。下一步继续优化 Mac 原生练习进度与观察摘要的关联，明确保留与未保留的启动报告。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。练习进度可定位同会话通过报告。下一步为同类别最近两次有效分步练习保留简短 CPU 摘要，按虚拟时刻对照。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

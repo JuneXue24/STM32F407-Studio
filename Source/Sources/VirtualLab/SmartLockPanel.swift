@@ -346,11 +346,12 @@ final class SmartLockBench: ObservableObject {
                     let fields = SmartLockBootHistory.observations(run, probe: probe)
                     let fault = run.samples.contains { (3...6).contains($0.exception) }
                     let hasIssue = validationFailed || fault || !run.warnings.isEmpty
-                    if let validatedExercise, !hasIssue {
-                        progress.record(validatedExercise, samples: run.samples)
-                    }
                     boots.record(plan, status: message, hasIssue: hasIssue,
                                  fields: fields, evidence: SmartLockBootEvidence(plan: plan, run: run))
+                    if let validatedExercise, !hasIssue, let report = boots.latest {
+                        let link = PracticeProgress.ReportLink(session: boots.session, number: report.number)
+                        progress.record(validatedExercise, samples: run.samples, report: link)
+                    }
                 }
                 busy = false
             }
