@@ -11,42 +11,47 @@ struct PracticePassComparison: View {
         let after: PracticeProgress.Pass
     }
 
-    private struct Row: Identifiable {
-        let id: Int
-        let before: Observation?
-        let after: Observation?
+    private typealias Row = SmartLockPauseAlignment<Observation>
+    private enum Filter: String, CaseIterable {
+        case all = "全部"
+        case changes = "所有差异"
+        case missing = "单侧缺项"
+        case pc = "PC"
+        case exception = "异常号"
+        case result = "RAM[0]"
+
+        func matches(_ row: Row) -> Bool {
+            if self == .all { return true }
+            if self == .changes { return row.before != row.after }
+            guard let a = row.before, let b = row.after else { return self == .missing }
+            switch self {
+            case .pc: return a.pc != b.pc
+            case .exception: return a.exception != b.exception
+            case .result: return a.result != b.result
+            default: return false
+            }
+        }
     }
 
     let pair: Pair
+    @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
-    @StudioState private var changesOnly = false
+    @StudioState private var filter = Filter.all
+    @StudioState private var history = false
 
-    private var rows: [Row] {
-        let a = pair.before.rows
-        let b = pair.after.rows
-        var result: [Row] = []
-        var i = 0, j = 0
-        while i < a.count || j < b.count {
-            let old = i < a.count ? a[i] : nil
-            let new = j < b.count ? b[j] : nil
-            let ms = min(old?.milliseconds ?? .max, new?.milliseconds ?? .max)
-            let takeA = old?.milliseconds == ms
-            let takeB = new?.milliseconds == ms
-            result.append(Row(id: result.count, before: takeA ? old : nil, after: takeB ? new : nil))
-            if takeA { i += 1 }
-            if takeB { j += 1 }
-        }
-        return result
+    private var linked: Bool {
+        pair.before.report?.available(in: bench.boots) == true &&
+        pair.after.report?.available(in: bench.boots) == true
     }
 
     var body: some View {
-        let all = rows
-        let visible = all.filter { !changesOnly || $0.before != $0.after }
+        let all = Row.rows(pair.before.rows, pair.after.rows, time: \.milliseconds, byTime: true)
+        let visible = all.filter { filter.matches($0) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(pair.outcome.title).font(.title2.bold())
                 Spacer()
-                Toggle("仅差异", isOn: $changesOnly)
+                Button("报告对照…") { history = true }.disabled(!linked)
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text(description("上次", pair.before))
@@ -57,6 +62,13 @@ struct PracticePassComparison: View {
             if pair.before.preset != pair.after.preset {
                 Text("两次分步预设不同。").foregroundStyle(.orange)
             }
+            HStack {
+                Picker("筛选", selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.frame(width: 192)
+                Spacer()
+                Text("\(visible.count) / \(all.count) 行")
+            }
             List(visible) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -64,15 +76,22 @@ struct PracticePassComparison: View {
                         Spacer()
                         Text(row.before == row.after ? "一致" : "有差异")
                     }
-                    Text(summary("上次", row.before))
-                    Text(summary("最近", row.after))
+                    Text(summary("上次", row.before, row.aIndex))
+                    Text(summary("最近", row.after, row.bIndex))
                 }.monospacedDigit().textSelection(.enabled)
             }.overlay {
-                if visible.isEmpty { Text("所列采样字段一致。").foregroundStyle(.secondary) }
+                if visible.isEmpty { Text("没有符合条件的采样。").foregroundStyle(.secondary) }
             }
             Text("按虚拟毫秒对齐，单边缺项不补零。PC、异常号与 RAM[0] 只反映暂停点。显示差异不会改变练习通过记录。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 560, height: 445)
+        }.padding(18).frame(width: 575, height: 470)
+        .sheet(isPresented: $history) {
+            if linked, let a = pair.before.report, let b = pair.after.report {
+                SmartLockBootArchive(bench: bench, initialReport: b.number, initialReference: a.number)
+            } else {
+                Button("原报告已移出，返回练习对照") { history = false }.padding()
+            }
+        }
     }
 
     private func description(_ label: String, _ pass: PracticeProgress.Pass) -> String {
@@ -80,8 +99,8 @@ struct PracticePassComparison: View {
         return label + number + " · " + pass.preset
     }
 
-    private func summary(_ name: String, _ point: Observation?) -> String {
-        guard let point else { return name + " · 无采样" }
-        return "\(name) · PC \(hex(point.pc)) · 异常号 \(point.exception) · RAM[0] \(hex(point.result))"
+    private func summary(_ name: String, _ point: Observation?, _ index: Int?) -> String {
+        guard let point, let index else { return name + " · 无采样" }
+        return "\(name) #\(index + 1) · PC \(hex(point.pc)) · 异常号 \(point.exception) · RAM[0] \(hex(point.result))"
     }
 }

@@ -160,7 +160,7 @@ struct PracticeProgressWindow: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
         }
         .sheet(item: $comparison) { pair in
-            PracticePassComparison(pair: pair)
+            PracticePassComparison(pair: pair, bench: bench)
         }
         .sheet(item: $selected) { link in
             if link.available(in: bench.boots) {

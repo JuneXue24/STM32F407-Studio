@@ -125,11 +125,12 @@ struct SmartLockBootCoverage: View {
     @StudioState private var focused: Int?
 
     private struct Row: Identifiable {
-        let id: Int
-        let before: Pause?
-        let after: Pause?
-        let aIndex: Int?
-        let bIndex: Int?
+        let pair: SmartLockPauseAlignment<Pause>
+        var id: Int { pair.id }
+        var before: Pause? { pair.before }
+        var after: Pause? { pair.after }
+        var aIndex: Int? { pair.aIndex }
+        var bIndex: Int? { pair.bIndex }
         var aligned: Bool { before?.ms == after?.ms }
         func matches(_ filter: Filter) -> Bool {
             switch filter {
@@ -148,29 +149,9 @@ struct SmartLockBootCoverage: View {
         }
     }
 
-    /// Both pause lists are in virtual execution order. Equal timestamps pair in occurrence order.
-    private var alignedRows: [Row] {
-        var rows: [Row] = []
-        var i = 0, j = 0
-        while i < a.pauses.count || j < b.pauses.count {
-            let x = i < a.pauses.count ? a.pauses[i] : nil
-            let y = j < b.pauses.count ? b.pauses[j] : nil
-            var takeA = x != nil
-            var takeB = y != nil
-            if byTime, let x, let y {
-                takeA = x.ms <= y.ms
-                takeB = y.ms <= x.ms
-            }
-            rows.append(Row(id: rows.count, before: takeA ? x : nil, after: takeB ? y : nil,
-                            aIndex: takeA ? i : nil, bIndex: takeB ? j : nil))
-            if takeA { i += 1 }
-            if takeB { j += 1 }
-        }
-        return rows
-    }
-
     var body: some View {
-        let rows = alignedRows
+        let rows = SmartLockPauseAlignment<Pause>.rows(a.pauses, b.pauses, time: \.ms, byTime: byTime)
+            .map { Row(pair: $0) }
         let visible = rows.filter { $0.matches(filter) }
         let target = Int(number).flatMap { ordinal in
             visible.first { row in
