@@ -1,5 +1,9 @@
 # SmartLock 后续开发
 
+## 2026-12-30 · Build 205 · 第二阶段
+
+从 codex/smartlock-native-20261229 最新推送接续，基线 6cd6c8e。已实现三文件目录预览，下一步改进多场景差异定位和原序号导航。[本轮开发记录](docs/development/smartlock-20261230.md)。本轮只改 Mac 源码和交接文档，未编译、未测试，未发布。
+
 ## 2026-12-29 · Build 204 · 第二阶段
 
 开发分支 codex/smartlock-native-20261229，先核对远端。c9dc16f 保留任务切入差异位置，5c64134 补齐同步与嵌套栈示例。[验收记录](docs/development/smartlock-20261229.md#build-204--原生教学跟踪示例)。d55db0f 已实测同步区间与栈三组往返对照。86515d6 已核对三类跟踪切换、重开和导入复位。2afb76f 已在 Mac 验证独立 FreeRTOS 实验三份 CSV 同时导入，详见[验收记录](docs/development/smartlock-20261229.md#mac-独立教学实验导出至原生窗口)。下一步将导出到 Mac 原生解析的回归固化，并改进多场景定位。只使用合成输入，原课程同构建固件和实物仍待验。

@@ -8,6 +8,7 @@ struct SmartLockTraceView: View {
     @StudioState private var importing = false
     @StudioState private var filePath = ""
     @StudioState private var showPath = false
+    @StudioState private var folderPreview: SmartLockRTOSImport.FolderPreview?
 
     static func importPanel(multiple: Bool = true) -> NSOpenPanel {
         let panel = NSOpenPanel()
@@ -25,6 +26,25 @@ struct SmartLockTraceView: View {
     static func choose(_ panel: NSOpenPanel, for window: NSWindow) async -> (NSApplication.ModalResponse, [URL]) {
         let response = await panel.beginSheetModal(for: window)
         return (response, response == .OK ? panel.urls : [])
+    }
+
+    private func chooseFolder() {
+        guard let parent = NSApp.keyWindow, !importing else { return }
+        let panel = NSOpenPanel()
+        panel.title = "预览教学实验目录"
+        panel.message = "只读取目录下的 schedule.csv、sync.csv、stack.csv，不遍历其他文件。"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.prompt = "预览"
+        NSApp.activate()
+        importing = true
+        Task { @MainActor in
+            defer { importing = false }
+            let (_, urls) = await Self.choose(panel, for: parent)
+            if let folder = urls.first { folderPreview = input.preview(folder: folder) }
+        }
     }
 
     private func chooseFiles(multiple: Bool) {
@@ -55,14 +75,17 @@ struct SmartLockTraceView: View {
                 Button("批量导入…") { chooseFiles(multiple: true) }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            DisclosureGroup("从本地路径导入单份 CSV", isExpanded: $showPath) {
-                HStack {
-                    TextField("CSV 文件绝对路径", text: $filePath)
-                    Button("读取文件") {
-                        input.load(URL(fileURLWithPath: filePath))
-                        if input.notice.isEmpty { filePath = ""; showPath = false }
-                    }.disabled(!filePath.hasPrefix("/") || filePath.hasPrefix("//") ||
-                               filePath.contains("\u{0}") || filePath.utf8.count > 4096 || importing)
+            HStack(alignment: .top) {
+                Button("预览目录…") { chooseFolder() }.disabled(importing)
+                DisclosureGroup("从本地路径导入单份 CSV", isExpanded: $showPath) {
+                    HStack {
+                        TextField("CSV 文件绝对路径", text: $filePath)
+                        Button("读取文件") {
+                            input.load(URL(fileURLWithPath: filePath))
+                            if input.notice.isEmpty { filePath = ""; showPath = false }
+                        }.disabled(!filePath.hasPrefix("/") || filePath.hasPrefix("//") ||
+                                   filePath.contains("\u{0}") || filePath.utf8.count > 4096 || importing)
+                    }
                 }
             }
             Text("仅导入独立合成实验记录，每份最多 256 KiB。文件与当前冷启动无关联，来源未经验证。")
@@ -98,7 +121,13 @@ struct SmartLockTraceView: View {
                         description: Text("选择独立实验导出的 schedule.csv、sync.csv 或 stack.csv。"))
                 }
             }.id(input.revision)
-        }.padding(18).frame(width: 640, height: 520)
+        }.padding(18).frame(width: 640, height: 540)
+        .sheet(item: $folderPreview) { preview in
+            SmartLockFolderSheet(preview: preview, existing: input.kinds) {
+                input.apply(preview)
+                folderPreview = nil
+            }
+        }
     }
 }
 
@@ -359,5 +388,37 @@ private struct SmartLockStackView: View {
         }
         Text("仅反映独立任务在七个观察点的记录，不能推断 MSP 用量或实际程序的栈安全余量。")
             .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct SmartLockFolderSheet: View {
+    let preview: SmartLockRTOSImport.FolderPreview
+    let existing: [SmartLockRTOSImport.Kind]
+    let confirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("教学跟踪目录预览").font(.title2.bold())
+            Text("以下是已读取的三个文件。确认后一起载入，并重置三类查看位置。")
+            ForEach(SmartLockRTOSImport.Kind.allCases, id: \.self) { kind in
+                if let trace = preview.traces[kind] {
+                    Divider()
+                    HStack {
+                        Text(kind.exportFilename).bold()
+                        Spacer()
+                        Text(existing.contains(kind) ? "将替换" : "新增").foregroundStyle(.secondary)
+                    }
+                    Text(trace.overview).monospacedDigit().textSelection(.enabled)
+                }
+            }
+            Text("仅检查教学格式，无法证明三份文件来自同一次构建。原文件不会更改。")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("载入三份记录", action: confirm)
+            }
+        }.padding(20).frame(width: 510)
     }
 }

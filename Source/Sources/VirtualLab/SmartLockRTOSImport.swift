@@ -215,14 +215,19 @@ struct SmartLockRTOSImport {
                 if first == nil { first = next.kind }
                 incoming[next.kind] = Document(name: url.lastPathComponent, trace: next)
             }
-            for kind in incoming.keys { resetView(kind) }
-            documents.merge(incoming) { _, new in new }
-            selection = first ?? selection
-            revision += 1
-            notice = ""
+            guard let first else { return }
+            commit(incoming, selecting: first)
         } catch {
             notice = error.localizedDescription + (documents.isEmpty ? "" : " 已保留原有记录。")
         }
+    }
+
+    private mutating func commit(_ incoming: [Kind: Document], selecting first: Kind) {
+        for kind in incoming.keys { resetView(kind) }
+        documents.merge(incoming) { _, new in new }
+        selection = first
+        revision += 1
+        notice = ""
     }
 
     private static func read(_ url: URL) throws -> Trace {
@@ -405,5 +410,86 @@ extension SmartLockRTOSImport {
         }
         guard points[3].minimum < points[0].minimum else { throw LabFailure("缺少嵌套调用降低最小余量的记录。") }
         return points
+    }
+}
+
+extension SmartLockRTOSImport {
+    /// A preview owns the parsed records. Confirmation never reopens a changed file.
+    struct FolderPreview: Identifiable {
+        let id = UUID()
+        let baseRevision: Int
+        let traces: [Kind: Trace]
+
+        init(folder: URL, baseRevision: Int) throws {
+            guard folder.isFileURL, (folder.host ?? "").isEmpty || folder.host == "localhost" else {
+                throw LabFailure("请选择本地实验导出目录。")
+            }
+            let info = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard info.isDirectory == true, info.isSymbolicLink != true else {
+                throw LabFailure("请选择普通目录，不能使用符号链接。")
+            }
+            var result: [Kind: Trace] = [:]
+            for kind in Kind.allCases {
+                let name = kind.exportFilename
+                let trace: Trace
+                do {
+                    trace = try SmartLockRTOSImport.read(folder.appendingPathComponent(name))
+                } catch {
+                    let reason = (error as? LabFailure)?.localizedDescription ?? "缺少文件或无法读取。"
+                    throw LabFailure(name + " · " + reason)
+                }
+                guard trace.kind == kind else { throw LabFailure(name + " 的内容与文件类型不符。") }
+                result[kind] = trace
+            }
+            self.traces = result
+            self.baseRevision = baseRevision
+        }
+    }
+
+    mutating func preview(folder: URL) -> FolderPreview? {
+        do {
+            let result = try FolderPreview(folder: folder, baseRevision: revision)
+            notice = ""
+            return result
+        } catch {
+            notice = ((error as? LabFailure)?.localizedDescription ?? "无法读取教学目录。") + " 没有更改记录。"
+            return nil
+        }
+    }
+
+    mutating func apply(_ preview: FolderPreview) {
+        guard preview.baseRevision == revision else {
+            notice = "预览后记录已有变化，请重新选择目录。"
+            return
+        }
+        let incoming = preview.traces.mapValues { Document(name: $0.kind.exportFilename, trace: $0) }
+        commit(incoming, selecting: .schedule)
+    }
+}
+
+extension SmartLockRTOSImport.Kind {
+    var exportFilename: String {
+        switch self {
+        case .schedule: "schedule.csv"
+        case .sync: "sync.csv"
+        case .stack: "stack.csv"
+        }
+    }
+}
+
+extension SmartLockRTOSImport.Trace {
+    var overview: String {
+        switch self {
+        case .schedule(let groups):
+            let count = groups.reduce(0) { $0 + $1.rows.count }
+            let detail = groups.map { "\($0.mode) \($0.rows.count)" }.joined(separator: " · ")
+            return "\(groups.count) 个场景，共 \(count) 次切入\n" + detail
+        case .sync(let points):
+            let deviations = points.filter { !$0.issues.isEmpty }.count
+            return "\(points.count) 个观察点，\(deviations) 处偏差"
+        case .stack(let points):
+            guard let end = points.last else { return "暂无栈采样" }
+            return "\(points.count) 个观察点，返回后历史最小余量 \(end.minimum) 字（\(end.minimum * 4) B）"
+        }
     }
 }
