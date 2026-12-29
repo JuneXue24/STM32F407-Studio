@@ -43,9 +43,14 @@ struct SmartLockTraceView: View {
             HStack {
                 Text("FreeRTOS 教学跟踪").font(.title2.bold())
                 Spacer()
-                if !input.kinds.contains(.schedule) {
-                    Button("载入切入示例") { input.loadScheduleExample() }
-                }
+                Menu("载入示例") {
+                    ForEach(SmartLockRTOSImport.Example.allCases, id: \.self) { example in
+                        Button(example.rawValue) { input.loadExample(example) }
+                            .disabled(input.kinds.contains(example.kind))
+                    }
+                    Divider()
+                    Text("切换同类示例前请先移除当前记录")
+                }.fixedSize().disabled(importing)
                 Button("导入 CSV…") { chooseFiles(multiple: false) }
                 Button("批量导入…") { chooseFiles(multiple: true) }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -70,7 +75,7 @@ struct SmartLockTraceView: View {
             }
             if let filename = input.filename {
                 HStack {
-                    Picker("已导入", selection: Binding(get: { input.selection }, set: { input.select($0) })) {
+                    Picker("已载入", selection: Binding(get: { input.selection }, set: { input.select($0) })) {
                         ForEach(input.kinds, id: \.self) { kind in Text(kind.rawValue).tag(kind) }
                     }.pickerStyle(.segmented).fixedSize()
                     Text(filename).lineLimit(1).truncationMode(.middle).help(filename)

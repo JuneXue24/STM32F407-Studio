@@ -82,16 +82,71 @@ struct SmartLockRTOSImport {
     silent,2,740,IDLE,0
     """
 
-    mutating func loadScheduleExample() {
-        guard documents[.schedule] == nil else { return }
+    static let syntheticSync = """
+        sequence,tick_5000hz,task,priority,peer,event,value
+        1,0,Consume,3,ready,wait_queue,0
+        2,0,Produce,1,blocked,mutex_owned,0
+        3,0,Consume,3,ready,received,42
+        4,0,Produce,3,blocked,priority_inherited,0
+        5,2,Consume,3,ready,mutex_acquired,0
+        6,2,Produce,1,blocked,priority_restored,0
+        7,2,Consume,3,ready,event_received,4
+        8,2,Produce,1,blocked,event_cleared,0
+        9,2,Consume,3,ready,semaphore_taken,0
+        10,2,Produce,1,blocked,queue_empty,0
+        11,7,Consume,3,suspended,receive_timeout,5
+        """
+
+    static let syntheticStack = """
+        sequence,depth,capacity_words,local_words,psp_free_words,min_free_words
+        1,0,384,24,350,332
+        2,1,384,24,320,302
+        3,2,384,24,290,272
+        4,3,384,24,260,242
+        5,2,384,24,290,242
+        6,1,384,24,320,242
+        7,0,384,24,350,242
+        """
+
+    enum Example: String, CaseIterable {
+        case schedule = "同节拍切入"
+        case sync = "同步 · 正常"
+        case deviations = "同步 · 三处偏差"
+        case stack = "栈余量 · 嵌套调用"
+
+        var kind: Kind {
+            switch self {
+            case .schedule: .schedule
+            case .sync, .deviations: .sync
+            case .stack: .stack
+            }
+        }
+
+        var csv: String {
+            switch self {
+            case .schedule: scheduleExample
+            case .sync: syntheticSync
+            case .stack: syntheticStack
+            case .deviations:
+                syntheticSync
+                    .replacingOccurrences(of: "Produce,3,blocked,priority_inherited", with: "Produce,1,blocked,priority_inherited")
+                    .replacingOccurrences(of: "event_received,4", with: "event_received,0")
+                    .replacingOccurrences(of: "11,7,Consume", with: "11,6,Consume")
+            }
+        }
+    }
+
+    mutating func loadExample(_ example: Example) {
+        guard documents[example.kind] == nil else { return }
         do {
-            let example = try Self.decode(Data(Self.scheduleExample.utf8))
-            documents[.schedule] = Document(name: "合成示例 · 同节拍切入", trace: example)
-            selection = .schedule
+            let trace = try Self.decode(Data(example.csv.utf8))
+            guard trace.kind == example.kind else { throw LabFailure("示例类型错误") }
+            documents[example.kind] = Document(name: "合成示例 · " + example.rawValue, trace: trace)
+            selection = example.kind
             revision += 1
             notice = ""
         } catch {
-            notice = "内置切入示例无法读取。"
+            notice = "内置教学示例无法读取。"
         }
     }
 
