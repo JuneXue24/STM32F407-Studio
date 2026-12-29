@@ -2,6 +2,8 @@
 
 ## Mac 原生复验入口
 
+2026-12-29 · Build 204 · 86515d6。FreeRTOS 教学跟踪支持任务切入、同步和栈示例，原生窗口可查看观察点间隔与同深度往返，切换与重开保留每类独立状态。[验收步骤与结果](../development/smartlock-20261229.md#build-204--原生教学跟踪示例)。
+
 2026-12-29 · Build 203 · ba5c583。Xcode Debug、Release 各 589 项通过。复验时从「仿真」打开分步练习进度，完成分步操作后观察采样，再从存储回读副本，确认进度不变。FreeRTOS 入口表选 normal 基准，对比 off 与 inverted 的 xPortStartScheduler 差值。切入示例在 4 tick 定位 normal 第 2 条。[命令、退出码和证据边界](../development/smartlock-20261229.md#build-203--分步采样与任务切入定位)。
 
 2026-12-29 · Build 196 · 79c72a6。Xcode Debug、Release 各 582 项通过。31c06a1 双外观 C04A 18 次，NV400F 8 次。脚本自动检查两次应用启动间六型号工程一致性。交互单选测试需单独设置 STUDIO_UI_CHECK=浅色、STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_CHECK_TRACE_PANELS=single，选择本次临时 schedule.csv。详见[验收限制](../development/smartlock-20261229.md#单文件跟进)。
