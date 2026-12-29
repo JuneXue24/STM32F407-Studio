@@ -1,0 +1,161 @@
+import SwiftUI
+
+struct SmartLockInputReview: View {
+    @Environment(\.dismiss) private var dismiss
+    let script: SmartLockInputSequence
+    let range: ClosedRange<Int>
+    let jump: (SmartLockInputSequence.Step) -> Void
+    @StudioState private var changesOnly = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("输入变化 · #\(range.lowerBound + 1)–\(range.upperBound + 1)").font(.title2.bold())
+                Spacer()
+                Toggle("隐藏重复预设", isOn: $changesOnly)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("首个预设计作一次变化。沿用项来自起点之前，单独另存片段时不会带入。点记录可回到原步骤。")
+                .font(.callout).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(script.review(range)) { module in
+                        moduleSection(module)
+                        Divider()
+                    }
+                }
+            }
+        }.padding(18).frame(width: 600, height: 490)
+    }
+
+    private func moduleSection(_ module: SmartLockInputSequence.ModuleReview) -> some View {
+        let changes = module.changes
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(module.id).font(.headline)
+                Spacer()
+                Text("输入 \(module.events.count) 次 · 变化 \(changes.count) 次").monospacedDigit()
+            }
+            if let previous = module.previous { link(previous, note: "起点前") }
+            if module.events.isEmpty {
+                Text(module.previous == nil ? "未设置" : "全段沿用，片段文件不含此项")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(changesOnly ? changes : module.events) { step in
+                    link(step, note: changes.contains(step) ? "变化" : "重复")
+                }
+                if let final = module.final { link(final, note: "末态") }
+            }
+        }
+    }
+
+    private func link(_ step: SmartLockInputSequence.Step, note: String) -> some View {
+        Button { jump(step) } label: {
+            HStack {
+                Text(note).frame(width: 58, alignment: .leading)
+                Text("#\(step.id + 1) · \(step.ms) ms").frame(width: 141, alignment: .leading)
+                Text(step.action.label)
+            }
+        }.buttonStyle(.link)
+    }
+}
+
+struct SmartLockInputLocator: View {
+    @Environment(\.dismiss) private var dismiss
+    let script: SmartLockInputSequence
+    let jump: (SmartLockInputSequence.Step) -> Void
+    @StudioState private var module = ""
+    @StudioState private var query = ""
+
+    var body: some View {
+        let modules = script.steps.isEmpty ? [] : script.review(0...(script.steps.count - 1))
+        let source = modules.first { $0.id == module }?.events ?? script.steps
+        let threshold = query.isEmpty ? 0 : Int(query)
+        let valid = threshold.map { $0 >= 0 && (query.isEmpty || String($0) == query) } ?? false
+        let hits = source.filter { $0.ms >= (threshold ?? 0) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("定位输入").font(.title2.bold())
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Picker("模块", selection: $module) {
+                Text("全部").tag("")
+                ForEach(modules) { Text($0.id).tag($0.id) }
+            }.pickerStyle(.segmented)
+            HStack {
+                TextField("起始毫秒", text: $query).frame(width: 104)
+                Text("ms 及之后")
+                Spacer()
+                Button("定位首条") { if let first = hits.first { jump(first) } }
+                    .disabled(!valid || hits.isEmpty).keyboardShortcut(.defaultAction)
+            }
+            if !valid || hits.isEmpty {
+                ContentUnavailableView(valid ? "该时刻之后无匹配输入" : "请输入非负整数毫秒",
+                                       systemImage: "magnifyingglass")
+            } else {
+                List(hits) { step in
+                    Button { jump(step) } label: {
+                        HStack {
+                            Text("#\(step.id + 1) · \(step.ms) ms").monospacedDigit()
+                            Text(step.action.label)
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.padding(18).frame(width: 500, height: 400)
+    }
+}
+
+struct SmartLockScriptDifferences: View {
+    let original: SmartLockInputSequence
+    let proposal: SmartLockInputSequence
+    let insertedCount: Int
+
+    private struct Change: Identifiable {
+        let id: Int
+        let before: SmartLockInputSequence.Step?
+        let after: SmartLockInputSequence.Step?
+
+        var kind: String {
+            guard let before else { return "新增" }
+            guard let after else { return "移除" }
+            if before.action == after.action { return "时刻变化" }
+            if before.ms == after.ms { return "预设变化" }
+            return "时刻和预设变化"
+        }
+    }
+
+    private var changes: [Change] {
+        let start = proposal.cursor
+        let finish = start + insertedCount
+        return (0..<max(original.steps.count, proposal.steps.count)).compactMap { i in
+            // Merge aligns the retained tail even if it now has different row numbers.
+            let old = i < start ? i : (i < finish ? -1 : i - insertedCount)
+            let before = original.steps.indices.contains(old) ? original.steps[old] : nil
+            let after = proposal.steps.indices.contains(i) ? proposal.steps[i] : nil
+            if let before, let after, before.action == after.action, before.ms == after.ms { return nil }
+            return Change(id: i, before: before, after: after)
+        }
+    }
+
+    var body: some View {
+        let rows = changes
+        if rows.isEmpty {
+            ContentUnavailableView("预设与时刻相同", systemImage: "equal")
+        } else {
+            List(rows) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.kind).bold()
+                    if let step = row.before {
+                        Text("原 #\(step.id + 1) · \(step.ms) ms · \(step.action.label)").foregroundStyle(.secondary)
+                    }
+                    if let step = row.after {
+                        Text("新 #\(step.id + 1) · \(step.ms) ms · \(step.action.label)")
+                    }
+                }.monospacedDigit()
+            }
+        }
+    }
+}
