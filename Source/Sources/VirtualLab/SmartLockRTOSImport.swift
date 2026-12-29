@@ -364,29 +364,19 @@ struct SmartLockRTOSImport {
 
     /// Validate the entire selection before replacing any of the three independent documents.
     mutating func load(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+        guard let preview = previewFiles(urls) else { return }
+        apply(preview, including: Set(preview.order))
+    }
+
+    mutating func previewFiles(_ urls: [URL]) -> BatchPreview? {
+        guard !urls.isEmpty else { return nil }
         do {
-            guard urls.count <= Kind.allCases.count else { throw LabFailure("一次最多选择三份不同类型的 CSV。") }
-            var incoming: [Kind: Document] = [:]
-            var first: Kind?
-            for (index, url) in urls.enumerated() {
-                let next: Trace
-                do { next = try Self.read(url) }
-                catch {
-                    let reason = (error as? LabFailure)?.localizedDescription ?? "读取教学跟踪失败。"
-                    throw LabFailure("第 \(index + 1) 份 · " + reason)
-                }
-                guard incoming[next.kind] == nil else {
-                    throw LabFailure("重复选择了“" + next.kind.rawValue + "”记录，每种只选一份。")
-                }
-                if first == nil { first = next.kind }
-                incoming[next.kind] = Document(source: urls.count > 1 ? .batch : .file,
-                                               batch: revision + 1, name: url.lastPathComponent, trace: next)
-            }
-            guard let first else { return }
-            commit(incoming, selecting: first)
+            let result = try BatchPreview(urls: urls, baseRevision: revision)
+            notice = ""
+            return result
         } catch {
             notice = error.localizedDescription + (documents.isEmpty ? "" : " 已保留原有记录。")
+            return nil
         }
     }
 
@@ -610,12 +600,42 @@ extension SmartLockRTOSImport {
         let id = UUID()
         let baseRevision: Int
         let traces: [Kind: Trace]
-        let examples: [Kind: Example]
-        var source: Source { examples.isEmpty ? .folder : .example }
-        var title: String { examples[.sync]?.rawValue ?? "教学跟踪目录" }
+        let names: [Kind: String]
+        let source: Source
+        let title: String
+        let order: [Kind]
 
         func name(for kind: Kind) -> String {
-            examples[kind].map { "合成示例 · " + $0.rawValue } ?? kind.exportFilename
+            names[kind] ?? kind.exportFilename
+        }
+
+        init(urls: [URL], baseRevision: Int) throws {
+            guard (1...Kind.allCases.count).contains(urls.count) else {
+                throw LabFailure("一次最多选择三份不同类型的 CSV。")
+            }
+            var result: [Kind: Trace] = [:]
+            var filenames: [Kind: String] = [:]
+            var kinds: [Kind] = []
+            for (index, url) in urls.enumerated() {
+                let next: Trace
+                do { next = try SmartLockRTOSImport.read(url) }
+                catch {
+                    let reason = (error as? LabFailure)?.localizedDescription ?? "读取教学跟踪失败。"
+                    throw LabFailure("第 \(index + 1) 份 · " + reason)
+                }
+                guard result[next.kind] == nil else {
+                    throw LabFailure("重复选择了“" + next.kind.rawValue + "”记录，每种只选一份。")
+                }
+                result[next.kind] = next
+                filenames[next.kind] = url.lastPathComponent
+                kinds.append(next.kind)
+            }
+            self.traces = result
+            self.names = filenames
+            self.order = kinds
+            self.source = urls.count > 1 ? .batch : .file
+            self.title = "教学跟踪 CSV"
+            self.baseRevision = baseRevision
         }
 
         init(deviations: Bool, baseRevision: Int) throws {
@@ -627,7 +647,10 @@ extension SmartLockRTOSImport {
                 result[example.kind] = trace
             }
             self.traces = result
-            self.examples = Dictionary(uniqueKeysWithValues: chosen.map { ($0.kind, $0) })
+            self.names = Dictionary(uniqueKeysWithValues: chosen.map { ($0.kind, "合成示例 · " + $0.rawValue) })
+            self.order = Kind.allCases
+            self.source = .example
+            self.title = deviations ? Example.deviations.rawValue : Example.sync.rawValue
             self.baseRevision = baseRevision
         }
 
@@ -653,7 +676,10 @@ extension SmartLockRTOSImport {
                 result[kind] = trace
             }
             self.traces = result
-            self.examples = [:]
+            self.names = [:]
+            self.order = Kind.allCases
+            self.source = .folder
+            self.title = "教学跟踪目录"
             self.baseRevision = baseRevision
         }
     }
@@ -685,7 +711,7 @@ extension SmartLockRTOSImport {
             notice = "记录已有变化，请重新预览。"
             return
         }
-        guard let first = Kind.allCases.first(where: selected.contains),
+        guard let first = preview.order.first(where: selected.contains),
               selected.isSubset(of: Set(preview.traces.keys)) else {
             notice = "请至少选择一类有效的教学记录。"
             return

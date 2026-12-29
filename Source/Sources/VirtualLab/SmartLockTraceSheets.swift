@@ -6,7 +6,15 @@ struct SmartLockBatchSheet: View {
     let existing: [SmartLockRTOSImport.Document]
     let confirm: (Set<Kind>) -> Void
     @Environment(\.dismiss) private var dismiss
-    @StudioState private var selected = Set(Kind.allCases)
+    @StudioState private var selected: Set<Kind>
+
+    init(preview: SmartLockRTOSImport.BatchPreview, existing: [SmartLockRTOSImport.Document],
+         confirm: @escaping (Set<Kind>) -> Void) {
+        self.preview = preview
+        self.existing = existing
+        self.confirm = confirm
+        _selected = StudioState(wrappedValue: Set(preview.order))
+    }
     @StudioState private var detail: Detail?
 
     private struct Detail: Identifiable {
@@ -15,7 +23,7 @@ struct SmartLockBatchSheet: View {
     }
 
     private var changed: Set<Kind> {
-        Set(Kind.allCases.filter { kind in
+        Set(preview.order.filter { kind in
             existing.first(where: { $0.trace.kind == kind })?.trace != preview.traces[kind]
         })
     }
@@ -24,13 +32,13 @@ struct SmartLockBatchSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("预览 · " + preview.title).font(.title2.bold())
             HStack {
-                Button("全选") { selected = Set(Kind.allCases) }
+                Button("全选") { selected = Set(preview.order) }
                 Button("仅新增或变化") { selected = changed }
                 Spacer()
                 Text("已选 \(selected.count) 类")
             }
             ScrollView {
-                ForEach(Kind.allCases, id: \.self) { kind in
+                ForEach(preview.order, id: \.self) { kind in
                     if let trace = preview.traces[kind] {
                         comparison(trace, current: existing.first { $0.trace.kind == kind })
                     }
@@ -56,12 +64,12 @@ struct SmartLockBatchSheet: View {
         return VStack(alignment: .leading, spacing: 6) {
             Divider()
             HStack {
-                Toggle(preview.name(for: kind), isOn: Binding(
+                Toggle(kind.rawValue + " · " + preview.name(for: kind), isOn: Binding(
                     get: { selected.contains(kind) },
                     set: { include in
                         if include { selected.insert(kind) } else { selected.remove(kind) }
                     }
-                )).bold()
+                )).bold().lineLimit(1).truncationMode(.middle).help(preview.name(for: kind))
                 Spacer()
                 Text(status)
                 if let current, current.trace != trace {

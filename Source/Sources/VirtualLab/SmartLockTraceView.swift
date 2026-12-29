@@ -16,7 +16,7 @@ struct SmartLockTraceView: View {
         panel.title = "导入 FreeRTOS 教学跟踪"
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.allowsMultipleSelection = multiple
-        panel.message = multiple ? "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。" : "请选择一份任务切入、同步或栈 CSV。"
+        panel.message = multiple ? "每类限一份，可同时选择任务切入、同步和栈。预览确认后替换所选类别。" : "请选择一份任务切入、同步或栈 CSV。"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.resolvesAliases = false
@@ -55,7 +55,9 @@ struct SmartLockTraceView: View {
         Task { @MainActor in
             defer { importing = false }
             let (_, urls) = await Self.choose(Self.importPanel(multiple: multiple), for: parent)
-            if !urls.isEmpty { input.load(urls) }
+            guard !urls.isEmpty else { return }
+            if multiple { batchPreview = input.previewFiles(urls) }
+            else { input.load(urls) }
         }
     }
 
