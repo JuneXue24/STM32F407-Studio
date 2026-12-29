@@ -18,6 +18,7 @@ struct SmartLockSequenceWindow: View {
         let original: SmartLockInputSequence
         let incoming: SmartLockInputSequence
     }
+    @StudioState private var showingReview = false
     @StudioState private var merge = false
     @StudioState private var firstStep = 1
     @StudioState private var lastStep = 1
@@ -44,7 +45,12 @@ struct SmartLockSequenceWindow: View {
                 Menu("练习") {
                     Button("从 CSV 导入…") { chooseCSV(saving: false) }
                     Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
-                    if script.current != nil { clipMenu }
+                    if script.current != nil {
+                        Button(selection == nil ? "查看全程输入变化…" : "查看片段输入变化…") {
+                            showingReview = true
+                        }
+                        clipMenu
+                    }
                     Divider()
                     Button("删除末步") { bench.sequence.undo() }.disabled(script.steps.isEmpty)
                     Button("清空…") { confirmClear = true }.disabled(script.steps.isEmpty)
@@ -110,6 +116,16 @@ struct SmartLockSequenceWindow: View {
         }
         .padding(16)
         .disabled(panelOpen)
+        .sheet(isPresented: $showingReview) {
+            if !script.steps.isEmpty {
+                SmartLockInputReview(script: script, range: selection ?? (0...(script.steps.count - 1))) { step in
+                    if script.steps.indices.contains(step.id), script.steps[step.id] == step {
+                        bench.sequence.seek(step.id)
+                    }
+                    showingReview = false
+                }
+            }
+        }
         .sheet(item: $preview) { item in previewSheet(item) }
         .confirmationDialog("清空全部合成步骤？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) { bench.sequence = SmartLockInputSequence() }
@@ -338,5 +354,65 @@ struct SmartLockSequenceWindow: View {
             Text("仅将当前一项交给对应自检。载入不同固件会重置启动对照。")
                 .font(.caption).foregroundStyle(.secondary)
         }.font(.callout)
+    }
+}
+
+private struct SmartLockInputReview: View {
+    @Environment(\.dismiss) private var dismiss
+    let script: SmartLockInputSequence
+    let range: ClosedRange<Int>
+    let jump: (SmartLockInputSequence.Step) -> Void
+    @StudioState private var changesOnly = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("输入变化 · #\(range.lowerBound + 1)–\(range.upperBound + 1)").font(.title2.bold())
+                Spacer()
+                Toggle("隐藏重复预设", isOn: $changesOnly)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("首个预设计作一次变化。沿用项来自起点之前，单独另存片段时不会带入。点记录可回到原步骤。")
+                .font(.callout).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(script.review(range)) { module in
+                        moduleSection(module)
+                        Divider()
+                    }
+                }
+            }
+        }.padding(18).frame(width: 600, height: 490)
+    }
+
+    private func moduleSection(_ module: SmartLockInputSequence.ModuleReview) -> some View {
+        let changes = module.changes
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(module.id).font(.headline)
+                Spacer()
+                Text("输入 \(module.events.count) 次 · 变化 \(changes.count) 次").monospacedDigit()
+            }
+            if let previous = module.previous { link(previous, note: "起点前") }
+            if module.events.isEmpty {
+                Text(module.previous == nil ? "未设置" : "全段沿用，片段文件不含此项")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(changesOnly ? changes : module.events) { step in
+                    link(step, note: changes.contains(step) ? "变化" : "重复")
+                }
+                if let final = module.final { link(final, note: "末态") }
+            }
+        }
+    }
+
+    private func link(_ step: SmartLockInputSequence.Step, note: String) -> some View {
+        Button { jump(step) } label: {
+            HStack {
+                Text(note).frame(width: 58, alignment: .leading)
+                Text("#\(step.id + 1) · \(step.ms) ms").frame(width: 141, alignment: .leading)
+                Text(step.action.label)
+            }
+        }.buttonStyle(.link)
     }
 }

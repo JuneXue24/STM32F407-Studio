@@ -258,3 +258,33 @@ extension SmartLockInputSequence {
         return result
     }
 }
+
+extension SmartLockInputSequence {
+    struct ModuleReview: Identifiable {
+        let id: String
+        let previous: Step?
+        let events: [Step]
+
+        var changes: [Step] {
+            var last = previous?.action
+            return events.filter { event in
+                defer { last = event.action }
+                return event.action != last
+            }
+        }
+
+        var final: Step? { events.last ?? previous }
+    }
+
+    func review(_ range: ClosedRange<Int>) -> [ModuleReview] {
+        guard steps.indices.contains(range.lowerBound), steps.indices.contains(range.upperBound) else { return [] }
+        let modules: [(String, SmartLockBench.Probe)] = [
+            ("指纹", .mg200), ("读卡", .rc522), ("键盘", .keypad), ("语音", .voice)
+        ]
+        return modules.map { name, probe in
+            let previous = steps.prefix(range.lowerBound).last { $0.action.probe == probe }
+            let events = steps[range].filter { $0.action.probe == probe }
+            return ModuleReview(id: name, previous: previous, events: events)
+        }
+    }
+}
