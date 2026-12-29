@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 206 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。时间轴已支持合成练习片段预览与合并。下一步让用户标记本地片段，限定播放和另存范围。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。选段播放与另存已接入。下一步增加输入变化对照，区分片段之前沿用的预设与片段内实际变化。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

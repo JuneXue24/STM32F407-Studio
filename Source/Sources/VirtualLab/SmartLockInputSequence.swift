@@ -167,9 +167,11 @@ struct SmartLockInputSequence {
 }
 
 extension SmartLockBench {
-    func previewInputs() async {
+    func previewInputs(through end: Int? = nil) async {
         let plan = sequence.steps
-        while let step = sequence.current, plan.indices.contains(step.id + 1) {
+        let last = end ?? (plan.count - 1)
+        guard plan.indices.contains(last) else { return }
+        while let step = sequence.current, step.id < last, plan.indices.contains(step.id + 1) {
             let next = plan[step.id + 1]
             do { try await Task.sleep(for: .milliseconds(next.ms - step.ms)) }
             catch { return }

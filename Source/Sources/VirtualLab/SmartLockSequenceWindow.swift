@@ -9,6 +9,9 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var gap = 500
     @StudioState private var inserting = false
     @StudioState private var playing = false
+    @StudioState private var anchor: Int?
+    @StudioState private var selection: ClosedRange<Int>?
+    @StudioState private var playbackEnd: Int?
     @StudioState private var confirmClear = false
     private struct Preview: Identifiable {
         let id = UUID()
@@ -41,6 +44,7 @@ struct SmartLockSequenceWindow: View {
                 Menu("练习") {
                     Button("从 CSV 导入…") { chooseCSV(saving: false) }
                     Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
+                    if script.current != nil { clipMenu }
                     Divider()
                     Button("删除末步") { bench.sequence.undo() }.disabled(script.steps.isEmpty)
                     Button("清空…") { confirmClear = true }.disabled(script.steps.isEmpty)
@@ -60,7 +64,10 @@ struct SmartLockSequenceWindow: View {
             controls.disabled(playing || script.full)
             HStack {
                 Button(playing ? "暂停" : "播放") {
-                    if !playing && script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
+                    if !playing {
+                        playbackEnd = nil
+                        if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
+                    }
                     playing.toggle()
                 }.disabled(script.steps.count < 2)
                 Button("上一步") { bench.sequence.seek(script.cursor - 1) }
@@ -84,6 +91,11 @@ struct SmartLockSequenceWindow: View {
                             Text("#\(step.id + 1) · \(step.ms) ms").monospacedDigit()
                             Text(step.action.label)
                             Spacer()
+                            if selection?.contains(step.id) == true {
+                                Image(systemName: "scissors").accessibilityLabel("已选片段")
+                            } else if anchor == step.id {
+                                Text("起点").foregroundStyle(Color.accentColor)
+                            }
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     .listRowBackground(step.id == script.cursor ? Color.accentColor.opacity(0.16) : Color.clear)
@@ -104,19 +116,55 @@ struct SmartLockSequenceWindow: View {
         }
         .task(id: playing) {
             guard playing else { return }
-            await bench.previewInputs()
+            await bench.previewInputs(through: playbackEnd)
             if !Task.isCancelled { playing = false }
+        }
+        .onChange(of: script.steps) { _, _ in
+            playing = false
+            anchor = nil
+            selection = nil
+            playbackEnd = nil
         }
         .onDisappear { playing = false }
     }
 
-    private func chooseCSV(saving: Bool) {
+    @ViewBuilder
+    private var clipMenu: some View {
+        Divider()
+        Button("以当前 #\(script.cursor + 1) 为片段起点") {
+            anchor = script.cursor
+            selection = nil
+        }
+        if let anchor {
+            Button("选取 #\(anchor + 1) 至当前 #\(script.cursor + 1)") {
+                guard anchor <= script.cursor else { return }
+                selection = anchor...script.cursor
+            }.disabled(script.cursor < anchor)
+        }
+        if let selection, let clip = script.fragment(selection) {
+            Text("片段 #\(selection.lowerBound + 1)–\(selection.upperBound + 1) · \(clip.steps.last?.ms ?? 0) ms")
+            Button("从片段起点播放") {
+                bench.sequence.seek(selection.lowerBound)
+                playbackEnd = selection.upperBound
+                playing = selection.count > 1
+            }
+            Button("仅另存选中片段…") { chooseCSV(saving: true, clip: clip) }
+        }
+        if anchor != nil {
+            Button("清除片段标记") {
+                anchor = nil
+                selection = nil
+            }
+        }
+    }
+
+    private func chooseCSV(saving: Bool, clip: SmartLockInputSequence? = nil) {
         guard !playing, !panelOpen, let parent = NSApp.keyWindow else { return }
-        let snapshot = script
+        let snapshot = clip ?? script
         let panel: NSSavePanel
         if saving {
             panel = NSSavePanel()
-            panel.nameFieldStringValue = "smartlock-input.csv"
+            panel.nameFieldStringValue = clip == nil ? "smartlock-input.csv" : "smartlock-clip.csv"
             panel.title = "另存合成练习"
         } else {
             let open = NSOpenPanel()
