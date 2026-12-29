@@ -167,3 +167,14 @@ Mac 本机临时测试包 Studio-B196-Mac.zip，unzip -tq 通过，SHA-256 a1bf7
 ## Build 198 · MG200 分步练习
 
 源码 1a31bbaf1240fefc33671c3497e002dad44d31ef，云端 swiftc -parse 与 git diff --cached --check 均退出 0。Mac 临时目录 Xcode 27.3 按 Build 197 命令运行 Debug、Release，各 582 项通过、无失败和跳过，打包与签名检查均退出 0。Debug 浅色 finger 联测退出 0，原五种预设、错序、重复、取消后恢复通过。普通 Debug 实际点击三组按放和移开，PC0 在 1、5、7、11、13、17 ms 变化，USART6 接收 136 B，IDLE 17 次，固件结果 0x200。输入时暂停虚拟时钟，后三次采集自动完成。此前未跑 Release 应用联测。实点发现共用提示仍写运行中不可输入，本次修正说明。
+
+## Build 199 · MFRC522 分步练习
+
+2026-12-29，codex/smartlock-native-20261229，基线 1a31bba，提示修正 d039dfe，源码 97dbd6ea438cffe921cf620820580bb3b37f672f。云端 Linux 从仓库 Tests/Fixtures/SmartLock/CardLesson.c 生成独立合成教学 ELF，使用 Clang 17 和 LLD。两次 bash Source/Scripts/build-smartlock-card-lesson.sh 产物经 sha256sum -c 一致。swiftc -parse 与 git diff --cached --check 均退出 0。没有改动普通自检固件。
+
+Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build 197 的 xcodebuild test、package-app.sh 和 codesign 命令验证。
+- 21:07:57 Debug 582 项通过，0 失败和跳过，构建测试与签名退出 0。
+- 21:08:54 Debug 签名应用 STUDIO_UI_CHECK=浅色，STUDIO_SMARTLOCK_PROBE=reader，退出 0。四种预设、取消保留、拒绝乱序与重复、单次启动三次扫描、返回原自检均通过。读卡器事件时间 1000、6000、11000 µs，确认序号 1、2、3，轮询次数 4、1、4，选卡成功、无卡、选卡成功。
+- 21:09:55 Debug STUDIO_UI_CHECK=深色，STUDIO_SMARTLOCK_PROBE=finger，退出 0。两批均设置 STUDIO_CHECK_STORAGE_PANELS=1 和 STUDIO_SMARTLOCK_PROBE_RENODE，使用相同 STUDIO_CHECK_PROJECT_DIR。五种预设、取消和六次手动输入回归通过，PC0 为 1、5、7、11、13、17 ms，RXNE 累计 136 B。
+- 21:10:50 Release 582 项通过，0 失败和跳过，构建测试与签名退出 0。普通 Release 通过系统辅助功能操作「仿真 → F401 MFRC522 读卡 → 载入自检 → 开始放卡与移卡练习」。依次点击放入、移开、放入。应用显示 6、11、16 ms 三次结果，轮询 4、1、4 次，最终 0x522。输入时间轴载入示例后播放、暂停、下一步，关闭再开，仍为 6 / 64 和第 2 步无手指。临时测试包 Studio-B199-Mac.zip 的 unzip -tq 退出 0，SHA-256 f348e5ea258004f275dbec5e520b9fa19ddb83080c38f07840c4791a547c9e37。本机签名，未分发。
+- 仅合成教学输入，未做实板验证，未使用真实卡或凭证。未逐项实测超时 45 秒和关闭练习时的取消，普通 Release 读卡实点范围不含异常预设。实际模型细分、推理和服务档位未独立核验。
