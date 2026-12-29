@@ -64,7 +64,14 @@ public struct SmartLockRun: Sendable {
                 cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil,
                 cardInput: (@Sendable (Int) throws -> Void)? = nil,
                 practice: KeypadPractice? = nil, keyInput: (@Sendable (Int) throws -> Void)? = nil,
-                voiceInput: (@Sendable (Int, VoiceCheckpoint) throws -> Void)? = nil) throws {
+                voiceInput: (@Sendable (Int, VoiceCheckpoint) throws -> Void)? = nil,
+                practiceWrite: PracticeOutcome? = nil) throws {
+        if practiceWrite != nil {
+            guard let url = Board.asset("SmartLockPracticeEEPROM", "elf"),
+                  try SmartLockImage(url: url).bytes == image.bytes, cardInput == nil,
+                  let seed = eepromSeed, seed.allSatisfy({ $0 == 0xff }),
+                  eepromMode == .c02 || eepromMode == .c04 else { throw LabFailure("仅允许向空白练习副本写入。") }
+        }
         guard voiceInput == nil || (voiceMode != .off && milliseconds == 260 && !pulsePA0 &&
                 !raisePC4 && !key1 && !cutEEPROMPower && touchInput == nil && cardInput == nil && keyInput == nil)
         else { throw LabFailure("分步反馈仅支持独立 NV400F 语音自检。") }
@@ -209,6 +216,9 @@ public struct SmartLockRun: Sendable {
         try send("sysbus LoadBinary @flash.bin 0x08000000")
         guard try read(["sysbus ReadDoubleWord 0x08000000","sysbus ReadDoubleWord 0x08000004"]) ==
                 [image.initialSP,image.reset] else { throw LabFailure("Renode 回读启动向量不一致。") }
+        if let practiceWrite {
+            try send("sysbus WriteDoubleWord 0x20000020 " + String(practiceWrite.rawValue))
+        }
         try send("sysbus.cpu VectorTableOffset 0x08000000")
         try send("sysbus.cpu SP " + hex(image.initialSP))
         try send("sysbus.cpu PC " + hex(image.reset))

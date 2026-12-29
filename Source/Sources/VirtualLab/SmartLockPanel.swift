@@ -6,6 +6,33 @@ import SwiftUI
 @MainActor
 final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
+    @Published private(set) var lastExercise: PracticeOutcome?
+    @Published private(set) var verifiedCopy: PracticeEEPROM?
+    @Published private(set) var practiceStatus = ""
+    @Published private(set) var copyWorker: Task<Data, Error>?
+
+    func verifyCopy(_ copy: PracticeEEPROM, install: RenodeInstallation, write: Bool) {
+        guard !busy else { return }
+        busy = true
+        practiceStatus = write ? "正在写入独立副本并冷启动核对…" : "正在冷启动回读…"
+        let worker = Task.detached(priority: .userInitiated) {
+            let seed = write ? try copy.checkedBoot(install, writing: true) : copy.bytes
+            return try copy.checkedBoot(install, writing: false, seed: seed)
+        }
+        copyWorker = worker
+        Task {
+            defer { copyWorker = nil; busy = false }
+            do {
+                let data = try await worker.value
+                guard !worker.isCancelled else { throw CancellationError() }
+                verifiedCopy = try PracticeEEPROM(bytes: data)
+                practiceStatus = write ? "写入及冷启动核对通过，可另存文件。" : "冷启动回读通过，未执行写入。"
+            } catch {
+                practiceStatus = worker.isCancelled ? "已取消，原有结果保留。" : error.localizedDescription
+            }
+        }
+    }
+
     @Published var sequence = SmartLockInputSequence()
     enum Probe: Equatable {
         case gpio, lcd, voice, nor, eeprom, keypad, rc522, mg200
@@ -266,6 +293,7 @@ final class SmartLockBench: ObservableObject {
                 mediaReport = ""
                 index = 0
                 result = run
+                if probe != nil, let outcome = try PracticeOutcome.validated(run) { lastExercise = outcome }
                 @MainActor func acceptMedia() throws {
                     try self.media.accept(eeprom: storage, eepromImage: run.eepromImage,
                                      nor: flash, norImage: run.norImage)

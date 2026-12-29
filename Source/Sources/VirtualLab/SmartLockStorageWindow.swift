@@ -38,6 +38,7 @@ struct SmartLockStorageWindow: View {
             }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if !flash { PracticeCopyView(bench: bench, install: model.install) }
                     SmartLockBootNotice(bench: bench)
                     if bench.probe == nil && bench.image != nil {
                         projectButtons
@@ -80,6 +81,15 @@ struct SmartLockStorageWindow: View {
         }
         .padding(18)
         .disabled(bench.busy)
+        .overlay {
+            if let worker = bench.copyWorker {
+                VStack(spacing: 12) {
+                    ProgressView(bench.practiceStatus)
+                    Button("取消核对") { worker.cancel() }
+                }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .onDisappear { bench.copyWorker?.cancel() }
         .onAppear { selectProbe() }
         .onChange(of: bench.recordLesson) { _, item in if item != nil { flash = false } }
         .onChange(of: bench.probe) { _, _ in selectProbe() }

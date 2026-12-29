@@ -186,6 +186,9 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
             let install = try RenodeInstallation(url: URL(fileURLWithPath: path))
             let group = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_PROBE"] ?? "mux"
             try await checkSmartLockProbeHistory(bench, install: install, group: group)
+            if group == "keys", ProcessInfo.processInfo.environment["STUDIO_CHECK_PRACTICE_COPY"] == "1" {
+                try await checkPracticeCopies(bench, install: install)
+            }
             check(true, "F401 原生探针联测 · " + group)
         } catch { check(false, "F401 原生探针联测 · " + error.localizedDescription) }
     }
