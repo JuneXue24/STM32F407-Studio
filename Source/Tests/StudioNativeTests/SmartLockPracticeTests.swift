@@ -3,6 +3,26 @@ import LabCore
 import Testing
 
 struct SmartLockPracticeTests {
+    @Test func comparesOnlyVerifiedCategories() throws {
+        let voices: Set<PracticeOutcome> = [.voice, .inverted, .stuck, .silent]
+        for large in [false, true] {
+            for saved in PracticeOutcome.allCases {
+                let copy = try PracticeEEPROM(bytes: PracticeEEPROM(saved, large: large).bytes)
+                #expect(PracticeComparison(latest: nil, verified: copy.outcome) == .noExercise)
+                for latest in PracticeOutcome.allCases {
+                    let result = PracticeComparison(latest: latest, verified: copy.outcome)
+                    if latest == saved {
+                        #expect(result == .sameCategory)
+                    } else if voices.contains(latest), voices.contains(saved) {
+                        #expect(result == .differentVoiceMode)
+                    } else {
+                        #expect(result == .differentModule)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func isolatedOutcomesRoundTrip() throws {
         for large in [false, true] {
             for outcome in PracticeOutcome.allCases {

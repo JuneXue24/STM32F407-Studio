@@ -51,6 +51,11 @@ struct PracticeCopyView: View {
                     Text("已核对 · " + copy.chip + " · " + copy.outcome.title)
                     Text(String(format: "0x%03X · D1 %02X · %d B", copy.address, copy.outcome.rawValue, copy.bytes.count))
                         .monospacedDigit()
+                    if let comparison = bench.practiceComparison {
+                        comparisonLabel(comparison)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("practice-copy-comparison")
+                    }
                     Button("另存练习副本…") { save(copy) }
                 }
                 if !fileStatus.isEmpty { Text(fileStatus).textSelection(.enabled) }
@@ -60,10 +65,27 @@ struct PracticeCopyView: View {
         }
     }
 
+    @ViewBuilder
+    private func comparisonLabel(_ comparison: PracticeComparison) -> some View {
+        switch comparison {
+        case .noExercise:
+            Label("本次尚无通过的练习可供对照", systemImage: "info.circle")
+        case .sameCategory:
+            Label("副本与最近通过的练习类别一致", systemImage: "checkmark.circle")
+        case .differentVoiceMode:
+            Label("语音反馈模式不同，另存将保留副本中的模式", systemImage: "exclamationmark.triangle")
+        case .differentModule:
+            Label("练习模块不同，另存将保留副本中的类别", systemImage: "exclamationmark.triangle")
+        }
+    }
+
     private func read(_ install: RenodeInstallation) {
         let panel = NSOpenPanel()
         panel.title = "选择独立练习副本"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        panel.prompt = "回读"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         readCopy(url, install: install)
     }

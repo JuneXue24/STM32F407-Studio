@@ -8,6 +8,10 @@ final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
     @Published private(set) var lastExercise: PracticeOutcome?
     @Published private(set) var verifiedCopy: PracticeEEPROM?
+    var practiceComparison: PracticeComparison? {
+        verifiedCopy.map { PracticeComparison(latest: lastExercise, verified: $0.outcome) }
+    }
+
     @Published private(set) var practiceStatus = ""
     @Published private(set) var copyWorker: Task<Data, Error>?
 

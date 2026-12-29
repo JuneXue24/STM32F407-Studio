@@ -30,10 +30,17 @@ func checkPracticeCopies(_ bench: SmartLockBench, install: RenodeInstallation) a
         guard bench.practiceStatus.contains("未执行写入"), bench.verifiedCopy == copy,
               bench.media[.c02]?.bytes == sentinel, bench.boots.latest?.number == number,
               try Data(contentsOf: file) == copy.bytes else { throw LabFailure("练习回读或隔离失败 · " + bench.practiceStatus) }
-        bench.verifyCopy(PracticeEEPROM(.reader, large: !big), install: install, write: true)
+        guard bench.practiceComparison == .sameCategory else { throw LabFailure("同类副本对照失败") }
+        let other = PracticeEEPROM(.reader, large: !big)
+        bench.verifyCopy(other, install: install, write: false)
+        try await settle()
+        guard bench.verifiedCopy == other, bench.practiceComparison == .differentModule,
+              bench.lastExercise == outcome else { throw LabFailure("异类副本对照失败") }
+        bench.verifyCopy(copy, install: install, write: true)
         bench.copyWorker?.cancel()
         try await settle()
-        guard bench.verifiedCopy == copy, bench.practiceStatus.contains("取消") else { throw LabFailure("取消后丢失练习副本") }
+        guard bench.verifiedCopy == other, bench.practiceComparison == .differentModule,
+              bench.practiceStatus.contains("取消") else { throw LabFailure("取消后丢失练习副本") }
         print("UI_CHECK 练习副本写入、冷启动、文件回读、隔离与取消", copy.chip)
     }
 }

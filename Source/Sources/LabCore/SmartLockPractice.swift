@@ -39,6 +39,26 @@ public enum PracticeOutcome: UInt8, CaseIterable, Sendable {
     }
 }
 
+/// Compare only the category stored in a verified copy, never the exercise inputs.
+public enum PracticeComparison: Equatable, Sendable {
+    case noExercise, sameCategory, differentVoiceMode, differentModule
+
+    public init(latest: PracticeOutcome?, verified: PracticeOutcome) {
+        guard let latest else { self = .noExercise; return }
+        if latest == verified { self = .sameCategory; return }
+        self = latest.isVoice && verified.isVoice ? .differentVoiceMode : .differentModule
+    }
+}
+
+private extension PracticeOutcome {
+    var isVoice: Bool {
+        switch self {
+        case .voice, .inverted, .stuck, .silent: true
+        case .finger, .reader, .keyboard: false
+        }
+    }
+}
+
 public struct PracticeEEPROM: Sendable, Equatable {
     public let outcome: PracticeOutcome
     public let large: Bool
