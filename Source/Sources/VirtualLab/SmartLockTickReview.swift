@@ -12,20 +12,27 @@ struct SmartLockTickDifference: Identifiable {
 
     /// Preserve source offsets even when a common prefix extends past the six-row preview.
     var firstDifference: Int {
-        guard let first = sequences.first, let baseline = first else { return 0 }
-        for index in baseline.tasks.indices {
-            for sequence in sequences.dropFirst() {
-                guard let sequence, sequence.tasks.indices.contains(index),
-                      sequence.tasks[index] == baseline.tasks[index] else { return index }
-            }
-        }
-        return baseline.tasks.count
+        offsets.first(where: { differs(at: $0) }) ?? 0
     }
 
     func sourceIndex(group: Int, offset: Int) -> Int? {
         guard sequences.indices.contains(group), let sequence = sequences[group],
               sequence.tasks.indices.contains(offset) else { return nil }
         return sequence.first + offset
+    }
+
+    var offsets: Range<Int> {
+        0..<(sequences.compactMap { $0?.tasks.count }.max() ?? 0)
+    }
+
+    func differs(at offset: Int) -> Bool {
+        func task(_ sequence: Sequence?) -> String? {
+            guard let sequence, sequence.tasks.indices.contains(offset) else { return nil }
+            return sequence.tasks[offset]
+        }
+        guard let first = sequences.first else { return false }
+        let baseline = task(first)
+        return sequences.dropFirst().contains { task($0) != baseline }
     }
 
     static func compare(_ groups: [SmartLockRTOSImport.Scenario]) -> [Self] {
@@ -52,6 +59,7 @@ struct SmartLockTickReview: View {
     let groups: [SmartLockRTOSImport.Scenario]
     @Binding var position: Int
     @Binding var query: String
+    @StudioState private var showingDetails = false
     let navigate: (Int, Int) -> Void
 
     init(groups: [SmartLockRTOSImport.Scenario], position: Binding<Int>,
@@ -95,7 +103,17 @@ struct SmartLockTickReview: View {
                 Spacer()
             }
             let offset = difference.firstDifference
-            Text("该节拍的第 \(offset + 1) 次切入开始不同").font(.callout.bold())
+            HStack {
+                Text("该节拍的第 \(offset + 1) 次切入开始不同").font(.callout.bold())
+                Spacer()
+                Button("逐条对照…") { showingDetails = true }
+            }
+            .sheet(isPresented: $showingDetails) {
+                SmartLockTickDetails(difference: difference, modes: groups.map(\.mode)) { group, row in
+                    showingDetails = false
+                    navigate(group, row)
+                }
+            }
             ForEach(groups.indices, id: \.self) { i in
                 HStack {
                     Text(groups[i].mode).frame(width: 72, alignment: .leading)
@@ -119,6 +137,80 @@ struct SmartLockTickReview: View {
             }
             Text("按文件原序比较同一节拍的切入记录。没有切入记录时，无法由此判断正在运行的任务。")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Offsets are local to one tick. Buttons retain the owning scenario's absolute row number.
+private struct SmartLockTickDetails: View {
+    let difference: SmartLockTickDifference
+    let modes: [String]
+    let navigate: (Int, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var onlyChanges = false
+
+    var body: some View {
+        let changes = difference.offsets.filter { difference.differs(at: $0) }
+        let visible = onlyChanges ? changes : Array(difference.offsets)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("第 \(difference.id) 节拍 · 切入顺序").font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ScrollViewReader { proxy in
+                HStack {
+                    Text("\(difference.offsets.count) 个位置 · \(changes.count) 处不同")
+                    Spacer()
+                    Toggle("只看不同", isOn: $onlyChanges)
+                    Button("回到首处差异") { proxy.scrollTo(difference.firstDifference, anchor: .center) }
+                }
+                HStack(spacing: 6) {
+                    Text("次序").frame(width: 66)
+                    ForEach(modes, id: \.self) { mode in
+                        Text(mode).frame(maxWidth: .infinity)
+                    }
+                }.font(.headline).padding(.trailing, 12)
+                Divider()
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(visible, id: \.self) { offset in
+                            let changed = difference.differs(at: offset)
+                            HStack(spacing: 6) {
+                                Text((changed ? "≠ " : "") + String(offset + 1))
+                                    .frame(width: 66)
+                                    .accessibilityLabel("第 \(offset + 1) 次，" + (changed ? "不同" : "一致"))
+                                ForEach(modes.indices, id: \.self) { i in
+                                    cell(i, offset: offset).frame(maxWidth: .infinity)
+                                }
+                            }
+                            .padding(.vertical, 5)
+                            .background(changed ? Color.accentColor.opacity(0.12) : Color.clear)
+                            .id(offset)
+                        }
+                    }.monospacedDigit().padding(.trailing, 12)
+                }
+                .onAppear { proxy.scrollTo(difference.firstDifference, anchor: .center) }
+                .onChange(of: onlyChanges) { _, _ in
+                    proxy.scrollTo(difference.firstDifference, anchor: .center)
+                }
+            }
+            Text("每行是该节拍内同一次序的切入。点任务名和原序号可返回该场景。缺项仅表示该位置没有记录。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 600, height: 430)
+    }
+
+    @ViewBuilder
+    private func cell(_ group: Int, offset: Int) -> some View {
+        if let row = difference.sourceIndex(group: group, offset: offset),
+           let sequence = difference.sequences[group] {
+            let task = sequence.tasks[offset]
+            Button("\(task) #\(row + 1)") { navigate(group, row) }
+                .buttonStyle(.link)
+                .accessibilityLabel("\(modes[group])，\(task)，原序号 \(row + 1)")
+        } else {
+            Text("缺项").foregroundStyle(.secondary)
+                .accessibilityLabel(modes[group] + " 此处无记录")
         }
     }
 }
