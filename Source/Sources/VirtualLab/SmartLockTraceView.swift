@@ -101,10 +101,14 @@ struct SmartLockScheduleCursor {
     var index = 0
     var query = ""
     var compare = false
+    var differenceIndex = 0
 
     mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
         guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
-        self = Self(selected: group, index: row, query: String(groups[group].rows[row].tick))
+        selected = group
+        index = row
+        query = String(groups[group].rows[row].tick)
+        compare = false
     }
 }
 
@@ -138,7 +142,7 @@ private struct SmartLockScheduleView: View {
                 ForEach(groups.indices, id: \.self) { i in
                     let group = groups[i]
                     GridRow {
-                        Button(group.mode) { cursor = SmartLockScheduleCursor(selected: i) }
+                        Button(group.mode) { cursor.show(groups, group: i, row: 0) }
                         Text(String(group.rows.count))
                         Text(group.firstTick("Start"))
                         Text(group.firstTick("First"))
@@ -150,7 +154,7 @@ private struct SmartLockScheduleView: View {
             Text("每节拍 200 µs。点击场景查看原始序号。未切入仅表示该文件里未找到记录。")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
-            SmartLockTickReview(groups: groups) { group, row in
+            SmartLockTickReview(groups: groups, position: $cursor.differenceIndex) { group, row in
                 cursor.show(groups, group: group, row: row)
             }
         }
@@ -158,7 +162,7 @@ private struct SmartLockScheduleView: View {
 
     @ViewBuilder
     private func browser(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
-        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor = SmartLockScheduleCursor(selected: $0) })) {
+        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor.show(groups, group: $0, row: 0) })) {
             ForEach(groups.indices, id: \.self) { i in
                 Text(groups[i].mode).tag(i)
             }

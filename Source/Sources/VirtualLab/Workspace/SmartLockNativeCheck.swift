@@ -61,7 +61,7 @@ func checkSmartLockNativeModels(parent: NSWindow) async throws {
           reordered.map(\.id) == [4], reordered.first?.sequences[1]?.tasks == ["Second", "First"],
           SmartLockTickDifference.compare([groups[0], groups[0]]).isEmpty,
           SmartLockTickDifference.compare([groups[0]]).isEmpty,
-          ImageRenderer(content: SmartLockTickReview(groups: groups) { _, _ in }
+          ImageRenderer(content: SmartLockTickReview(groups: groups, position: .constant(0)) { _, _ in }
               .frame(width: 596, height: 220)).cgImage != nil
     else { throw LabFailure("节拍差异、同刻切入顺序或原始位置错误") }
     var cursor = SmartLockScheduleCursor(compare: true)
@@ -69,11 +69,16 @@ func checkSmartLockNativeModels(parent: NSWindow) async throws {
     guard cursor.selected == 0, cursor.index == 1, cursor.query == "4", !cursor.compare
     else { throw LabFailure("同节拍首条定位错误") }
     cursor.compare = true
+    cursor.differenceIndex = 2
     cursor.show(groups, group: 1, row: ticks[2].sequences[1]?.first ?? -1)
     cursor.show(groups, group: 0, row: 9)
     cursor.show(groups, group: -1, row: 0)
     guard cursor.selected == 1, cursor.index == 1, cursor.query == "740", !cursor.compare
     else { throw LabFailure("跨场景定位错误") }
+    cursor.compare = true
+    guard cursor.differenceIndex == 2, ticks[cursor.differenceIndex].id == 740,
+          SmartLockScheduleCursor().differenceIndex == 0 else { throw LabFailure("返回对照未保留差异节拍") }
+    print("UI_CHECK 返回对照保留 740 tick，新跟踪从首处开始")
     var example = SmartLockRTOSImport()
     example.loadScheduleExample()
     example.loadScheduleExample()

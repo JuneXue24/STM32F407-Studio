@@ -50,22 +50,24 @@ struct SmartLockTickDifference: Identifiable {
 
 struct SmartLockTickReview: View {
     let groups: [SmartLockRTOSImport.Scenario]
+    @Binding var position: Int
     let navigate: (Int, Int) -> Void
-    @StudioState private var position = 0
 
     var body: some View {
         let ticks = SmartLockTickDifference.compare(groups)
         if ticks.isEmpty {
             Text("各场景的切入节拍与同节拍顺序一致。")
         } else {
-            let index = min(position, ticks.count - 1)
+            let index = max(0, min(position, ticks.count - 1))
             let difference = ticks[index]
             HStack {
                 Text("不同节拍 \(index + 1) / \(ticks.count)").bold()
                 Text("\(difference.id) tick · \(difference.id * 200) µs").monospacedDigit()
                 Spacer()
+                Button("首处") { position = 0 }.disabled(index == 0)
                 Button("上一处") { position = index - 1 }.disabled(index == 0)
                 Button("下一处") { position = index + 1 }.disabled(index + 1 == ticks.count)
+                Button("末处") { position = ticks.count - 1 }.disabled(index + 1 == ticks.count)
             }
             let offset = difference.firstDifference
             Text("该节拍的第 \(offset + 1) 次切入开始不同").font(.callout.bold())
