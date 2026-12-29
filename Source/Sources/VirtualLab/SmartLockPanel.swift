@@ -38,7 +38,37 @@ final class SmartLockBench: ObservableObject {
         }
     }
 
-    @Published var sequence = SmartLockInputSequence()
+    private var previousScripts: [SmartLockInputSequence] = []
+    private var followingScripts: [SmartLockInputSequence] = []
+    private var restoringScript = false
+    @Published var sequence = SmartLockInputSequence() {
+        didSet {
+            guard !restoringScript, oldValue.steps != sequence.steps else { return }
+            previousScripts.append(oldValue)
+            if previousScripts.count > 32 { previousScripts.removeFirst() }
+            followingScripts.removeAll()
+        }
+    }
+
+    var canUndoScript: Bool { !previousScripts.isEmpty }
+    var canRedoScript: Bool { !followingScripts.isEmpty }
+
+    func undoScript() {
+        guard let previous = previousScripts.popLast() else { return }
+        followingScripts.append(sequence)
+        restoringScript = true
+        defer { restoringScript = false }
+        sequence = previous
+    }
+
+    func redoScript() {
+        guard let following = followingScripts.popLast() else { return }
+        previousScripts.append(sequence)
+        restoringScript = true
+        defer { restoringScript = false }
+        sequence = following
+    }
+
     enum Probe: Equatable {
         case gpio, lcd, voice, nor, eeprom, keypad, rc522, mg200
         case signals(SmartLockSignalProbe)

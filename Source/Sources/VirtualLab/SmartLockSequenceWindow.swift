@@ -16,10 +16,18 @@ struct SmartLockSequenceWindow: View {
                 Text("输入时间轴").font(.title2.bold())
                 Spacer()
                 Text("\(script.steps.count) / \(SmartLockInputSequence.limit)").monospacedDigit()
+                HStack(spacing: 5) {
+                    Button { bench.undoScript() } label: { Image(systemName: "arrow.uturn.backward") }
+                        .help("撤销编辑").accessibilityLabel("撤销编辑")
+                        .disabled(!bench.canUndoScript)
+                    Button { bench.redoScript() } label: { Image(systemName: "arrow.uturn.forward") }
+                        .help("重做编辑").accessibilityLabel("重做编辑")
+                        .disabled(!bench.canRedoScript)
+                }.disabled(playing)
                 if script.steps.isEmpty {
                     Button("载入示例") { bench.sequence = .example }
                 } else {
-                    Button("撤销末步") { bench.sequence.undo() }.disabled(playing)
+                    Button("删除末步") { bench.sequence.undo() }.disabled(playing)
                     Button("清空…") { confirmClear = true }.disabled(playing)
                 }
             }
