@@ -80,12 +80,7 @@ struct PracticeCopyView: View {
     }
 
     private func read(_ install: RenodeInstallation) {
-        let panel = NSOpenPanel()
-        panel.title = "选择独立练习副本"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "回读"
+        let panel = SmartLockStoragePanels.practice()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         readCopy(url, install: install)
     }

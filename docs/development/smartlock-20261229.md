@@ -211,3 +211,9 @@ Mac 临时目录 21:07 起，macOS 27.3 (26C62)，Xcode 27.3 (27C47)，按 Build
 ### Build 202 · 最近练习与已核对副本对照
 
 2026-12-29 北京时间 23:02，基线 bd4b7f6，源码 b53fc80628b7579c2f6fec828786e24f2078f64e。Linux x86_64 Swift 6.2.3，swiftc -parse 三个 Mac 界面文件、git diff --check 均退出 0。新增两容量各 7 × 8 组类别组合，含无本次结果，以及签名应用跨模块回读与取消后对照保留检查。swift test -c release -j 6 已启动，结果另记。系统面板明确允许单文件并使用「回读」提示，需独立验证确认操作。未变更副本格式。
+
+- 3e0a4b8 在 macOS 27.3、Xcode 27.3，23:07:10 Debug xcodebuild test、打包、签名核验退出 0，xcresult 汇总 589 通过、无失败跳过。23:08:52 浅色签名应用 keys + STUDIO_CHECK_PRACTICE_COPY=1 联测退出 0。C02 和 C04A 均验证同模块、跨模块、取消后保留和工程隔离。
+
+## Build 203 · 四模块分步进度
+
+北京时间 23:10 从 3e0a4b8 继续。7bf04f2 进度窗口，Linux Swift 6.2.3 对新增和修改的界面执行 swiftc -parse，提取 PracticeOutcome 枚举声明与 PracticeProgress 状态代码执行 5040 种排列及各 7 次重复记录断言，退出 0。系统面板复用 .bin 选择配置，STUDIO_CHECK_PRACTICE_PANEL=1 检查取消，interactive 要求系统面板确认唯一合成文件。后续以 Mac 签名应用实测为准。

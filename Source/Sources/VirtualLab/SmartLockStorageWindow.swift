@@ -199,9 +199,22 @@ struct SmartLockStorageWindow: View {
 @MainActor
 enum SmartLockStoragePanels {
     static func open(_ part: SmartLockMedium) -> NSOpenPanel {
-        let panel = NSOpenPanel()
+        let panel = binaryFilePanel()
         panel.title = "导入 " + part.name + " 教学副本"
         panel.message = "请选择容量为 \(part.capacity) B 的合成 .bin 镜像。仅导入副本。"
+        return panel
+    }
+
+    static func practice() -> NSOpenPanel {
+        let panel = binaryFilePanel()
+        panel.title = "选择独立练习副本"
+        panel.message = "请选择另存的 256 B 或 512 B 分步练习 .bin 文件。冷启动只读核对。"
+        panel.prompt = "回读"
+        return panel
+    }
+
+    private static func binaryFilePanel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "bin") ?? .data]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

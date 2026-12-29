@@ -21,13 +21,28 @@ func checkPracticeCopies(_ bench: SmartLockBench, install: RenodeInstallation) a
     try bench.media.accept(eeprom: .c02, eepromImage: sentinel, nor: .off, norImage: nil)
     for big in [false, true] {
         let copy = PracticeEEPROM(outcome, large: big)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bin")
-        defer { try? FileManager.default.removeItem(at: file) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Practice-" + copy.chip + ".bin")
         bench.verifyCopy(copy, install: install, write: true)
         try await settle()
         guard let saved = bench.verifiedCopy, saved == copy else { throw LabFailure(bench.practiceStatus) }
         try saved.save(file)
-        bench.verifyCopy(try PracticeEEPROM.load(file), install: install, write: false)
+        var source = file
+        if !big, let mode = ProcessInfo.processInfo.environment["STUDIO_CHECK_PRACTICE_PANEL"] {
+            let interactive = mode == "interactive"
+            let selection = try checkSmartLockPanel(SmartLockStoragePanels.practice(),
+                                                     expected: file, confirm: interactive)
+            if interactive {
+                guard let selection else { throw LabFailure("未选择分步副本") }
+                source = selection
+            }
+            guard bench.verifiedCopy == saved, bench.progress == progress else {
+                throw LabFailure("选择文件时意外改变了练习状态")
+            }
+        }
+        bench.verifyCopy(try PracticeEEPROM.load(source), install: install, write: false)
         try await settle()
         guard bench.practiceStatus.contains("未执行写入"), bench.verifiedCopy == copy,
               bench.media[.c02]?.bytes == sentinel, bench.boots.latest?.number == number,
