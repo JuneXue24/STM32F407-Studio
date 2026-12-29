@@ -137,14 +137,54 @@ private struct SmartLockScheduleView: View {
 
     var body: some View {
         let rows = groups[cursor.selected].rows
-        if groups.count > 1 {
-            Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
+        HStack {
+            if groups.count > 1 {
+                Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
+            }
+            Spacer()
+            markers(rows)
         }
         if cursor.compare {
             overview
         } else {
             browser(rows)
         }
+    }
+
+    @ViewBuilder
+    private func markers(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
+        let visible = cursor.filter.indices(in: rows)
+        let source = visible.contains(cursor.index) ? cursor.index : visible.first
+        let current = cursor.compare ? nil : source.flatMap { cursor.mark(groups, row: $0) }
+        if let a = cursor.a, let b = cursor.b {
+            let delta = b.tick - a.tick
+            Text("\(a.group == b.group ? "" : "跨场景 ")B−A \(delta) tick")
+                .monospacedDigit().help("按每节拍 200 µs 折算为 \(delta * 200) µs。仅比较记录节拍。")
+        }
+        Menu("标记 A/B") {
+            Button("将当前记录设为 A") { cursor.a = current }.disabled(current == nil)
+            Button("将当前记录设为 B") { cursor.b = current }.disabled(current == nil)
+            Divider()
+            if let a = cursor.a {
+                Button("回到 A · \(a.label)") { cursor.jump(groups, to: a) }
+            }
+            if let b = cursor.b {
+                Button("回到 B · \(b.label)") { cursor.jump(groups, to: b) }
+            }
+            if let a = cursor.a, let b = cursor.b {
+                let delta = b.tick - a.tick
+                Text("B−A = \(delta) tick · \(delta * 200) µs")
+                Text(a.group == b.group ? "同节拍内无法推算耗时" : "不同场景仅比较相对节拍")
+                Button("交换 A 和 B") {
+                    cursor.a = b
+                    cursor.b = a
+                }
+            }
+            Button("清除标记") {
+                cursor.a = nil
+                cursor.b = nil
+            }.disabled(cursor.a == nil && cursor.b == nil)
+        }.fixedSize()
     }
 
     private var overview: some View {

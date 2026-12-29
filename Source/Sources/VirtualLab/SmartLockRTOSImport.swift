@@ -31,6 +31,33 @@ struct SmartLockSwitchFilter: Equatable {
 
 /// Enter a scenario and select its source row in a single view-state update.
 struct SmartLockScheduleCursor {
+    struct Mark {
+        let group: Int
+        let row: Int
+        let mode: String
+        let tick: Int
+        let task: String
+
+        var label: String { "\(mode) #\(row + 1) · \(task) · \(tick) tick" }
+    }
+
+    var a: Mark?
+    var b: Mark?
+
+    func mark(_ groups: [SmartLockRTOSImport.Scenario], row: Int) -> Mark? {
+        guard groups.indices.contains(selected), groups[selected].rows.indices.contains(row) else { return nil }
+        let entry = groups[selected].rows[row]
+        return Mark(group: selected, row: row, mode: groups[selected].mode, tick: entry.tick, task: entry.task)
+    }
+
+    mutating func jump(_ groups: [SmartLockRTOSImport.Scenario], to mark: Mark) {
+        guard groups.indices.contains(mark.group), groups[mark.group].mode == mark.mode,
+              groups[mark.group].rows.indices.contains(mark.row) else { return }
+        let row = groups[mark.group].rows[mark.row]
+        guard row.tick == mark.tick, row.task == mark.task else { return }
+        show(groups, group: mark.group, row: mark.row)
+    }
+
     var selected = 0
     var index = 0
     var query = ""
