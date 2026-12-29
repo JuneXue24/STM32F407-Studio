@@ -38,6 +38,19 @@ final class SmartLockBench: ObservableObject {
         }
     }
 
+    @Published private(set) var savedScript: SmartLockInputSequence?
+
+    func rememberSavedScript(_ snapshot: SmartLockInputSequence) {
+        savedScript = snapshot
+    }
+
+    var scriptStatus: String {
+        if let savedScript {
+            return savedScript.steps == sequence.steps ? "与最近完整快照一致" : "有未另存更改"
+        }
+        return sequence.steps.isEmpty ? "空时间轴" : "仅本次会话"
+    }
+
     private var previousScripts: [SmartLockInputSequence] = []
     private var followingScripts: [SmartLockInputSequence] = []
     private var restoringScript = false

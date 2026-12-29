@@ -22,6 +22,7 @@ struct SmartLockSequenceWindow: View {
         let incoming: SmartLockInputSequence
     }
     @StudioState private var showingReview = false
+    @StudioState private var comparePreview = false
     @StudioState private var merge = false
     @StudioState private var firstStep = 1
     @StudioState private var lastStep = 1
@@ -34,7 +35,7 @@ struct SmartLockSequenceWindow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            Text("合成练习 · 需手动另存。预览时间独立于 CPU，播放不会启动固件。")
+            Text("\(bench.scriptStatus) · 合成预览独立于 CPU，播放不会启动固件。")
                 .font(.callout).foregroundStyle(.secondary)
             if !fileNotice.isEmpty {
                 HStack {
@@ -235,6 +236,7 @@ struct SmartLockSequenceWindow: View {
             do {
                 if saving {
                     try snapshot.csvData().write(to: url, options: .atomic)
+                    if clip == nil { bench.rememberSavedScript(snapshot) }
                     fileNotice = "已另存 \(snapshot.steps.count) 步合成练习。"
                 } else {
                     let incoming = try SmartLockInputSequence.readCSV(url)
@@ -253,6 +255,7 @@ struct SmartLockSequenceWindow: View {
         firstStep = 1
         lastStep = incoming.steps.count
         merge = false
+        comparePreview = false
         joinDelay = gap
         preview = Preview(lesson: lesson, original: original, incoming: incoming)
     }
@@ -282,18 +285,27 @@ struct SmartLockSequenceWindow: View {
                 }
             }
             if let proposal {
-                Text("载入后共 \(proposal.steps.count) 步 · 总时长 \(proposal.steps.last?.ms ?? 0) ms")
-                List(proposal.steps) { step in
-                    let selected = (proposal.cursor..<(proposal.cursor + count)).contains(step.id)
-                    HStack {
-                        Text("#\(step.id + 1)").frame(width: 36, alignment: .leading)
-                        Text("\(step.ms) ms").frame(width: 86, alignment: .trailing)
-                        Text(step.action.label)
-                        Spacer()
-                        if selected {
-                            Text("源 #\(firstStep + step.id - proposal.cursor)").foregroundStyle(Color.accentColor)
-                        }
-                    }.monospacedDigit()
+                HStack {
+                    Text("载入后共 \(proposal.steps.count) 步 · 总时长 \(proposal.steps.last?.ms ?? 0) ms")
+                    Spacer()
+                    Toggle("只看改动", isOn: $comparePreview)
+                }
+                if comparePreview {
+                    SmartLockScriptDifferences(original: item.original, proposal: proposal,
+                                               insertedCount: merge ? count : 0)
+                } else {
+                    List(proposal.steps) { step in
+                        let selected = (proposal.cursor..<(proposal.cursor + count)).contains(step.id)
+                        HStack {
+                            Text("#\(step.id + 1)").frame(width: 36, alignment: .leading)
+                            Text("\(step.ms) ms").frame(width: 86, alignment: .trailing)
+                            Text(step.action.label)
+                            Spacer()
+                            if selected {
+                                Text("源 #\(firstStep + step.id - proposal.cursor)").foregroundStyle(Color.accentColor)
+                            }
+                        }.monospacedDigit()
+                    }
                 }
             } else {
                 ContentUnavailableView("合并后超过 64 步", systemImage: "exclamationmark.triangle",
@@ -304,11 +316,15 @@ struct SmartLockSequenceWindow: View {
                   "将替换当前 \(item.original.steps.count) 步，选中片段从 0 ms 开始。"))
             HStack {
                 Spacer()
+                Text(bench.scriptStatus).foregroundStyle(.secondary)
                 Button("取消") { preview = nil }.keyboardShortcut(.cancelAction)
                 Button(merge ? "确认插入" : "确认替换") {
                     guard script.steps == item.original.steps, script.cursor == item.original.cursor,
                           !playing, let proposal else { return }
                     bench.sequence = proposal
+                    if !merge, item.lesson == nil, firstStep == 1, lastStep == incoming.steps.count {
+                        bench.rememberSavedScript(incoming)
+                    }
                     preview = nil
                 }.disabled(stale || playing || proposal == nil)
             }
@@ -506,5 +522,57 @@ private struct SmartLockInputLocator: View {
                 }
             }
         }.padding(18).frame(width: 500, height: 400)
+    }
+}
+
+private struct SmartLockScriptDifferences: View {
+    let original: SmartLockInputSequence
+    let proposal: SmartLockInputSequence
+    let insertedCount: Int
+
+    private struct Change: Identifiable {
+        let id: Int
+        let before: SmartLockInputSequence.Step?
+        let after: SmartLockInputSequence.Step?
+
+        var kind: String {
+            guard let before else { return "新增" }
+            guard let after else { return "移除" }
+            if before.action == after.action { return "时刻变化" }
+            if before.ms == after.ms { return "预设变化" }
+            return "时刻和预设变化"
+        }
+    }
+
+    private var changes: [Change] {
+        let start = proposal.cursor
+        let finish = start + insertedCount
+        return (0..<max(original.steps.count, proposal.steps.count)).compactMap { i in
+            // Merge aligns the retained tail even if it now has different row numbers.
+            let old = i < start ? i : (i < finish ? -1 : i - insertedCount)
+            let before = original.steps.indices.contains(old) ? original.steps[old] : nil
+            let after = proposal.steps.indices.contains(i) ? proposal.steps[i] : nil
+            if let before, let after, before.action == after.action, before.ms == after.ms { return nil }
+            return Change(id: i, before: before, after: after)
+        }
+    }
+
+    var body: some View {
+        let rows = changes
+        if rows.isEmpty {
+            ContentUnavailableView("预设与时刻相同", systemImage: "equal")
+        } else {
+            List(rows) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.kind).bold()
+                    if let step = row.before {
+                        Text("原 #\(step.id + 1) · \(step.ms) ms · \(step.action.label)").foregroundStyle(.secondary)
+                    }
+                    if let step = row.after {
+                        Text("新 #\(step.id + 1) · \(step.ms) ms · \(step.action.label)")
+                    }
+                }.monospacedDigit()
+            }
+        }
     }
 }
