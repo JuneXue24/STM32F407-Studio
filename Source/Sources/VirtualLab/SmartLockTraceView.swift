@@ -526,6 +526,12 @@ private struct SmartLockFolderSheet: View {
     let confirm: (Set<Kind>) -> Void
     @Environment(\.dismiss) private var dismiss
     @StudioState private var selected = Set(Kind.allCases)
+    @StudioState private var detail: Detail?
+
+    private struct Detail: Identifiable {
+        let id: Kind
+        let rows: [SmartLockRTOSImport.Difference]
+    }
 
     private var changed: Set<Kind> {
         Set(Kind.allCases.filter { kind in
@@ -557,6 +563,9 @@ private struct SmartLockFolderSheet: View {
                 Button("载入所选记录") { confirm(selected) }.disabled(selected.isEmpty)
             }
         }.padding(18).frame(width: 590, height: 496)
+        .sheet(item: $detail) { item in
+            SmartLockTraceDifferences(kind: item.id, rows: item.rows)
+        }
     }
 
     private func comparison(_ trace: SmartLockRTOSImport.Trace,
@@ -574,6 +583,11 @@ private struct SmartLockFolderSheet: View {
                 )).bold()
                 Spacer()
                 Text(status)
+                if let current, current.trace != trace {
+                    Button("逐条对照…") {
+                        detail = Detail(id: kind, rows: SmartLockRTOSImport.differences(from: current.trace, to: trace))
+                    }
+                }
             }
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading) {
@@ -621,5 +635,35 @@ private struct SmartLockTraceSources: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }.padding(18).frame(width: 510)
+    }
+}
+
+private struct SmartLockTraceDifferences: View {
+    let kind: SmartLockRTOSImport.Kind
+    let rows: [SmartLockRTOSImport.Difference]
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var category = "全部"
+
+    var body: some View {
+        let visible = category == "全部" ? rows : rows.filter { $0.change == category }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(kind.rawValue) · \(visible.count) / \(rows.count) 处改动").font(.title2.bold())
+                Spacer()
+                Button("返回预览") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Picker("类别", selection: $category) {
+                ForEach(["全部", "新增", "移除", "变化"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented)
+            Text("按原序号对齐，任务切入按场景分别计数。中途插入一条记录可能使后续多条序号发生变化。")
+                .font(.callout).foregroundStyle(.secondary)
+            List(visible) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(row.id) · \(row.change)").bold()
+                    if let before = row.before { Text("当前 · \(before)").foregroundStyle(.secondary) }
+                    if let after = row.after { Text("目录 · \(after)") }
+                }.monospacedDigit().textSelection(.enabled)
+            }.overlay { if visible.isEmpty { Text("此类无改动").foregroundStyle(.secondary) } }
+        }.padding(18).frame(width: 560, height: 440)
     }
 }
