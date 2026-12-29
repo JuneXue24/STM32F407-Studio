@@ -74,3 +74,9 @@ CSV 仅接受 256 KiB 以内的本地普通文件，按现有独立教学脚本�
 24bc0d2 在 Apple Silicon 临时副本上以 Xcode 27.3 执行 Debug test，退出 0，582 项通过。package-app.sh 退出 0，codesign 深度验证通过。使用 STUDIO_SMARTLOCK_RENODE、STUDIO_SMARTLOCK_EEPROM=c04 执行 smoke-ui.sh，09:34:56 退出 0，浅色和深色各 9 次虚拟 CPU 冷启动，含 1 ms 与 7 ms 掉电。启动历史区分提交的掉电请求与后续实际结果。
 
 新增「内部输出」PB4、PB3 匹配时长与匹配期间通道为高的时长。单位为 ns，限内部通道与复用配置重叠。可在 Source 下用 bash Scripts/check-smartlock-mac.sh Debug mux /路径/Renode.app 验证六类复用实验。将 mux 换为 finger、reader、keys 分别检查同一固件下切换合成输入、首份固定基准、差异渲染与解除固定。nor 另查启动对照内的擦写计数。
+
+### 复用与 FreeRTOS 跟踪
+
+8c515e9602161adcdef65ea5f20693cd557c6608 的 Xcode Debug test 退出 0，582 项通过，无失败或跳过。打包和签名校验通过。签名应用以 STUDIO_SMARTLOCK_PROBE=mux 运行 smoke-ui.sh，09:38:28 退出 0。两种外观各运行 continuous、stopped、matched、gpio、mismatch、switching，12 次确认窗口渲染、复用报告及 CSV，包含 3 ms 两次写入的先后顺序。
+
+FreeRTOS 跟踪对照增加各场景不同节拍的切入顺序与原序号跳转。仅对比同一文件的教学记录。应用自检增加真实多选面板取消和保留三组记录的验证。STUDIO_CHECK_TRACE_PANELS=interactive 仅供单独交互验收，要求选择本次临时目录中的三份合成文件。

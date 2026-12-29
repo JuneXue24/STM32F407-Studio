@@ -9,7 +9,7 @@ config=$1
 scenario=${2:-panels}
 case "$config" in Debug|Release) ;; *) echo "请选择 Debug 或 Release" >&2; exit 64 ;; esac
 unset STUDIO_SMARTLOCK_RENODE STUDIO_SMARTLOCK_EEPROM STUDIO_SMARTLOCK_NOR_RENODE STUDIO_SMARTLOCK_VOICE_RENODE STUDIO_UI_CHECK STUDIO_CHECK_STARTUP_TABLE
-unset STUDIO_SMARTLOCK_PROBE_RENODE STUDIO_SMARTLOCK_PROBE
+unset STUDIO_CHECK_TRACE_PANELS STUDIO_SMARTLOCK_PROBE_RENODE STUDIO_SMARTLOCK_PROBE
 case "$scenario" in
     panels) [[ $# -le 2 ]] || exit 64 ;;
     c02|c04|nor|voice|mux|finger|reader|keys)
@@ -57,6 +57,8 @@ expect_count() {
     fi
 }
 expect_count 'UI_CHECK_OK' 2
+expect_count 'F401 教学跟踪多选面板取消' 2
+expect_count 'F401 切入节拍差异与原序号' 2
 expect_count 'F401 系统导入面板取消' 2
 expect_count 'F401 系统另存面板取消' 2
 case "$scenario" in

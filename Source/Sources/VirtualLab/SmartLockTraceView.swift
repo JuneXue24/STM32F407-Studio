@@ -6,20 +6,31 @@ struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
 
+    static func importPanel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.title = "导入 FreeRTOS 教学跟踪"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowsMultipleSelection = true
+        panel.message = "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.resolvesAliases = false
+        return panel
+    }
+
+    static func selection(_ panel: NSOpenPanel, response: NSApplication.ModalResponse) -> [URL] {
+        response == .OK ? panel.urls : []
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("FreeRTOS 教学跟踪").font(.title2.bold())
                 Spacer()
                 Button("导入 CSV…") {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.commaSeparatedText]
-                    panel.allowsMultipleSelection = true
-                    panel.message = "每类限一份，可同时选择任务切入、同步和栈。导入成功后替换对应类别。"
-                    panel.canChooseDirectories = false
-                    panel.resolvesAliases = false
-                    guard panel.runModal() == .OK else { return }
-                    input.load(panel.urls)
+                    let panel = Self.importPanel()
+                    let response = panel.runModal()
+                    input.load(Self.selection(panel, response: response))
                 }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -68,7 +79,7 @@ private struct SmartLockScheduleView: View {
     var body: some View {
         let rows = groups[selected].rows
         if groups.count > 1 {
-            Toggle("对照各场景首次切入节拍", isOn: $compare)
+            Toggle("对照各场景首次切入与节拍差异", isOn: $compare)
         }
         if compare {
             overview
@@ -102,6 +113,13 @@ private struct SmartLockScheduleView: View {
             }.padding().monospacedDigit()
             Text("每节拍 200 µs。点击场景查看原始序号。未切入仅表示该文件里未找到记录。")
                 .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            SmartLockTickReview(groups: groups) { group, row in
+                selected = group
+                index = row
+                tick = String(groups[group].rows[row].tick)
+                compare = false
+            }
         }
     }
 
@@ -155,6 +173,7 @@ private struct SmartLockScheduleView: View {
                     }
                 }
             }
+            .onAppear { proxy.scrollTo(index, anchor: .center) }
             .onChange(of: index) { _, i in proxy.scrollTo(i, anchor: .center) }
             .onChange(of: selected) { _, _ in proxy.scrollTo(0, anchor: .top) }
         }

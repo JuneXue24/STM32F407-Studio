@@ -1,7 +1,10 @@
-import Foundation
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 import LabCore
 
 /// Synthetic fixtures for application-only presentation models.
+@MainActor
 func checkSmartLockNativeModels() throws {
     try checkSmartLockBootHistory()
     try checkSmartLockVoiceReview()
@@ -38,6 +41,20 @@ func checkSmartLockNativeModels() throws {
           groups[0].rows.map(\.tick) == [0, 4, 4, 5],
           groups[0].rows.map(\.task) == ["Start", "First", "Second", "IDLE"]
     else { throw LabFailure("调度场景或同刻切入顺序错误") }
+    let ticks = SmartLockTickDifference.compare(groups)
+    var altered = groups[0]
+    altered.rows.swapAt(1, 2)
+    let reordered = SmartLockTickDifference.compare([groups[0], altered])
+    guard ticks.map(\.id) == [4, 5, 740],
+          ticks[0].sequences[0]?.tasks == ["First", "Second"], ticks[0].sequences[0]?.first == 1,
+          ticks[0].sequences[1] == nil, ticks[2].sequences[1]?.first == 1,
+          reordered.map(\.id) == [4], reordered.first?.sequences[1]?.tasks == ["Second", "First"],
+          SmartLockTickDifference.compare([groups[0], groups[0]]).isEmpty,
+          SmartLockTickDifference.compare([groups[0]]).isEmpty,
+          ImageRenderer(content: SmartLockTickReview(groups: groups) { _, _ in }
+              .frame(width: 596, height: 220)).cgImage != nil
+    else { throw LabFailure("节拍差异、同刻切入顺序或原始位置错误") }
+    print("UI_CHECK F401 切入节拍差异与原序号")
     try checkSmartLockTraceFiles(data)
     for invalid in [schedule + "\nnormal,1,0,Start,3", schedule + String(repeating: " ", count: 262145),
                     schedule.replacingOccurrences(of: "4,Second", with: "3,Second"),
@@ -75,6 +92,7 @@ private func checkSmartLockStack() throws {
     }
 }
 
+@MainActor
 private func checkSmartLockTraceFiles(_ data: Data) throws {
     let manager = FileManager.default
     let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -114,6 +132,10 @@ private func checkSmartLockTraceFiles(_ data: Data) throws {
     guard input.notice.isEmpty, input.revision == 3, input.kinds == [.schedule, .sync, .stack],
           input.selection == .sync, case .sync(let points) = input.trace, points.count == 11
     else { throw LabFailure("三组教学文件未正确共存") }
+    if ProcessInfo.processInfo.environment["STUDIO_CHECK_STORAGE_PANELS"] == "1" ||
+       ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive" {
+        try checkSmartLockTracePanel(&input, files: [valid, sync, stack])
+    }
     input.select(.stack)
     input.load(invalid)
     guard input.selection == .stack, case .stack(let frames) = input.trace, frames.count == 7,
@@ -249,4 +271,47 @@ private func checkSmartLockVoiceReview() throws {
     draft.remove(0x12)
     guard draft.notes.isEmpty, draft.notice.isEmpty, try Data(contentsOf: marker) == Data([1])
     else { throw LabFailure("移除候选影响了源文件") }
+}
+
+@MainActor
+private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files: [URL]) throws {
+    let manager = FileManager.default
+    let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: folder) }
+    let copies = try files.map { file in
+        let copy = folder.appendingPathComponent(file.lastPathComponent)
+        try manager.copyItem(at: file, to: copy)
+        return copy.resolvingSymlinksInPath()
+    }
+    let previous = input.revision
+    let panel = SmartLockTraceView.importPanel()
+    guard panel.allowsMultipleSelection, panel.canChooseFiles, !panel.canChooseDirectories,
+          !panel.resolvesAliases, panel.allowedContentTypes == [.commaSeparatedText]
+    else { throw LabFailure("教学跟踪多选面板配置错误") }
+    panel.directoryURL = folder
+    let interactive = ProcessInfo.processInfo.environment["STUDIO_CHECK_TRACE_PANELS"] == "interactive"
+    let timer = Timer(timeInterval: interactive ? 60 : 1.5, repeats: false) { _ in
+        MainActor.assumeIsolated { panel.cancel(nil) }
+    }
+    RunLoop.main.add(timer, forMode: .modalPanel)
+    defer { timer.invalidate() }
+    let response = panel.runModal()
+    let selection = SmartLockTraceView.selection(panel, response: response)
+    if interactive {
+        guard response == .OK, selection.count == 3,
+              Set(selection.map { $0.resolvingSymlinksInPath().path }) == Set(copies.map(\.path))
+        else { throw LabFailure("只允许选择本次三份临时教学跟踪") }
+        var batch = SmartLockRTOSImport()
+        batch.load(selection)
+        guard batch.revision == 1, batch.kinds == [.schedule, .sync, .stack], batch.notice.isEmpty
+        else { throw LabFailure("面板三份教学跟踪未一并导入") }
+        print("UI_CHECK F401 教学跟踪多选面板确认")
+    } else {
+        guard response == .cancel else { throw LabFailure("教学跟踪多选面板未取消") }
+        input.load(selection)
+        guard input.revision == previous, input.selection == .sync, input.kinds == [.schedule, .sync, .stack],
+              input.notice.isEmpty else { throw LabFailure("取消教学跟踪多选后记录改变") }
+        print("UI_CHECK F401 教学跟踪多选面板取消")
+    }
 }
