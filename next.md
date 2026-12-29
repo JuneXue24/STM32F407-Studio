@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。两次启动可按虚拟毫秒对齐。下一步给共同采样读数补充按 PA0、PC4、异常号分类和原序号定位。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。启动历史与同刻采样查找已接入。下一步整理本轮 Mac 开发交接与后续验收清单，继续完善输入时间轴到独立自检的预设来源追踪。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

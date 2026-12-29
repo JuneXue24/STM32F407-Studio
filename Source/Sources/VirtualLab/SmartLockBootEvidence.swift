@@ -111,7 +111,18 @@ struct SmartLockBootCoverage: View {
     let samePlan: Bool
     @Environment(\.dismiss) private var dismiss
     @StudioState private var byTime = false
-    @StudioState private var differencesOnly = false
+    private enum Filter: String, CaseIterable {
+        case all = "全部"
+        case differences = "所有差异"
+        case unaligned = "错位或缺项"
+        case pa0 = "同刻 PA0 不同"
+        case pc4 = "同刻 PC4 不同"
+        case exception = "同刻异常号不同"
+    }
+    @StudioState private var filter = Filter.all
+    @StudioState private var sourceB = false
+    @StudioState private var number = ""
+    @StudioState private var focused: Int?
 
     private struct Row: Identifiable {
         let id: Int
@@ -120,6 +131,17 @@ struct SmartLockBootCoverage: View {
         let aIndex: Int?
         let bIndex: Int?
         var aligned: Bool { before?.ms == after?.ms }
+        func matches(_ filter: Filter) -> Bool {
+            switch filter {
+            case .all: true
+            case .differences: differs
+            case .unaligned: !aligned
+            case .pa0: aligned && before?.pa0 != after?.pa0
+            case .pc4: aligned && before?.pc4 != after?.pc4
+            case .exception: aligned && before?.exception != after?.exception
+            }
+        }
+
         var differs: Bool {
             !aligned || before?.pa0 != after?.pa0 || before?.pc4 != after?.pc4 ||
                 before?.exception != after?.exception
@@ -149,12 +171,18 @@ struct SmartLockBootCoverage: View {
 
     var body: some View {
         let rows = alignedRows
-        let visible = rows.filter { !differencesOnly || $0.differs }
+        let visible = rows.filter { $0.matches(filter) }
+        let target = Int(number).flatMap { ordinal in
+            visible.first { row in
+                guard let index = sourceB ? row.bIndex : row.aIndex else { return false }
+                return index + 1 == ordinal
+            }
+        }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("采样时刻 · #\(left) → #\(right)").font(.title2.bold())
                 Spacer()
-                Toggle("仅差异", isOn: $differencesOnly)
+                Text("\(visible.count) / \(rows.count) 行").monospacedDigit()
                 Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
@@ -174,22 +202,49 @@ struct SmartLockBootCoverage: View {
             } else if !rows.isEmpty {
                 Text("记录的 \(rows.count) 个采样时刻逐点一致。")
             }
-            List(visible) { row in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(byTime ? "\(row.before?.ms ?? row.after?.ms ?? 0) ms" : "采样 #\(row.id + 1)").bold()
-                        Spacer()
-                        if !row.aligned { Text("时刻不同或缺项").foregroundStyle(.orange) }
-                        else { Text(row.differs ? "读数不同" : "读数相同") }
-                    }
-                    Text(line("A", row.before, row.aIndex))
-                    Text(line("B", row.after, row.bIndex))
-                }.monospacedDigit().textSelection(.enabled)
-            }.overlay { if visible.isEmpty { Text("无符合条件的记录").foregroundStyle(.secondary) } }
-            .id(byTime)
+            ScrollViewReader { proxy in
+                HStack {
+                    Picker("筛选", selection: $filter) {
+                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.frame(width: 190)
+                    Spacer()
+                    Picker("报告", selection: $sourceB) {
+                        Text("A").tag(false)
+                        Text("B").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 80)
+                    TextField("原序号", text: $number).frame(width: 74)
+                    Button("定位") {
+                        guard let target else { return }
+                        focused = target.id
+                        proxy.scrollTo(target.id, anchor: .center)
+                    }.disabled(target == nil).keyboardShortcut(.defaultAction)
+                }
+                if !number.isEmpty && target == nil {
+                    Text("当前筛选中没有该侧的采样序号。").foregroundStyle(.orange)
+                }
+                List(visible) { row in
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(byTime ? "\(row.before?.ms ?? row.after?.ms ?? 0) ms" : "采样 #\(row.id + 1)").bold()
+                            Spacer()
+                            if !row.aligned { Text("时刻不同或缺项").foregroundStyle(.orange) }
+                            else { Text(row.differs ? "读数不同" : "读数相同") }
+                        }
+                        Text(line("A", row.before, row.aIndex))
+                        Text(line("B", row.after, row.bIndex))
+                    }.monospacedDigit().textSelection(.enabled)
+                        .listRowBackground(focused == row.id ? Color.accentColor.opacity(0.16) : Color.clear)
+                        .id(row.id)
+                }.overlay { if visible.isEmpty { Text("无符合条件的记录").foregroundStyle(.secondary) } }
+                .id(byTime)
+                .onChange(of: byTime) { _, _ in focused = nil }
+                .onChange(of: filter) { _, _ in focused = nil }
+                .onChange(of: number) { _, _ in focused = nil }
+                .onChange(of: sourceB) { _, _ in focused = nil }
+            }
             Text("只列 PA0、PC4 与异常号。同毫秒多次采样按出现顺序对应，不插值。相同时刻不保证执行到同一条指令。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 540, height: 425)
+        }.padding(18).frame(width: 550, height: 460)
     }
 
     private func line(_ prefix: String, _ sample: Pause?, _ index: Int?) -> String {
