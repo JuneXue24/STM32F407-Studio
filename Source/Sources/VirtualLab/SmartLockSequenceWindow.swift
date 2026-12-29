@@ -1,3 +1,5 @@
+import AppKit
+import UniformTypeIdentifiers
 import LabCore
 import SwiftUI
 
@@ -8,6 +10,14 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var inserting = false
     @StudioState private var playing = false
     @StudioState private var confirmClear = false
+    private struct Preview: Identifiable {
+        let id = UUID()
+        let original: [SmartLockInputSequence.Step]
+        let incoming: SmartLockInputSequence
+    }
+    @StudioState private var preview: Preview?
+    @StudioState private var panelOpen = false
+    @StudioState private var fileNotice = ""
     private var script: SmartLockInputSequence { bench.sequence }
 
     var body: some View {
@@ -24,15 +34,25 @@ struct SmartLockSequenceWindow: View {
                         .help("重做编辑").accessibilityLabel("重做编辑")
                         .disabled(!bench.canRedoScript)
                 }.disabled(playing)
+                Menu("练习") {
+                    Button("从 CSV 导入…") { chooseCSV(saving: false) }
+                    Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
+                    Divider()
+                    Button("删除末步") { bench.sequence.undo() }.disabled(script.steps.isEmpty)
+                    Button("清空…") { confirmClear = true }.disabled(script.steps.isEmpty)
+                }.fixedSize().disabled(playing)
                 if script.steps.isEmpty {
                     Button("载入示例") { bench.sequence = .example }
-                } else {
-                    Button("删除末步") { bench.sequence.undo() }.disabled(playing)
-                    Button("清空…") { confirmClear = true }.disabled(playing)
                 }
             }
-            Text("合成练习 · 仅在内存中保留。预览时间独立于 CPU，播放不会启动固件。")
+            Text("合成练习 · 需手动另存。预览时间独立于 CPU，播放不会启动固件。")
                 .font(.callout).foregroundStyle(.secondary)
+            if !fileNotice.isEmpty {
+                HStack {
+                    Text(fileNotice).font(.callout)
+                    Button("关闭提示") { fileNotice = "" }
+                }
+            }
             controls.disabled(playing || script.full)
             HStack {
                 Button(playing ? "暂停" : "播放") {
@@ -73,6 +93,8 @@ struct SmartLockSequenceWindow: View {
             }
         }
         .padding(16)
+        .disabled(panelOpen)
+        .sheet(item: $preview) { item in previewSheet(item) }
         .confirmationDialog("清空全部合成步骤？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) { bench.sequence = SmartLockInputSequence() }
         }
@@ -82,6 +104,70 @@ struct SmartLockSequenceWindow: View {
             if !Task.isCancelled { playing = false }
         }
         .onDisappear { playing = false }
+    }
+
+    private func chooseCSV(saving: Bool) {
+        guard !playing, !panelOpen, let parent = NSApp.keyWindow else { return }
+        let snapshot = script
+        let panel: NSSavePanel
+        if saving {
+            panel = NSSavePanel()
+            panel.nameFieldStringValue = "smartlock-input.csv"
+            panel.title = "另存合成练习"
+        } else {
+            let open = NSOpenPanel()
+            open.canChooseDirectories = false
+            open.canChooseFiles = true
+            open.allowsMultipleSelection = false
+            open.resolvesAliases = false
+            open.title = "预览合成练习"
+            panel = open
+        }
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panelOpen = true
+        fileNotice = ""
+        Task { @MainActor in
+            defer { panelOpen = false }
+            guard await panel.beginSheetModal(for: parent) == .OK, let url = panel.url else { return }
+            do {
+                if saving {
+                    try snapshot.csvData().write(to: url, options: .atomic)
+                    fileNotice = "已另存 \(snapshot.steps.count) 步合成练习。"
+                } else {
+                    preview = Preview(original: snapshot.steps, incoming: try SmartLockInputSequence.readCSV(url))
+                }
+            } catch {
+                fileNotice = (error as? LabFailure)?.localizedDescription ??
+                    (saving ? "无法另存练习。" : "无法读取练习，已保留当前步骤。")
+            }
+        }
+    }
+
+    private func previewSheet(_ item: Preview) -> some View {
+        let incoming = item.incoming
+        let stale = script.steps != item.original
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("预览合成练习").font(.title2.bold())
+            Text("\(incoming.steps.count) 步 · 总时长 \(incoming.steps.last?.ms ?? 0) ms")
+            List(incoming.steps) { step in
+                HStack {
+                    Text("#\(step.id + 1)").frame(width: 36, alignment: .leading)
+                    Text("\(step.ms) ms").frame(width: 86, alignment: .trailing)
+                    Text(step.action.label)
+                }.monospacedDigit()
+            }
+            Text(stale ? "原时间轴已变化，请取消后重新导入。" :
+                 "将替换当前 \(item.original.count) 步，定位到首步。不会自动播放或启动自检。")
+            HStack {
+                Spacer()
+                Button("取消") { preview = nil }.keyboardShortcut(.cancelAction)
+                Button("确认载入") {
+                    guard script.steps == item.original, !playing else { return }
+                    bench.sequence = incoming
+                    preview = nil
+                }.disabled(stale || playing)
+            }
+        }.padding(18).frame(width: 520, height: 420)
     }
 
     private var controls: some View {

@@ -1,3 +1,4 @@
+import Foundation
 import LabCore
 
 /// A bounded lesson script, independent of measured firmware time and of the current image.
@@ -168,5 +169,70 @@ extension SmartLockBench {
         case .voice(let mode): voice = mode
         }
         return true
+    }
+}
+
+/// A closed CSV vocabulary, separate from emulator traces and CPU evidence.
+extension SmartLockInputSequence {
+    private static let header = "smartlock_input_v1,delay_ms,module,preset"
+    private static let byteLimit = 4096
+
+    private static let presets: [(String, String, Action)] = [
+        ("finger", "normal", .finger(.normal)), ("finger", "absent", .finger(.absent)),
+        ("finger", "stale", .finger(.stale)), ("finger", "checksum", .finger(.checksum)),
+        ("finger", "timeout", .finger(.timeout)),
+        ("card", "card", .card(.card)), ("card", "absent", .card(.absent)),
+        ("card", "bcc", .card(.bcc)), ("card", "timeout", .card(.timeout)),
+        ("keys", "sweep", .keys(.sweep)), ("keys", "combo", .keys(.combo)),
+        ("keys", "absent", .keys(.absent)), ("keys", "lesson", .keys(.lesson)),
+        ("voice", "normal", .voice(.normal)), ("voice", "inverted", .voice(.inverted)),
+        ("voice", "stuck", .voice(.stuck)), ("voice", "silent", .voice(.silent))
+    ]
+
+    func csvData() throws -> Data {
+        guard !steps.isEmpty else { throw LabFailure("请先添加步骤。") }
+        var lines = [Self.header]
+        for (index, entry) in timeline.enumerated() {
+            guard let preset = Self.presets.first(where: { $0.2 == entry.action }) else {
+                throw LabFailure("当前预设不支持导出。")
+            }
+            lines.append("\(index + 1),\(entry.delay),\(preset.0),\(preset.1)")
+        }
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    static func readCSV(_ url: URL) throws -> Self {
+        let invalid = LabFailure("请选择 4 KiB 以内的本地普通 CSV 文件。")
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost",
+              url.pathExtension.lowercased() == "csv" else { throw invalid }
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, (1...byteLimit).contains(size) else { throw invalid }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: byteLimit + 1), data.count == size,
+              let text = String(data: data, encoding: .utf8) else { throw invalid }
+        return try parseCSV(text)
+    }
+
+    static func parseCSV(_ text: String) throws -> Self {
+        guard text.utf8.count <= byteLimit else { throw LabFailure("文件超过 4 KiB。") }
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        if lines.last == "" { lines.removeLast() }
+        guard lines.first == header else { throw LabFailure("需要输入时间轴 v1 表头。") }
+        guard (1...limit).contains(lines.count - 1) else { throw LabFailure("练习须包含 1 至 64 步。") }
+        var result = Self()
+        for (index, line) in lines.dropFirst().enumerated() {
+            let fields = line.components(separatedBy: ",")
+            guard fields.count == 4, fields[0] == String(index + 1),
+                  let delay = delays.first(where: { String($0) == fields[1] }),
+                  index > 0 || delay == 0,
+                  let preset = presets.first(where: { $0.0 == fields[2] && $0.1 == fields[3] }) else {
+                throw LabFailure("第 \(index + 2) 行序号、间隔或预设无效。首步间隔须为 0。")
+            }
+            result.append(preset.2, delay: delay)
+        }
+        result.seek(0)
+        return result
     }
 }
