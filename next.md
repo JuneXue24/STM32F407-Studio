@@ -1,5 +1,9 @@
 # SmartLock 后续开发
 
+## 2026-12-29 · Build 200 · 第二阶段
+
+分支 codex/smartlock-native-20261229，源码 72754c6。先 fetch 核对远端。三种分步练习均已集成，键盘单键 5、组合键 7 + 9、关闭及超时恢复已有 Mac 运行证据。[验收记录](docs/development/smartlock-20261229.md#build-200--键盘分步练习)。下一步核对 NV400F 合成命令与 BUSY 时间关系，推进原生分步反馈，再连接合成 EEPROM 练习。原课程同构建 AXF / HEX 和实板仍待验。未发布。
+
 ## 2026-12-29 · Build 199 · 第二阶段
 
 开发分支 codex/smartlock-native-20261229，源码 97dbd6e。先 fetch 核验分支。MG200 分步按放和 MFRC522 单次启动三次扫描均已接入 Mac。普通 Release 读卡和时间轴关闭重开已实点。[验收记录](docs/development/smartlock-20261229.md#build-199--mfrc522-分步练习)。下一步优先检查触摸键盘扫描固件，接入按下、保持和松开的分步输入，复测关闭练习及超时恢复。后续再联动语音与合成 EEPROM 练习。仍缺原课程同构建 AXF / HEX，未做真实硬件验收。未发布。
