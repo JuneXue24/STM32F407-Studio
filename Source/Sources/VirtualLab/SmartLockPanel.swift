@@ -350,7 +350,7 @@ final class SmartLockBench: ObservableObject {
                                  fields: fields, evidence: SmartLockBootEvidence(plan: plan, run: run))
                     if let validatedExercise, !hasIssue, let report = boots.latest {
                         let link = PracticeProgress.ReportLink(session: boots.session, number: report.number)
-                        progress.record(validatedExercise, samples: run.samples, report: link)
+                        progress.record(validatedExercise, samples: run.samples, report: link, preset: plan.input.title)
                     }
                 }
                 busy = false

@@ -12,6 +12,19 @@ struct PracticeProgress: Equatable {
             history.session == session && history.available.contains { $0.number == number }
         }
     }
+    struct Pass: Equatable {
+        let report: ReportLink?
+        let preset: String
+        let rows: [Observation]
+    }
+    private(set) var previous: [PracticeOutcome: Pass] = [:]
+    private(set) var presets: [PracticeOutcome: String] = [:]
+
+    func latest(_ outcome: PracticeOutcome) -> Pass? {
+        guard let rows = observations[outcome], !rows.isEmpty else { return nil }
+        return Pass(report: reports[outcome], preset: presets[outcome] ?? outcome.title, rows: rows)
+    }
+
     private(set) var reports: [PracticeOutcome: ReportLink] = [:]
     private(set) var completed: [PracticeOutcome] = []
 
@@ -53,7 +66,10 @@ struct PracticeProgress: Equatable {
         }
     }
 
-    mutating func record(_ outcome: PracticeOutcome, samples: [SmartLockSample] = [], report: ReportLink? = nil) {
+    mutating func record(_ outcome: PracticeOutcome, samples: [SmartLockSample] = [], report: ReportLink? = nil,
+                         preset: String? = nil) {
+        if let prior = latest(outcome), !samples.isEmpty { previous[outcome] = prior }
+        presets[outcome] = preset
         reports[outcome] = report
         observations[outcome] = samples.map(Observation.init)
         completed.removeAll { $0 == outcome }
@@ -70,6 +86,7 @@ struct PracticeProgress: Equatable {
 struct PracticeProgressWindow: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.openWindow) private var openWindow
+    @StudioState private var comparison: PracticePassComparison.Pair?
     @StudioState private var selected: PracticeProgress.ReportLink?
     private var progress: PracticeProgress { bench.progress }
 
@@ -97,6 +114,11 @@ struct PracticeProgressWindow: View {
                             DisclosureGroup {
                                 Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let before = progress.previous[item], let after = progress.latest(item) {
+                                    Button("对照最近两次通过…") {
+                                        comparison = .init(outcome: item, before: before, after: after)
+                                    }
+                                }
                                 if let link = progress.reports[item] {
                                     if link.available(in: bench.boots) {
                                         Button("查看通过时的报告 #\(link.number)…") { selected = link }
@@ -136,6 +158,9 @@ struct PracticeProgressWindow: View {
                 Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .sheet(item: $comparison) { pair in
+            PracticePassComparison(pair: pair)
         }
         .sheet(item: $selected) { link in
             if link.available(in: bench.boots) {
