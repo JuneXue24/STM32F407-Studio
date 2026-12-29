@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。已支持最近启动的相邻采样对照。下一步增加已有逻辑 LCD 快照的差异统计和局部观察，分清写入次数与实际变色像素。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。已支持已有逻辑 LCD 双帧对照。下一步补充按坐标定位、变化像素遍历和分区统计。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

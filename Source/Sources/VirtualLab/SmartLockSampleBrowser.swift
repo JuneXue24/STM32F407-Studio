@@ -137,6 +137,7 @@ private struct SmartLockSamplePair: View {
     let index: Int
     let locate: (Int) -> Void
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var showLCD = false
     @StudioState private var onlyChanges = true
 
     private struct Field: Identifiable {
@@ -202,9 +203,14 @@ private struct SmartLockSamplePair: View {
             HStack {
                 Button("返回查找") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
+                Button("LCD 对照…") { showLCD = true }
+                    .disabled(a.lcd.commands == 0 && b.lcd.commands == 0)
                 Button("定位 #\(index)") { locate(index - 1) }
                 Button("定位 #\(index + 1)") { locate(index) }
             }
         }.padding(18).frame(width: 500, height: 443)
+        .sheet(isPresented: $showLCD) {
+            SmartLockLCDComparison(a: a.lcd, b: b.lcd, index: index)
+        }
     }
 }
