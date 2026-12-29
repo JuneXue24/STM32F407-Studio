@@ -71,20 +71,33 @@ struct SmartLockBootHistory {
         let fields: [Section: [Field]]
     }
 
-    struct Difference {
-        let name: String
+    struct Difference: Identifiable {
+        struct Key: Hashable {
+            let name: String
+            let occurrence: Int
+        }
+
+        let id: Key
+        var name: String { id.name }
+        var label: String { id.occurrence == 1 ? name : "\(name) · 第 \(id.occurrence) 项" }
         let before, after: String?
         var changed: Bool { before != after }
     }
 
     static func differences(_ section: Section, from reference: Record?, to current: Record) -> [Difference] {
-        let old = reference?.fields[section] ?? []
-        let new = current.fields[section] ?? []
-        let names = old.map(\.name) + new.map(\.name).filter { name in !old.contains { $0.name == name } }
-        return names.map { name in
-            Difference(name: name, before: old.first { $0.name == name }?.value,
-                       after: new.first { $0.name == name }?.value)
+        func index(_ fields: [Field]) -> [(Difference.Key, String)] {
+            var counts: [String: Int] = [:]
+            return fields.map { field in
+                counts[field.name, default: 0] += 1
+                return (.init(name: field.name, occurrence: counts[field.name, default: 0]), field.value)
+            }
         }
+        let old = index(reference?.fields[section] ?? [])
+        let new = index(current.fields[section] ?? [])
+        let before = Dictionary(uniqueKeysWithValues: old)
+        let after = Dictionary(uniqueKeysWithValues: new)
+        let ordered = old.map { $0.0 } + new.compactMap { before[$0.0] == nil ? $0.0 : nil }
+        return ordered.map { Difference(id: $0, before: before[$0], after: after[$0]) }
     }
 
     static let capacity = 12

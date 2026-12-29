@@ -94,9 +94,9 @@ struct SmartLockComparisonGrid: View {
                         if let reference { Text("#\(reference.number)") }
                         Text("#\(current.number)")
                     }.bold()
-                    ForEach(rows, id: \.name) { row in
+                    ForEach(rows) { row in
                         GridRow {
-                            Text(row.name)
+                            Text(row.label)
                             if reference != nil { Text(row.before ?? "—") }
                             Text(row.after ?? "—").bold(reference != nil && row.changed)
                         }

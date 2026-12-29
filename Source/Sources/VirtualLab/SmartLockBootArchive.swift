@@ -9,6 +9,7 @@ struct SmartLockBootArchive: View {
     @StudioState private var left: Int
     @StudioState private var right: Int
     @StudioState private var section = Section.parameters
+    @StudioState private var overview = false
     @StudioState private var searching = false
     @StudioState private var changesOnly = false
 
@@ -62,6 +63,18 @@ struct SmartLockBootArchive: View {
         .sheet(isPresented: $searching) {
             SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
         }
+        .sheet(isPresented: $overview) {
+            if let a = records.first(where: { $0.number == left }),
+               let b = records.first(where: { $0.number == right }) {
+                SmartLockBootOverview(a: a, b: b) { group, changed in
+                    section = group
+                    changesOnly = changed
+                    overview = false
+                }
+            } else {
+                Button("报告已移出，返回历史") { overview = false }.padding()
+            }
+        }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
     }
 
@@ -86,6 +99,7 @@ struct SmartLockBootArchive: View {
                 ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.frame(width: 208)
             Toggle("仅变化", isOn: $changesOnly).disabled(same)
+            Button("各组变化…") { overview = true }.disabled(same)
             Spacer()
             Button("固定 A 为共享基准") { bench.boots.pin(number: a.number) }
                 .disabled(bench.boots.pinned?.number == a.number)
@@ -191,5 +205,47 @@ private struct SmartLockBootSearch: View {
         if asLeft { left = record.number } else { right = record.number }
         if let group { section = group }
         dismiss()
+    }
+}
+
+private struct SmartLockBootOverview: View {
+    let a: SmartLockBootHistory.Record
+    let b: SmartLockBootHistory.Record
+    let select: (SmartLockBootHistory.Section, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("字段变化 · #\(a.number) → #\(b.number)").font(.title2.bold())
+                Spacer()
+                Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+                GridRow {
+                    Text("观测组")
+                    Text("新增")
+                    Text("缺失")
+                    Text("改值")
+                    Text("相同")
+                }.bold()
+                ForEach(SmartLockBootHistory.Section.allCases, id: \.self) { group in
+                    let rows = SmartLockBootHistory.differences(group, from: a, to: b)
+                    let added = rows.filter { $0.before == nil }.count
+                    let missing = rows.filter { $0.after == nil }.count
+                    let changed = rows.filter { $0.changed }.count
+                    GridRow {
+                        Button(group.rawValue) { select(group, changed > 0) }
+                            .buttonStyle(.link).disabled(rows.isEmpty)
+                        Text(String(added))
+                        Text(String(missing))
+                        Text(String(changed - added - missing))
+                        Text(String(rows.count - changed))
+                    }
+                }
+            }.monospacedDigit()
+            Text("以 A 为基准。同名字段按出现顺序对应。缺失仅表示 B 中无该字段，不能推断数值为零。点组名查看明细，有变化时只列出变化项。")
+                .font(.callout).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 500)
     }
 }
