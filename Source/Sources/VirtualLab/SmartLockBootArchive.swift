@@ -13,6 +13,7 @@ struct SmartLockBootArchive: View {
     @StudioState private var selectedField: SmartLockBootHistory.Difference.Key?
     @StudioState private var selectedGroup: Section?
     @StudioState private var overview = false
+    @StudioState private var coverage = false
     @StudioState private var showingEvidence = false
     @StudioState private var searching = false
     @StudioState private var changesOnly = false
@@ -65,6 +66,15 @@ struct SmartLockBootArchive: View {
             Text("仅保留采样摘要。A、B 的选择不改变当前启动或其他窗口。固定 A 会更新所有 F401 窗口的基准。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 620, height: 490)
+        .sheet(isPresented: $coverage) {
+            if let a = records.first(where: { $0.number == left }),
+               let b = records.first(where: { $0.number == right }),
+               let before = a.evidence, let after = b.evidence {
+                SmartLockBootCoverage(a: before, b: after, left: left, right: right, samePlan: a.plan == b.plan)
+            } else {
+                Button("报告已移出，返回历史") { coverage = false }.padding()
+            }
+        }
         .sheet(isPresented: $showingEvidence) {
             if let record = records.first(where: { $0.number == right }) {
                 SmartLockBootEvidenceSheet(record: record)
@@ -132,7 +142,12 @@ struct SmartLockBootArchive: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button("查看 B #\(b.number) 的请求与采样…") { showingEvidence = true }
+                    HStack {
+                        Button("查看 B #\(b.number) 的请求与采样…") { showingEvidence = true }
+                        if !same, a.evidence != nil, b.evidence != nil {
+                            Button("比较采样时刻…") { coverage = true }
+                        }
+                    }
                     status(a)
                     if !same {
                         status(b)

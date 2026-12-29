@@ -12,6 +12,13 @@ struct SmartLockBootEvidence {
         let last: Bool?
     }
 
+    struct Pause {
+        let ms: Int
+        let pa0: Bool
+        let pc4: Bool
+        let exception: UInt32
+    }
+    let pauses: [Pause]
     let pins: [Pin]
     let faults: Int
     let total: Int
@@ -26,6 +33,9 @@ struct SmartLockBootEvidence {
                  read: (SmartLockSample) -> Bool) -> Pin {
             Pin(id: name, requested: requested, marked: marked,
                 high: run.samples.filter(read).count, total: run.samples.count, last: run.samples.last.map(read))
+        }
+        pauses = run.samples.map {
+            Pause(ms: $0.milliseconds, pa0: $0.pa0, pc4: $0.pc4, exception: $0.exception)
         }
         pins = [
             pin("PA0 脉冲", requested: plan.pulse, marked: run.pa0Injected) { $0.pa0 },
@@ -89,5 +99,69 @@ struct SmartLockBootEvidenceSheet: View {
                 Text("该报告缺少运行标记与电平统计。").foregroundStyle(.secondary)
             }
         }.textSelection(.enabled).padding(18).frame(width: 560)
+    }
+}
+
+struct SmartLockBootCoverage: View {
+    typealias Pause = SmartLockBootEvidence.Pause
+    let a: SmartLockBootEvidence
+    let b: SmartLockBootEvidence
+    let left: Int
+    let right: Int
+    let samePlan: Bool
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var differencesOnly = false
+
+    private struct Row: Identifiable {
+        let id: Int
+        let before: Pause?
+        let after: Pause?
+        var aligned: Bool { before?.ms == after?.ms }
+        var differs: Bool {
+            !aligned || before?.pa0 != after?.pa0 || before?.pc4 != after?.pc4 ||
+                before?.exception != after?.exception
+        }
+    }
+
+    var body: some View {
+        let rows = (0..<max(a.pauses.count, b.pauses.count)).map { i in
+            Row(id: i, before: a.pauses.indices.contains(i) ? a.pauses[i] : nil,
+                after: b.pauses.indices.contains(i) ? b.pauses[i] : nil)
+        }
+        let visible = rows.filter { !differencesOnly || $0.differs }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("采样时刻 · #\(left) → #\(right)").font(.title2.bold())
+                Spacer()
+                Toggle("仅差异", isOn: $differencesOnly)
+                Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text(samePlan ? "两份提交参数一致" : "两份提交参数不同")
+            if let first = rows.first(where: { !$0.aligned }) {
+                Text("第 \(first.id + 1) 点起出现时刻差异或缺项。总计数不宜直接比较。")
+                    .foregroundStyle(.orange)
+            } else if !rows.isEmpty {
+                Text("记录的 \(rows.count) 个采样时刻逐点一致。")
+            }
+            List(visible) { row in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("采样 #\(row.id + 1)").bold()
+                        Spacer()
+                        if !row.aligned { Text("时刻不同或缺项").foregroundStyle(.orange) }
+                        else { Text(row.differs ? "读数不同" : "读数相同") }
+                    }
+                    Text(line("A", row.before))
+                    Text(line("B", row.after))
+                }.monospacedDigit().textSelection(.enabled)
+            }.overlay { if visible.isEmpty { Text("无符合条件的记录").foregroundStyle(.secondary) } }
+            Text("按采样序号排列。只列 PA0、PC4 与异常号。相同时刻不保证两次启动执行到同一条指令。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 540, height: 425)
+    }
+
+    private func line(_ prefix: String, _ sample: Pause?) -> String {
+        guard let sample else { return prefix + " · 缺项" }
+        return "\(prefix) · \(sample.ms) ms · PA0 \(sample.pa0 ? 1 : 0) · PC4 \(sample.pc4 ? 1 : 0) · 异常号 \(sample.exception)"
     }
 }
