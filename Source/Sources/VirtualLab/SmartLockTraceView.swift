@@ -165,7 +165,7 @@ private struct SmartLockScheduleView: View {
                     Button("全选") { cursor.includeAll() }.disabled(indices.count == groups.count)
                 }
                 .padding(.vertical, 6)
-                Text("至少保留两个场景。更换组合时从第一处差异开始。")
+                Text("至少保留两个场景。更换组合从首处开始。对照使用完整记录。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
@@ -182,7 +182,7 @@ private struct SmartLockScheduleView: View {
                     GridRow {
                         Button(group.mode) { cursor.show(groups, group: i, row: 0) }
                         Text(String(group.rows.count))
-                        ForEach(["Start", "First", "Second", "IDLE"], id: \.self) { task in
+                        ForEach(SmartLockSwitchFilter.tasks, id: \.self) { task in
                             if let row = group.rows.firstIndex(where: { $0.task == task }) {
                                 Button(String(group.rows[row].tick)) { cursor.show(groups, group: i, row: row) }
                                     .buttonStyle(.link)
@@ -208,36 +208,72 @@ private struct SmartLockScheduleView: View {
 
     @ViewBuilder
     private func browser(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
-        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor.show(groups, group: $0, row: 0) })) {
+        let visible = cursor.filter.indices(in: rows)
+        let position = visible.firstIndex(of: cursor.index) ?? 0
+        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor.selectScenario(groups, at: $0) })) {
             ForEach(groups.indices, id: \.self) { i in
                 Text(groups[i].mode).tag(i)
             }
         }.pickerStyle(.segmented)
         HStack {
-            Text("共 \(rows.count) 次切入")
+            Picker("任务", selection: $cursor.filter.task) {
+                Text("全部").tag("")
+                ForEach(SmartLockSwitchFilter.tasks, id: \.self) { task in Text(task).tag(task) }
+            }.frame(width: 148)
+            Text("节拍")
+            TextField("0", text: $cursor.filter.start).frame(width: 55).accessibilityLabel("起始节拍")
+            Text("至")
+            TextField("740", text: $cursor.filter.end).frame(width: 55).accessibilityLabel("结束节拍")
+            Button("清除筛选") { cursor.filter = SmartLockSwitchFilter() }
+                .disabled(cursor.filter == SmartLockSwitchFilter())
             Spacer()
-            ForEach(["Start", "First", "Second", "IDLE"], id: \.self) { task in
-                let hits = rows.indices.filter { rows[$0].task == task }
+            Text("\(visible.count) / \(rows.count) 条").monospacedDigit()
+        }
+        if cursor.filter.range == nil {
+            Text("节拍范围应为 0–740 的整数，起点不晚于终点。留空使用默认边界。")
+                .foregroundStyle(.orange)
+            Spacer()
+        } else if visible.isEmpty {
+            ContentUnavailableView("筛选范围内无切入记录", systemImage: "line.3.horizontal.decrease",
+                                   description: Text("请调整任务或节拍范围。"))
+        } else {
+            filteredRows(rows, visible: visible, position: position)
+        }
+    }
+
+    @ViewBuilder
+    private func filteredRows(_ rows: [SmartLockRTOSImport.Switch], visible: [Int], position: Int) -> some View {
+        let source = visible[position]
+        HStack {
+            Text("筛选内跳转")
+            Spacer()
+            ForEach(SmartLockSwitchFilter.tasks, id: \.self) { task in
+                let hits = visible.filter { rows[$0].task == task }
                 Button("\(task) · \(hits.count)") {
-                    if let next = hits.first(where: { $0 > cursor.index }) ?? hits.first { cursor.index = next }
+                    if let next = hits.first(where: { $0 > source }) ?? hits.first { cursor.index = next }
                 }.disabled(hits.isEmpty).help("定位下一次切入，末尾回到首次")
             }
         }
-        let match = groups[cursor.selected].locate(cursor.query)
+        let match = SmartLockSwitchFilter.tick(cursor.query).flatMap { tick in
+            visible.first { rows[$0].tick >= tick }
+        }
         HStack {
             TextField("节拍 0–740", text: $cursor.query).frame(width: 112)
             Button("定位到该节拍或之后") { if let match { cursor.index = match } }.disabled(match == nil)
             if !cursor.query.isEmpty && match == nil { Text("无匹配或输入有误").foregroundStyle(.orange) }
             Spacer()
-            let sameTick = rows.filter { $0.tick == rows[cursor.index].tick }.count
-            Text("同节拍 \(sameTick) 条")
+            let sameTick = visible.filter { rows[$0].tick == rows[source].tick }.count
+            Text("同节拍可见 \(sameTick) 条")
         }
-        Stepper("第 \(cursor.index + 1) 条 · \(rows[cursor.index].task) · \(rows[cursor.index].tick) tick · 优先级 \(rows[cursor.index].priority)",
-                value: $cursor.index, in: 0...(rows.count - 1))
+        let step = Binding<Int>(get: { position }, set: { next in
+            if visible.indices.contains(next) { cursor.index = visible[next] }
+        })
+        Stepper("原序号 #\(source + 1) · \(rows[source].task) · \(rows[source].tick) tick · 优先级 \(rows[source].priority)",
+                value: step, in: 0...(visible.count - 1))
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 3) {
-                    ForEach(rows.indices, id: \.self) { i in
+                    ForEach(visible, id: \.self) { i in
                         let row = rows[i]
                         Button {
                             cursor.index = i
@@ -251,16 +287,17 @@ private struct SmartLockScheduleView: View {
                             }.padding(6).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .background(cursor.index == i ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .background(source == i ? Color.accentColor.opacity(0.18) : Color.clear)
                         .id(i)
                     }
                 }
             }
-            .onAppear { proxy.scrollTo(cursor.index, anchor: .center) }
-            .onChange(of: cursor.index) { _, i in proxy.scrollTo(i, anchor: .center) }
-            .onChange(of: cursor.selected) { _, _ in proxy.scrollTo(cursor.index, anchor: .center) }
+            .onAppear { cursor.index = source; proxy.scrollTo(source, anchor: .center) }
+            .onChange(of: source) { _, i in proxy.scrollTo(i, anchor: .center) }
+            .onChange(of: cursor.filter) { _, _ in cursor.index = source; proxy.scrollTo(source, anchor: .center) }
+            .onChange(of: cursor.selected) { _, _ in proxy.scrollTo(source, anchor: .center) }
         }
-        Text("5 kHz 节拍，同一节拍按原序号显示。切入次数不能换算为 CPU 使用率。")
+        Text("范围包含两端。对照使用完整记录，跳转到范围外会清除筛选。切入次数不代表 CPU 使用率。")
             .font(.caption).foregroundStyle(.secondary)
     }
 }

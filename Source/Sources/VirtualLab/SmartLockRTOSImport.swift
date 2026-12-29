@@ -1,6 +1,34 @@
 import Foundation
 import LabCore
 
+/// All matches are source indices. A closed range includes every switch on either boundary.
+struct SmartLockSwitchFilter: Equatable {
+    static let tasks = ["Start", "First", "Second", "IDLE"]
+    var task = ""
+    var start = ""
+    var end = ""
+
+    static func tick(_ text: String) -> Int? {
+        guard let tick = Int(text), (0...740).contains(tick), String(tick) == text else { return nil }
+        return tick
+    }
+
+    var range: ClosedRange<Int>? {
+        guard let lower = Self.tick(start.isEmpty ? "0" : start),
+              let upper = Self.tick(end.isEmpty ? "740" : end), lower <= upper else { return nil }
+        return lower...upper
+    }
+
+    func matches(_ row: SmartLockRTOSImport.Switch) -> Bool {
+        (task.isEmpty || row.task == task) && range?.contains(row.tick) == true
+    }
+
+    func indices(in rows: [SmartLockRTOSImport.Switch]) -> [Int] {
+        guard let range else { return [] }
+        return rows.indices.filter { range.contains(rows[$0].tick) && (task.isEmpty || rows[$0].task == task) }
+    }
+}
+
 /// Enter a scenario and select its source row in a single view-state update.
 struct SmartLockScheduleCursor {
     var selected = 0
@@ -9,6 +37,7 @@ struct SmartLockScheduleCursor {
     var compare = false
     var differenceIndex = 0
     var differenceQuery = ""
+    var filter = SmartLockSwitchFilter()
     private(set) var excludedModes: Set<String> = []
 
     func comparisonIndices(_ groups: [SmartLockRTOSImport.Scenario]) -> [Int] {
@@ -32,8 +61,16 @@ struct SmartLockScheduleCursor {
         differenceQuery = ""
     }
 
+    mutating func selectScenario(_ groups: [SmartLockRTOSImport.Scenario], at source: Int) {
+        guard groups.indices.contains(source) else { return }
+        selected = source
+        index = filter.indices(in: groups[source].rows).first ?? 0
+        query = ""
+    }
+
     mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
         guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
+        if !filter.matches(groups[group].rows[row]) { filter = SmartLockSwitchFilter() }
         selected = group
         index = row
         query = String(groups[group].rows[row].tick)
@@ -55,7 +92,7 @@ struct SmartLockRTOSImport {
 
         /// The first row at or after this tick, including the first of any simultaneous switches.
         func locate(_ text: String) -> Int? {
-            guard let tick = Int(text), (0...740).contains(tick), String(tick) == text else { return nil }
+            guard let tick = SmartLockSwitchFilter.tick(text) else { return nil }
             return rows.firstIndex { $0.tick >= tick }
         }
 
