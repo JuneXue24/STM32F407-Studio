@@ -284,6 +284,15 @@ final class SmartLockBench: ObservableObject {
     }
 
     func run(_ install: RenodeInstallation) {
+        dispatchBoot(install, timeline: nil)
+    }
+
+    func runStep(_ install: RenodeInstallation, step: SmartLockInputSequence.Step) {
+        guard image != nil, lesson == nil, sequence.current == step, prepareInputStep() else { return }
+        dispatchBoot(install, timeline: step)
+    }
+
+    private func dispatchBoot(_ install: RenodeInstallation, timeline: SmartLockInputSequence.Step?) {
         guard let image, !busy else { return }
         let voiceInput: (@Sendable (Int, VoiceCheckpoint) throws -> Void)?
         if let session = lesson, probe == .voice {
@@ -310,7 +319,11 @@ final class SmartLockBench: ObservableObject {
         } else { input = nil }
         let practice = practiceKey
         let cards = probe == .rc522 && lesson != nil
-        let plan = bootPlan
+        let plan: SmartLockBootPlan = {
+            var captured = bootPlan
+            if let timeline { captured.input = .timeline(timeline) }
+            return captured
+        }()
         let ms = plan.milliseconds, inject = plan.pulse
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
         let storage = plan.eeprom, flash = plan.nor

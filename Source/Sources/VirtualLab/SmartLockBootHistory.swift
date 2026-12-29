@@ -17,6 +17,7 @@ struct SmartLockBootPlan: Equatable {
     enum Input: Equatable {
         case automatic, touches, cards, voice
         case keys(KeypadPractice)
+        case timeline(SmartLockInputSequence.Step)
 
         var title: String {
             switch self {
@@ -25,6 +26,7 @@ struct SmartLockBootPlan: Equatable {
             case .cards: "分步放卡"
             case .voice: "分步语音"
             case .keys(let preset): "分步按键 · " + preset.title
+            case .timeline(let step): "时间轴 #\(step.id + 1) · 预览 \(step.ms) ms · " + step.action.label
             }
         }
     }

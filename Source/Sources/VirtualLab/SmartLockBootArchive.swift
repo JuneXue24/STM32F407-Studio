@@ -193,6 +193,7 @@ private struct SmartLockBootSearch: View {
     @StudioState private var group: Section?
     @StudioState private var issuesOnly = false
     @StudioState private var matchingPlan = false
+    @StudioState private var timelineOnly = false
 
     private func groups(_ record: Record) -> [Section] {
         Section.allCases.filter { record.fields[$0]?.isEmpty == false }
@@ -204,6 +205,9 @@ private struct SmartLockBootSearch: View {
         let number = query.hasPrefix("#") ? String(query.dropFirst()) : query
         let hits = records.filter { record in
             if issuesOnly && !record.hasIssue { return false }
+            if timelineOnly {
+                guard case .timeline = record.plan.input else { return false }
+            }
             if matchingPlan && record.plan != reference?.plan { return false }
             if let group, !groups(record).contains(group) { return false }
             return query.isEmpty || String(record.number) == number
@@ -217,6 +221,7 @@ private struct SmartLockBootSearch: View {
                     group = nil
                     issuesOnly = false
                     matchingPlan = false
+                    timelineOnly = false
                 }
                 Button("返回对照") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -228,8 +233,11 @@ private struct SmartLockBootSearch: View {
                 }
                 Toggle("仅异常或告警", isOn: $issuesOnly)
             }
-            Toggle("与 A #\(left) 提交的参数相同", isOn: $matchingPlan)
-                .disabled(reference == nil && !matchingPlan)
+            HStack {
+                Toggle("与 A #\(left) 提交的参数相同", isOn: $matchingPlan)
+                    .disabled(reference == nil && !matchingPlan)
+                Toggle("仅时间轴单步", isOn: $timelineOnly)
+            }
             List(hits, id: \.number) { record in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -240,6 +248,7 @@ private struct SmartLockBootSearch: View {
                         Button("设为 A") { select(record, asLeft: true) }
                         Button("设为 B") { select(record, asLeft: false) }
                     }.buttonStyle(.bordered)
+                    Text(record.plan.input.title).font(.callout)
                     Text(record.status).lineLimit(2).help(record.status)
                     Text(groups(record).map(\.rawValue).joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)

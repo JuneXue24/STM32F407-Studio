@@ -463,7 +463,7 @@ struct SmartLockSequenceWindow: View {
                     Button("载入对应自检") { bench.open(step.action.probe) }
                 } else if let install = model.install {
                     Button("用第 \(step.id + 1) 步冷启动") {
-                        if bench.prepareInputStep() { bench.run(install) }
+                        bench.runStep(install, step: step)
                     }
                 } else {
                     Button("选择 Renode") { model.chooseEngine() }
