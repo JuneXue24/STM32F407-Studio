@@ -48,12 +48,12 @@ struct SmartLockFingerWindow: View {
             }
         }
         .overlay {
-            if let session = bench.lesson {
+            if bench.probe == .mg200, let session = bench.lesson {
                 VStack(spacing: 12) {
-                    if let step = bench.touchStep {
+                    if let step = bench.inputStep {
                         Text("第 \(step / 2 + 1) 次采集 · 虚拟时间暂停在 \(SmartLockRun.touchTimes[step]) ms").font(.headline)
                         Button(step.isMultiple(of: 2) ? "按放手指" : "移开手指") {
-                            bench.confirmTouch(step, session: session)
+                            bench.confirmInput(step, session: session)
                         }.buttonStyle(.borderedProminent)
                         Text("每步等待 45 秒，超时后保留上次报告。").font(.callout)
                     } else {
@@ -63,6 +63,6 @@ struct SmartLockFingerWindow: View {
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
-        .onDisappear { bench.lesson?.cancel() }
+        .onDisappear { if bench.probe == .mg200 { bench.lesson?.cancel() } }
     }
 }

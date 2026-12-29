@@ -155,18 +155,25 @@ final class SmartLockBench: ObservableObject {
                                  eeprom: eeprom, nor: nor, cutEEPROMPower: cutEEPROMPower && canCutPower)
     }
 
-    @Published private(set) var lesson: SmartLockFingerSession?
-    @Published private(set) var touchStep: Int?
+    @Published private(set) var lesson: SmartLockInputSession?
+    @Published private(set) var inputStep: Int?
 
-    func confirmTouch(_ step: Int, session: SmartLockFingerSession) {
-        guard lesson === session, touchStep == step, session.submit(step) else { return }
-        touchStep = nil
+    func confirmInput(_ step: Int, session: SmartLockInputSession) {
+        guard lesson === session, inputStep == step, session.submit(step) else { return }
+        inputStep = nil
+    }
+
+    func startCards(_ install: RenodeInstallation) {
+        guard !busy, image != nil, probe == .rc522 else { return }
+        reader = .card
+        lesson = SmartLockInputSession()
+        run(install)
     }
 
     func startTouches(_ install: RenodeInstallation) {
         guard !busy, image != nil, probe == .mg200 else { return }
         fingerprint = .normal
-        let session = SmartLockFingerSession()
+        let session = SmartLockInputSession()
         lesson = session
         run(install)
     }
@@ -179,11 +186,12 @@ final class SmartLockBench: ObservableObject {
                 try session.wait(step) { [weak self] in
                     Task { @MainActor [weak self] in
                         guard let self, self.lesson === session else { session.cancel(); return }
-                        self.touchStep = step
+                        self.inputStep = step
                     }
                 }
             }
         } else { input = nil }
+        let cards = probe == .rc522 && lesson != nil
         let plan = bootPlan
         let ms = plan.milliseconds, inject = plan.pulse
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
@@ -199,7 +207,7 @@ final class SmartLockBench: ObservableObject {
             var validationFailed = false
             defer {
                 lesson = nil
-                touchStep = nil
+                inputStep = nil
                 if let run = sampled {
                     let fields = SmartLockBootHistory.observations(run, probe: probe)
                     let fault = run.samples.contains { (3...6).contains($0.exception) }
@@ -216,7 +224,7 @@ final class SmartLockBench: ObservableObject {
                                      observeTasks: plan.tasks, observeIO: plan.io,
                                      eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
                                      norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
-                                     cutEEPROMPower: cut, touchInput: input)
+                                     cutEEPROMPower: cut, touchInput: cards ? nil : input, cardInput: cards ? input : nil)
                 }.value
                 sampled = run
                 mediaReport = ""
@@ -261,7 +269,7 @@ final class SmartLockBench: ObservableObject {
                 if probe == .rc522 {
                     guard let report = run.rfid, let row = run.samples.last else { throw LabFailure("缺少读卡记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
-                    message = "MFRC522 自检符合预期 · " + rf.title
+                    message = "MFRC522 自检符合预期 · " + report.scenario
                     return
                 }
                 if probe == .mg200 {

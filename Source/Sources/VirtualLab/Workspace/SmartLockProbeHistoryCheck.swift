@@ -113,33 +113,50 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
     }
     bench.boots.unpin()
     guard bench.boots.reference?.number == scenarios.count - 1 else { throw LabFailure("解除固定未回到上一份报告") }
-    if group == "finger" {
-        func prompt(_ index: Int) async throws -> SmartLockFingerSession {
+    if group == "finger" || group == "reader" {
+        let cards = group == "reader"
+        func start() {
+            if cards { bench.startCards(install) } else { bench.startTouches(install) }
+        }
+        func prompt(_ index: Int) async throws -> SmartLockInputSession {
             for _ in 0..<300 {
-                if let session = bench.lesson, bench.touchStep == index { return session }
+                if let session = bench.lesson, bench.inputStep == index { return session }
                 if !bench.busy { break }
                 try await Task.sleep(for: .milliseconds(100))
             }
             bench.lesson?.cancel()
-            throw LabFailure("未到达手动按放步骤 " + String(index) + " · " + bench.message)
+            throw LabFailure("未到达分步练习步骤 " + String(index) + " · " + bench.message)
         }
         defer { bench.lesson?.cancel() }
-        bench.startTouches(install)
+        start()
         let first = try await prompt(0)
         first.cancel()
         try await settle()
-        guard bench.boots.latest?.number == scenarios.count, bench.result?.mg200?.mode == .timeout,
+        guard bench.boots.latest?.number == scenarios.count, (cards ? bench.result?.rfid?.mode == .timeout : bench.result?.mg200?.mode == .timeout),
               bench.boots.failure?.contains("取消") == true else { throw LabFailure("取消后未保留上次报告") }
-        bench.startTouches(install)
-        for i in SmartLockRun.touchTimes.indices {
+        start()
+        for i in (cards ? SmartLockRun.cardTimes : SmartLockRun.touchTimes).indices {
             let session = try await prompt(i)
             guard session !== first, !session.submit(i + 1) else { throw LabFailure("手动输入接受了错误步骤") }
-            bench.confirmTouch(i, session: session)
+            bench.confirmInput(i, session: session)
             guard !session.submit(i) else { throw LabFailure("手动输入重复提交") }
         }
         try await settle()
-        guard let run = bench.result, run.manualTouches, bench.boots.failure == nil,
+        guard let run = bench.result, bench.boots.failure == nil,
               bench.boots.latest?.number == scenarios.count + 1 else { throw LabFailure(bench.message) }
+        if cards {
+            guard let card = run.rfid, card.guided, let last = run.samples.last,
+                  run.samples.map(\.milliseconds) == [1, 6, 11, 16, 100] else { throw LabFailure("分步读卡缺少采样") }
+            print("UI_CHECK MFRC522", card.details)
+            try card.validateProbe(last, warnings: run.warnings)
+            let regular = try await sample()
+            guard let normal = regular.rfid, !normal.guided, let row = regular.samples.last,
+                  regular.samples.count == 1 else { throw LabFailure("未能恢复普通读卡自检") }
+            try normal.validateProbe(row, warnings: regular.warnings)
+            print("UI_CHECK MFRC522 放卡、移卡、再放卡与恢复自检")
+            return
+        }
+        guard run.manualTouches else { throw LabFailure("未按步骤采集") }
         print("UI_CHECK MG200 PC0 µs", run.mg200?.events.filter { $0.kind == .detect }.prefix(6).map(\.us) ?? [])
         print("UI_CHECK MG200 RXNE", run.samples.map(\.ram4))
         try run.validateMG200()

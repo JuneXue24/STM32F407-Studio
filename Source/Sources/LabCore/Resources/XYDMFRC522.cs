@@ -36,6 +36,12 @@ namespace Antmicro.Renode.Peripherals.Lab
             state = State.Idle;
         }
 
+        public void GuidedCard(bool present)
+        {
+            SetLessonCard(present ? 1 : 0);
+            Log(present ? 19 : 20);
+        }
+
         private void ResetChip()
         {
             Array.Clear(reg, 0, reg.Length);

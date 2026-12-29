@@ -2,7 +2,7 @@ import Foundation
 import LabCore
 
 /// Only the detached Renode worker waits. Closing the window wakes it even between prompts.
-final class SmartLockFingerSession: @unchecked Sendable {
+final class SmartLockInputSession: @unchecked Sendable {
     private let lock = NSCondition()
     private var stopped = false
     private var pending: Int?
@@ -10,17 +10,17 @@ final class SmartLockFingerSession: @unchecked Sendable {
     func wait(_ step: Int, notify: @Sendable () -> Void) throws {
         lock.lock()
         defer { lock.unlock() }
-        guard !stopped else { throw LabFailure("已取消手动按放。") }
+        guard !stopped else { throw LabFailure("已取消分步练习。") }
         pending = step
         notify()
         let deadline = Date().addingTimeInterval(45)
         while pending != nil && !stopped {
             if !lock.wait(until: deadline), pending != nil {
                 stopped = true
-                throw LabFailure("等待手动按放超过 45 秒。")
+                throw LabFailure("等待分步练习超过 45 秒。")
             }
         }
-        if stopped { throw LabFailure("已取消手动按放。") }
+        if stopped { throw LabFailure("已取消分步练习。") }
     }
 
     func submit(_ step: Int) -> Bool {

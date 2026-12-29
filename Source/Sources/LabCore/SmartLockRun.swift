@@ -36,6 +36,7 @@ public struct SmartLockRun: Sendable {
     /// Available only when an explicit teaching image was supplied.
     public let eepromImage, norImage: Data?
     public let keypad: KeypadReport?
+    public static let cardTimes = [1, 6, 11]
     public let rfid: RC522Report?
     public let key1Injected: Bool
     public static let touchTimes = [1, 5, 7, 11, 13, 17]
@@ -46,6 +47,12 @@ public struct SmartLockRun: Sendable {
     public let trace: TraceFrame
     public let pc4Injected, pa0Injected: Bool
 
+    private static func lessonImage(_ original: SmartLockImage, guided: Bool) throws -> SmartLockImage {
+        guard guided else { return original }
+        guard let url = Board.asset("SmartLockCardLesson", "elf") else { throw LabFailure("未找到合成读卡练习。") }
+        return try SmartLockImage(url: url)
+    }
+
     /// A bounded, isolated cold boot. Input changes occur only at stopped virtual-time boundaries.
     public init(install: RenodeInstallation, image: SmartLockImage, milliseconds: Int,
                 pulsePA0: Bool, raisePC4: Bool = false, fingerprint: MG200Mode = .off,
@@ -53,7 +60,13 @@ public struct SmartLockRun: Sendable {
                 eepromMode: SmartEEPROMMode = .off, norMode: SmartNORMode = .off,
                 voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
                 eepromSeed: Data? = nil, norSeed: Data? = nil,
-                cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+                cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil,
+                cardInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+        let image = try Self.lessonImage(image, guided: cardInput != nil)
+        guard cardInput == nil || (reader == .card && milliseconds == 100 && !key1 && !pulsePA0
+            && !raisePC4 && !cutEEPROMPower && touchInput == nil && fingerprint == .off) else {
+            throw LabFailure("分步读卡需要独立教学配置。")
+        }
         manualTouches = touchInput != nil
         guard !manualTouches || (fingerprint == .normal && milliseconds == 100 && !pulsePA0 && !key1
             && !raisePC4 && !cutEEPROMPower) else { throw LabFailure("手动按放需要 MG200 正常自检配置。") }
@@ -112,7 +125,7 @@ public struct SmartLockRun: Sendable {
             platform += """
 
             rfid: Lab.XYDMFRC522 @ spi3
-                scenario: "\(reader.rawValue)"
+                scenario: "\(cardInput == nil ? reader.rawValue : "lesson")"
             gpioPortA:
                 15 -> rfid@0
             gpioPortD:
@@ -220,6 +233,21 @@ public struct SmartLockRun: Sendable {
             }
             try send("sysbus.mg200 EndLesson")
         }
+        if let cardInput {
+            try advance(1, high: false)
+            for step in Self.cardTimes.indices {
+                try cardInput(step)
+                try send("sysbus.spi3.rfid GuidedCard " + (step == 1 ? "false" : "true"))
+                try send("sysbus WriteDoubleWord 0x20000020 " + String(step + 1))
+                try advance(5, high: false)
+                guard try read(["sysbus ReadDoubleWord 0x20000024"]) == [UInt32(step + 1)],
+                      let row = rows.last, row.exception == 0,
+                      row.ram0 == (step == 1 ? 1 : 0x522), row.ram4 == (step == 1 ? 0 : 0x12345678),
+                      row.ram18 == (step == 1 ? 1 : 4) else {
+                    throw LabFailure("读卡练习第 \(step + 1) 次扫描未收到预期固件确认。")
+                }
+            }
+        }
         try advance(milliseconds - elapsed, high: false)
         if pulsePA0 {
             try advance(10, high: true)
@@ -235,7 +263,7 @@ public struct SmartLockRun: Sendable {
         }
         if reader != .off {
             try send("sysbus.spi3.rfid Snapshot")
-            rfid = try RC522Report(mode: reader, snapshot: Data(contentsOf: root.appendingPathComponent("rfid.bin")))
+            rfid = try RC522Report(mode: reader, snapshot: Data(contentsOf: root.appendingPathComponent("rfid.bin")), guided: cardInput != nil)
         } else {
             rfid = nil
         }

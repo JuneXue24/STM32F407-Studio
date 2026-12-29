@@ -131,7 +131,7 @@ struct SmartLockBootHistory {
         }
         if let rf = card {
             fields[.reader] = [
-                Field("模型场景", rf.mode.title), Field("按键注入", key1 ? "已注入" : "未注入"),
+                Field("模型场景", rf.scenario), Field("按键注入", key1 ? "已注入" : "未注入"),
                 Field("PD2", rf.released ? "已释放" : "复位中"),
                 Field("天线使能位", String(rf.antenna)), Field("SPI 读 / 写", "\(rf.reads) / \(rf.writes)"),
                 Field("忽略 (B)", String(rf.ignored))
