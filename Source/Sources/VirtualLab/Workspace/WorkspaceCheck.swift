@@ -224,7 +224,7 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     check(await waitUntil { !bench.busy } && bench.probe == .rc522 && bench.reader == .card
           && bench.boots.reference == nil && bench.boots.latest == nil
           && bench.fingerprint == .off && bench.result == nil, "F401 固定卡自检清除指纹场景")
-    check(bench.startupImport.example && bench.startupImport.table?.rows.count == 3,
+    check(bench.startupImport.example && bench.startupImport.table?.rows.count == 6,
           "F401 更换固件保留独立入口表")
     bench.startupImport.clear()
     comparison.performClose(nil)
@@ -245,7 +245,18 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
         check(true, "F401 无效入口表不替换上一份摘要")
         let table = try SmartLockStartupView.sample()
         let grid = SmartLockStartupGrid(table: table).frame(width: 560, height: 312)
-        check(table.rows.count == 3 && ImageRenderer(content: grid).cgImage != nil, "F401 入口表合成示例")
+        check(table.rows.count == 6 && ImageRenderer(content: grid).cgImage != nil, "F401 入口表合成示例")
+        let compare = SmartLockStartupGrid.compare
+        check(compare("0.419", "0.420") == "−0.001" && compare("0.421", "0.420") == "+0.001" &&
+              compare("0.000", "0.000") == "0.000" && compare("1050.000", "0.000") == "+1050.000",
+              "入口差值保留微秒精度")
+        check(compare("无符号", "0.400") == "无符号" && compare("未命中", "0.400") == "未命中" &&
+              compare("0.400", "无符号") == "已命中，基准无符号" &&
+              compare("0.400", "未命中") == "已命中，基准未命中", "入口缺测不按零处理")
+        for row in table.rows {
+            let relative = SmartLockStartupGrid(table: table, referenceID: row.id).frame(width: 520, height: 312)
+            check(ImageRenderer(content: relative).cgImage != nil, "入口表对照 · " + row.id)
+        }
     } catch { check(false, "F401 入口表解析") }
     bench.open(.voice)
     check(await waitUntil { !bench.busy } && bench.probe == .voice && bench.voice == .normal

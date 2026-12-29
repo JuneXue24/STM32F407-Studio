@@ -99,16 +99,17 @@ func checkStartupImport() throws {
     }
     var state = SmartLockStartupImport()
     state.load(try selection(valid))
-    guard let saved = state.table, !state.example, saved.rows.count == 3, state.notice.isEmpty
+    guard let saved = state.table, !state.example, saved.rows.count == 6, state.notice.isEmpty
     else { throw LabFailure("有效入口表未载入") }
+    state.referenceID = "manual"
     state.load(try selection(invalid))
-    guard !state.notice.isEmpty, !state.example, state.table?.rows == saved.rows,
+    guard !state.notice.isEmpty, !state.example, state.referenceID == "manual", state.table?.rows == saved.rows,
           try Data(contentsOf: valid) == bytes else { throw LabFailure("错误入口表替换了上一份摘要") }
     state.dismissNotice()
     guard state.notice.isEmpty, state.filename == "synthetic.tsv", state.table?.rows == saved.rows
     else { throw LabFailure("关闭提示后丢失表格") }
     state.clear()
-    guard state.filename == nil, state.table == nil, try Data(contentsOf: valid) == bytes
+    guard state.referenceID.isEmpty, state.filename == nil, state.table == nil, try Data(contentsOf: valid) == bytes
     else { throw LabFailure("移除入口表错误") }
     state.load(nil)
     guard state.notice.isEmpty, state.example, state.table?.rows == saved.rows
