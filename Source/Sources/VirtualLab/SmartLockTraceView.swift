@@ -132,7 +132,8 @@ struct SmartLockTraceView: View {
                 case .schedule(let groups):
                     SmartLockScheduleView(groups: groups, cursor: $input.scheduleCursor)
                 case .sync(let points):
-                    SmartLockSyncView(points: points, issuesOnly: $input.syncCursor.issuesOnly,
+                    SmartLockSyncView(points: points, task: $input.syncCursor.task,
+                                      reason: $input.syncCursor.reason, issuesOnly: $input.syncCursor.issuesOnly,
                                       span: $input.syncCursor.span, current: $input.syncCursor.current)
                 case .stack(let points):
                     SmartLockStackView(points: points, bytes: $input.stackCursor.bytes,
@@ -368,17 +369,53 @@ private struct SmartLockScheduleView: View {
 
 private struct SmartLockSyncView: View {
     let points: [SmartLockRTOSImport.SyncPoint]
+    typealias Issue = SmartLockRTOSImport.SyncIssue
+    @Binding var task: String
+    @Binding var reason: Issue?
     @Binding var issuesOnly: Bool
     @Binding var span: SmartLockRTOSImport.WaitSpan?
     @Binding var current: Int?
 
+    private var filters: some View {
+        HStack {
+            Picker("任务", selection: $task) {
+                Text("全部").tag("")
+                Text("Consume").tag("Consume")
+                Text("Produce").tag("Produce")
+            }.frame(width: 152)
+            Picker("偏差", selection: $reason) {
+                Text("不限").tag(nil as Issue?)
+                ForEach(Issue.allCases, id: \.self) { item in
+                    Text(item.rawValue).tag(Optional(item))
+                }
+            }.frame(width: 152)
+            Toggle("仅偏差", isOn: Binding(get: { issuesOnly || reason != nil }, set: { issuesOnly = $0 }))
+                .disabled(reason != nil)
+            Spacer()
+            Button("清除筛选") {
+                task = ""
+                reason = nil
+                issuesOnly = false
+            }.disabled(task.isEmpty && reason == nil && !issuesOnly)
+        }
+    }
+
     var body: some View {
-        let issues = points.indices.filter { !points[$0].issues.isEmpty }
-        let visible = span.map { Array($0.start...$0.end) } ?? (issuesOnly ? issues : Array(points.indices))
+        let filtered = points.indices.filter { i in
+            let point = points[i]
+            guard task.isEmpty || point.task == task else { return false }
+            if let reason { return point.findings.contains { $0.reason == reason } }
+            return !issuesOnly || !point.findings.isEmpty
+        }
+        let issues = filtered.filter { !points[$0].findings.isEmpty }
+        let visible = span.map { Array($0.start...$0.end) } ?? filtered
         ScrollViewReader { proxy in
+            if span == nil {
+                filters
+            }
             HStack {
-                Text("同步 · \(points.count) 条 · \(issues.count) 条有偏差").font(.headline)
-                Toggle("仅偏差", isOn: $issuesOnly).disabled(issues.isEmpty || span != nil)
+                Text("显示 \(visible.count) / \(points.count) 条").font(.headline)
+                if span == nil { Text("其中 \(issues.count) 条有偏差") }
                 Spacer()
                 Button(current == nil ? "定位首个偏差" : "下一处偏差") {
                     if let next = issues.first(where: { $0 > (current ?? -1) }) ?? issues.first {
@@ -401,6 +438,9 @@ private struct SmartLockSyncView: View {
                 Text("观察点间隔 \(elapsed) tick · \(elapsed * 200) µs · 预期至少 \(span.minimumTicks) tick")
                     .foregroundStyle(elapsed < span.minimumTicks ? Color.orange : Color.primary)
                     .monospacedDigit()
+            }
+            if visible.isEmpty {
+                Text("没有匹配的同步记录，请调整筛选。").foregroundStyle(.secondary)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -432,8 +472,10 @@ private struct SmartLockSyncView: View {
                     proxy.scrollTo(target, anchor: span == nil ? .center : .top)
                 }
             }
-            .onChange(of: span?.id) { _, _ in
-                if let target = span?.start ?? current ?? visible.first {
+            .onChange(of: visible) { _, _ in
+                let retained = current.flatMap { visible.contains($0) ? $0 : nil }
+                if span == nil && retained == nil { current = nil }
+                if let target = span?.start ?? retained ?? visible.first {
                     proxy.scrollTo(target, anchor: span == nil ? .center : .top)
                 }
             }

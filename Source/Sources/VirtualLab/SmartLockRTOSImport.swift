@@ -164,7 +164,16 @@ struct SmartLockRTOSImport {
     }
 
     // Per-document state survives a tab or window change, never replacement of its source.
+    enum SyncIssue: String, CaseIterable {
+        case priority = "优先级"
+        case peer = "对端状态"
+        case value = "事件值"
+        case wait = "等待间隔"
+    }
+
     struct SyncCursor {
+        var task = ""
+        var reason: SyncIssue?
         var issuesOnly = false
         var span: WaitSpan?
         var current: Int?
@@ -464,7 +473,13 @@ extension SmartLockRTOSImport {
     struct SyncPoint: Equatable {
         let tick, priority, value: Int
         let task, peer, event: String
-        let issues: [String]
+        struct Finding: Equatable {
+            let reason: SyncIssue
+            let message: String
+        }
+
+        let findings: [Finding]
+        var issues: [String] { findings.map(\.message) }
     }
 
     /// Bounds in the teaching export, not timestamps of RTOS API calls.
@@ -510,16 +525,22 @@ extension SmartLockRTOSImport {
                   f[5] == expected.name, let value = number(f[6], max: 255) else {
                 throw LabFailure("第 \(i + 2) 行同步事件格式或顺序错误。")
             }
-            var issues: [String] = []
-            if priority != expected.priority { issues.append("优先级应为 \(expected.priority)") }
-            if peer != expected.peer { issues.append("对端应为" + expected.peer) }
-            if value != expected.value { issues.append("值应为 \(expected.value)") }
+            var findings: [SyncPoint.Finding] = []
+            if priority != expected.priority {
+                findings.append(.init(reason: .priority, message: "优先级应为 \(expected.priority)"))
+            }
+            if peer != expected.peer {
+                findings.append(.init(reason: .peer, message: "对端应为" + expected.peer))
+            }
+            if value != expected.value {
+                findings.append(.init(reason: .value, message: "值应为 \(expected.value)"))
+            }
             if let span = WaitSpan.spans.first(where: { $0.end == i }),
                tick - points[span.start].tick < span.minimumTicks {
-                issues.append(span.title + "等待不足 " + String(span.minimumTicks) + " 节拍")
+                findings.append(.init(reason: .wait, message: span.title + "等待不足 \(span.minimumTicks) 节拍"))
             }
             points.append(SyncPoint(tick: tick, priority: priority, value: value,
-                                    task: f[2], peer: peer, event: expected.label, issues: issues))
+                                    task: f[2], peer: peer, event: expected.label, findings: findings))
         }
         return points
     }
