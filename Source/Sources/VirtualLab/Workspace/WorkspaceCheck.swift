@@ -173,6 +173,14 @@ func checkWorkspace(_ model: LabModel, open: OpenWindowAction) async {
     bench.open(.signals(.switching))
     check(await waitUntil { !bench.busy } && bench.probe == .signals(.switching)
           && bench.observeIO && bench.result == nil, "F401 复用自检启用只读观测")
+    if let path = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_PROBE_RENODE"] {
+        do {
+            let install = try RenodeInstallation(url: URL(fileURLWithPath: path))
+            let group = ProcessInfo.processInfo.environment["STUDIO_SMARTLOCK_PROBE"] ?? "mux"
+            try await checkSmartLockProbeHistory(bench, install: install, group: group)
+            check(true, "F401 原生探针联测 · " + group)
+        } catch { check(false, "F401 原生探针联测 · " + error.localizedDescription) }
+    }
     bench.open(.mg200)
     check(await waitUntil { !bench.busy } && bench.probe == .mg200 && bench.fingerprint == .normal
           && !bench.observeIO && bench.result == nil, "F401 MG200 载入时清除复用选项")

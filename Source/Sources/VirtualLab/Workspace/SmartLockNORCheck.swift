@@ -36,6 +36,11 @@ func checkSmartLockNORCPU(_ bench: SmartLockBench, renode: URL) async throws {
               report.mode == .chip(model), run.norImage == expected, bench.media[part]?.bytes == expected,
               bench.media.changes(part, containing: 0) == [0] else { throw LabFailure(model.title + " 编程结果错误") }
         try report.validateProbe(row, warnings: run.warnings)
+        guard let latest = bench.boots.latest, latest.plan.nor == .chip(model),
+              let fields = latest.fields[.storage],
+              fields.contains(where: { $0.name == "编程次数" && $0.value == "3" }),
+              fields.contains(where: { $0.name == "擦除次数" && $0.value == "1" })
+        else { throw LabFailure(model.title + " 启动对照统计错误") }
         bench.saveCopy(part, to: copyURL(model))
         try await settle()
         let saved = try Data(contentsOf: copyURL(model))

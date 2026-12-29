@@ -68,3 +68,9 @@ CSV 仅接受 256 KiB 以内的本地普通文件，按现有独立教学脚本�
 在用户授权的独立临时目录，用 Apple Silicon macOS 27.3 (26C62) 与 Xcode 27.3 (27C47) 运行 229002e。Source 下使用 xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- test，独立 DerivedData 和 xcresult。09:30:10 退出 0，582 项通过，无失败或跳过。package-app.sh、codesign --verify --deep --strict 通过。STUDIO_CHECK_STORAGE_PANELS=1 与 STUDIO_SMARTLOCK_VOICE_RENODE 指向临时 Renode，运行 smoke-ui.sh，09:31:33 退出 0。两种外观均验证八个菜单窗口的复用、520 × 460 pt、基准共享、导入失败保留、文件面板取消和四种合成 NV400F 场景，共八次虚拟 CPU 启动。
 
 启动对照新增 EEPROM、W25Q 和一次性掉电参数，独立显示实际读写与拦截计数。不保留存储字节或路径，一次掉电被消费后不提示用户修改。新增与 CPU 报告核对，结果后记。
+
+### 存储与探针联测
+
+24bc0d2 在 Apple Silicon 临时副本上以 Xcode 27.3 执行 Debug test，退出 0，582 项通过。package-app.sh 退出 0，codesign 深度验证通过。使用 STUDIO_SMARTLOCK_RENODE、STUDIO_SMARTLOCK_EEPROM=c04 执行 smoke-ui.sh，09:34:56 退出 0，浅色和深色各 9 次虚拟 CPU 冷启动，含 1 ms 与 7 ms 掉电。启动历史区分提交的掉电请求与后续实际结果。
+
+新增「内部输出」PB4、PB3 匹配时长与匹配期间通道为高的时长。单位为 ns，限内部通道与复用配置重叠。可在 Source 下用 bash Scripts/check-smartlock-mac.sh Debug mux /路径/Renode.app 验证六类复用实验。将 mux 换为 finger、reader、keys 分别检查同一固件下切换合成输入、首份固定基准、差异渲染与解除固定。nor 另查启动对照内的擦写计数。

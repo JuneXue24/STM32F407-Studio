@@ -2,26 +2,29 @@
 # Run from a disposable checkout. Keep the testable Release configuration out of distribution.
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 3 ]]; then
-    echo "用法: bash Scripts/check-smartlock-mac.sh Debug|Release [panels|c02|c04|nor|voice] [Renode.app]" >&2
+    echo "用法: bash Scripts/check-smartlock-mac.sh Debug|Release [panels|c02|c04|nor|voice|mux|finger|reader|keys] [Renode.app]" >&2
     exit 64
 fi
 config=$1
 scenario=${2:-panels}
 case "$config" in Debug|Release) ;; *) echo "请选择 Debug 或 Release" >&2; exit 64 ;; esac
 unset STUDIO_SMARTLOCK_RENODE STUDIO_SMARTLOCK_EEPROM STUDIO_SMARTLOCK_NOR_RENODE STUDIO_SMARTLOCK_VOICE_RENODE STUDIO_UI_CHECK STUDIO_CHECK_STARTUP_TABLE
+unset STUDIO_SMARTLOCK_PROBE_RENODE STUDIO_SMARTLOCK_PROBE
 case "$scenario" in
     panels) [[ $# -le 2 ]] || exit 64 ;;
-    c02|c04|nor|voice)
+    c02|c04|nor|voice|mux|finger|reader|keys)
         [[ $# == 3 && -d "$3" ]] || { echo "请指定 Renode.app 目录" >&2; exit 64; }
         engine=$(cd "$3" && pwd -P)
-        if [[ "$scenario" == nor ]]; then
+        if [[ "$scenario" == mux || "$scenario" == finger || "$scenario" == reader || "$scenario" == keys ]]; then
+            export STUDIO_SMARTLOCK_PROBE_RENODE="$engine" STUDIO_SMARTLOCK_PROBE="$scenario"
+        elif [[ "$scenario" == nor ]]; then
             export STUDIO_SMARTLOCK_NOR_RENODE="$engine"
         elif [[ "$scenario" == voice ]]; then
             export STUDIO_SMARTLOCK_VOICE_RENODE="$engine"
         else
             export STUDIO_SMARTLOCK_RENODE="$engine" STUDIO_SMARTLOCK_EEPROM="$scenario"
         fi ;;
-    *) echo "检查场景应为 panels、c02、c04、nor 或 voice" >&2; exit 64 ;;
+    *) echo "检查场景应为 panels、c02、c04、nor、voice、mux、finger、reader 或 keys" >&2; exit 64 ;;
 esac
 cd "$(dirname "$0")/.."
 base=$(cd "${STUDIO_CHECK_OUTPUT:-${TMPDIR:-/tmp}}" && pwd -P)
@@ -60,5 +63,8 @@ case "$scenario" in
     c02) expect_count 'F401 CPU ·' 14 ;;
     c04) expect_count 'F401 CPU ·' 18; expect_count '写周期内掉电 · 7 ms' 2 ;;
     nor) expect_count 'F401 SPI1 W25Q' 16 ;;
+    mux) expect_count 'F401 探针 mux ·' 12 ;;
+    finger) expect_count 'F401 探针 finger ·' 10 ;;
+    keys|reader) expect_count "F401 探针 $scenario ·" 8 ;;
     voice) expect_count 'F401 NV400F 反馈与命令 ·' 8 ;;
 esac

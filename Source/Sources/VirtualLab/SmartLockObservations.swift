@@ -66,7 +66,11 @@ extension SmartLockBootHistory {
                 Field("同时高 (ns)", String(io.bothHighNS)),
                 Field("USART2 TX (B)", String(io.usart2Bytes)),
                 Field("复用写入变化", String(io.mux.count)), Field("PB4 末态", io.pb4.status.rawValue),
-                Field("PB3 末态", io.pb3.status.rawValue)
+                Field("PB3 末态", io.pb3.status.rawValue),
+                Field("PB4 复用匹配 (ns)", String(io.mux.pb4MatchedNS)),
+                Field("PB4 匹配期间通道高 (ns)", String(io.mux.pb4HighNS)),
+                Field("PB3 复用匹配 (ns)", String(io.mux.pb3MatchedNS)),
+                Field("PB3 匹配期间通道高 (ns)", String(io.mux.pb3HighNS))
             ]
         }
         let complete = run.trace.overwritten == 0 && run.trace.omitted == 0
