@@ -151,3 +151,15 @@ b0a9ae710608c2879de2cf172c49bf82a03f583d 在相同 Mac 环境的 Xcode Debug tes
 普通 Release 从仿真菜单进入 FreeRTOS 跟踪表单，在「从本地路径导入单份 CSV」中输入 155 B 合成 schedule.csv 的绝对路径并读取成功，显示 Start，0 tick，优先级 3。普通单选面板「打开」仍出现启用后变灰，取消后保留该记录，关闭表单显示 1 / 3 类。首次开机窗口实点写入 AA 01 FF，核对地址 0–2 后撤销，恢复 FF FF FF。14:32:52 正常退出 0。另试按扩展名筛选的候选版本仍复现，未合入。下轮优先复查前台实体鼠标操作与辅助功能选择的差异，不能把单文件面板标作稳定通过。存储工程已验证序列化和跨进程读写，未逐个手点工程保存及恢复对话框。
 
 Mac 本机临时测试包 Studio-B196-Mac.zip，unzip -tq 通过，SHA-256 a1bf75e29966b37c53d772370dcc14080458936019d111d448c74ab18eee3028。非分发签名。无网页改动，无实板操作，原课程同构建 0x12 AXF / HEX 仍缺。实际运行模型细分、推理力度与服务档位未独立读取。
+
+## 第二阶段起步 · Build 197
+
+北京时间 2026-12-29，分支 codex/smartlock-native-20261229，基线 b80145f，源码 18d4dacf4fc64759d1bf52df074f2739f4af425c。云端 Linux 完成 SwiftUI 开发，swiftc -parse、bash -n Source/Scripts/check-smartlock-mac.sh、git diff --cached --check 均退出 0。未改网页、固件、主分支或正式标签。实际模型细分、推理和服务档位不可独立核验。
+
+「仿真 → F401 输入时间轴…」管理最多 64 步的内存预设。六步示例可暂停、回退、撤销和按顺序预览。选择匹配的内置自检后只提交当前预设，切换自检会重置启动对照。播放只按预览间隔更新状态，尚无运行中输入注入、跨模块认证或与 EEPROM 联动的完整流程。
+
+### Mac 检验
+
+- 14:44 起，在 macOS 27.3 (26C62) arm64、Xcode 27.3 (27C47) 临时工作树执行 `xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- ENABLE_TESTABILITY=YES test` 及 Release，独立 DerivedData 和 xcresult。14:45:04 和 14:46:03 两批分别退出 0，各通过 582 项，0 失败、0 跳过。Scripts/package-app.sh 及 codesign --verify --deep --strict 全部退出 0。临时 Release 包 Studio-B197-Mac.zip 通过 unzip -tq，SHA-256 34b737fbc87bfad4fbaeb4ca723d96be82fafa6c2948f3ef6a72e54d02c97d3d。仅本机测试签名。
+- 分批直接运行签名包 Contents/MacOS/STM32VirtualLab，STUDIO_UI_CHECK 指定外观，STUDIO_CHECK_STORAGE_PANELS=1，STUDIO_SMARTLOCK_PROBE_RENODE 指向临时 Renode.app，STUDIO_SMARTLOCK_PROBE 分别为 finger、keys、reader。reader 同时设置 STUDIO_SMARTLOCK_VOICE_RENODE。14:45:58 Debug 浅色 finger 五种退出 0。14:46:57 Release 深色 reader 和语音各四种完成，但此批单独指定了空的 STUDIO_CHECK_PROJECT_DIR，未提供浅色生成的 pair.slstore，跨进程恢复检查失败，整批退出 1。14:47:41 Release 浅色 keys 四种退出 0，并生成了配对工程。
+- 14:48:40 Release 深色 reader + 语音共享前一批工程目录，重新逐字节复核六型号工程，UI_CHECK_OK，退出 0。共覆盖 17 种不同合成场景。应用内检查涵盖菜单打开与复用、520 × 460 内容区、关闭后模型保留、同刻排序、回退、取消、上限、错配拒绝和单步 CPU 提交。窗口通过菜单实际打开，预设及播放由应用内检查调用，未逐个手点按钮或验证关闭重开后的画面。无真实门锁、凭证或实板操作，不推断原课程 0x12。
