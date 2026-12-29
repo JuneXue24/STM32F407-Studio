@@ -27,6 +27,9 @@ struct SmartLockTraceView: View {
             HStack {
                 Text("FreeRTOS 教学跟踪").font(.title2.bold())
                 Spacer()
+                if !input.kinds.contains(.schedule) {
+                    Button("载入切入示例") { input.loadScheduleExample() }
+                }
                 Button("导入 CSV…") {
                     let panel = Self.importPanel()
                     let response = panel.runModal()
@@ -69,19 +72,29 @@ struct SmartLockTraceView: View {
     }
 }
 
+/// Enter a scenario and select its source row in a single view-state update.
+struct SmartLockScheduleCursor {
+    var selected = 0
+    var index = 0
+    var query = ""
+    var compare = false
+
+    mutating func show(_ groups: [SmartLockRTOSImport.Scenario], group: Int, row: Int) {
+        guard groups.indices.contains(group), groups[group].rows.indices.contains(row) else { return }
+        self = Self(selected: group, index: row, query: String(groups[group].rows[row].tick))
+    }
+}
+
 private struct SmartLockScheduleView: View {
     let groups: [SmartLockRTOSImport.Scenario]
-    @StudioState private var selected = 0
-    @StudioState private var index = 0
-    @StudioState private var tick = ""
-    @StudioState private var compare = false
+    @StudioState private var cursor = SmartLockScheduleCursor()
 
     var body: some View {
-        let rows = groups[selected].rows
+        let rows = groups[cursor.selected].rows
         if groups.count > 1 {
-            Toggle("对照各场景首次切入与节拍差异", isOn: $compare)
+            Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
         }
-        if compare {
+        if cursor.compare {
             overview
         } else {
             browser(rows)
@@ -102,7 +115,7 @@ private struct SmartLockScheduleView: View {
                 ForEach(groups.indices, id: \.self) { i in
                     let group = groups[i]
                     GridRow {
-                        Button(group.mode) { index = 0; selected = i; tick = ""; compare = false }
+                        Button(group.mode) { cursor = SmartLockScheduleCursor(selected: i) }
                         Text(String(group.rows.count))
                         Text(group.firstTick("Start"))
                         Text(group.firstTick("First"))
@@ -115,17 +128,14 @@ private struct SmartLockScheduleView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             SmartLockTickReview(groups: groups) { group, row in
-                selected = group
-                index = row
-                tick = String(groups[group].rows[row].tick)
-                compare = false
+                cursor.show(groups, group: group, row: row)
             }
         }
     }
 
     @ViewBuilder
     private func browser(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
-        Picker("场景", selection: Binding(get: { selected }, set: { index = 0; tick = ""; selected = $0 })) {
+        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor = SmartLockScheduleCursor(selected: $0) })) {
             ForEach(groups.indices, id: \.self) { i in
                 Text(groups[i].mode).tag(i)
             }
@@ -136,28 +146,28 @@ private struct SmartLockScheduleView: View {
             ForEach(["Start", "First", "Second", "IDLE"], id: \.self) { task in
                 let hits = rows.indices.filter { rows[$0].task == task }
                 Button("\(task) · \(hits.count)") {
-                    if let next = hits.first(where: { $0 > index }) ?? hits.first { index = next }
+                    if let next = hits.first(where: { $0 > cursor.index }) ?? hits.first { cursor.index = next }
                 }.disabled(hits.isEmpty).help("定位下一次切入，末尾回到首次")
             }
         }
-        let match = groups[selected].locate(tick)
+        let match = groups[cursor.selected].locate(cursor.query)
         HStack {
-            TextField("节拍 0–740", text: $tick).frame(width: 112)
-            Button("定位到该节拍或之后") { if let match { index = match } }.disabled(match == nil)
-            if !tick.isEmpty && match == nil { Text("无匹配或输入有误").foregroundStyle(.orange) }
+            TextField("节拍 0–740", text: $cursor.query).frame(width: 112)
+            Button("定位到该节拍或之后") { if let match { cursor.index = match } }.disabled(match == nil)
+            if !cursor.query.isEmpty && match == nil { Text("无匹配或输入有误").foregroundStyle(.orange) }
             Spacer()
-            let sameTick = rows.filter { $0.tick == rows[index].tick }.count
+            let sameTick = rows.filter { $0.tick == rows[cursor.index].tick }.count
             Text("同节拍 \(sameTick) 条")
         }
-        Stepper("第 \(index + 1) 条 · \(rows[index].task) · \(rows[index].tick) tick · 优先级 \(rows[index].priority)",
-                value: $index, in: 0...(rows.count - 1))
+        Stepper("第 \(cursor.index + 1) 条 · \(rows[cursor.index].task) · \(rows[cursor.index].tick) tick · 优先级 \(rows[cursor.index].priority)",
+                value: $cursor.index, in: 0...(rows.count - 1))
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 3) {
                     ForEach(rows.indices, id: \.self) { i in
                         let row = rows[i]
                         Button {
-                            index = i
+                            cursor.index = i
                         } label: {
                             HStack {
                                 Text("#\(i + 1)").frame(width: 60, alignment: .leading)
@@ -168,14 +178,14 @@ private struct SmartLockScheduleView: View {
                             }.padding(6).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .background(index == i ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .background(cursor.index == i ? Color.accentColor.opacity(0.18) : Color.clear)
                         .id(i)
                     }
                 }
             }
-            .onAppear { proxy.scrollTo(index, anchor: .center) }
-            .onChange(of: index) { _, i in proxy.scrollTo(i, anchor: .center) }
-            .onChange(of: selected) { _, _ in proxy.scrollTo(0, anchor: .top) }
+            .onAppear { proxy.scrollTo(cursor.index, anchor: .center) }
+            .onChange(of: cursor.index) { _, i in proxy.scrollTo(i, anchor: .center) }
+            .onChange(of: cursor.selected) { _, _ in proxy.scrollTo(cursor.index, anchor: .center) }
         }
         Text("5 kHz 节拍，同一节拍按原序号显示。切入次数不能换算为 CPU 使用率。")
             .font(.caption).foregroundStyle(.secondary)

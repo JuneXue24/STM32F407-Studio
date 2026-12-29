@@ -80,3 +80,25 @@ CSV 仅接受 256 KiB 以内的本地普通文件，按现有独立教学脚本�
 8c515e9602161adcdef65ea5f20693cd557c6608 的 Xcode Debug test 退出 0，582 项通过，无失败或跳过。打包和签名校验通过。签名应用以 STUDIO_SMARTLOCK_PROBE=mux 运行 smoke-ui.sh，09:38:28 退出 0。两种外观各运行 continuous、stopped、matched、gpio、mismatch、switching，12 次确认窗口渲染、复用报告及 CSV，包含 3 ms 两次写入的先后顺序。
 
 FreeRTOS 跟踪对照增加各场景不同节拍的切入顺序与原序号跳转。仅对比同一文件的教学记录。应用自检增加真实多选面板取消和保留三组记录的验证。STUDIO_CHECK_TRACE_PANELS=interactive 仅供单独交互验收，要求选择本次临时目录中的三份合成文件。
+
+### 三类输入与多选交互
+
+8c515e9 签名 Debug 应用，STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_SMARTLOCK_PROBE_RENODE 指向临时 Renode。按下表分别设置 STUDIO_SMARTLOCK_PROBE 并调用 bash Scripts/smoke-ui.sh，全部为内置合成探针。每种外观使用同一份自检固件连续启动，固定首份，比较参数和对应观测组，最后解除固定并核对前次报告。切换固件清空启动历史。
+
+| 选项 | 每种外观输入 | 共计启动 | 北京时间结束 | 退出码 |
+| --- | --- | ---: | --- | ---: |
+| finger | normal、absent、stale、checksum、timeout | 10 | 09:39:48 | 0 |
+| reader | card、absent、bcc、timeout | 8 | 09:41:04 | 0 |
+| keys | sweep、combo、absent、lesson | 8 | 09:42:25 | 0 |
+
+b0a9ae710608c2879de2cf172c49bf82a03f583d 在相同 Mac 环境的 Xcode Debug test 于 09:40:12 退出 0，481 XCTest 和 101 Swift Testing，共 582 项，无失败或跳过。package-app.sh 退出 0，codesign 校验通过。09:43:36 浅色签名应用 STUDIO_CHECK_TRACE_PANELS=interactive、STUDIO_UI_CHECK=浅色 退出 0，在系统面板实际选中三份临时合成 CSV 并点击打开，校验路径集合及三组数据在同一修订载入。09:44:31 smoke-ui.sh 双外观退出 0，验证多选面板取消、保留原有三类记录与当前选择。同节拍顺序、首条原序号、空缺项与相同输入以合成数据及 SwiftUI 渲染自检核对。
+
+### Mac Release 验收
+
+09:40:21 从 b0a9ae7 另建独立临时副本，执行 bash Scripts/check-smartlock-mac.sh Release nor "$R"。Xcode 27.3、macOS 27.3 (26C62)、arm64，ENABLE_TESTABILITY=YES，仅供测试。xcresult 汇总 582 项通过，失败与跳过均为 0。XCTest 481 项，Swift Testing 101 项。签名为本机临时签名，codesign --verify --deep --strict 通过。打包与测试均使用本地合成资源。
+
+另在相同 SHA 的 Mac 临时副本使用 Apple Swift 6.4.4，执行 swift test -c release -j 2 --scratch-path 指定独立目录。09:45:17 退出 0。XCTest 481 项通过，Swift Testing 18 个套件 101 项通过，另有空套件运行 0 项，未重复计入。macOS 无外部 Swift 依赖，SwiftPM 在这个副本移除了 Source/Package.resolved。验后已按 b0a9ae7 恢复并确认该临时工作树干净。
+
+09:46:49 完整 Release nor 脚本退出 0，两种外观各 8 次虚拟启动，四容量编程、擦除、摘要与另存，第二次冷启动时并接 EEPROM，未发生 SPI 事务，整片数据保留。至此本次从 229002e 起各批次共计 80 次虚拟 CPU 启动。
+
+09:46:54 另外直接运行 Debug 签名应用，经菜单选择一份合成 schedule.csv。点击打开后桌面辅助功能读取超时。应用采样显示主线程以等待系统事件为主，未证实为解析阻塞。09:49:59 结束该临时测试进程（SIGTERM，143），该次交互不计通过。新增仅在没有任务切入记录时可用的内置合成示例。将场景、行号与查询框合并更新，并用同一跳转逻辑回归节拍 4 和 740。

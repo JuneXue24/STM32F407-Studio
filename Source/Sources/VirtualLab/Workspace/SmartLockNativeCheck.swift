@@ -23,15 +23,7 @@ func checkSmartLockNativeModels() throws {
           lesson.next("1", after: 0) == nil, SmartLockKeyPreview(.absent).steps.isEmpty,
           SmartLockKeyPreview(.off).steps.isEmpty else { throw LabFailure("触摸键预设时序或定位错误") }
 
-    let schedule = """
-    mode,sequence,tick_5000hz,task,priority
-    normal,1,0,Start,3
-    normal,2,4,First,2
-    normal,3,4,Second,1
-    normal,4,5,IDLE,0
-    silent,1,0,Start,3
-    silent,2,740,IDLE,0
-    """
+    let schedule = SmartLockRTOSImport.scheduleExample
     let data = Data(("\u{feff}" + schedule.replacingOccurrences(of: "\n", with: "\r\n")).utf8)
     guard case .schedule(let groups) = try SmartLockRTOSImport.decode(data),
           groups.map(\.mode) == ["normal", "silent"],
@@ -54,6 +46,24 @@ func checkSmartLockNativeModels() throws {
           ImageRenderer(content: SmartLockTickReview(groups: groups) { _, _ in }
               .frame(width: 596, height: 220)).cgImage != nil
     else { throw LabFailure("节拍差异、同刻切入顺序或原始位置错误") }
+    var cursor = SmartLockScheduleCursor(compare: true)
+    cursor.show(groups, group: 0, row: ticks[0].sequences[0]?.first ?? -1)
+    guard cursor.selected == 0, cursor.index == 1, cursor.query == "4", !cursor.compare
+    else { throw LabFailure("同节拍首条定位错误") }
+    cursor.compare = true
+    cursor.show(groups, group: 1, row: ticks[2].sequences[1]?.first ?? -1)
+    cursor.show(groups, group: 0, row: 9)
+    cursor.show(groups, group: -1, row: 0)
+    guard cursor.selected == 1, cursor.index == 1, cursor.query == "740", !cursor.compare
+    else { throw LabFailure("跨场景定位错误") }
+    var example = SmartLockRTOSImport()
+    example.loadScheduleExample()
+    example.loadScheduleExample()
+    guard example.kinds == [.schedule], example.revision == 1, example.notice.isEmpty,
+          case .schedule(let scenes) = example.trace, scenes.count == 2,
+          ImageRenderer(content: SmartLockTraceView(input: .constant(example))).cgImage != nil
+    else { throw LabFailure("内置教学跟踪示例无法显示") }
+    print("UI_CHECK F401 教学示例与跨场景跳转")
     print("UI_CHECK F401 切入节拍差异与原序号")
     try checkSmartLockTraceFiles(data)
     for invalid in [schedule + "\nnormal,1,0,Start,3", schedule + String(repeating: " ", count: 262145),
@@ -106,7 +116,8 @@ private func checkSmartLockTraceFiles(_ data: Data) throws {
     try manager.createSymbolicLink(at: link, withDestinationURL: valid)
     var input = SmartLockRTOSImport()
     input.load(valid)
-    guard input.notice.isEmpty, input.revision == 1 else { throw LabFailure("教学跟踪导入错误") }
+    input.loadScheduleExample()
+    guard input.filename == "schedule.csv", input.notice.isEmpty, input.revision == 1 else { throw LabFailure("教学跟踪导入错误") }
     for bad in [invalid, link, folder] {
         input.load(bad)
         guard !input.notice.isEmpty, input.revision == 1,

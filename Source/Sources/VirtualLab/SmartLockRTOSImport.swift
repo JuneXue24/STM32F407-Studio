@@ -72,6 +72,29 @@ struct SmartLockRTOSImport {
         notice = ""
     }
 
+    static let scheduleExample = """
+    mode,sequence,tick_5000hz,task,priority
+    normal,1,0,Start,3
+    normal,2,4,First,2
+    normal,3,4,Second,1
+    normal,4,5,IDLE,0
+    silent,1,0,Start,3
+    silent,2,740,IDLE,0
+    """
+
+    mutating func loadScheduleExample() {
+        guard documents[.schedule] == nil else { return }
+        do {
+            let example = try Self.decode(Data(Self.scheduleExample.utf8))
+            documents[.schedule] = Document(name: "合成示例 · 同节拍切入", trace: example)
+            selection = .schedule
+            revision += 1
+            notice = ""
+        } catch {
+            notice = "内置切入示例无法读取。"
+        }
+    }
+
     mutating func load(_ url: URL) { load([url]) }
 
     /// Validate the entire selection before replacing any of the three independent documents.
