@@ -37,6 +37,24 @@ func checkSmartLockNativeModels(parent: NSWindow) async throws {
     var altered = groups[0]
     altered.rows.swapAt(1, 2)
     let reordered = SmartLockTickDifference.compare([groups[0], altered])
+    var prefix = groups[0]
+    prefix.rows = [groups[0].rows[0]] + Array(repeating: groups[0].rows[1], count: 7)
+    var longer = prefix
+    longer.rows.append(groups[0].rows[2])
+    var changed = prefix
+    changed.rows.append(groups[0].rows[1])
+    guard let unequal = SmartLockTickDifference.compare([longer, prefix, changed]).first,
+          unequal.firstDifference == 7, unequal.sourceIndex(group: 0, offset: 7) == 8,
+          unequal.sourceIndex(group: 1, offset: 7) == nil,
+          unequal.sourceIndex(group: 2, offset: 7) == 8,
+          unequal.sourceIndex(group: -1, offset: 0) == nil,
+          unequal.sourceIndex(group: 2, offset: -1) == nil,
+          SmartLockTickDifference.compare([prefix, longer]).first?.firstDifference == 7,
+          SmartLockTickDifference.compare([longer, changed]).first?.firstDifference == 7,
+          reordered.first?.firstDifference == 0,
+          ticks.last?.firstDifference == 0
+    else { throw LabFailure("同节拍公共前缀或首个差异定位错误") }
+    print("UI_CHECK 同节拍第八次切入差异定位与缺项处理")
     guard ticks.map(\.id) == [4, 5, 740],
           ticks[0].sequences[0]?.tasks == ["First", "Second"], ticks[0].sequences[0]?.first == 1,
           ticks[0].sequences[1] == nil, ticks[2].sequences[1]?.first == 1,

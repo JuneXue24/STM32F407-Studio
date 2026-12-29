@@ -10,6 +10,24 @@ struct SmartLockTickDifference: Identifiable {
     let id: Int
     let sequences: [Sequence?]
 
+    /// Preserve source offsets even when a common prefix extends past the six-row preview.
+    var firstDifference: Int {
+        guard let first = sequences.first, let baseline = first else { return 0 }
+        for index in baseline.tasks.indices {
+            for sequence in sequences.dropFirst() {
+                guard let sequence, sequence.tasks.indices.contains(index),
+                      sequence.tasks[index] == baseline.tasks[index] else { return index }
+            }
+        }
+        return baseline.tasks.count
+    }
+
+    func sourceIndex(group: Int, offset: Int) -> Int? {
+        guard sequences.indices.contains(group), let sequence = sequences[group],
+              sequence.tasks.indices.contains(offset) else { return nil }
+        return sequence.first + offset
+    }
+
     static func compare(_ groups: [SmartLockRTOSImport.Scenario]) -> [Self] {
         guard groups.count > 1 else { return [] }
         var ticks = Set<Int>()
@@ -40,14 +58,17 @@ struct SmartLockTickReview: View {
         if ticks.isEmpty {
             Text("各场景的切入节拍与同节拍顺序一致。")
         } else {
-            let difference = ticks[min(position, ticks.count - 1)]
+            let index = min(position, ticks.count - 1)
+            let difference = ticks[index]
             HStack {
-                Text("不同节拍 \(position + 1) / \(ticks.count)").bold()
+                Text("不同节拍 \(index + 1) / \(ticks.count)").bold()
                 Text("\(difference.id) tick · \(difference.id * 200) µs").monospacedDigit()
                 Spacer()
-                Button("上一处") { position -= 1 }.disabled(position == 0)
-                Button("下一处") { position += 1 }.disabled(position + 1 == ticks.count)
+                Button("上一处") { position = index - 1 }.disabled(index == 0)
+                Button("下一处") { position = index + 1 }.disabled(index + 1 == ticks.count)
             }
+            let offset = difference.firstDifference
+            Text("该节拍的第 \(offset + 1) 次切入开始不同").font(.callout.bold())
             ForEach(groups.indices, id: \.self) { i in
                 HStack {
                     Text(groups[i].mode).frame(width: 72, alignment: .leading)
@@ -56,8 +77,14 @@ struct SmartLockTickReview: View {
                         let suffix = sequence.tasks.count > 6 ? "…（共 \(sequence.tasks.count) 条）" : ""
                         Text(names + suffix)
                         Spacer()
-                        Button("查看 #\(sequence.first + 1)") { navigate(i, sequence.first) }
-                            .accessibilityLabel("查看 \(groups[i].mode) 第 \(sequence.first + 1) 条")
+                        if let row = difference.sourceIndex(group: i, offset: offset) {
+                            Text("差异 · " + sequence.tasks[offset]).bold().monospaced()
+                            Button("查看 #\(row + 1)") { navigate(i, row) }
+                                .accessibilityLabel("查看 \(groups[i].mode) 第 \(row + 1) 条")
+                        } else {
+                            Text("该节拍已无后续记录").foregroundStyle(.secondary)
+                            Button("查看末条") { navigate(i, sequence.first + sequence.tasks.count - 1) }
+                        }
                     } else {
                         Text("该节拍无切入记录").foregroundStyle(.secondary)
                     }
