@@ -125,3 +125,29 @@ b0a9ae710608c2879de2cf172c49bf82a03f583d 在相同 Mac 环境的 Xcode Debug tes
 正常启动 Release 临时应用，从「仿真 → F401 FreeRTOS 观察… → 查看教学跟踪 CSV…」进入。选中单份合成 schedule.csv 后，「打开」有时禁用。临时工程和系统临时目录下的同一 155 B 文件都未能完成此次单文件确认。取消后能立即回到表单，关闭表单后显示 0 / 3 类，10:02:10 从菜单正常退出 0。此退出码仅表示进程正常结束。**单选确认待验**，不能从三份选择成功或单文件解析自检推断通过，也未认定原因是辅助功能或 AppKit。
 
 自本次 09:27 手动接续起，各提交合计 80 次虚拟 CPU 冷启动。最终界面改动复跑 Debug 和 Release 套件与桌面检查，未在最终提交重复全部 CPU 场景。保留原始 0x12 同构建 AXF / HEX、真实接线及实板待验。未扩展网页，未发布或改动主线、旧分支与标签。请求配置与运行时细分模型、推理档位、服务层不能等同，后者未独立读取。
+
+## 第一阶段 · v1.1.1 Build 196
+
+北京时间 2026-12-29。云端 /workspace/studio 快进至 8894476，保留原工作树。分支 codex/smartlock-native-20261229。规划中的 190–195 按功能合并开发，统一使用 196 验收，没有逐个版本发布。未改网页或用户工程。
+
+- 5c4f544 分开单文件和批量导入，保留跟踪表单的异步面板。新增高忙和低忙区间统计。只合计匹配的开始与结束，首次入口按左闭右开归属。未闭合区间、无应答、拒绝不能充当完整播放。
+- 31c06a19e085039c3440bb5618699511d0af787c 加入 SL01 存储工程、批量编辑和 16 步撤销、异常实验与重新初始化引导。仅显式另存，不自动写入磁盘。绑定载入后的 Flash 内容，内置首次开机三种练习共享标识。临时文件与目标使用同目录硬链接发布，拒绝覆盖。完整性摘要不提供身份认证。恢复只接受受限长度的普通本地文件，先校验后替换所有型号。编辑器仅编辑可写 EEPROM 副本，W25Q 擦写由虚拟 CPU 产生。
+
+### 本轮验证
+
+- 云端 swiftc -parse 覆盖 SmartLock 和 Workspace 检查源码，bash -n Source/Scripts/check-smartlock-mac.sh 及 git diff --check 退出 0。云端未进行 macOS 类型检查。
+- Apple Silicon Mac 临时工作树，macOS 27.3 (26C62)、Xcode 27.3。Source 下 xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug 或 Release，指定各自 DerivedData、xcresult、-disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- ENABLE_TESTABILITY=YES test。Debug 14:21:25、Release 14:22:27 各 582 项通过，0 失败，0 跳过。两次测试、bash Scripts/package-app.sh 与 codesign --verify --deep --strict 均退出 0。应用 Info.plist 核对 Build 196，仅为本机测试签名。
+- 14:22:18 签名 Debug 应用，STUDIO_UI_CHECK=浅色、STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_CHECK_TRACE_PANELS=single。在真实单选面板点选临时 schedule.csv，点击「打开」，验证替换后同步和栈仍在，退出 0。
+- 14:23:46 Debug 签名应用执行 bash Scripts/smoke-ui.sh，启用 STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_CHECK_PROJECT_DIR 指向新的空目录、STUDIO_SMARTLOCK_VOICE_RENODE 指向临时 Renode.app，退出 0。浅色和深色进程分别保存与读取同一工程，六种容量共 31,458,119 字节（含头和摘要），逐字节一致。拒绝错误固件、覆盖已有工程和损坏副本，验证批量越界与非法字节、连续撤销及异常预设。normal、inverted、stuck、silent 各两次，8 次 BUSY 区间核对。
+- 14:25:58 Release 签名应用使用相同脚本和隔离目录，另设置 STUDIO_SMARTLOCK_RENODE、STUDIO_SMARTLOCK_EEPROM=c04，退出 0。两种外观每次依次检查 0x10、1 ms 掉电、0x16、0x11、0x12、0x14、7 ms 掉电、0x16、0x13。共计 18 次启动。这里的 0x12 是合成练习结果。
+- 14:28:03 独立临时副本 swift test -c release -j 2 --scratch-path 指定临时目录，退出 0。481 XCTest，101 Swift Testing。SwiftPM 移除的 Package.resolved 已在临时副本按 HEAD 恢复。
+
+### 单文件跟进
+
+31c06a1 直接启动 Release，在普通跟踪窗口选中临时 schedule.csv 后「打开」仍间歇不可用，取消返回，菜单退出 0。79c72a6 在请求面板时激活应用并增加独立本地路径入口，复用同一 CSV 解析和失败保留规则。修订版 Debug 普通窗口读取遇到 ScreenCaptureKit -3811，14:29:08 结束本次临时进程，退出 143，未计入通过。
+
+最终源码 79c72a64eb64506eefb6153da7b3aa7424afc809。Xcode Debug 14:28:23、Release 14:29:32 分别退出 0，均 582 项通过、0 失败、0 跳过，打包与签名验证通过。相同环境运行 smoke-ui.sh，Debug 14:29:59、Release 14:30:54 各退出 0，含两种外观、八个窗口、520 × 460 pt、板型切换、跨进程工程与撤销。最终只改跟踪窗口，26 次虚拟 CPU 启动与 SwiftPM Release 的证据来自 31c06a1。
+
+普通 Release 从仿真菜单进入 FreeRTOS 跟踪表单，在「从本地路径导入单份 CSV」中输入 155 B 合成 schedule.csv 的绝对路径并读取成功，显示 Start，0 tick，优先级 3。普通单选面板「打开」仍出现启用后变灰，取消后保留该记录，关闭表单显示 1 / 3 类。首次开机窗口实点写入 AA 01 FF，核对地址 0–2 后撤销，恢复 FF FF FF。14:32:52 正常退出 0。另试按扩展名筛选的候选版本仍复现，未合入。下轮优先复查前台实体鼠标操作与辅助功能选择的差异，不能把单文件面板标作稳定通过。存储工程已验证序列化和跨进程读写，未逐个手点工程保存及恢复对话框。
+
+Mac 本机临时测试包 Studio-B196-Mac.zip，unzip -tq 通过，SHA-256 a1bf75e29966b37c53d772370dcc14080458936019d111d448c74ab18eee3028。非分发签名。无网页改动，无实板操作，原课程同构建 0x12 AXF / HEX 仍缺。实际运行模型细分、推理力度与服务档位未独立读取。

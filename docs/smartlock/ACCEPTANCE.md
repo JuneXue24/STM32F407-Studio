@@ -2,6 +2,8 @@
 
 ## Mac 原生复验入口
 
+2026-12-29 · Build 196 · 79c72a6。Xcode Debug、Release 各 582 项通过。31c06a1 双外观 C04A 18 次，NV400F 8 次。脚本自动检查两次应用启动间六型号工程一致性。交互单选测试需单独设置 STUDIO_UI_CHECK=浅色、STUDIO_CHECK_STORAGE_PANELS=1、STUDIO_CHECK_TRACE_PANELS=single，选择本次临时 schedule.csv。详见[验收限制](../development/smartlock-20261229.md#单文件跟进)。
+
 2026-12-29 09:57 · 271dc20。Xcode 27.3 Debug 和 Release 各 582 项通过，0 失败、0 跳过。签名应用改用附着在教学跟踪表单上的异步多选面板。Debug 浅色下实际选择三份 CSV 并验证返回，双外观下取消后仍保留记录。078c6d0 的正常应用已实点验证内置示例 4、5、740 tick 的差异及跳转。b0a9ae7 的 Release nor 验收退出 0，W25Q16、32、64、128 在两种外观共 16 次启动。正常启动 Release 后，单份 CSV 的「打开」仍会间歇禁用，确认待验。这里的不同批次均为合成教学输入。
 
 2026-12-29 · Mac 原生开发分支。b0a9ae7 在 Apple Silicon、macOS 27.3、Xcode 27.3 上通过 Debug 和可测试 Release 的 481 项 XCTest 与 101 项 Swift Testing，各 582 项，均无失败或跳过。Debug 签名应用在浅色和深色下执行八个 F401 菜单窗口复用、520 × 460 pt 缩放、FreeRTOS 节拍差异与原序号、自检多选面板取消、原有三类记录保留。另在浅色系统面板实际多选 schedule.csv、stack.csv、sync.csv 并确认，合成文件一次载入，退出 0。详见 [逐批次证据](../development/smartlock-20261229.md#存储与探针联测)。
