@@ -18,12 +18,14 @@ struct SmartLockBootArchive: View {
     @StudioState private var searching = false
     @StudioState private var changesOnly = false
 
-    init(bench: SmartLockBench) {
+    init(bench: SmartLockBench, initialReport: Int? = nil) {
         self.bench = bench
         let history = bench.boots
-        let current = history.latest?.number ?? 0
-        let reference = history.reference?.number
-        _left = StudioState(wrappedValue: reference == current ? history.previous?.number ?? current : reference ?? current)
+        let current = initialReport ?? history.latest?.number ?? 0
+        let prior = history.available.first { $0.number < current }?.number
+        let fixed = history.pinned?.number
+        let baseline = fixed.flatMap { $0 == current ? nil : $0 } ?? prior ?? current
+        _left = StudioState(wrappedValue: baseline)
         _right = StudioState(wrappedValue: current)
     }
 

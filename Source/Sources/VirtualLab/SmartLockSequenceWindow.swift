@@ -21,6 +21,7 @@ struct SmartLockSequenceWindow: View {
         let original: SmartLockInputSequence
         let incoming: SmartLockInputSequence
     }
+    @StudioState private var showReports = false
     @StudioState private var restoring = false
     @StudioState private var showingReview = false
     @StudioState private var comparePreview = false
@@ -87,6 +88,9 @@ struct SmartLockSequenceWindow: View {
         }
         .padding(16)
         .disabled(panelOpen)
+        .sheet(isPresented: $showReports) {
+            SmartLockStepReports(bench: bench)
+        }
         .sheet(isPresented: $restoring) {
             if let saved = bench.savedScript {
                 restoreSheet(saved)
@@ -149,6 +153,7 @@ struct SmartLockSequenceWindow: View {
                         }
                     }
                 }
+                Button("单步自检报告…") { showReports = true }
                 Button("从 CSV 导入…") { chooseCSV(saving: false) }
                 Button("另存 CSV…") { chooseCSV(saving: true) }.disabled(script.steps.isEmpty)
                 if let saved = bench.savedScript {

@@ -159,3 +159,77 @@ struct SmartLockScriptDifferences: View {
         }
     }
 }
+
+struct SmartLockStepReports: View {
+    private struct Link: Identifiable {
+        let record: SmartLockBootHistory.Record
+        let step: SmartLockInputSequence.Step
+        var id: Int { record.number }
+    }
+
+    @ObservedObject var bench: SmartLockBench
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var selected: Link?
+    @StudioState private var currentOnly = false
+    @StudioState private var issuesOnly = false
+
+    private func matches(_ step: SmartLockInputSequence.Step) -> Bool {
+        let steps = bench.sequence.steps
+        return steps.indices.contains(step.id) && steps[step.id] == step
+    }
+
+    var body: some View {
+        let links: [Link] = bench.boots.available.compactMap { record in
+            guard case .timeline(let step) = record.plan.input else { return nil }
+            return Link(record: record, step: step)
+        }
+        let visible = links.filter { link in
+            (!currentOnly || bench.sequence.current == link.step) && (!issuesOnly || link.record.hasIssue)
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("单步自检报告 · \(visible.count) / \(links.count)").font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                Toggle("仅当前步骤", isOn: $currentOnly).disabled(bench.sequence.current == nil && !currentOnly)
+                Toggle("仅异常或告警", isOn: $issuesOnly)
+            }
+            if bench.boots.failure != nil {
+                Text("最近一次启动未生成新报告，以下是已有记录。").foregroundStyle(.orange)
+            }
+            List(visible) { link in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("报告 #\(link.id)").bold()
+                        if link.record.hasIssue { Text("异常或告警").foregroundStyle(.orange) }
+                        Spacer()
+                        Button("查看报告") { selected = link }
+                        Button("定位步骤") {
+                            guard matches(link.step) else { return }
+                            bench.sequence.seek(link.step.id)
+                            dismiss()
+                        }.disabled(!matches(link.step))
+                    }.buttonStyle(.bordered)
+                    Text(link.record.plan.input.title)
+                    if !matches(link.step) {
+                        Text("原序号对应的步骤已变化或移除。").foregroundStyle(.secondary)
+                    }
+                    Text(link.record.status).font(.callout).textSelection(.enabled)
+                }.padding(.vertical, 4)
+            }.overlay {
+                if visible.isEmpty {
+                    Text(links.isEmpty ? "当前固件会话未保留时间轴单步报告。" : "没有匹配的单步报告。")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text("仅核对步骤序号、预览时刻和预设。匹配不代表整条时间轴相同。定位只移动光标，不会运行自检。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 535, height: 415)
+        .sheet(item: $selected) { link in
+            SmartLockBootArchive(bench: bench, initialReport: link.id)
+        }
+        .onChange(of: bench.boots.session) { _, _ in dismiss() }
+    }
+}
