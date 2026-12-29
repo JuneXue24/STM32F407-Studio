@@ -16,6 +16,7 @@ struct SmartLockBootArchive: View {
     @StudioState private var coverage = false
     @StudioState private var showingEvidence = false
     @StudioState private var searching = false
+    @StudioState private var cleanup: SmartLockBootHistory.Cleanup?
     @StudioState private var changesOnly = false
 
     init(bench: SmartLockBench, initialReport: Int? = nil) {
@@ -65,9 +66,17 @@ struct SmartLockBootArchive: View {
                 ContentUnavailableView("所选报告已移出历史", systemImage: "clock",
                                        description: Text("请选择其他报告或返回最近两次。"))
             }
-            Text("仅保留采样摘要。A、B 的选择不改变当前启动或其他窗口。固定 A 会更新所有 F401 窗口的基准。")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text("A、B 的选择不改变当前启动。固定 A 会更新所有 F401 窗口的基准。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("清理旧摘要…") { cleanup = bench.boots.cleanup }
+                    .disabled(bench.busy || bench.boots.cleanup == nil)
+            }
         }.padding(18).frame(width: 620, height: 490)
+        .sheet(item: $cleanup) { proposal in
+            cleanupSheet(proposal)
+        }
         .sheet(isPresented: $coverage) {
             if let a = records.first(where: { $0.number == left }),
                let b = records.first(where: { $0.number == right }),
@@ -113,6 +122,32 @@ struct SmartLockBootArchive: View {
             }
         }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
+    }
+
+    private func cleanupSheet(_ plan: SmartLockBootHistory.Cleanup) -> some View {
+        let current = bench.boots.cleanup
+        let stale = current?.session != plan.session || current?.current != plan.current ||
+            current?.fixed != plan.fixed || current?.removed != plan.removed
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("清理 \(plan.removed.count) 份旧摘要？").font(.title2.bold())
+            Text("保留最新采样 #\(plan.current)")
+            if let fixed = plan.fixed { Text("保留共享基准 #\(fixed)") }
+            Text("移除 " + plan.removed.map { "#\($0)" }.joined(separator: "、")).monospacedDigit()
+            Text("所有 F401 窗口将不再显示这些报告，无法撤销。不会修改当前采样、练习脚本、存储副本或磁盘文件。")
+            if stale { Text("历史已变化，请返回后重新选择。").foregroundStyle(.orange) }
+            HStack {
+                Spacer()
+                Button("取消") { cleanup = nil }.keyboardShortcut(.cancelAction)
+                Button("移除旧摘要", role: .destructive) {
+                    guard !bench.busy, bench.boots.applyCleanup(plan) else { return }
+                    left = plan.fixed ?? plan.current
+                    right = plan.current
+                    changesOnly = false
+                    selectedField = nil
+                    cleanup = nil
+                }.disabled(stale || bench.busy)
+            }
+        }.padding(18).frame(width: 450)
     }
 
     private func picker(_ label: String, selection: Binding<Int>, records: [Record]) -> some View {

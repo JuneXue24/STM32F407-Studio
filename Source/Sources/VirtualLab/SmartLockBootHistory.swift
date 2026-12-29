@@ -181,6 +181,30 @@ struct SmartLockBootHistory {
     private(set) var failure: String?
     var reference: Record? { pinned ?? previous }
 
+    struct Cleanup: Identifiable {
+        let id = UUID()
+        let session: UUID
+        let current: Int
+        let fixed: Int?
+        let removed: [Int]
+    }
+
+    var cleanup: Cleanup? {
+        guard let latest else { return nil }
+        let removed = recent.map(\.number).filter { $0 != latest.number && $0 != pinned?.number }
+        guard !removed.isEmpty else { return nil }
+        return Cleanup(session: session, current: latest.number, fixed: pinned?.number, removed: removed)
+    }
+
+    @discardableResult
+    mutating func applyCleanup(_ plan: Cleanup) -> Bool {
+        guard let current = cleanup, current.session == plan.session,
+              current.current == plan.current, current.fixed == plan.fixed,
+              current.removed == plan.removed else { return false }
+        recent.removeAll { plan.removed.contains($0.number) }
+        return true
+    }
+
     mutating func pinLatest() { pinned = latest }
     mutating func unpin() { pinned = nil }
 
