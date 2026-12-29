@@ -86,9 +86,106 @@ struct PracticeProgress: Equatable {
 struct PracticeProgressWindow: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.openWindow) private var openWindow
+    private enum Status: String, CaseIterable {
+        case all = "全部"
+        case pending = "待练习"
+        case completed = "已通过"
+        case comparable = "可对照"
+    }
+
+    @StudioState private var moduleFilter: PracticeProgress.Module?
+    @StudioState private var status = Status.all
     @StudioState private var comparison: PracticePassComparison.Pair?
     @StudioState private var selected: PracticeProgress.ReportLink?
     private var progress: PracticeProgress { bench.progress }
+
+    private func visibleItems(in module: PracticeProgress.Module) -> [PracticeOutcome] {
+        module.categories.filter { item in
+            switch status {
+            case .all: true
+            case .pending: !progress.completed.contains(item)
+            case .completed: progress.completed.contains(item)
+            case .comparable: progress.previous[item] != nil && progress.latest(item) != nil
+            }
+        }
+    }
+
+    private var visibleModules: [PracticeProgress.Module] {
+        PracticeProgress.Module.allCases.filter {
+            (moduleFilter == nil || moduleFilter == $0) && !visibleItems(in: $0).isEmpty
+        }
+    }
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("模块", selection: $moduleFilter) {
+                    Text("全部").tag(nil as PracticeProgress.Module?)
+                    ForEach(PracticeProgress.Module.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }.frame(width: 190)
+                Spacer()
+                Button("清除筛选") { moduleFilter = nil; status = .all }
+                    .disabled(moduleFilter == nil && status == .all)
+            }
+            Picker("状态", selection: $status) {
+                ForEach(Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            Text("筛选仅影响列表，进度按本次应用运行中的全部练习计算。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func category(_ item: PracticeOutcome) -> some View {
+        let done = progress.completed.contains(item)
+        if done, let rows = progress.observations[item], !rows.isEmpty {
+            DisclosureGroup {
+                Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let before = progress.previous[item], let after = progress.latest(item) {
+                    Button("对照最近两次通过…") {
+                        comparison = .init(outcome: item, before: before, after: after)
+                    }
+                }
+                if let link = progress.reports[item] {
+                    if link.available(in: bench.boots) {
+                        Button("查看通过时的报告 #\(link.number)…") { selected = link }
+                    } else {
+                        Text(link.session == bench.boots.session ?
+                             "该报告已移出历史，保留通过时的采样摘要。" :
+                             "来自之前的固件会话，仅保留通过时的采样摘要。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(rows.indices, id: \.self) { index in
+                    let row = rows[index]
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(row.milliseconds) ms · PC " + String(format: "0x%08X", row.pc))
+                        Text("异常号 \(row.exception) · RAM[0] " + String(format: "0x%08X", row.result))
+                    }
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .accessibilityElement(children: .combine)
+                }
+            } label: {
+                Label(item.title + " · 已通过", systemImage: "checkmark.circle.fill")
+            }
+        } else if done {
+            Label(item.title + " · 已通过，未保留采样", systemImage: "checkmark.circle.fill")
+        } else {
+            HStack {
+                Label(item.title + " · 待练习", systemImage: "circle")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let module = PracticeProgress.Module.allCases.first(where: { $0.categories.contains(item) }) {
+                    Button("前往") { openWindow(id: module.window) }
+                        .accessibilityLabel("前往" + item.title)
+                        .help("仅打开模块窗口，请手动选择对应练习。")
+                }
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -100,54 +197,21 @@ struct PracticeProgressWindow: View {
                 }
                 Text("打开模块，载入对应自检，再开始分步操作。普通冷启动和副本回读不计入进度。")
                     .foregroundStyle(.secondary)
-                ForEach(PracticeProgress.Module.allCases, id: \.self) { module in
+                filters
+                if visibleModules.isEmpty {
+                    Text("当前条件下没有练习项目。").foregroundStyle(.secondary)
+                }
+                ForEach(visibleModules, id: \.self) { module in
                     Divider()
                     HStack {
                         Text(module.rawValue).font(.headline)
+                        Text("\(progress.count(module)) / \(module.categories.count)").monospacedDigit()
                         Spacer()
                         Button("打开练习") { openWindow(id: module.window) }
                             .accessibilityLabel("打开" + module.rawValue + "练习")
                     }
-                    ForEach(module.categories, id: \.self) { item in
-                        let done = progress.completed.contains(item)
-                        if done, let rows = progress.observations[item], !rows.isEmpty {
-                            DisclosureGroup {
-                                Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if let before = progress.previous[item], let after = progress.latest(item) {
-                                    Button("对照最近两次通过…") {
-                                        comparison = .init(outcome: item, before: before, after: after)
-                                    }
-                                }
-                                if let link = progress.reports[item] {
-                                    if link.available(in: bench.boots) {
-                                        Button("查看通过时的报告 #\(link.number)…") { selected = link }
-                                    } else {
-                                        Text(link.session == bench.boots.session ?
-                                             "该报告已移出历史，保留通过时的采样摘要。" :
-                                             "来自之前的固件会话，仅保留通过时的采样摘要。")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                ForEach(rows.indices, id: \.self) { index in
-                                    let row = rows[index]
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(row.milliseconds) ms · PC " + String(format: "0x%08X", row.pc))
-                                        Text("异常号 \(row.exception) · RAM[0] " + String(format: "0x%08X", row.result))
-                                    }
-                                    .font(.system(.caption, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
-                                    .accessibilityElement(children: .combine)
-                                }
-                            } label: {
-                                Label(item.title + " · 已通过", systemImage: "checkmark.circle.fill")
-                            }
-                        } else {
-                            Label(item.title + " · 待练习", systemImage: "circle")
-                                .foregroundStyle(.secondary)
-                                .accessibilityElement(children: .combine)
-                        }
+                    ForEach(visibleItems(in: module), id: \.self) { item in
+                        category(item)
                     }
                 }
                 Divider()
