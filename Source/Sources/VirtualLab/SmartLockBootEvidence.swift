@@ -110,12 +110,15 @@ struct SmartLockBootCoverage: View {
     let right: Int
     let samePlan: Bool
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var byTime = false
     @StudioState private var differencesOnly = false
 
     private struct Row: Identifiable {
         let id: Int
         let before: Pause?
         let after: Pause?
+        let aIndex: Int?
+        let bIndex: Int?
         var aligned: Bool { before?.ms == after?.ms }
         var differs: Bool {
             !aligned || before?.pa0 != after?.pa0 || before?.pc4 != after?.pc4 ||
@@ -123,11 +126,29 @@ struct SmartLockBootCoverage: View {
         }
     }
 
-    var body: some View {
-        let rows = (0..<max(a.pauses.count, b.pauses.count)).map { i in
-            Row(id: i, before: a.pauses.indices.contains(i) ? a.pauses[i] : nil,
-                after: b.pauses.indices.contains(i) ? b.pauses[i] : nil)
+    /// Both pause lists are in virtual execution order. Equal timestamps pair in occurrence order.
+    private var alignedRows: [Row] {
+        var rows: [Row] = []
+        var i = 0, j = 0
+        while i < a.pauses.count || j < b.pauses.count {
+            let x = i < a.pauses.count ? a.pauses[i] : nil
+            let y = j < b.pauses.count ? b.pauses[j] : nil
+            var takeA = x != nil
+            var takeB = y != nil
+            if byTime, let x, let y {
+                takeA = x.ms <= y.ms
+                takeB = y.ms <= x.ms
+            }
+            rows.append(Row(id: rows.count, before: takeA ? x : nil, after: takeB ? y : nil,
+                            aIndex: takeA ? i : nil, bIndex: takeB ? j : nil))
+            if takeA { i += 1 }
+            if takeB { j += 1 }
         }
+        return rows
+    }
+
+    var body: some View {
+        let rows = alignedRows
         let visible = rows.filter { !differencesOnly || $0.differs }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -136,8 +157,18 @@ struct SmartLockBootCoverage: View {
                 Toggle("仅差异", isOn: $differencesOnly)
                 Button("返回") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text(samePlan ? "两份提交参数一致" : "两份提交参数不同")
-            if let first = rows.first(where: { !$0.aligned }) {
+            HStack {
+                Picker("对齐", selection: $byTime) {
+                    Text("原序号").tag(false)
+                    Text("虚拟毫秒").tag(true)
+                }.pickerStyle(.segmented).frame(width: 230)
+                Spacer()
+                Text(samePlan ? "两份提交参数一致" : "两份提交参数不同")
+            }
+            if byTime {
+                let common = rows.filter(\.aligned)
+                Text("同刻 \(common.count) 对 · 读数不同 \(common.filter(\.differs).count) 对 · 单边缺项 \(rows.count - common.count) 行")
+            } else if let first = rows.first(where: { !$0.aligned }) {
                 Text("第 \(first.id + 1) 点起出现时刻差异或缺项。总计数不宜直接比较。")
                     .foregroundStyle(.orange)
             } else if !rows.isEmpty {
@@ -146,22 +177,23 @@ struct SmartLockBootCoverage: View {
             List(visible) { row in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text("采样 #\(row.id + 1)").bold()
+                        Text(byTime ? "\(row.before?.ms ?? row.after?.ms ?? 0) ms" : "采样 #\(row.id + 1)").bold()
                         Spacer()
                         if !row.aligned { Text("时刻不同或缺项").foregroundStyle(.orange) }
                         else { Text(row.differs ? "读数不同" : "读数相同") }
                     }
-                    Text(line("A", row.before))
-                    Text(line("B", row.after))
+                    Text(line("A", row.before, row.aIndex))
+                    Text(line("B", row.after, row.bIndex))
                 }.monospacedDigit().textSelection(.enabled)
             }.overlay { if visible.isEmpty { Text("无符合条件的记录").foregroundStyle(.secondary) } }
-            Text("按采样序号排列。只列 PA0、PC4 与异常号。相同时刻不保证两次启动执行到同一条指令。")
+            .id(byTime)
+            Text("只列 PA0、PC4 与异常号。同毫秒多次采样按出现顺序对应，不插值。相同时刻不保证执行到同一条指令。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 540, height: 425)
     }
 
-    private func line(_ prefix: String, _ sample: Pause?) -> String {
-        guard let sample else { return prefix + " · 缺项" }
-        return "\(prefix) · \(sample.ms) ms · PA0 \(sample.pa0 ? 1 : 0) · PC4 \(sample.pc4 ? 1 : 0) · 异常号 \(sample.exception)"
+    private func line(_ prefix: String, _ sample: Pause?, _ index: Int?) -> String {
+        guard let sample, let index else { return prefix + " · 缺项" }
+        return "\(prefix) #\(index + 1) · \(sample.ms) ms · PA0 \(sample.pa0 ? 1 : 0) · PC4 \(sample.pc4 ? 1 : 0) · 异常号 \(sample.exception)"
     }
 }
