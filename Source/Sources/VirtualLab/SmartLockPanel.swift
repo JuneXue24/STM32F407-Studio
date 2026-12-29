@@ -163,6 +163,16 @@ final class SmartLockBench: ObservableObject {
         inputStep = nil
     }
 
+    @Published private(set) var practiceKey: KeypadPractice?
+
+    func startKeys(_ install: RenodeInstallation, key: KeypadPractice) {
+        guard !busy, image != nil, probe == .keypad else { return }
+        keypad = .sweep
+        practiceKey = key
+        lesson = SmartLockInputSession()
+        run(install)
+    }
+
     func startCards(_ install: RenodeInstallation) {
         guard !busy, image != nil, probe == .rc522 else { return }
         reader = .card
@@ -191,6 +201,7 @@ final class SmartLockBench: ObservableObject {
                 }
             }
         } else { input = nil }
+        let practice = practiceKey
         let cards = probe == .rc522 && lesson != nil
         let plan = bootPlan
         let ms = plan.milliseconds, inject = plan.pulse
@@ -206,6 +217,7 @@ final class SmartLockBench: ObservableObject {
             var sampled: SmartLockRun?
             var validationFailed = false
             defer {
+                practiceKey = nil
                 lesson = nil
                 inputStep = nil
                 if let run = sampled {
@@ -224,7 +236,9 @@ final class SmartLockBench: ObservableObject {
                                      observeTasks: plan.tasks, observeIO: plan.io,
                                      eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
                                      norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
-                                     cutEEPROMPower: cut, touchInput: cards ? nil : input, cardInput: cards ? input : nil)
+                                     cutEEPROMPower: cut, touchInput: cards || practice != nil ? nil : input,
+                                     cardInput: cards ? input : nil, practice: practice,
+                                     keyInput: practice == nil ? nil : input)
                 }.value
                 sampled = run
                 mediaReport = ""
@@ -263,7 +277,7 @@ final class SmartLockBench: ObservableObject {
                 if probe == .keypad {
                     guard let report = run.keypad, let row = run.samples.last else { throw LabFailure("缺少键盘记录。") }
                     try report.validateProbe(row, warnings: run.warnings)
-                    message = "键盘自检符合预期 · " + keys.title
+                    message = "键盘自检符合预期 · " + report.scenario
                     return
                 }
                 if probe == .rc522 {

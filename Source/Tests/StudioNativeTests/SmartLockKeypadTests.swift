@@ -46,3 +46,30 @@ struct SmartLockKeypadTests {
         }
     }
 }
+
+extension SmartLockKeypadTests {
+    @Test func guidedKeyMappingAndSingleRelease() throws {
+        let choices = KeypadPractice.choices
+        #expect(choices.map(\.title) == ["1","2","3","4","5","6","7","8","9","*","0","#","7 + 9"])
+        #expect(choices.map(\.mask) == [8,16,256,4,32,512,1,128,2048,2,64,1024,2049])
+        for key in choices {
+            let raw = Data([2,0,0,0, 130,0,0,0, 2,0,0,0, 1,0,0,0, 70,0,0,0])
+            let report = try KeypadReport(mode: .sweep, snapshot: raw, practice: key)
+            func sample(_ releases: UInt32) -> SmartLockSample {
+                SmartLockSample(milliseconds: 160, pc: 0, paIDR: 0, pbMode: 0, pbODR: 0,
+                                reload: 83999, ram0: 0x3116, ram4: key.mask, exception: 0,
+                                hclk: nil, lcd: SmartLockLCD(), pc4: false, ram18: releases)
+            }
+            try report.validateProbe(sample(1), warnings: "")
+            #expect(throws: LabFailure.self) { try report.validateProbe(sample(2), warnings: "") }
+        }
+    }
+
+    @Test func guidedCountersRequireMatchingFormat() {
+        let key = KeypadPractice.choices[0]
+        let raw = Data([2,0,0,0, 130,0,0,0, 2,0,0,0, 1,0,0,0, 131,0,0,0])
+        #expect(throws: LabFailure.self) { try KeypadReport(mode: .sweep, snapshot: raw, practice: key) }
+        #expect(throws: LabFailure.self) { try KeypadReport(mode: .sweep, snapshot: raw) }
+        #expect(throws: LabFailure.self) { try KeypadReport(mode: .sweep, snapshot: bytes, practice: key) }
+    }
+}

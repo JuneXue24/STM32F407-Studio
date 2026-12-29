@@ -113,10 +113,13 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
     }
     bench.boots.unpin()
     guard bench.boots.reference?.number == scenarios.count - 1 else { throw LabFailure("解除固定未回到上一份报告") }
-    if group == "finger" || group == "reader" {
+    if group == "finger" || group == "reader" || group == "keys" {
+        let keyboard = group == "keys"
         let cards = group == "reader"
         func start() {
-            if cards { bench.startCards(install) } else { bench.startTouches(install) }
+            if keyboard { bench.startKeys(install, key: KeypadPractice.choices[12]) }
+            else if cards { bench.startCards(install) }
+            else { bench.startTouches(install) }
         }
         func prompt(_ index: Int) async throws -> SmartLockInputSession {
             for _ in 0..<300 {
@@ -132,10 +135,13 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
         let first = try await prompt(0)
         first.cancel()
         try await settle()
-        guard bench.boots.latest?.number == scenarios.count, (cards ? bench.result?.rfid?.mode == .timeout : bench.result?.mg200?.mode == .timeout),
+        let retained = keyboard ? bench.result?.keypad?.mode == .lesson
+            : (cards ? bench.result?.rfid?.mode == .timeout : bench.result?.mg200?.mode == .timeout)
+        guard bench.boots.latest?.number == scenarios.count, retained,
               bench.boots.failure?.contains("取消") == true else { throw LabFailure("取消后未保留上次报告") }
         start()
-        for i in (cards ? SmartLockRun.cardTimes : SmartLockRun.touchTimes).indices {
+        let times = keyboard ? KeypadPractice.times : (cards ? SmartLockRun.cardTimes : SmartLockRun.touchTimes)
+        for i in times.indices {
             let session = try await prompt(i)
             guard session !== first, !session.submit(i + 1) else { throw LabFailure("手动输入接受了错误步骤") }
             bench.confirmInput(i, session: session)
@@ -144,6 +150,18 @@ func checkSmartLockProbeHistory(_ bench: SmartLockBench, install: RenodeInstalla
         try await settle()
         guard let run = bench.result, bench.boots.failure == nil,
               bench.boots.latest?.number == scenarios.count + 1 else { throw LabFailure(bench.message) }
+        if keyboard {
+            guard let keys = run.keypad, keys.practice?.mask == 0x801, let last = run.samples.last,
+                  run.samples.map(\.milliseconds) == [10,40,80,160] else { throw LabFailure("分步按键缺少采样") }
+            print("UI_CHECK 分步键盘", keys.summary, keys.heldReads ?? 0, run.samples.map(\.ram4), run.samples.map(\.ram18))
+            try keys.validateProbe(last, warnings: run.warnings)
+            let regular = try await sample()
+            guard let normal = regular.keypad, normal.practice == nil, let row = regular.samples.last,
+                  regular.samples.count == 1 else { throw LabFailure("未恢复逐键扫描") }
+            try normal.validateProbe(row, warnings: regular.warnings)
+            print("UI_CHECK 键盘按下、保持、松开与恢复自检")
+            return
+        }
         if cards {
             guard let card = run.rfid, card.guided, let last = run.samples.last,
                   run.samples.map(\.milliseconds) == [1, 6, 11, 16, 100] else { throw LabFailure("分步读卡缺少采样") }

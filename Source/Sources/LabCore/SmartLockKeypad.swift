@@ -14,25 +14,52 @@ public enum KeypadMode: String, CaseIterable, Sendable {
     }
 }
 
+public struct KeypadPractice: Hashable, Sendable {
+    public let title: String
+    public let mask: UInt32
+    public static let times = [10, 40, 80]
+    public static let choices: [Self] = zip(
+        ["1","2","3","4","5","6","7","8","9","*","0","#","7 + 9"],
+        [8,16,256,4,32,512,1,128,2048,2,64,1024,0x0801] as [UInt32]
+    ).map { Self(title: $0.0, mask: $0.1) }
+}
+
 public struct KeypadReport: Sendable {
     public let mode: KeypadMode
     public let reads, nacks, resets: UInt32
 
-    public init(mode: KeypadMode, snapshot: Data) throws {
-        guard mode != .off, snapshot.count == 16 else { throw LabFailure("键盘记录长度或模式错误。") }
+    public let practice: KeypadPractice?
+    public let heldReads: UInt32?
+    public var scenario: String { practice.map { "分步按键 · " + $0.title } ?? mode.title }
+
+    public init(mode: KeypadMode, snapshot: Data, practice: KeypadPractice? = nil) throws {
+        guard mode != .off, snapshot.count == (practice == nil ? 16 : 20) else { throw LabFailure("键盘记录长度或模式错误。") }
         let words = snapshot.withUnsafeBytes { bytes in
-            (0..<4).map { UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) }
+            (0..<(snapshot.count / 4)).map { UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) }
         }
-        guard words[0] == 1, mode != .absent || words[1] == 0 else { throw LabFailure("键盘记录版本或应答状态错误。") }
+        guard words[0] == (practice == nil ? 1 : 2), mode != .absent || words[1] == 0 else { throw LabFailure("键盘记录版本或应答状态错误。") }
+        if practice != nil {
+            guard mode == .sweep, words[4] <= words[1] else { throw LabFailure("分步按键计数异常。") }
+        }
+        self.practice = practice
+        heldReads = practice == nil ? nil : words[4]
         self.mode = mode
         (reads, nacks, resets) = (words[1], words[2], words[3])
     }
 
     public var summary: String {
-        "CY8CMBR3116 · " + mode.title + " · 完整读取 \(reads) 次 · NACK \(nacks) 次 · XRES 拉低 \(resets) 次"
+        "CY8CMBR3116 · " + scenario + " · 完整读取 \(reads) 次 · NACK \(nacks) 次 · XRES 拉低 \(resets) 次"
     }
 
     public func validateProbe(_ row: SmartLockSample, warnings: String) throws {
+        if let practice {
+            guard let heldReads, (69...71).contains(heldReads), reads == 130, nacks == 2, resets == 1,
+                  row.exception == 0, row.ram0 == 0x3116, row.ram4 == practice.mask,
+                  row.ram18 == 1, warnings.isEmpty else {
+                throw LabFailure("分步按键校验失败 · " + summary + " · 按下读取 " + String(heldReads ?? 0))
+            }
+            return
+        }
         // Independent expected BUTTON_STAT values in keypad order.
         let masks: [UInt32] = switch mode {
         case .lesson: [16,32,2,32,128,64,1024,0x0801]

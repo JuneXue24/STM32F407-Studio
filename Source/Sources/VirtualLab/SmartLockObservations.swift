@@ -19,6 +19,9 @@ extension SmartLockBootHistory {
                 case .reader:
                     fields[section]?.append(Field("轮询次数", String(row.ram18)))
                 case .keypad:
+                    if let held = run.keypad?.heldReads {
+                        fields[section]?.append(Field("非零读取次数", String(held)))
+                    }
                     fields[section]?.append(Field("顺序校验 / 释放", "\(hex(row.ram4)) / \(row.ram18)"))
                 default: break
                 }

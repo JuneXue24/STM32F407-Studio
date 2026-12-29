@@ -22,7 +22,7 @@ namespace Antmicro.Renode.Peripherals.Lab
             released = false;
             pointer = 0;
             origin = null;
-            reads = nacks = resets = 0;
+            reads = nacks = resets = guidedMask = heldReads = 0;
             ClearMaster();
         }
 
@@ -45,10 +45,21 @@ namespace Antmicro.Renode.Peripherals.Lab
             released = value;
         }
 
+        private uint guidedMask, heldReads;
+
+        public void SetPracticeMask(int mask)
+        {
+            if(scenario != "guided" || mask < 0 || mask > 4095 ||
+                (mask != 0x801 && (mask & (mask - 1)) != 0))
+                throw new InvalidOperationException("Invalid teaching input.");
+            guidedMask = (uint)mask;
+        }
+
         // A single virtual-time sequence begins at the first status read.
         // A repeated read while held must not advance to the next key.
         private uint Buttons()
         {
+            if(scenario == "guided") return guidedMask;
             ulong now = (ulong)machine.ClockSource.CurrentValue.TotalMicroseconds;
             if(!origin.HasValue) origin = now;
             ulong elapsed = now - origin.Value;
@@ -80,7 +91,11 @@ namespace Antmicro.Renode.Peripherals.Lab
                     pointer++;
                     pending--;
                     sr1 = pending == 0 ? 0 : RXNE;
-                    if(pending == 0) reads++;
+                    if(pending == 0)
+                    {
+                        reads++;
+                        if(scenario == "guided" && buttons != 0) heldReads++;
+                    }
                     return result;
                 case 0x14:
                     sawAddr = (sr1 & ADDR) != 0;
@@ -160,10 +175,11 @@ namespace Antmicro.Renode.Peripherals.Lab
         {
             using(var w = new BinaryWriter(File.Create(Path.Combine(Environment.GetEnvironmentVariable("XYD_SESSION_ROOT"), "keypad.bin"))))
             {
-                w.Write(1u);
+                w.Write(scenario == "guided" ? 2u : 1u);
                 w.Write(reads);
                 w.Write(nacks);
                 w.Write(resets);
+                if(scenario == "guided") w.Write(heldReads);
             }
         }
 

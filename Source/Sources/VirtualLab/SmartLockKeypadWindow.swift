@@ -6,9 +6,22 @@ struct SmartLockKeypadWindow: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
 
+    @StudioState private var chosen = KeypadPractice.choices[4]
+
     var body: some View {
         SmartLockInputTool(model: model, bench: bench, title: "CY8CMBR3116 键盘",
                            probe: .keypad, section: .keypad, pending: bench.keypad.title) {
+            if bench.probe == .keypad, let install = model.install {
+                HStack {
+                    Picker("练习按键", selection: $chosen) {
+                        ForEach(KeypadPractice.choices, id: \.self) { key in
+                            Text(verbatim: key.title).tag(key)
+                        }
+                    }.frame(width: 165)
+                    Button("开始分步按键") { bench.startKeys(install, key: chosen) }
+                }
+                Text("按提示操作，虚拟时钟在输入时暂停。练习后普通冷启动恢复逐键扫描。").font(.callout)
+            }
             Picker("I²C1 场景", selection: $bench.keypad) {
                 ForEach(KeypadMode.allCases.filter { $0 != .off || bench.probe == nil }, id: \.self) { mode in
                     Text(mode.title).tag(mode)
@@ -24,11 +37,33 @@ struct SmartLockKeypadWindow: View {
                 if bench.probe == .keypad, let row = run.samples.last {
                     Text("自检固件 · \(hex(row.ram0)) · 顺序校验 \(hex(row.ram4)) · 释放 \(row.ram18) 次")
                 }
-                Text("模型仅返回总计数，不能据此还原每次触摸。").foregroundStyle(.secondary)
+                if let practice = keys.practice, let reads = keys.heldReads {
+                    Text("键 " + practice.title + " · 持续 70 ms · 非零读取 " + String(reads) + " 次")
+                    Text("10 ms 按下 · 40 ms 保持 · 80 ms 松开").foregroundStyle(.secondary)
+                } else {
+                    Text("模型仅返回总计数，不能据此还原每次触摸。").foregroundStyle(.secondary)
+                }
             } else {
                 Text("上次未接入键盘模型。")
             }
         }
+        .overlay {
+            if let key = bench.practiceKey, let session = bench.lesson {
+                VStack(spacing: 12) {
+                    if let step = bench.inputStep {
+                        Text("键 " + key.title + " · 虚拟时间暂停在 " + String(KeypadPractice.times[step]) + " ms").font(.headline)
+                        Button(["按下", "继续保持", "松开"][step]) {
+                            bench.confirmInput(step, session: session)
+                        }.buttonStyle(.borderedProminent)
+                        Text("每步等待 45 秒，超时后保留上次报告。").font(.callout)
+                    } else {
+                        ProgressView("正在推进虚拟 CPU…")
+                    }
+                    Button("取消练习") { session.cancel() }
+                }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .onDisappear { if bench.probe == .keypad { bench.lesson?.cancel() } }
     }
 }
 

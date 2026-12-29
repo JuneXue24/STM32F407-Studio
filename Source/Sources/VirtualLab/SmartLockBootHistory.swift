@@ -139,7 +139,7 @@ struct SmartLockBootHistory {
         }
         if let keys {
             fields[.keypad] = [
-                Field("模型场景", keys.mode.title), Field("完整读取", String(keys.reads)),
+                Field("模型场景", keys.scenario), Field("完整读取", String(keys.reads)),
                 Field("NACK", String(keys.nacks)), Field("XRES 拉低", String(keys.resets))
             ]
         }

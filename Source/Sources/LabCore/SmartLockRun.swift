@@ -61,7 +61,13 @@ public struct SmartLockRun: Sendable {
                 voiceMode: NV400Mode = .off, observeTasks: Bool = false, observeIO: Bool = false,
                 eepromSeed: Data? = nil, norSeed: Data? = nil,
                 cutEEPROMPower: Bool = false, touchInput: (@Sendable (Int) throws -> Void)? = nil,
-                cardInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+                cardInput: (@Sendable (Int) throws -> Void)? = nil,
+                practice: KeypadPractice? = nil, keyInput: (@Sendable (Int) throws -> Void)? = nil) throws {
+        guard (practice == nil) == (keyInput == nil),
+              practice == nil || (keypadMode == .sweep && milliseconds == 160 && !pulsePA0 && !key1
+                && !raisePC4 && !cutEEPROMPower && cardInput == nil && touchInput == nil) else {
+            throw LabFailure("分步按键需要独立的键盘自检配置。")
+        }
         let image = try Self.lessonImage(image, guided: cardInput != nil)
         guard cardInput == nil || (reader == .card && milliseconds == 100 && !key1 && !pulsePA0
             && !raisePC4 && !cutEEPROMPower && touchInput == nil && fingerprint == .off) else {
@@ -137,7 +143,7 @@ public struct SmartLockRun: Sendable {
             platform += """
 
             keypad: Lab.XYDKeypad @ sysbus 0x40005400
-                scenario: "\(keypadMode.rawValue)"
+                scenario: "\(practice == nil ? keypadMode.rawValue : "guided")"
             gpioPortA:
                 1 -> keypad@0
 
@@ -248,6 +254,16 @@ public struct SmartLockRun: Sendable {
                 }
             }
         }
+        if let practice, let keyInput {
+            for (step, time) in KeypadPractice.times.enumerated() {
+                try advance(time - elapsed, high: false)
+                guard let row = rows.last, row.ram4 == (step == 0 ? 0 : practice.mask),
+                      row.ram18 == 0, row.ram0 == 0 else { throw LabFailure("按键保持期间出现额外变化。") }
+                try keyInput(step)
+                if step == 0 { try send("sysbus.keypad SetPracticeMask " + String(practice.mask)) }
+                if step == 2 { try send("sysbus.keypad SetPracticeMask 0") }
+            }
+        }
         try advance(milliseconds - elapsed, high: false)
         if pulsePA0 {
             try advance(10, high: true)
@@ -275,7 +291,7 @@ public struct SmartLockRun: Sendable {
         }
         if keypadMode != .off {
             try send("sysbus.keypad Snapshot")
-            keypad = try KeypadReport(mode: keypadMode, snapshot: Data(contentsOf: root.appendingPathComponent("keypad.bin")))
+            keypad = try KeypadReport(mode: keypadMode, snapshot: Data(contentsOf: root.appendingPathComponent("keypad.bin")), practice: practice)
         } else {
             keypad = nil
         }
