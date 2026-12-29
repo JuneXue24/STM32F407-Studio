@@ -6,7 +6,7 @@
 
 **主线源码 [v1.1.0 · Build 188](docs/releases/v1.1.0.md)** · [更新日志](CHANGELOG.md) · [中文手册](使用说明.md) · [教学实验](docs/teaching/README.md) · [源码构建](#build)
 
-Mac 开发分支 [v1.1.1 · Build 205](docs/releases/v1.1.1.md) 新增教学跟踪目录预览（源码待验），内置任务切入、同步和栈余量示例。可在「仿真 → F401 分步练习进度…」查看四个模块的完成情况。
+Mac 开发分支 [v1.1.1 · Build 206](docs/releases/v1.1.1.md) 新增合成输入时间轴编辑和教学跟踪目录预览（源码待验），内置任务切入、同步和栈余量示例。可在「仿真 → F401 分步练习进度…」查看四个模块的完成情况。
 
 Build 189 提供 [SmartLock 复用时间轴](docs/smartlock/startup.html)。下载该 HTML 并在浏览器打开，选择「复用时间轴」即可查看示例或导入单次启动 CSV。
 

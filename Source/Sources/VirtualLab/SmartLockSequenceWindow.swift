@@ -5,6 +5,7 @@ struct SmartLockSequenceWindow: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
     @StudioState private var gap = 500
+    @StudioState private var inserting = false
     @StudioState private var playing = false
     @StudioState private var confirmClear = false
     private var script: SmartLockInputSequence { bench.sequence }
@@ -34,6 +35,9 @@ struct SmartLockSequenceWindow: View {
                     .disabled(playing || script.cursor == 0)
                 Button("下一步") { bench.sequence.seek(script.cursor + 1) }
                     .disabled(playing || script.cursor + 1 >= script.steps.count)
+                if let step = script.current {
+                    editMenu(step).disabled(playing)
+                }
                 Spacer()
                 Text("\(script.current?.ms ?? 0) ms").monospacedDigit()
             }
@@ -75,7 +79,7 @@ struct SmartLockSequenceWindow: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Picker("追加间隔", selection: $gap) {
+                Picker("新增间隔", selection: $gap) {
                     ForEach(SmartLockInputSequence.delays, id: \.self) { Text("\($0) ms").tag($0) }
                 }.frame(width: 174)
                 Button("按放指纹") { add(.finger(.normal)) }
@@ -101,13 +105,37 @@ struct SmartLockSequenceWindow: View {
                         Button("语音 · " + item.title) { add(.voice(item)) }
                     }
                 }.fixedSize()
-                Text("同刻按序追加").font(.caption).foregroundStyle(.secondary)
+                Toggle("插在选中步后", isOn: $inserting).toggleStyle(.checkbox)
             }
         }
     }
 
     private func add(_ action: SmartLockInputSequence.Action) {
-        bench.sequence.append(action, delay: gap)
+        if inserting {
+            bench.sequence.insertAfterCurrent(action, delay: gap)
+        } else {
+            bench.sequence.append(action, delay: gap)
+        }
+    }
+
+    private func editMenu(_ step: SmartLockInputSequence.Step) -> some View {
+        Menu("编辑 #\(step.id + 1)") {
+            Menu("与前一步间隔 · \(script.currentDelay) ms") {
+                ForEach(SmartLockInputSequence.delays, id: \.self) { value in
+                    Button("\(value) ms") { bench.sequence.setInterval(value) }
+                        .disabled(value == script.currentDelay)
+                }
+            }.disabled(step.id == 0)
+            Button("上移预设，保留时刻") { bench.sequence.moveCurrent(by: -1) }
+                .disabled(step.id == 0)
+            Button("下移预设，保留时刻") { bench.sequence.moveCurrent(by: 1) }
+                .disabled(step.id + 1 == script.steps.count)
+            Button("在其后复制一步（+\(gap) ms）") {
+                bench.sequence.insertAfterCurrent(step.action, delay: gap)
+            }.disabled(script.full)
+            Divider()
+            Button("删除此步及其前置间隔", role: .destructive) { bench.sequence.removeCurrent() }
+        }.fixedSize()
     }
 
     private func detail(_ step: SmartLockInputSequence.Step) -> some View {

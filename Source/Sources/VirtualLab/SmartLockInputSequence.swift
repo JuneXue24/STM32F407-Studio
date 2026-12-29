@@ -76,6 +76,55 @@ struct SmartLockInputSequence {
         steps.append(Step(id: cursor, ms: time, action: action))
     }
 
+    var currentDelay: Int {
+        guard let current, cursor > 0 else { return 0 }
+        return current.ms - steps[cursor - 1].ms
+    }
+
+    // Each interval belongs to the following action. Moving only swaps actions between slots.
+    private var timeline: [(action: Action, delay: Int)] {
+        steps.map { ($0.action, $0.id == 0 ? 0 : $0.ms - steps[$0.id - 1].ms) }
+    }
+
+    private mutating func rebuild(_ entries: [(action: Action, delay: Int)], at index: Int) {
+        var result = Self()
+        for entry in entries { result.append(entry.action, delay: entry.delay) }
+        result.seek(min(index, max(0, result.steps.count - 1)))
+        self = result
+    }
+
+    mutating func insertAfterCurrent(_ action: Action, delay: Int) {
+        guard !full, action.available, Self.delays.contains(delay) else { return }
+        var entries = timeline
+        let index = current == nil ? 0 : cursor + 1
+        entries.insert((action, delay), at: index)
+        rebuild(entries, at: index)
+    }
+
+    mutating func setInterval(_ delay: Int) {
+        guard cursor > 0, current != nil, Self.delays.contains(delay) else { return }
+        var entries = timeline
+        entries[cursor].delay = delay
+        rebuild(entries, at: cursor)
+    }
+
+    mutating func moveCurrent(by offset: Int) {
+        guard current != nil, offset == -1 || offset == 1, steps.indices.contains(cursor + offset) else { return }
+        let destination = cursor + offset
+        var entries = timeline
+        let action = entries[cursor].action
+        entries[cursor].action = entries[destination].action
+        entries[destination].action = action
+        rebuild(entries, at: destination)
+    }
+
+    mutating func removeCurrent() {
+        guard current != nil else { return }
+        var entries = timeline
+        entries.remove(at: cursor)
+        rebuild(entries, at: cursor)
+    }
+
     mutating func seek(_ i: Int) {
         if steps.indices.contains(i) { cursor = i }
     }
