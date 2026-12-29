@@ -1,5 +1,7 @@
 # STM32F407 Studio 项目状态
 
+2026-12-29　Mac 原生应用接续至 271dc20。F401 启动对照加入存储请求、实际读写与复用时长。FreeRTOS 观察窗口可直接加载同节拍示例，跨场景查看原序号。最终 Xcode Debug 与 Release 各 582 项通过。自 229002e 起各批次共 80 次合成虚拟 CPU 启动。详见[分批验收](docs/development/smartlock-20261229.md#存储与探针联测)。保留 v1.1.1 Build 189，未发布。
+
 2026-12-28　8f1e8ab 将本地启动摘要接入 Mac 语音窗口，支持六场景函数首次入口对照。Xcode Debug 582 项、签名应用双外观示例网格通过。原始课程同构建仍缺。
 
 2026-12-28　原生 NV400F 观察已接入仿真菜单。1b59d64 的 Xcode Debug 通过 579 项和两种外观共 8 次反馈自检。05058dd 完成 16 次 W25Q 启动。2a0c67f 的 Debug、Release 测试各通过 579 项，分别验证 C04A 18 次、C02 14 次。见 [Mac 复验入口](docs/smartlock/ACCEPTANCE.md#mac-原生复验入口)。

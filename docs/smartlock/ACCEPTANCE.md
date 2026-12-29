@@ -2,6 +2,10 @@
 
 ## Mac 原生复验入口
 
+2026-12-29 09:57 · 271dc20。Xcode 27.3 Debug 和 Release 各 582 项通过，0 失败、0 跳过。签名应用改用附着在教学跟踪表单上的异步多选面板。Debug 浅色下实际选择三份 CSV 并验证返回，双外观下取消后仍保留记录。078c6d0 的正常应用已实点验证内置示例 4、5、740 tick 的差异及跳转。b0a9ae7 的 Release nor 验收退出 0，W25Q16、32、64、128 在两种外观共 16 次启动。正常启动 Release 后，单份 CSV 的「打开」仍会间歇禁用，确认待验。这里的不同批次均为合成教学输入。
+
+2026-12-29 · Mac 原生开发分支。b0a9ae7 在 Apple Silicon、macOS 27.3、Xcode 27.3 上通过 Debug 和可测试 Release 的 481 项 XCTest 与 101 项 Swift Testing，各 582 项，均无失败或跳过。Debug 签名应用在浅色和深色下执行八个 F401 菜单窗口复用、520 × 460 pt 缩放、FreeRTOS 节拍差异与原序号、自检多选面板取消、原有三类记录保留。另在浅色系统面板实际多选 schedule.csv、stack.csv、sync.csv 并确认，合成文件一次载入，退出 0。详见 [逐批次证据](../development/smartlock-20261229.md#存储与探针联测)。
+
 2026-12-28 21:52 · 8f1e8ab · Apple Silicon、macOS 27.3、Xcode 27.3。Debug 通过 582 项，无跳过或失败。入口表的六场景解析、失败边界和受限本地读取通过。签名应用双外观验证三列示例网格，真实 TSV 选择器交互待验。5b3ac51 已在独立目录完整跑通下方 Debug voice 命令，含 579 项、签名校验和两种外观各四次合成自检。
 
 在独立检出目录的 Source 下执行。需要已配置的 Xcode 27 与 macOS 27 桌面。每条命令使用新的临时目录，若要指定已有的父目录可设置 STUDIO_CHECK_OUTPUT。脚本会打印目录路径并保留 xcresult、汇总、签名应用、日志和最终退出码。Release 测试打开 ENABLE_TESTABILITY，不用于发布。CPU 场景分别执行，第二个参数选择一组，第三个参数指向 Renode 1.17.1。
@@ -12,8 +16,13 @@ bash Scripts/check-smartlock-mac.sh Release c02 "$R"
 bash Scripts/check-smartlock-mac.sh Debug c04 "$R"
 bash Scripts/check-smartlock-mac.sh Debug nor "$R"
 bash Scripts/check-smartlock-mac.sh Debug voice "$R"
+bash Scripts/check-smartlock-mac.sh Debug mux "$R"
+bash Scripts/check-smartlock-mac.sh Debug finger "$R"
+bash Scripts/check-smartlock-mac.sh Debug reader "$R"
+bash Scripts/check-smartlock-mac.sh Debug keys "$R"
 ```
 
+- 24bc0d2 的 C04 两种外观共 18 次冷启动，包含 1 ms 与 7 ms 掉电。8c515e9 的 mux、finger、reader、keys 对应 12、10、8、8 次冷启动，各批次退出 0。由签名 Debug 应用分别执行 smoke-ui.sh，三类输入按同固件连续采样验证固定、对照、解除固定。
 - 2a0c67f 的 Xcode Release 测试构建通过 579 项和两种外观共 14 次 AT24C02 启动。
 - 05058dd 的 Debug 签名应用在两种外观各完成四种 W25Q 编程、擦除和另存，再分别并接 EEPROM 冷启动。第二次不发 SPI 事务，核对全片保留。
 - 1b59d64 的 Debug 应用用仿真菜单打开语音观察窗口，两种外观各验证四种 NV400F 模型反馈。内置自检只产生合成标记，未验证课程代码的 FreeRTOS 调度。上述结果来自各自的 Xcode 与 smoke-ui.sh 调用。

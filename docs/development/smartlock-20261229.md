@@ -108,3 +108,20 @@ b0a9ae710608c2879de2cf172c49bf82a03f583d 在相同 Mac 环境的 Xcode Debug tes
 078c6d0 的 Xcode Debug、Release 各 582 项通过，测试与打包退出 0。Debug 签名双外观自检 09:52:00 退出 0。正常启动应用，打开 FreeRTOS 观察窗口的「查看教学跟踪 CSV…」，载入内置示例。确认 4 tick 同节拍 First → Second，查看 normal 第 2 条后显示 First、4 tick、同节拍 2 条。依次点下一处显示 5 tick、740 tick，末尾按钮禁用。查看 silent 第 2 条后显示 IDLE、740 tick，移除后回到空状态。再次进入单文件选择时「打开」未启用，取消后窗口读取仍超时，09:54:26 结束该临时进程（SIGTERM，143）。未据此认定解析失败或通过。
 
 跟踪窗口改用 beginSheetModal 异步附着文件面板，签名应用自检增加 SwiftUI 跟踪表单与选择器两层联测，验证返回时上层表单仍在。
+
+### 最终应用验收与交接
+
+源码 271dc2009e5926fc059ee04afcb6e478406b950b，延续 v1.1.1 Build 189。Apple Silicon、macOS 27.3、Xcode 27.3。使用独立工作树、结果包和本机临时签名，未改用户本地工程。北京时间如下。
+
+| 检查 | 结果 | 退出码 |
+| --- | --- | ---: |
+| Xcode Debug，09:55:26 | 481 XCTest、101 Swift Testing，0 失败、0 跳过 | 0 |
+| Xcode Release，09:57:01 | 同上，ENABLE_TESTABILITY=YES | 0 |
+| 两次 package-app.sh 与 codesign --verify --deep --strict | 通过 | 0 |
+| Debug smoke-ui.sh，09:56:17 | 浅色、深色返回上层表单，多选取消保留三类跟踪 | 0 |
+| Debug 签名应用交互，09:57:08 | STUDIO_CHECK_TRACE_PANELS=interactive，浅色实际选择三份临时合成 CSV，点击打开并返回，校验路径集合及三类内容 | 0 |
+| Release smoke-ui.sh，09:57:59 | 浅色与深色菜单、八窗口、520 × 460 pt、板型切换、跟踪表单与面板取消 | 0 |
+
+正常启动 Release 临时应用，从「仿真 → F401 FreeRTOS 观察… → 查看教学跟踪 CSV…」进入。选中单份合成 schedule.csv 后，「打开」有时禁用。临时工程和系统临时目录下的同一 155 B 文件都未能完成此次单文件确认。取消后能立即回到表单，关闭表单后显示 0 / 3 类，10:02:10 从菜单正常退出 0。此退出码仅表示进程正常结束。**单选确认待验**，不能从三份选择成功或单文件解析自检推断通过，也未认定原因是辅助功能或 AppKit。
+
+自本次 09:27 手动接续起，各提交合计 80 次虚拟 CPU 冷启动。最终界面改动复跑 Debug 和 Release 套件与桌面检查，未在最终提交重复全部 CPU 场景。保留原始 0x12 同构建 AXF / HEX、真实接线及实板待验。未扩展网页，未发布或改动主线、旧分支与标签。请求配置与运行时细分模型、推理档位、服务层不能等同，后者未独立读取。
