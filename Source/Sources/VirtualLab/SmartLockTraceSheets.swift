@@ -192,6 +192,8 @@ private struct SmartLockTraceDifferences: View {
             }
             Text("按场景内原序号对齐。字段仅比较两侧均有的记录。中途插入可能影响后续多行。")
                 .font(.callout).foregroundStyle(.secondary)
+            Text(kind == .stack ? "差量为待载入减当前，每字 4 B。" : "差量为待载入减当前。节拍差按 5 kHz 换算，不能据此推断任务耗时。")
+                .font(.caption).foregroundStyle(.secondary)
             results(visible)
         }.padding(18).frame(width: 560, height: 480)
         .onChange(of: category) { _, category in
@@ -219,6 +221,10 @@ private struct SmartLockTraceDifferences: View {
                     Text("\(row.id) · \(row.change)").bold()
                     if !row.fields.isEmpty {
                         Text("变动字段 · " + row.fields.joined(separator: "、")).font(.callout)
+                    }
+                    if !row.deltas.isEmpty {
+                        Text("差量 · " + row.deltas.map(\.label).joined(separator: " · "))
+                            .font(.callout)
                     }
                     if let before = row.before { Text("当前 · \(before)").foregroundStyle(.secondary) }
                     if let after = row.after { Text("待载入 · \(after)") }

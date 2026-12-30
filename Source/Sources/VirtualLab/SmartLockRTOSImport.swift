@@ -778,12 +778,36 @@ extension SmartLockRTOSImport.Trace {
 }
 
 extension SmartLockRTOSImport {
+    struct Delta {
+        let name: String
+        let amount: Int
+        enum Unit { case tick, words, integer }
+        let unit: Unit
+
+        init(_ name: String, _ amount: Int, _ unit: Unit = .integer) {
+            self.name = name
+            self.amount = amount
+            self.unit = unit
+        }
+
+        var label: String {
+            func signed(_ n: Int) -> String { (n > 0 ? "+" : "") + String(n) }
+            let base = name + " " + signed(amount)
+            switch unit {
+            case .tick: return base + " tick（" + signed(amount * 200) + " µs）"
+            case .words: return base + " 字（" + signed(amount * 4) + " B）"
+            case .integer: return base
+            }
+        }
+    }
+
     struct Difference: Identifiable {
         let id: String
         let before: String?
         let after: String?
         var mode: String? = nil
         var fields: [String] = []
+        var deltas: [Delta] = []
 
         var change: String { before == nil ? "新增" : (after == nil ? "移除" : "变化") }
     }
@@ -791,6 +815,7 @@ extension SmartLockRTOSImport {
     /// Compare parsed records by source ordinal within a scenario, not by an inferred event identity.
     static func differences(from old: Trace, to new: Trace) -> [Difference] {
         func aligned<T: Equatable>(_ a: [T], _ b: [T], mode: String? = nil,
+                                   deltas: (T, T) -> [Delta],
                                    fields: (T, T) -> [String],
                                    describe: (T) -> String) -> [Difference] {
             (0..<max(a.count, b.count)).compactMap { index in
@@ -800,7 +825,10 @@ extension SmartLockRTOSImport {
                 let prefix = mode.map { $0 + " " } ?? ""
                 var row = Difference(id: "\(prefix)#\(index + 1)", before: left.map(describe),
                                      after: right.map(describe), mode: mode)
-                if let left, let right { row.fields = fields(left, right) }
+                if let left, let right {
+                    row.fields = fields(left, right)
+                    row.deltas = deltas(left, right).filter { $0.amount != 0 }
+                }
                 return row
             }
         }
@@ -816,7 +844,9 @@ extension SmartLockRTOSImport {
             for mode in left + right.filter({ !left.contains($0) }) {
                 let before = a.first { $0.mode == mode }?.rows ?? []
                 let after = b.first { $0.mode == mode }?.rows ?? []
-                result += aligned(before, after, mode: mode, fields: { a, b in
+                result += aligned(before, after, mode: mode, deltas: { a, b in
+                    [Delta("节拍", b.tick - a.tick, .tick), Delta("优先级", b.priority - a.priority)]
+                }, fields: { a, b in
                     var names: [String] = []
                     if a.tick != b.tick { names.append("节拍") }
                     if a.task != b.task { names.append("任务") }
@@ -828,7 +858,10 @@ extension SmartLockRTOSImport {
             }
             return result
         case (.sync(let a), .sync(let b)):
-            return aligned(a, b, fields: { a, b in
+            return aligned(a, b, deltas: { a, b in
+                [Delta("节拍", b.tick - a.tick, .tick), Delta("优先级", b.priority - a.priority),
+                 Delta("事件值", b.value - a.value)]
+            }, fields: { a, b in
                 var names: [String] = []
                 if a.tick != b.tick { names.append("节拍") }
                 if a.task != b.task { names.append("任务") }
@@ -844,7 +877,10 @@ extension SmartLockRTOSImport {
                     ($0.issues.isEmpty ? "" : " · " + $0.issues.joined(separator: "，"))
             }
         case (.stack(let a), .stack(let b)):
-            return aligned(a, b, fields: { a, b in
+            return aligned(a, b, deltas: { a, b in
+                [Delta("深度", b.depth - a.depth), Delta("PSP 余量", b.free - a.free, .words),
+                 Delta("历史最低", b.minimum - a.minimum, .words)]
+            }, fields: { a, b in
                 var names: [String] = []
                 if a.depth != b.depth { names.append("深度") }
                 if a.free != b.free { names.append("PSP 余量") }
