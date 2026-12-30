@@ -107,7 +107,7 @@ struct SmartLockBatchSheet: View {
 }
 
 struct SmartLockTraceSources: View {
-    @StudioState private var report = false
+    @StudioState private var report: SmartLockRTOSImport.SummarySnapshot?
     @Binding var input: SmartLockRTOSImport
     @Environment(\.dismiss) private var dismiss
 
@@ -137,12 +137,12 @@ struct SmartLockTraceSources: View {
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("预览教学摘要…") { report = true }
+                Button("预览教学摘要…") { report = input.summarySnapshot }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }.padding(18).frame(width: 510)
-        .sheet(isPresented: $report) {
-            SmartLockTraceReport(content: input.observationSummary)
+        .sheet(item: $report) { snapshot in
+            SmartLockTraceReport(snapshot: snapshot)
         }
     }
 }
