@@ -47,6 +47,8 @@ struct SmartLockRecordHistory {
         let mode: SmartEEPROMMode
         let duration: Int
         let cutRequested: Bool
+        let cut: SmartEEPROMCut?
+        let changedFields: [String]?
         let before: String
         let after: String
         let status: String
@@ -61,15 +63,22 @@ struct SmartLockRecordHistory {
     mutating func append(action: SmartLockRecordLesson, plan: SmartLockBootPlan,
                          before: SmartLockStorage, after: SmartLockStorage,
                          run: SmartLockRun, hasIssue: Bool, report: SmartLockBootHistory.ReportLink) {
-        func describe(_ media: SmartLockStorage) -> String {
-            SmartLockRecordSnapshot(media, mode: plan.eeprom)?.description ?? "无可用介质"
+        let a = SmartLockRecordSnapshot(before, mode: plan.eeprom)
+        let b = SmartLockRecordSnapshot(after, mode: plan.eeprom)
+        var changed: [String]?
+        if let a, let b {
+            var names: [String] = []
+            if a.flag != b.flag { names.append("开机标志") }
+            if a.record != b.record { names.append("示例记录") }
+            changed = names
         }
         let counts = run.eeprom.map {
             "读 \($0.reads) · 写 \($0.writes) · 忙 \($0.busy) · 拒绝 \($0.rejected) · 拦截 \($0.blocked)"
         }
         let entry = Entry(id: (entries.first?.id ?? 0) + 1, action: action, mode: plan.eeprom,
                           duration: plan.milliseconds, cutRequested: plan.cutEEPROMPower,
-                          before: describe(before), after: describe(after),
+                          cut: run.eepromCut, changedFields: changed,
+                          before: a?.description ?? "无可用介质", after: b?.description ?? "无可用介质",
                           status: action.summary(run), counts: counts, hasIssue: hasIssue, report: report)
         entries.insert(entry, at: 0)
         if entries.count > Self.capacity { entries.removeLast() }
