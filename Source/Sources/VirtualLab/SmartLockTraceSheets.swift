@@ -100,8 +100,7 @@ struct SmartLockBatchSheet: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.monospacedDigit().textSelection(.enabled)
             if let current {
-                SmartLockWaitComparison(current: current.trace, incoming: trace)
-                SmartLockDepthComparison(current: current.trace, incoming: trace)
+                SmartLockTraceOverview(current: current.trace, incoming: trace)
             }
         }.padding(.vertical, 3)
     }
@@ -343,8 +342,7 @@ struct SmartLockHistorySheet: View {
                         source(plan.action + "后", item.target)
                     }.padding(.vertical, 6)
                     if let a = item.current, let b = item.target {
-                        SmartLockWaitComparison(current: a.trace, incoming: b.trace)
-                        SmartLockDepthComparison(current: a.trace, incoming: b.trace)
+                        SmartLockTraceOverview(current: a.trace, incoming: b.trace)
                     }
                 }
             }
@@ -471,5 +469,79 @@ private struct SmartLockDepthComparison: View {
         let delta = (b - a) * scale
         let sign = delta > 0 ? "+" : ""
         return "\(a * scale) → \(b * scale) \(unit)（\(sign)\(delta)）"
+    }
+}
+
+private struct SmartLockTraceOverview: View {
+    let current: SmartLockRTOSImport.Trace
+    let incoming: SmartLockRTOSImport.Trace
+
+    var body: some View {
+        switch (current, incoming) {
+        case (.schedule(let a), .schedule(let b)):
+            SmartLockFirstSwitchComparison(current: a, incoming: b)
+        case (.sync, .sync):
+            SmartLockWaitComparison(current: current, incoming: incoming)
+        case (.stack, .stack):
+            SmartLockDepthComparison(current: current, incoming: incoming)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+private struct SmartLockFirstSwitchComparison: View {
+    typealias Scenario = SmartLockRTOSImport.Scenario
+    let current: [Scenario]
+    let incoming: [Scenario]
+
+    private var modes: [String] {
+        let names = current.map(\.mode)
+        return names + incoming.map(\.mode).filter { !names.contains($0) }
+    }
+
+    var body: some View {
+        DisclosureGroup("首次切入节拍 · 当前 → 待载入") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(modes, id: \.self) { mode in
+                    let a = current.first { $0.mode == mode }
+                    let b = incoming.first { $0.mode == mode }
+                    HStack {
+                        Text(mode).bold()
+                        Spacer()
+                        if a == nil { Text("当前无此场景") }
+                        if b == nil { Text("待载入无此场景") }
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 4) {
+                        GridRow {
+                            Text("任务")
+                            Text("当前")
+                            Text("待载入")
+                            Text("差量")
+                        }.foregroundStyle(.secondary)
+                        ForEach(SmartLockSwitchFilter.tasks, id: \.self) { task in
+                            comparison(task, a, b)
+                        }
+                    }.font(.callout).monospacedDigit().textSelection(.enabled)
+                }
+                Text("无场景表示文件没有该组。未切入仅表示该场景没有相应记录。差量按待载入减当前计算。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func comparison(_ task: String, _ a: Scenario?, _ b: Scenario?) -> some View {
+        let before = a?.rows.first { $0.task == task }
+        let after = b?.rows.first { $0.task == task }
+        return GridRow {
+            Text(task)
+            Text(a?.firstTick(task) ?? "无场景")
+            Text(b?.firstTick(task) ?? "无场景")
+            if let before, let after {
+                Text(SmartLockRTOSImport.Delta("节拍", after.tick - before.tick, .tick).label)
+            } else {
+                Text("—")
+            }
+        }
     }
 }
