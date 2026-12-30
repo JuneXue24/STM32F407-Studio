@@ -63,7 +63,7 @@ struct PracticeCopyView: View {
                 }
                 if !bench.practiceStatus.isEmpty { Text(bench.practiceStatus) }
                 if let copy = bench.verifiedCopy {
-                    Text("已核对 · " + copy.chip + " · " + copy.outcome.title)
+                    PracticeCopyHistoryView(history: bench.copyHistory)
                     Text(String(format: "0x%03X · D1 %02X · %d B", copy.address, copy.outcome.rawValue, copy.bytes.count))
                         .monospacedDigit()
                     if let comparison = bench.practiceComparison {
@@ -109,7 +109,9 @@ struct PracticeCopyView: View {
             let copy = try PracticeEEPROM.load(url)
             fileStatus = ""
             bench.verifyCopy(copy, install: install, write: false)
-        } catch { fileStatus = error.localizedDescription }
+        } catch {
+            fileStatus = "文件未进入冷启动核对，已核对结果不变。" + error.localizedDescription
+        }
     }
 
     private func save(_ copy: PracticeEEPROM) {

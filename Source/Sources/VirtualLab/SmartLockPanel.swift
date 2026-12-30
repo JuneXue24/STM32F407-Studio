@@ -8,7 +8,8 @@ final class SmartLockBench: ObservableObject {
     @Published private(set) var image: SmartLockImage?
     @Published private(set) var progress = PracticeProgress()
     var lastExercise: PracticeOutcome? { progress.completed.first }
-    @Published private(set) var verifiedCopy: PracticeEEPROM?
+    @Published private(set) var copyHistory = PracticeCopyHistory()
+    var verifiedCopy: PracticeEEPROM? { copyHistory.latest?.copy }
     @Published private(set) var copyCategory: PracticeOutcome?
     @Published private(set) var pendingCopyPage = false
 
@@ -55,10 +56,14 @@ final class SmartLockBench: ObservableObject {
             do {
                 let data = try await worker.value
                 guard !worker.isCancelled else { throw CancellationError() }
-                verifiedCopy = try PracticeEEPROM(bytes: data)
+                let verified = try PracticeEEPROM(bytes: data)
+                guard verified == copy else { throw LabFailure("核对结果与所选副本不同。") }
+                copyHistory.accept(verified, written: write)
                 practiceStatus = write ? "写入及冷启动核对通过，可另存文件。" : "冷启动回读通过，未执行写入。"
             } catch {
-                practiceStatus = worker.isCancelled ? "已取消，原有结果保留。" : error.localizedDescription
+                let outcome = worker.isCancelled ? "已取消" : "核对失败 · " + error.localizedDescription
+                let retained = copyHistory.latest.map { "保留上次成功的副本 #\($0.number)。" } ?? "尚无已核对副本。"
+                practiceStatus = outcome + "。" + retained
             }
         }
     }
