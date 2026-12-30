@@ -32,6 +32,21 @@ struct PracticeObservationGuide: View {
             }
         }
 
+        // SmartLockRun advances the guided reader by 5 ms before checking each acknowledgement.
+        var scanChecks: [Int] {
+            guard outcome == .reader else { return [] }
+            return moments.map { $0 + 5 }
+        }
+
+        var schedule: [Int] {
+            moments + scanChecks.filter { !moments.contains($0) }
+        }
+
+        func checkLabel(at time: Int) -> String? {
+            guard let index = scanChecks.firstIndex(of: time) else { return nil }
+            return "第 \(index + 1) 轮扫描后 · " + instructions[index]
+        }
+
         var focus: String {
             switch outcome {
             case .finger: "观察前三次按放的检测变化与 USART6 分段计数。正常结束时应答队列为空，接收共 136 字节。"
@@ -63,16 +78,17 @@ struct PracticeObservationGuide: View {
     private typealias Row = SmartLockPauseAlignment<Int>
 
     private func label(_ row: Row, labels: [String]) -> String {
-        if let step = row.aIndex {
+        if let step = row.aIndex, topic.moments.indices.contains(step) {
             return "步骤 #\(step + 1) · " + (labels.indices.contains(step) ? labels[step] : "查看分步提示")
         }
+        if row.aIndex != nil { return "扫描后观察" }
         if let i = row.bIndex, let latest, i == latest.rows.count - 1 { return "结束采样" }
         return "额外采样"
     }
 
     var body: some View {
         let labels = topic.instructions
-        let times = topic.moments
+        let times = topic.schedule
         let observed = latest?.rows.map(\.milliseconds) ?? []
         let rows = Row.rows(times, observed, time: \.self, byTime: true)
         return VStack(alignment: .leading, spacing: 12) {
@@ -83,7 +99,9 @@ struct PracticeObservationGuide: View {
             }
             Text(topic.focus)
             Text("分步时刻与暂停采样").font(.headline)
-            Text("操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
+            Text(topic.outcome == .reader
+                 ? "每轮操作后推进 5 ms 再检查结果。第 2、3 步的操作前读数也对应上一轮扫描。"
+                 : "操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
                 .font(.caption).foregroundStyle(.secondary)
             List(rows) { row in
                 VStack(alignment: .leading, spacing: 5) {
@@ -91,6 +109,9 @@ struct PracticeObservationGuide: View {
                         Text(label(row, labels: labels)).bold()
                         Spacer()
                         if let ms = row.before ?? row.after { Text("\(ms) ms").monospacedDigit() }
+                    }
+                    if let ms = row.before, let check = topic.checkLabel(at: ms) {
+                        Text(check).font(.callout).foregroundStyle(Color.accentColor)
                     }
                     if let latest {
                         if let index = row.bIndex {
