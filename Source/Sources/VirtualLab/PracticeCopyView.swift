@@ -5,6 +5,13 @@ import SwiftUI
 struct PracticeCopyView: View {
     @ObservedObject var bench: SmartLockBench
     let install: RenodeInstallation?
+    private struct Preview: Identifiable {
+        let id = UUID()
+        let copy: PracticeEEPROM
+        let history: PracticeCopyHistory
+    }
+
+    @StudioState private var preview: Preview?
     @StudioState private var layout: PracticeCopyLayout.Snapshot?
     @StudioState private var large = false
     @StudioState private var fileStatus = ""
@@ -41,6 +48,7 @@ struct PracticeCopyView: View {
                         layout = .init(proposed: proposed, history: bench.copyHistory)
                     }.disabled(bench.copySource == nil && bench.verifiedCopy == nil)
                 }
+                Button("离线预览副本文件…") { previewFile() }
                 if let install {
                     Button("写入并冷启动核对") {
                         guard let outcome = bench.copySource else { return }
@@ -64,7 +72,7 @@ struct PracticeCopyView: View {
                         }
                     }
                 } else {
-                    Text("请先选择 Renode。")
+                    Text("离线预览可用。写入或冷启动回读需选择 Renode。")
                 }
                 if !bench.practiceStatus.isEmpty { Text(bench.practiceStatus) }
                 if let copy = bench.verifiedCopy {
@@ -91,6 +99,34 @@ struct PracticeCopyView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
         }
+        .sheet(item: $preview) { item in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("文件格式检查").font(.title2.bold())
+                Text(item.copy.chip + " · " + item.copy.outcome.title)
+                Text(String(format: "%d B · 0x%03X · D1 %02X", item.copy.bytes.count,
+                            item.copy.address, item.copy.outcome.rawValue)).monospacedDigit()
+                Text("符合独立练习副本格式。尚未执行虚拟 CPU 回读。预览不会更新核对历史或练习进度。")
+                if let prior = item.history.latest {
+                    PracticeCopyDifference(original: prior.copy, current: item.copy)
+                        .frame(height: 148)
+                    Text("基准为打开时最近成功的副本。仅比较共同地址。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("关闭") { preview = nil }.keyboardShortcut(.cancelAction)
+                    if let install {
+                        Button("用预览内容冷启动回读") {
+                            guard !bench.busy else { return }
+                            preview = nil
+                            bench.verifyCopy(item.copy, install: install, write: false)
+                        }.disabled(bench.busy)
+                    }
+                }
+                Text("冷启动核对使用已预览的内容，不重新打开文件。如文件已更新，请关闭后重新预览。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(18).frame(width: 495)
+        }
         .sheet(item: $layout) { snapshot in
             PracticeCopyLayout(snapshot: snapshot)
         }
@@ -107,6 +143,21 @@ struct PracticeCopyView: View {
             Label("语音反馈模式不同，另存将保留副本中的模式", systemImage: "exclamationmark.triangle")
         case .differentModule:
             Label("练习模块不同，另存将保留副本中的类别", systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    private func previewFile() {
+        let panel = SmartLockStoragePanels.practice()
+        panel.title = "离线预览独立练习副本"
+        panel.message = "选择 256 B 或 512 B 的合成副本。先检查格式，不启动虚拟 CPU。"
+        panel.prompt = "预览"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let copy = try PracticeEEPROM.load(url)
+            fileStatus = ""
+            preview = Preview(copy: copy, history: bench.copyHistory)
+        } catch {
+            fileStatus = "无法预览，已有核对结果保留。" + error.localizedDescription
         }
     }
 

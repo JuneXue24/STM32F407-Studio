@@ -217,7 +217,7 @@ struct PracticeCopyProgressLink: View {
     }
 }
 
-private struct PracticeCopyDifference: View {
+struct PracticeCopyDifference: View {
     let original: PracticeEEPROM
     let current: PracticeEEPROM
 
