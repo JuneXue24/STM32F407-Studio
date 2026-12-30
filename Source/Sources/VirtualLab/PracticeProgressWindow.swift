@@ -18,6 +18,11 @@ struct PracticeProgress: Equatable {
         let rows: [Observation]
         let readings: [Reading]
 
+        /// A teaching checkpoint consumes just the first sample at its instant.
+        func firstSample(at milliseconds: Int) -> Int? {
+            rows.firstIndex { $0.milliseconds == milliseconds }
+        }
+
         func reading(_ index: Int?) -> Reading? {
             guard let index, readings.indices.contains(index) else { return nil }
             return readings[index]

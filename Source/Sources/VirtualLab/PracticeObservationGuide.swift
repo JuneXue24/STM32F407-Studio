@@ -12,10 +12,8 @@ struct PracticeObservationGuide: View {
             case .finger: SmartLockRun.touchTimes
             case .reader: SmartLockRun.cardTimes
             case .keyboard: KeypadPractice.times
-            case .voice: VoiceCheckpoint.times(.normal)
-            case .inverted: VoiceCheckpoint.times(.inverted)
-            case .stuck: VoiceCheckpoint.times(.stuck)
-            case .silent: VoiceCheckpoint.times(.silent)
+            case .voice, .inverted, .stuck, .silent:
+                VoiceCheckpoint.times(outcome.practiceMode ?? .off)
             }
         }
 

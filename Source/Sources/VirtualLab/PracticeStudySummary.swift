@@ -49,7 +49,7 @@ struct PracticeStudySummary: Identifiable {
                                    topic: PracticeObservationGuide.Topic) -> String {
         var covered = 0, matched = 0, different = 0, missing = 0
         for time in topic.schedule {
-            let first = pass.rows.firstIndex { $0.milliseconds == time }
+            let first = pass.firstSample(at: time)
             if first != nil { covered += 1 }
             guard let target = topic.target(at: time) else { continue }
             guard let reading = pass.reading(first), let agrees = target.agrees(with: reading) else {

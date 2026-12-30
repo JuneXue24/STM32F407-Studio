@@ -51,7 +51,9 @@ struct PracticePassComparison: View {
         init?(_ row: Row, _ pair: Pair) {
             let topic = PracticeObservationGuide.Topic(outcome: pair.outcome)
             guard let ms = row.before?.milliseconds ?? row.after?.milliseconds,
-                  let field = topic.target(at: ms) else { return nil }
+                  let field = topic.target(at: ms),
+                  pair.before.firstSample(at: ms) == row.aIndex,
+                  pair.after.firstSample(at: ms) == row.bIndex else { return nil }
             target = field
             a = pair.before.reading(row.aIndex).flatMap { field.agrees(with: $0) }
             b = pair.after.reading(row.bIndex).flatMap { field.agrees(with: $0) }
