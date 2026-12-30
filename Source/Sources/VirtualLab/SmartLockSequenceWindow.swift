@@ -20,6 +20,8 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var anchor: Int?
     @StudioState private var selection: ClosedRange<Int>?
     @StudioState private var playbackEnd: Int?
+    @StudioState private var round = 1
+    @StudioState private var rounds = 1
     @StudioState private var confirmClear = false
     private struct Preview: Identifiable {
         let id = UUID()
@@ -127,8 +129,15 @@ struct SmartLockSequenceWindow: View {
         }
         .task(id: playbackID) { [token = playbackID] in
             guard let token, token == playbackID, !Task.isCancelled else { return }
-            await bench.previewInputs(through: playbackEnd, rate: rate) { playbackID == token }
-            guard !Task.isCancelled, token == playbackID else { return }
+            let original = script.steps
+            for _ in round...rounds {
+                await bench.previewInputs(through: playbackEnd, rate: rate) { playbackID == token }
+                guard !Task.isCancelled, token == playbackID else { return }
+                guard let selection, round < rounds, playbackEnd == selection.upperBound,
+                      script.steps == original, script.cursor == selection.upperBound else { break }
+                round += 1
+                bench.sequence.seek(selection.lowerBound)
+            }
             stopPlayback()
         }
         .onChange(of: script.steps) { _, _ in
@@ -137,7 +146,7 @@ struct SmartLockSequenceWindow: View {
             selection = nil
         }
         .onChange(of: script.cursor) { _, _ in
-            if !playing { playbackEnd = nil }
+            if !playing { stopPlayback() }
         }
         .onDisappear { stopPlayback() }
     }
@@ -145,6 +154,8 @@ struct SmartLockSequenceWindow: View {
     private func stopPlayback() {
         playbackID = nil
         playbackEnd = nil
+        round = 1
+        rounds = 1
     }
 
     @ViewBuilder
@@ -266,7 +277,7 @@ struct SmartLockSequenceWindow: View {
                     playbackID = nil
                 } else {
                     if !pausedClip {
-                        playbackEnd = nil
+                        stopPlayback()
                         if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
                     }
                     playbackID = UUID()
@@ -296,7 +307,8 @@ struct SmartLockSequenceWindow: View {
             Spacer()
             Button { timing = true } label: {
                 let now = script.current?.ms ?? 0
-                Text(compact ? rate.rawValue : "\(rate.rawValue) · \(now) ms")
+                let count = rounds > 1 ? "\(round)/\(rounds) · " : ""
+                Text(count + (compact ? rate.rawValue : "\(rate.rawValue) · \(now) ms"))
                     .monospacedDigit()
             }
             .disabled(script.steps.isEmpty)
@@ -310,10 +322,15 @@ struct SmartLockSequenceWindow: View {
     private var timingDetails: some View {
         let end = playbackEnd ?? (script.steps.count - 1)
         if let start = script.current, script.steps.indices.contains(end), start.id <= end {
-            let remaining = script.steps[end].ms - start.ms
+            let currentSpan = script.steps[end].ms - start.ms
+            let clipSpan = selection.flatMap { script.fragment($0)?.steps.last?.ms } ?? 0
+            let remaining = currentSpan + max(0, rounds - round) * clipSpan
             VStack(alignment: .leading, spacing: 9) {
                 Text(playbackEnd == nil ? "到时间轴末尾" : "到片段末尾").font(.headline)
-                Text("#\(start.id + 1) → #\(end + 1) · 相隔 \(remaining) ms")
+                Text("#\(start.id + 1) → #\(end + 1) · 相隔 \(currentSpan) ms")
+                if rounds > 1 {
+                    Text("第 \(round) / \(rounds) 遍 · 含后续共余 \(remaining) ms")
+                }
                 Divider()
                 ForEach(SmartLockInputSequence.Rate.allCases, id: \.self) { speed in
                     HStack {
@@ -331,33 +348,47 @@ struct SmartLockSequenceWindow: View {
         }
     }
 
+    private func startClip(_ range: ClosedRange<Int>, count: Int) {
+        guard !playing, range == selection, let clip = script.fragment(range),
+              [1, 2, 3, 5].contains(count),
+              count == 1 || (clip.steps.last?.ms ?? 0) > 0 else { return }
+        stopPlayback()
+        bench.sequence.seek(range.lowerBound)
+        if range.count > 1 {
+            rounds = count
+            playbackEnd = range.upperBound
+            playbackID = UUID()
+        }
+    }
+
     @ViewBuilder
     private var clipMenu: some View {
         Divider()
         Button("以当前 #\(script.cursor + 1) 为片段起点") {
-            playbackEnd = nil
+            stopPlayback()
             anchor = script.cursor
             selection = nil
         }
         if let anchor {
             Button("选取 #\(anchor + 1) 至当前 #\(script.cursor + 1)") {
                 guard anchor <= script.cursor else { return }
-                playbackEnd = nil
+                stopPlayback()
                 selection = anchor...script.cursor
             }.disabled(script.cursor < anchor)
         }
         if let selection, let clip = script.fragment(selection) {
             Text("片段 #\(selection.lowerBound + 1)–\(selection.upperBound + 1) · \(clip.steps.last?.ms ?? 0) ms")
-            Button("从片段起点播放") {
-                bench.sequence.seek(selection.lowerBound)
-                playbackEnd = selection.count > 1 ? selection.upperBound : nil
-                playbackID = selection.count > 1 ? UUID() : nil
-            }
+            Button("从片段起点播放") { startClip(selection, count: 1) }
+            Menu("重复预览片段") {
+                ForEach([2, 3, 5], id: \.self) { count in
+                    Button("共 \(count) 遍") { startClip(selection, count: count) }
+                }
+            }.disabled((clip.steps.last?.ms ?? 0) == 0)
             Button("仅另存选中片段…") { chooseCSV(saving: true, clip: clip) }
         }
         if anchor != nil {
             Button("清除片段标记") {
-                playbackEnd = nil
+                stopPlayback()
                 anchor = nil
                 selection = nil
             }
