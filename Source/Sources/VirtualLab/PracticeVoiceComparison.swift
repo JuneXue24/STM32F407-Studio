@@ -45,6 +45,49 @@ struct PracticeVoiceComparison: View {
         }
     }
 
+    private struct Feedback {
+        let ms: Int
+        let high: Bool
+        let inverted: Bool
+        let tasks: UInt32
+
+        var busy: Bool { high != inverted }
+        var explanation: String {
+            let rule = inverted ? "低忙" : "高忙"
+            return "PC4 \(high ? 1 : 0) · \(rule) → \(busy ? "忙" : "闲")"
+        }
+    }
+
+    private func feedback(_ outcome: PracticeOutcome) -> Feedback? {
+        guard let pass = snapshot.passes[outcome],
+              let index = sample(pass, for: outcome),
+              let reading = pass.reading(index),
+              case let .voice(high, inverted, tasks) = reading else { return nil }
+        return Feedback(ms: pass.rows[index].milliseconds, high: high, inverted: inverted, tasks: tasks)
+    }
+
+    private var polarity: some View {
+        GroupBox("正常与反相") {
+            VStack(alignment: .leading, spacing: 4) {
+                if let a = feedback(.voice), let b = feedback(.inverted) {
+                    Text("正常 \(a.ms) ms · \(a.explanation)")
+                    Text("反相 \(b.ms) ms · \(b.explanation)")
+                    if a.ms == b.ms {
+                        let level = a.high == b.high ? "电平相同" : "电平相反"
+                        let state = a.busy == b.busy ? "忙闲一致" : "忙闲不同"
+                        let tasks = a.tasks == b.tasks ? "任务标记一致" : "任务标记不同"
+                        Text("\(level) · \(state) · \(tasks)").bold()
+                    } else {
+                        Text("结束时刻不同，仅列出各自读数。").foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("需同时保留正常与反相模式在此处的读数，才能比较忙闲。")
+                        .foregroundStyle(.secondary)
+                }
+            }.font(.callout).monospacedDigit().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -63,6 +106,7 @@ struct PracticeVoiceComparison: View {
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    polarity
                     ForEach(modes, id: \.self) { mode in
                         entry(mode)
                         Divider()
