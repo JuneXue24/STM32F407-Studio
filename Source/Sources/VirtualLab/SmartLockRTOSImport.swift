@@ -782,19 +782,26 @@ extension SmartLockRTOSImport {
         let id: String
         let before: String?
         let after: String?
+        var mode: String? = nil
+        var fields: [String] = []
 
         var change: String { before == nil ? "新增" : (after == nil ? "移除" : "变化") }
     }
 
     /// Compare parsed records by source ordinal within a scenario, not by an inferred event identity.
     static func differences(from old: Trace, to new: Trace) -> [Difference] {
-        func aligned<T: Equatable>(_ a: [T], _ b: [T], prefix: String = "",
+        func aligned<T: Equatable>(_ a: [T], _ b: [T], mode: String? = nil,
+                                   fields: (T, T) -> [String],
                                    describe: (T) -> String) -> [Difference] {
             (0..<max(a.count, b.count)).compactMap { index in
                 let left = a.indices.contains(index) ? a[index] : nil
                 let right = b.indices.contains(index) ? b[index] : nil
                 guard left != right else { return nil }
-                return Difference(id: "\(prefix)#\(index + 1)", before: left.map(describe), after: right.map(describe))
+                let prefix = mode.map { $0 + " " } ?? ""
+                var row = Difference(id: "\(prefix)#\(index + 1)", before: left.map(describe),
+                                     after: right.map(describe), mode: mode)
+                if let left, let right { row.fields = fields(left, right) }
+                return row
             }
         }
         switch (old, new) {
@@ -804,23 +811,46 @@ extension SmartLockRTOSImport {
             var result: [Difference] = []
             if left != right {
                 result.append(Difference(id: "场景顺序", before: left.joined(separator: " → "),
-                                         after: right.joined(separator: " → ")))
+                                         after: right.joined(separator: " → "), fields: ["场景顺序"]))
             }
             for mode in left + right.filter({ !left.contains($0) }) {
                 let before = a.first { $0.mode == mode }?.rows ?? []
                 let after = b.first { $0.mode == mode }?.rows ?? []
-                result += aligned(before, after, prefix: mode + " ") {
+                result += aligned(before, after, mode: mode, fields: { a, b in
+                    var names: [String] = []
+                    if a.tick != b.tick { names.append("节拍") }
+                    if a.task != b.task { names.append("任务") }
+                    if a.priority != b.priority { names.append("优先级") }
+                    return names
+                }) {
                     "\($0.tick) tick · \($0.task) · 优先级 \($0.priority)"
                 }
             }
             return result
         case (.sync(let a), .sync(let b)):
-            return aligned(a, b) {
+            return aligned(a, b, fields: { a, b in
+                var names: [String] = []
+                if a.tick != b.tick { names.append("节拍") }
+                if a.task != b.task { names.append("任务") }
+                if a.priority != b.priority { names.append("优先级") }
+                if a.peer != b.peer { names.append("对端") }
+                if a.event != b.event { names.append("事件") }
+                if a.value != b.value { names.append("事件值") }
+                if a.expected != b.expected { names.append("教学预期") }
+                if a.issues != b.issues { names.append("偏差说明") }
+                return names
+            }) {
                 "\($0.tick) tick · \($0.task) · 优先级 \($0.priority) · 对端 \($0.peer) · \($0.event) · 值 \($0.value)" +
                     ($0.issues.isEmpty ? "" : " · " + $0.issues.joined(separator: "，"))
             }
         case (.stack(let a), .stack(let b)):
-            return aligned(a, b) {
+            return aligned(a, b, fields: { a, b in
+                var names: [String] = []
+                if a.depth != b.depth { names.append("深度") }
+                if a.free != b.free { names.append("PSP 余量") }
+                if a.minimum != b.minimum { names.append("历史最低") }
+                return names
+            }) {
                 "深度 \($0.depth) · PSP 余量 \($0.free) 字 · 历史最低 \($0.minimum) 字"
             }
         default:

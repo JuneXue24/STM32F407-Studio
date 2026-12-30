@@ -149,9 +149,25 @@ private struct SmartLockTraceDifferences: View {
     let rows: [SmartLockRTOSImport.Difference]
     @Environment(\.dismiss) private var dismiss
     @StudioState private var category = "全部"
+    @StudioState private var field = ""
+    @StudioState private var mode = ""
+    @StudioState private var selected: String?
+
+    private func selector(_ label: String, choices: [String], value: Binding<String>) -> some View {
+        Picker(label, selection: value) {
+            Text("不限").tag("")
+            ForEach(choices, id: \.self) { Text($0).tag($0) }
+        }.frame(width: 160)
+    }
 
     var body: some View {
-        let visible = category == "全部" ? rows : rows.filter { $0.change == category }
+        let fields = Set(rows.flatMap(\.fields)).sorted()
+        let modes = Set(rows.compactMap(\.mode)).sorted()
+        let visible = rows.filter { row in
+            (category == "全部" || row.change == category) &&
+            (mode.isEmpty || row.mode == mode) &&
+            (field.isEmpty || row.fields.contains(field))
+        }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("\(kind.rawValue) · \(visible.count) / \(rows.count) 处改动").font(.title2.bold())
@@ -161,16 +177,60 @@ private struct SmartLockTraceDifferences: View {
             Picker("类别", selection: $category) {
                 ForEach(["全部", "新增", "移除", "变化"], id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.segmented)
-            Text("按原序号对齐，任务切入按场景分别计数。中途插入一条记录可能使后续多条序号发生变化。")
+            HStack {
+                if !modes.isEmpty { selector("场景", choices: modes, value: $mode) }
+                if !fields.isEmpty {
+                    selector("字段", choices: fields, value: $field)
+                        .disabled(category == "新增" || category == "移除")
+                }
+                Spacer()
+                Button("清除筛选") {
+                    category = "全部"
+                    mode = ""
+                    field = ""
+                }
+            }
+            Text("按场景内原序号对齐。字段仅比较两侧均有的记录。中途插入可能影响后续多行。")
                 .font(.callout).foregroundStyle(.secondary)
-            List(visible) { row in
+            results(visible)
+        }.padding(18).frame(width: 560, height: 480)
+        .onChange(of: category) { _, category in
+            if category == "新增" || category == "移除" { field = "" }
+            selected = nil
+        }
+        .onChange(of: field) { _, _ in selected = nil }
+        .onChange(of: mode) { _, _ in selected = nil }
+    }
+
+    private func results(_ visible: [SmartLockRTOSImport.Difference]) -> some View {
+        let position = visible.firstIndex { $0.id == selected }
+        return ScrollViewReader { proxy in
+            HStack {
+                Text(position.map { "第 \($0 + 1) / \(visible.count) 处" } ?? "未选择").monospacedDigit()
+                Spacer()
+                Button("首处") { jump(0, rows: visible, proxy: proxy) }.disabled(visible.isEmpty)
+                Button("上一处") { jump((position ?? 0) - 1, rows: visible, proxy: proxy) }
+                    .disabled((position ?? 0) == 0)
+                Button("下一处") { jump((position ?? -1) + 1, rows: visible, proxy: proxy) }
+                    .disabled((position ?? -1) + 1 >= visible.count)
+            }
+            List(visible, selection: $selected) { row in
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(row.id) · \(row.change)").bold()
+                    if !row.fields.isEmpty {
+                        Text("变动字段 · " + row.fields.joined(separator: "、")).font(.callout)
+                    }
                     if let before = row.before { Text("当前 · \(before)").foregroundStyle(.secondary) }
                     if let after = row.after { Text("待载入 · \(after)") }
-                }.monospacedDigit().textSelection(.enabled)
-            }.overlay { if visible.isEmpty { Text("此类无改动").foregroundStyle(.secondary) } }
-        }.padding(18).frame(width: 560, height: 440)
+                }.monospacedDigit().textSelection(.enabled).tag(row.id).id(row.id)
+            }.overlay { if visible.isEmpty { Text("此条件下无改动").foregroundStyle(.secondary) } }
+        }
+    }
+
+    private func jump(_ i: Int, rows: [SmartLockRTOSImport.Difference], proxy: ScrollViewProxy) {
+        guard rows.indices.contains(i) else { return }
+        selected = rows[i].id
+        proxy.scrollTo(rows[i].id, anchor: .center)
     }
 }
 

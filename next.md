@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。FreeRTOS 历史可预览撤销与重做影响已写入源码。下一步在跟踪逐条对照中按变动字段和场景筛选，并提供首个变化导航。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。跟踪逐条对照按字段和场景筛选定位已写入源码。下一步增加同步和栈记录的数值差量说明，区分比较基准及单位。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 
