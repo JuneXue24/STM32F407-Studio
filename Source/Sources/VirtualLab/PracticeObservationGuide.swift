@@ -159,6 +159,27 @@ struct PracticeObservationGuide: View {
         }
     }
 
+    @ViewBuilder
+    private func expectedField(_ row: Row, in pass: PracticeProgress.Pass?) -> some View {
+        if let ms = row.before, let target = topic.target(at: ms) {
+            HStack {
+                Text("教学预期 · " + target.text)
+                if let reading = pass?.reading(row.bIndex), let agrees = target.agrees(with: reading) {
+                    Text(agrees ? "该项一致" : "该项不同")
+                        .foregroundStyle(agrees ? Color.secondary : Color.orange)
+                }
+            }.font(.callout)
+        }
+    }
+
+    private func coverage(_ rows: [Row]) -> some View {
+        let matched = rows.filter { $0.aIndex != nil && $0.bIndex != nil }.count
+        let missing = rows.filter { $0.bIndex == nil }.count
+        let extra = rows.filter { $0.aIndex == nil }.count
+        return Text("指引时刻 \(matched) / \(matched + missing) · 缺项 \(missing) · 其他采样 \(extra)")
+            .monospacedDigit().font(.callout)
+    }
+
     var body: some View {
         let latest = pass
         let labels = topic.instructions
@@ -177,6 +198,7 @@ struct PracticeObservationGuide: View {
                  ? "每轮操作后推进 5 ms 再检查结果。第 2、3 步的操作前读数也对应上一轮扫描。"
                  : "操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
                 .font(.caption).foregroundStyle(.secondary)
+            if latest != nil { coverage(rows) }
             List(rows) { row in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -187,6 +209,7 @@ struct PracticeObservationGuide: View {
                     if let ms = row.before, let check = topic.checkLabel(at: ms) {
                         Text(check).font(.callout).foregroundStyle(Color.accentColor)
                     }
+                    expectedField(row, in: latest)
                     if let latest {
                         if let index = row.bIndex {
                             observation(latest, at: index)
@@ -216,6 +239,53 @@ struct PracticeObservationGuide: View {
             } else {
                 Button("报告已移出，返回指引") { linked = nil }.padding()
             }
+        }
+    }
+}
+
+private extension PracticeObservationGuide.Topic {
+    /// One explanatory field per pause. These notes never participate in validation.
+    enum Target {
+        case received(UInt32)
+        case polls(UInt32)
+        case keyboard(Bool)
+        case tasks(UInt32)
+
+        var text: String {
+            switch self {
+            case .received(let count): "接收 \(count) B"
+            case .polls(let count): "轮询 \(count) 次"
+            case .keyboard(let seen): seen ? "预设掩码非零" : "预设掩码为零"
+            case .tasks(let count): "合成任务标记 \(count)"
+            }
+        }
+
+        func agrees(with reading: PracticeProgress.Reading) -> Bool? {
+            switch (self, reading) {
+            case (.received(let want), .finger(let got, _)): want == got
+            case (.polls(let want), .reader(let got)): want == got
+            case (.keyboard(let want), .keyboard(let got, _)): want == got
+            case (.tasks(let want), .voice(_, _, let got)): want == got
+            default: nil
+            }
+        }
+    }
+
+    func target(at ms: Int) -> Target? {
+        switch outcome {
+        case .finger:
+            let counts: [UInt32] = [0, 8, 8, 16, 16, 24]
+            guard let index = moments.firstIndex(of: ms), counts.indices.contains(index) else { return nil }
+            return .received(counts[index])
+        case .reader:
+            guard let index = scanChecks.firstIndex(of: ms) else { return nil }
+            return .polls(index == 1 ? 1 : 4)
+        case .keyboard:
+            guard let index = moments.firstIndex(of: ms) else { return nil }
+            return .keyboard(index != 0)
+        case .voice, .inverted, .stuck, .silent:
+            guard moments.contains(ms) else { return nil }
+            return .tasks(outcome != .stuck && ms >= 125 ? 1 : 0)
         }
     }
 }
