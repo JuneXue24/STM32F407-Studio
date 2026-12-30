@@ -100,6 +100,22 @@ struct SmartLockTraceView: View {
             Text("本份记录最多 \(limit) 个，替换后不沿用")
             Button("浏览全部书签…") { browseBookmarks = true }
                 .disabled(!input.entries.contains { !$0.bookmarks.isEmpty })
+            if input.backKind != nil || input.forwardKind != nil {
+                Divider()
+                if let kind = input.backKind {
+                    Button("后退 · \(kind.rawValue)") {
+                        input.navigateBookmarkHistory(back: true)
+                        recallID = UUID()
+                    }
+                }
+                if let kind = input.forwardKind {
+                    Button("前进 · \(kind.rawValue)") {
+                        input.navigateBookmarkHistory(back: false)
+                        recallID = UUID()
+                    }
+                }
+                Button("清除跳转历史") { input.clearBookmarkHistory() }
+            }
             if !entries.isEmpty {
                 Divider()
                 ForEach(entries) { item in

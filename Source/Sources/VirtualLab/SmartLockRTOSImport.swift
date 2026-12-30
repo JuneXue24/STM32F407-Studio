@@ -276,6 +276,7 @@ struct SmartLockRTOSImport {
             }
         }
         selection = state.selection
+        discardObsoleteViews()
         revision += 1
         notice = ""
     }
@@ -300,6 +301,8 @@ struct SmartLockRTOSImport {
     }
 
     private var documents: [Kind: Document] = [:]
+    private var backViews: [Visit] = []
+    private var forwardViews: [Visit] = []
     private(set) var selection = Kind.schedule
     private(set) var notice = ""
     private(set) var revision = 0
@@ -322,6 +325,7 @@ struct SmartLockRTOSImport {
         documents.removeValue(forKey: selection)
         resetView(selection)
         selection = kinds.first ?? .schedule
+        discardObsoleteViews()
         revision += 1
         notice = ""
     }
@@ -428,6 +432,7 @@ struct SmartLockRTOSImport {
         for kind in incoming.keys { resetView(kind) }
         documents.merge(incoming) { _, new in new }
         selection = first
+        discardObsoleteViews()
         revision += 1
         notice = ""
     }
@@ -1009,15 +1014,69 @@ extension SmartLockRTOSImport {
         documents[selection]?.bookmarks.append(bookmark)
     }
 
-    mutating func recallBookmark(_ id: UUID) {
-        guard let source = entries.first(where: { $0.bookmarks.contains { $0.id == id } }),
-              let bookmark = source.bookmarks.first(where: { $0.id == id }) else { return }
-        selection = source.trace.kind
-        switch bookmark.position {
+    private struct Visit {
+        let documentID: UUID
+        let kind: Kind
+        let position: Bookmark.Position
+    }
+
+    private var liveView: Visit? {
+        guard let document = documents[selection] else { return nil }
+        let position: Bookmark.Position
+        switch selection {
+        case .schedule: position = .schedule(scheduleCursor)
+        case .sync: position = .sync(syncCursor)
+        case .stack: position = .stack(stackCursor)
+        }
+        return Visit(documentID: document.id, kind: selection, position: position)
+    }
+
+    var backKind: Kind? { backViews.last?.kind }
+    var forwardKind: Kind? { forwardViews.last?.kind }
+
+    private mutating func discardObsoleteViews() {
+        let active = Set(documents.values.map(\.id))
+        backViews.removeAll { !active.contains($0.documentID) }
+        forwardViews.removeAll { !active.contains($0.documentID) }
+    }
+
+    private mutating func display(_ visit: Visit) {
+        guard documents[visit.kind]?.id == visit.documentID else { return }
+        selection = visit.kind
+        switch visit.position {
         case .schedule(let cursor): scheduleCursor = cursor
         case .sync(let cursor): syncCursor = cursor
         case .stack(let cursor): stackCursor = cursor
         }
+    }
+
+    mutating func recallBookmark(_ id: UUID) {
+        guard let source = entries.first(where: { $0.bookmarks.contains { $0.id == id } }),
+              let bookmark = source.bookmarks.first(where: { $0.id == id }),
+              let current = liveView,
+              source.trace.kind != selection || !viewChanges(for: bookmark).isEmpty else { return }
+        backViews.append(current)
+        if backViews.count > 12 { backViews.removeFirst() }
+        forwardViews.removeAll()
+        display(Visit(documentID: source.id, kind: source.trace.kind, position: bookmark.position))
+    }
+
+    mutating func navigateBookmarkHistory(back: Bool) {
+        guard let current = liveView else { return }
+        if back {
+            guard let destination = backViews.popLast() else { return }
+            forwardViews.append(current)
+            display(destination)
+        } else {
+            guard let destination = forwardViews.popLast() else { return }
+            backViews.append(current)
+            display(destination)
+        }
+    }
+
+    mutating func clearBookmarkHistory() {
+        backViews.removeAll()
+        forwardViews.removeAll()
     }
 
     mutating func removeBookmark(_ id: UUID) {
