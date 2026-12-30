@@ -22,6 +22,10 @@ struct SmartLockBatchSheet: View {
         let rows: [SmartLockRTOSImport.Difference]
     }
 
+    private var bookmarked: Set<Kind> {
+        Set(existing.filter { !$0.bookmarks.isEmpty }.map { $0.trace.kind })
+    }
+
     private var affected: Int {
         existing.filter { selected.contains($0.trace.kind) }.reduce(0) { $0 + $1.bookmarks.count }
     }
@@ -38,6 +42,10 @@ struct SmartLockBatchSheet: View {
             HStack {
                 Button("全选") { selected = Set(preview.order) }
                 Button("仅新增或变化") { selected = changed }
+                if !bookmarked.isDisjoint(with: preview.order) {
+                    Button("跳过含书签类别") { selected.subtract(bookmarked) }
+                        .disabled(affected == 0)
+                }
                 Spacer()
                 Text("已选 \(selected.count) 类")
             }
@@ -49,7 +57,7 @@ struct SmartLockBatchSheet: View {
                 }
             }
             if affected > 0 {
-                Text("替换后有 \(affected) 个书签随旧记录移入历史。取消勾选可保留原记录与书签。")
+                Text("替换后有 \(affected) 个书签随旧记录移入历史。只保留一次载入或移除历史。")
                     .font(.callout).foregroundStyle(.orange)
             }
             Text("只重置勾选类别的查看位置。内容一致指解析记录相同，不核验文件来源或构建。")
@@ -91,7 +99,12 @@ struct SmartLockBatchSheet: View {
                     Text(current.map { "当前 · 批次 #\($0.batch)" } ?? "当前").foregroundStyle(.secondary)
                     Text(current?.trace.overview ?? "未载入")
                     if let current, !current.bookmarks.isEmpty {
-                        Text("当前书签 \(current.bookmarks.count) 个").font(.caption)
+                        DisclosureGroup("当前书签 \(current.bookmarks.count) 个") {
+                            ForEach(current.bookmarks) { bookmark in
+                                Text(bookmark.title).font(.callout)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading) {
@@ -311,6 +324,14 @@ struct SmartLockHistorySheet: View {
                 Text("批次 #\(document.batch) · \(document.source.rawValue) · 书签 \(document.bookmarks.count)")
                 Text(document.name).lineLimit(1).truncationMode(.middle).help(document.name)
                 Text(document.trace.overview).foregroundStyle(.secondary)
+                if !document.bookmarks.isEmpty {
+                    DisclosureGroup("书签明细") {
+                        ForEach(document.bookmarks) { bookmark in
+                            Text(bookmark.title).font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
             } else {
                 Text("无记录").foregroundStyle(.secondary)
             }
