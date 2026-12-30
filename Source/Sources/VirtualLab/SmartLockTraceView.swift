@@ -254,8 +254,10 @@ private struct SmartLockBookmarkBrowser: View {
             return lines.joined(separator: "\n")
         case .sync(let cursor):
             let expected = cursor.showExpectations ? "显示预期" : "隐藏预期"
-            if let span = cursor.span {
-                return "\(expected) · \(span.title) #\(span.start + 1)–#\(span.end + 1)"
+            if cursor.span != nil {
+                let task = cursor.task.isEmpty ? "所有任务" : cursor.task
+                let reason = cursor.reason?.rawValue ?? (cursor.issuesOnly ? "仅偏差" : "全部事件")
+                return "\(expected) · 返回列表后筛选 \(task) · \(reason)"
             }
             return expected + " · 全程"
         case .stack(let cursor):

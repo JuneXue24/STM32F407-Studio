@@ -936,7 +936,12 @@ extension SmartLockRTOSImport {
         case .sync:
             let cursor = syncCursor
             let task = cursor.task.isEmpty ? "所有任务" : cursor.task
-            let point = cursor.span?.start ?? cursor.current
+            if let span = cursor.span {
+                bookmark = Bookmark(title: "\(span.title)区间 · #\(span.start + 1)–#\(span.end + 1)",
+                                    position: .sync(cursor))
+                break
+            }
+            let point = cursor.current
             let location = point.map { " · #\($0 + 1)" } ?? ""
             let reason = cursor.reason?.rawValue ?? (cursor.issuesOnly ? "仅偏差" : "全部事件")
             bookmark = Bookmark(title: task + " · " + reason + location, position: .sync(cursor))

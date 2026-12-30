@@ -42,7 +42,9 @@ struct SmartLockSyncView: View {
             return !issuesOnly || !point.findings.isEmpty
         }
         let issues = filtered.filter { !points[$0].findings.isEmpty }
-        let visible = span.map { Array($0.start...$0.end) } ?? filtered
+        let visible = span.map { window in
+            points.indices.filter { $0 >= window.start && $0 <= window.end }
+        } ?? filtered
         ScrollViewReader { proxy in
             if span == nil {
                 filters
@@ -83,7 +85,15 @@ struct SmartLockSyncView: View {
                         let point = points[i]
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text("#\(i + 1) · \(point.event)").bold()
+                                if span == nil {
+                                    Button("#\(i + 1) · \(point.event)") {
+                                        current = i
+                                        proxy.scrollTo(i, anchor: .center)
+                                    }.buttonStyle(.link)
+                                        .help("选中此观察点，可通过书签恢复位置")
+                                } else {
+                                    Text("#\(i + 1) · \(point.event)").bold()
+                                }
                                 Spacer()
                                 Text("\(point.tick) tick · \(point.task)")
                             }
