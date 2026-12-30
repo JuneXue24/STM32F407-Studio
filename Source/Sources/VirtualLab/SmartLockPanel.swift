@@ -33,6 +33,10 @@ final class SmartLockBench: ObservableObject {
         pendingCopyPage = true
     }
 
+    func markCopyExported(_ number: Int) {
+        copyHistory.markExported(number)
+    }
+
     func didShowCopyPage() { pendingCopyPage = false }
 
     var practiceComparison: PracticeComparison? {

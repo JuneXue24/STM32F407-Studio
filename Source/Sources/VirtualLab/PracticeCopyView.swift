@@ -149,7 +149,7 @@ struct PracticeCopyView: View {
                 .accessibilityIdentifier("practice-copy-comparison")
         }
         if let selected = bench.copyCategory, selected != copy.outcome {
-            Text("指定类别与已核对副本不同。另存仍保留已核对的类别。")
+            Text("指定类别与已核对副本不同。另存练习副本仍保留最近核对的类别。")
                 .foregroundStyle(.orange)
         }
         DisclosureGroup("与本次全部练习对照") {
@@ -157,10 +157,20 @@ struct PracticeCopyView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         if bench.copySource != nil, copy.large != large {
-            Text("准备的型号与已核对副本不同。另存仍为 " + copy.chip + "。")
+            Text("准备的型号与已核对副本不同。另存练习副本仍为 " + copy.chip + "。")
                 .foregroundStyle(.orange)
         }
-        Button("另存练习副本…") { save(result) }
+        HStack {
+            Button("另存练习副本…") { save(result) }
+            if let previous = bench.copyHistory.previous {
+                Button("另存上次 #\(previous.number)…") { save(previous) }
+                    .help(previous.label)
+            }
+        }
+        if let previous = bench.copyHistory.previous, previous.written && !previous.exported {
+            Text("上次写入核对的 #\(previous.number) 尚未另存。下次核对成功后将移出历史。")
+                .font(.caption).foregroundStyle(.orange)
+        }
     }
 
     @ViewBuilder
@@ -217,6 +227,7 @@ struct PracticeCopyView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try copy.save(url)
+            bench.markCopyExported(result.number)
             fileStatus = "已另存 " + result.label + " · " + url.lastPathComponent
         } catch { fileStatus = error.localizedDescription }
     }

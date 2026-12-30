@@ -7,6 +7,7 @@ struct PracticeCopyHistory {
         let number: Int
         let copy: PracticeEEPROM
         let written: Bool
+        var exported = false
 
         var source: String { written ? "独立写入后冷启动核对" : "文件冷启动只读回读" }
         var label: String { "#\(number) · \(copy.chip) · \(copy.outcome.title)" }
@@ -18,6 +19,11 @@ struct PracticeCopyHistory {
     mutating func accept(_ value: PracticeEEPROM, written: Bool) {
         previous = latest
         latest = Result(number: (previous?.number ?? 0) + 1, copy: value, written: written)
+    }
+
+    mutating func markExported(_ number: Int) {
+        if latest?.number == number { latest?.exported = true }
+        if previous?.number == number { previous?.exported = true }
     }
 
     var changes: [String] {
@@ -36,7 +42,7 @@ struct PracticeCopyHistoryView: View {
     var body: some View {
         if let latest = history.latest {
             Text("最近成功 " + latest.label).bold()
-            Text(latest.source).font(.callout).foregroundStyle(.secondary)
+            Text(latest.source + (latest.exported ? " · 本次已另存" : " · 本次未另存")).font(.callout).foregroundStyle(.secondary)
             if let previous = history.previous {
                 DisclosureGroup("对照最近两次成功核对") {
                     VStack(alignment: .leading, spacing: 6) {
@@ -55,7 +61,7 @@ struct PracticeCopyHistoryView: View {
     private func entry(_ name: String, _ result: PracticeCopyHistory.Result) -> some View {
         let copy = result.copy
         return VStack(alignment: .leading, spacing: 3) {
-            Text(name + " " + result.label)
+            Text(name + " " + result.label + (result.exported ? " · 已另存" : " · 未另存"))
             Text(result.source + String(format: " · %d B · 0x%03X", copy.bytes.count, copy.address))
                 .font(.callout).monospacedDigit()
         }
