@@ -237,6 +237,7 @@ struct PracticeProgressWindow: View {
                 }
                 Text("打开模块，载入对应自检，再开始分步操作。普通冷启动和副本回读不计入进度。")
                     .foregroundStyle(.secondary)
+                if let next = progress.suggestion { recommendation(next) }
                 filters
                 if visibleModules.isEmpty {
                     Text("当前条件下没有练习项目。").foregroundStyle(.secondary)
@@ -280,6 +281,92 @@ struct PracticeProgressWindow: View {
             } else {
                 Button("报告已移出，返回进度") { selected = nil }.padding()
             }
+        }
+    }
+}
+
+/// Global suggestions use validated passes only. Filtering never changes the order.
+extension PracticeProgress {
+    struct Suggestion {
+        enum Goal: String {
+            case first = "下一项"
+            case repeatPass = "再练一次，建立对照"
+            case review = "复习最久未练的一项"
+        }
+
+        let module: Module
+        let outcome: PracticeOutcome
+        let goal: Goal
+
+        var mode: NV400Mode? {
+            switch outcome {
+            case .voice: .normal
+            case .inverted: .inverted
+            case .stuck: .stuck
+            case .silent: .silent
+            default: nil
+            }
+        }
+
+        var action: String {
+            switch outcome {
+            case .finger: "开始三次手动按放"
+            case .reader: "开始放卡与移卡练习"
+            case .keyboard: "开始分步按键"
+            default: "分步观察 BUSY"
+            }
+        }
+
+        var probe: SmartLockBench.Probe {
+            switch module {
+            case .finger: .mg200
+            case .reader: .rc522
+            case .keyboard: .keypad
+            case .voice: .voice
+            }
+        }
+    }
+
+    var suggestion: Suggestion? {
+        for module in Module.allCases {
+            if let next = module.categories.first(where: { !completed.contains($0) }) {
+                return Suggestion(module: module, outcome: next, goal: .first)
+            }
+        }
+        let oldest = completed.reversed()
+        let missingPair = oldest.first { previous[$0] == nil || latest($0) == nil }
+        guard let next = missingPair ?? oldest.first,
+              let module = Module.allCases.first(where: { $0.categories.contains(next) }) else { return nil }
+        return Suggestion(module: module, outcome: next, goal: missingPair == nil ? .review : .repeatPass)
+    }
+}
+
+private extension PracticeProgressWindow {
+    func recommendation(_ next: PracticeProgress.Suggestion) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(next.outcome.title).font(.headline)
+                if bench.busy {
+                    Text("请先结束当前运行。")
+                } else if bench.probe != next.probe || bench.image == nil {
+                    Text("打开\(next.module.rawValue)窗口，载入对应自检。")
+                } else if let mode = next.mode, bench.voice != mode {
+                    Text("在“下次冷启动”选择“\(mode.title)”。")
+                } else {
+                    Text("确认已选 Renode，点击“\(next.action)”。")
+                }
+                HStack {
+                    Button("打开练习") { openWindow(id: next.module.window) }
+                    Button("观察指引…") { topic = .init(outcome: next.outcome) }
+                    if let a = progress.previous[next.outcome], let b = progress.latest(next.outcome) {
+                        Button("回顾对照…") {
+                            comparison = .init(outcome: next.outcome, before: a, after: b)
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label(next.goal.rawValue, systemImage: "arrow.right.circle")
         }
     }
 }

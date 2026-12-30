@@ -96,6 +96,7 @@ struct PracticeObservationGuide: View {
     @StudioState private var previous = false
     @StudioState private var linked: PracticeProgress.ReportLink?
 
+    @MainActor
     init(topic: Topic, bench: SmartLockBench) {
         self.topic = topic
         self.bench = bench
