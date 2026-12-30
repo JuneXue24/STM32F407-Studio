@@ -38,3 +38,51 @@ enum SmartLockRecordLesson: String, CaseIterable, Sendable {
         return String(format: "USART1 · 0x%02X · ", code) + reason
     }
 }
+
+/// Spans only the three built-in record exercises. Never retain an EEPROM image or serial log.
+struct SmartLockRecordHistory {
+    struct Entry: Identifiable {
+        let id: Int
+        let action: SmartLockRecordLesson
+        let mode: SmartEEPROMMode
+        let duration: Int
+        let cutRequested: Bool
+        let before: String
+        let after: String
+        let status: String
+        let counts: String?
+        let hasIssue: Bool
+        let report: SmartLockBootHistory.ReportLink
+    }
+
+    static let capacity = 24
+    private(set) var entries: [Entry] = []
+
+    mutating func append(action: SmartLockRecordLesson, plan: SmartLockBootPlan,
+                         before: SmartLockStorage, after: SmartLockStorage,
+                         run: SmartLockRun, hasIssue: Bool, report: SmartLockBootHistory.ReportLink) {
+        func describe(_ media: SmartLockStorage) -> String {
+            SmartLockRecordSnapshot(media, mode: plan.eeprom)?.description ?? "无可用介质"
+        }
+        let counts = run.eeprom.map {
+            "读 \($0.reads) · 写 \($0.writes) · 忙 \($0.busy) · 拒绝 \($0.rejected) · 拦截 \($0.blocked)"
+        }
+        let entry = Entry(id: (entries.first?.id ?? 0) + 1, action: action, mode: plan.eeprom,
+                          duration: plan.milliseconds, cutRequested: plan.cutEEPROMPower,
+                          before: describe(before), after: describe(after),
+                          status: action.summary(run), counts: counts, hasIssue: hasIssue, report: report)
+        entries.insert(entry, at: 0)
+        if entries.count > Self.capacity { entries.removeLast() }
+    }
+}
+
+extension SmartLockRecordSnapshot {
+    var description: String {
+        switch state {
+        case .blank: "两项均为空白"
+        case .initialized: "开机标志有效，记录为空"
+        case .stored: "开机标志和示例记录均有效"
+        case .inconsistent: "字节组合异常，请先核对副本"
+        }
+    }
+}

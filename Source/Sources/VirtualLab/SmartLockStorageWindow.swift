@@ -8,6 +8,7 @@ struct SmartLockStorageWindow: View {
     @ObservedObject var model: LabModel
     @ObservedObject var bench: SmartLockBench
     @StudioState private var flash = false
+    @StudioState private var showLessonHistory = false
 
     private var part: SmartLockMedium? {
         flash ? SmartLockMedium(bench.nor) : SmartLockMedium(bench.eeprom)
@@ -99,6 +100,9 @@ struct SmartLockStorageWindow: View {
                 }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
+        .sheet(isPresented: $showLessonHistory) {
+            SmartLockRecordHistoryView(bench: bench)
+        }
         .onDisappear { bench.copyWorker?.cancel() }
         .onAppear {
             if bench.pendingCopyPage { flash = false } else { selectProbe() }
@@ -123,6 +127,10 @@ struct SmartLockStorageWindow: View {
                 }.pickerStyle(.segmented).labelsHidden()
                 Text("选择操作后点「冷启动」。切换操作会保留工作副本。清除只改动两项合成记录。")
                     .font(.caption).foregroundStyle(.secondary)
+                Text("使用工程工作副本，与分步练习的独立 EEPROM 副本分开。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("查看开机练习历史…") { showLessonHistory = true }
+                    .disabled(bench.recordHistory.entries.isEmpty)
                 if let snapshot = SmartLockRecordSnapshot(bench.media, mode: bench.eeprom) {
                     Text("当前副本 · " + snapshot.description)
                         .foregroundStyle(snapshot.state == .inconsistent ? Color.orange : Color.primary)
@@ -249,16 +257,6 @@ enum SmartLockStoragePanels {
     }
 }
 
-private extension SmartLockRecordSnapshot {
-    var description: String {
-        switch state {
-        case .blank: "两项均为空白"
-        case .initialized: "开机标志有效，记录为空"
-        case .stored: "开机标志和示例记录均有效"
-        case .inconsistent: "字节组合异常，请先核对副本"
-        }
-    }
-}
 
 private extension SmartLockStorageWindow {
     var projectButtons: some View {

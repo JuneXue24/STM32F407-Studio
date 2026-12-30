@@ -136,6 +136,7 @@ final class SmartLockBench: ObservableObject {
     }
 
     @Published private(set) var probe: Probe?
+    @Published private(set) var recordHistory = SmartLockRecordHistory()
     @Published private(set) var recordLesson: SmartLockRecordLesson?
     @Published var voice = NV400Mode.off {
         didSet { if voice != .off { raisePC4 = false } }
@@ -224,7 +225,10 @@ final class SmartLockBench: ObservableObject {
                 boots = SmartLockBootHistory()
                 voiceDraft = SmartLockVoiceDraft()
                 index = 0
-                if !continuing { media = SmartLockStorage() }
+                if !continuing {
+                    media = SmartLockStorage()
+                    recordHistory = SmartLockRecordHistory()
+                }
                 recordLesson = record
                 mediaReport = ""
                 cutEEPROMPower = false
@@ -362,6 +366,7 @@ final class SmartLockBench: ObservableObject {
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
         let storage = plan.eeprom, flash = plan.nor
         let copies = media
+        let action = recordLesson
         let selfTest = probe != nil
         let cut = plan.cutEEPROMPower
         cutEEPROMPower = false
@@ -382,6 +387,11 @@ final class SmartLockBench: ObservableObject {
                     let hasIssue = validationFailed || fault || !run.warnings.isEmpty
                     boots.record(plan, status: message, hasIssue: hasIssue,
                                  fields: fields, evidence: SmartLockBootEvidence(plan: plan, run: run))
+                    if let action, let report = boots.latest {
+                        recordHistory.append(action: action, plan: plan, before: copies, after: media,
+                                             run: run, hasIssue: hasIssue,
+                                             report: .init(session: boots.session, number: report.number))
+                    }
                     if let validatedExercise, !hasIssue, let report = boots.latest {
                         let link = PracticeProgress.ReportLink(session: boots.session, number: report.number)
                         progress.record(validatedExercise, samples: run.samples, report: link, preset: plan.input.title)
@@ -897,6 +907,7 @@ extension SmartLockBench {
                     return try SmartLockProject.load(url, key: key)
                 }.value
                 if !saving {
+                    recordHistory = SmartLockRecordHistory()
                     media = restored.media
                     eeprom = restored.eeprom
                     nor = restored.flash
