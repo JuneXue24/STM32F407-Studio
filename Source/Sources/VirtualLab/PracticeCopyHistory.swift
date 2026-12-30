@@ -151,3 +151,51 @@ struct PracticeCopyLayout: View {
         }
     }
 }
+
+/// The two-byte record has no session or report identifier. Only the category can be matched.
+struct PracticeCopyProgressLink: View {
+    @ObservedObject var bench: SmartLockBench
+    @Environment(\.openWindow) private var openWindow
+    @StudioState private var topic: PracticeObservationGuide.Topic?
+    @StudioState private var comparison: PracticePassComparison.Pair?
+
+    private func status(_ outcome: PracticeOutcome) -> String {
+        if bench.lastExercise == outcome { return "与本次最近通过的类别一致" }
+        if bench.progress.completed.contains(outcome) {
+            return "本次已通过此类别，最近通过的是其他项目"
+        }
+        if outcome.practiceMode != nil, bench.progress.count(.voice) > 0 {
+            return "本次只通过了其他语音模式，此模式尚未通过"
+        }
+        return "本次尚未通过此类别"
+    }
+
+    var body: some View {
+        if let result = bench.copyHistory.latest {
+            let item = result.copy.outcome
+            VStack(alignment: .leading, spacing: 6) {
+                Text("已核对副本 #\(result.number) · " + item.title).font(.headline)
+                Text(status(item))
+                HStack {
+                    Button("同类指引…") { topic = .init(outcome: item) }
+                    if let before = bench.progress.previous[item], let after = bench.progress.latest(item) {
+                        Button("本次两份采样…") {
+                            comparison = .init(outcome: item, before: before, after: after)
+                        }
+                    }
+                    if let module = PracticeProgress.Module.allCases.first(where: { $0.categories.contains(item) }) {
+                        Button("打开模块") { openWindow(id: module.window) }
+                    }
+                }
+                Text("副本仅含类别。指引中的采样来自本次练习，无法确定副本对应哪次通过。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .sheet(item: $topic) { item in
+                PracticeObservationGuide(topic: item, bench: bench)
+            }
+            .sheet(item: $comparison) { pair in
+                PracticePassComparison(pair: pair, bench: bench)
+            }
+        }
+    }
+}

@@ -274,6 +274,12 @@ struct PracticeProgressWindow: View {
                 Text("展开已通过项查看采样。RAM[0] 是教学固件的首个结果字，含义随模块而变。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("最近通过 · " + (bench.lastExercise?.title ?? "暂无"))
+                if bench.verifiedCopy != nil {
+                    GroupBox {
+                        PracticeCopyProgressLink(bench: bench)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 Button("查看 EEPROM 副本") {
                     bench.requestCopyPage()
                     openWindow(id: "smartlock-storage")

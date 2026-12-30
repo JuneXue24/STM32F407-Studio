@@ -80,6 +80,10 @@ struct PracticeCopyView: View {
                         Text("指定类别与已核对副本不同。另存仍保留已核对的类别。")
                             .foregroundStyle(.orange)
                     }
+                    DisclosureGroup("与本次全部练习对照") {
+                        PracticeCopyProgressLink(bench: bench)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     Button("另存练习副本…") { save(copy) }
                 }
                 if !fileStatus.isEmpty { Text(fileStatus).textSelection(.enabled) }
