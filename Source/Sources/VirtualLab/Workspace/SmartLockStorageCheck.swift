@@ -42,6 +42,7 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
         bench.eeprom = protected ? (large ? .protected : .protectedC02) : mode
         bench.duration = cut ?? 40
         bench.cutEEPROMPower = cut != nil
+        let previous = bench.recordHistory.entries.first
         let submitted = bench.bootPlan
         bench.run(install)
         try await settle()
@@ -62,13 +63,31 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
               bench.media.hasReference(part), bench.media.changes(part, containing: page) == changes else {
             throw LabFailure("F401 冷启动后对照地址异常")
         }
+        guard let lesson = bench.recordHistory.entries.first, lesson.action == action,
+              lesson.mode == bench.eeprom, lesson.cut == result.eepromCut, !lesson.hasIssue,
+              lesson.report.available(in: bench.boots), lesson.id == (previous?.id ?? 0) + 1
+        else { throw LabFailure("练习历史与本次报告不匹配") }
+        if let previous {
+            guard let link = lesson.continuity, link.previousID == previous.id,
+                  link.capacity == part.capacity, link.differenceCount == 0, link.firstDifference == nil,
+                  link.previousCut == previous.cut
+            else { throw LabFailure("相邻启动的工作副本不连续") }
+            if previous.cut == .pending {
+                guard link.followsLoss, action == .boot, code == 0x16, lesson.changedFields == []
+                else { throw LabFailure("掉电后未正确复查已提交的字段") }
+                print("UI_CHECK F401 掉电后复查 · 全容量一致")
+            }
+        } else if lesson.continuity != nil { throw LabFailure("首次启动不应有基线") }
         if let code {
+            guard lesson.expected.hasPrefix(String(format: "0x%02X", code)),
+                  lesson.verdict.contains("符合预期") else { throw LabFailure("开机预期与反馈不匹配") }
             guard result.uart1 == Data([code]), result.eepromCut == nil else {
                 throw LabFailure("F401 状态字节异常")
             }
             print(String(format: "UI_CHECK F401 CPU · 0x%02X", code))
         } else {
-            guard result.uart1.isEmpty, result.eepromCut == .pending else {
+            guard result.uart1.isEmpty, result.eepromCut == .pending,
+                  lesson.verdict.contains("掉电中断") else {
                 throw LabFailure("F401 掉电窗口异常")
             }
             print("UI_CHECK F401 CPU · 写周期内掉电 · \(bench.duration) ms")

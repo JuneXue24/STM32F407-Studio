@@ -604,3 +604,16 @@ Build 205 末次提交 7f62de5。沿用 64 步上限、离散间隔与非关闭�
 - 用 LAB_BIN_DIR 指向对应 Products，运行 `bash Scripts/package-app.sh <临时输出目录>`，包含本地签名及 codesign 校验。运行 `STUDIO_CHECK_STORAGE_PANELS=1 STUDIO_CHECK_PROJECT_DIR=<独立空目录> bash Scripts/smoke-ui.sh <应用路径>`。Debug 初版和最终版均退出 0。Release 退出 0。最终 Debug 和 Release 均在浅色与深色各输出一次 UI_CHECK_OK。
 - 实际 macOS 窗口自动检查包括 F401 菜单复用、存储与 FreeRTOS 观察 520 × 460、导入取消、十六进制窄窗、切换练习保留副本、六型号工程在浅色进程保存后由深色进程逐字节重读。新增应用内合成检查包括 48 组状态码预判、缺字节、状态码偏差、字段偏差、掉电优先级、跨容量与写保护、末字节差异、无效输出断链及同刻事件边界。应用内检查不计入 589 项。
 - 未运行 Renode、真实固件、外部 CI 或实板。新增反馈与时间邻近算法为合成检查，尚未逐项实机点击或使用虚拟 CPU 完整跑通。工程文件跨进程一致性与同会话输入输出检查均不能证明断电后物理存储持久性。下一步见 [next.md](../../next.md)。
+
+## Build 210
+
+2026-12-30 · 从 2891ab49df6800994d8ebbf8e78bf4c0a023d673 接续。Mac 原生首次开机历史新增掉电后复查和跨启动差异筛选。按同容量上次已采用输出记录掉电类型，区分丢弃缓冲页、写周期中断与空闲掉电。输入长度不合法或输出未采用时断开该容量基线。用户可见的差异来自上次输出与本次输入，不直接归因于掉电。
+
+### 验收记录
+
+Mac 临时副本的 Source 差异与云端实现补丁一致。macOS 27.3 arm64、Xcode 27.3 (27C47)，官方 Renode 1.17.1 osx-arm64-portable 镜像按 GitHub 发布摘要验证后只读挂载，完成后退出镜像。只运行内置合成教学程序。
+
+- 沿用 Build 209 的 xcodebuild test 命令。Debug 和 Release 分别退出 0，xcresulttool 报告各 589 通过、0 失败、0 跳过。两个配置的 package-app.sh 均退出 0，本地签名校验通过，Release 包版本号 210。
+- 用 Debug 包分别设置 STUDIO_SMARTLOCK_EEPROM=c02、c04 和 STUDIO_SMARTLOCK_RENODE 指向只读 Renode.app，按 check-smartlock-mac.sh 的隔离目录与面板配置执行 bash Scripts/smoke-ui.sh。两轮均退出 0，浅色与深色各输出一次 UI_CHECK_OK。另取 check-smartlock-mac.sh 的 expect_count 及后续断言对各轮日志执行，均退出 0。
+- C02 每种外观 7 次冷启动，C04A 每种外观 9 次，共 32 次。首次初始化、登记时 1 ms 掉电、重启、登记、再次检查、写保护清除与正常清除均核对状态、已完成页数、完整副本、历史反馈与报告链接。C04A 另测清除时 7 ms 掉电，仅记录页提交，标志保留。共 6 次掉电后的首次检查均读到 0x16，输入与上次输出逐字节一致。
+- 未对 Release 包重复窗口联测。筛选逻辑使用合成模型和历史字段检查，尚未逐项人工点击。未验证跨工程重载后的 CPU 首次取值、实板或真实门锁。未发布。

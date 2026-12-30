@@ -38,6 +38,8 @@ struct SmartLockRecordHistoryView: View {
         case requested = "请求掉电"
         case discarded = "掉电丢弃页"
         case idle = "掉电时无待提交页"
+        case recovery = "掉电后复查"
+        case divergence = "跨启动有差异"
         case issue = "告警或异常"
 
         func accepts(_ entry: SmartLockRecordHistory.Entry) -> Bool {
@@ -49,6 +51,8 @@ struct SmartLockRecordHistoryView: View {
             case .requested: entry.cutRequested
             case .discarded: entry.cut == .buffered || entry.cut == .pending
             case .idle: entry.cut == .idle
+            case .recovery: entry.continuity?.followsLoss == true
+            case .divergence: (entry.continuity?.differenceCount ?? 0) > 0
             case .issue: entry.hasIssue
             }
         }
@@ -124,7 +128,8 @@ struct SmartLockRecordHistoryView: View {
                     Text("完整执行预期 · " + entry.expected)
                     Text("实际反馈 · " + entry.status)
                     Text(entry.verdict).bold()
-                    Text(entry.continuity ?? "无同容量前次输出可对照").font(.caption)
+                    Text(entry.continuity?.summary ?? "无同容量前次输出可对照").font(.caption)
+                        .foregroundStyle((entry.continuity?.differenceCount ?? 0) > 0 ? Color.orange : Color.secondary)
                     if let counts = entry.counts { Text(counts.summary).font(.callout).monospacedDigit() }
                 }.textSelection(.enabled).padding(.vertical, 4)
             }.overlay {

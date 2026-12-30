@@ -149,7 +149,8 @@ struct SmartLockStorageWindow: View {
                     Text(lesson.summary(run)).font(.headline).textSelection(.enabled)
                     if let latest = bench.recordHistory.entries.first, latest.action == lesson {
                         Text(latest.verdict)
-                        if let link = latest.continuity { Text(link).font(.caption) }
+                        if let link = latest.continuity { Text(link.summary).font(.caption)
+                                .foregroundStyle(link.differenceCount > 0 ? Color.orange : Color.secondary) }
                     }
                 }
             }.padding(6)

@@ -82,21 +82,45 @@ extension SmartLockRecordLesson {
 
 /// One transient baseline per EEPROM, never serialized into history entries.
 struct RecordContinuity {
-    private var outputs: [SmartLockMedium: (id: Int, bytes: Data)] = [:]
+    struct Link {
+        let previousID: Int
+        let previousCut: SmartEEPROMCut?
+        let capacity: Int
+        let differenceCount: Int
+        let firstDifference: Int?
+
+        var followsLoss: Bool { previousCut == .pending || previousCut == .buffered }
+
+        var summary: String {
+            let source = followsLoss ? "掉电后复查" : "连续性"
+            let prefix = "\(source) · #\(previousID) 输出 → 本次输入 · "
+            if let firstDifference {
+                return prefix + String(format: "%d 字节不同，首处 0x%03X，请核对中途编辑或导入",
+                                       differenceCount, firstDifference)
+            }
+            return prefix + "\(capacity) 字节全部一致"
+        }
+    }
+
+    private var outputs: [SmartLockMedium: (id: Int, bytes: Data, cut: SmartEEPROMCut?)] = [:]
 
     mutating func invalidate(_ part: SmartLockMedium) { outputs[part] = nil }
 
-    mutating func compare(id: Int, mode: SmartEEPROMMode, input: Data?, output: Data?) -> String? {
-        guard let part = SmartLockMedium(mode), let input, input.count == part.capacity else { return nil }
+    mutating func compare(id: Int, mode: SmartEEPROMMode, input: Data?, output: Data?,
+                          cut: SmartEEPROMCut? = nil) -> Link? {
+        guard let part = SmartLockMedium(mode) else { return nil }
         let previous = outputs.removeValue(forKey: part)
-        if let output, output.count == part.capacity { outputs[part] = (id, output) }
+        guard let input, input.count == part.capacity else { return nil }
+        if let output, output.count == part.capacity { outputs[part] = (id, output, cut) }
         guard let previous else { return nil }
-        let differences = zip(previous.bytes, input).enumerated().compactMap { index, pair in
-            pair.0 == pair.1 ? nil : index
+        var count = 0
+        var first: Int?
+        for (offset, pair) in zip(previous.bytes, input).enumerated() where pair.0 != pair.1 {
+            count += 1
+            if first == nil { first = offset }
         }
-        let prefix = "#\(previous.id) 输出 → 本次输入 · "
-        guard let first = differences.first else { return prefix + "\(part.capacity) 字节全部一致" }
-        return prefix + String(format: "%d 字节不同，首处 0x%03X，请核对中途编辑或导入", differences.count, first)
+        return Link(previousID: previous.id, previousCut: previous.cut, capacity: part.capacity,
+                    differenceCount: count, firstDifference: first)
     }
 }
 
@@ -113,7 +137,7 @@ struct SmartLockRecordHistory {
         let after: String
         let expected: String
         let verdict: String
-        let continuity: String?
+        let continuity: RecordContinuity.Link?
         let status: String
         let counts: SmartEEPROMReport?
         let hasIssue: Bool
@@ -147,7 +171,7 @@ struct SmartLockRecordHistory {
         let prediction = a.map { action.predict($0, mode: plan.eeprom) }
         let link = continuity.compare(id: id, mode: plan.eeprom,
                                       input: before.seed(SmartLockMedium(plan.eeprom), selfTest: false),
-                                      output: accepted ? run.eepromImage : nil)
+                                      output: accepted ? run.eepromImage : nil, cut: run.eepromCut)
         let entry = Entry(id: id, action: action, mode: plan.eeprom,
                           duration: plan.milliseconds, cutRequested: plan.cutEEPROMPower,
                           cut: run.eepromCut, changedFields: changed,

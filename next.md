@@ -1,5 +1,13 @@
 # SmartLock 后续开发
 
+## 2026-12-30 · Build 210 · 本轮结束
+
+从 codex/smartlock-native-20261229 最新远端接续。[原生联测记录](docs/development/smartlock-20261230.md#build-210)
+
+1. Build 211 优先在工程保存、关闭、重载后以合成数据验证 EEPROM 与 W25Q 四容量首个启动输入，明确工作副本与工程基线的区别。
+2. 补验练习历史 A/B 跨筛选、掉电后手动编辑及清空历史。扩展短采样与异常报告检查。
+3. 后续用同一时间源的任务切入和外设事件深化 FreeRTOS 调试。
+
 ## 2026-12-30 · Build 209 · 本轮结束
 
 从 codex/smartlock-native-20261229 最新远端接续。[原生验收记录](docs/development/smartlock-20261230.md#build-209)

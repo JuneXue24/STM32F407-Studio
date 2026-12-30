@@ -398,11 +398,17 @@ private func checkRecordPredictions() throws {
     changed[255] = 0
     let large = Data(repeating: 255, count: 512)
     var link = RecordContinuity()
-    guard link.compare(id: 1, mode: .c02, input: blank, output: blank) == nil,
+    guard link.compare(id: 1, mode: .c02, input: blank, output: blank, cut: .pending) == nil,
           link.compare(id: 2, mode: .c04, input: large, output: large) == nil,
-          link.compare(id: 3, mode: .protectedC02, input: changed, output: nil)?.contains("0x0FF") == true,
+          let recovery = link.compare(id: 3, mode: .protectedC02, input: changed, output: nil),
+          recovery.followsLoss, recovery.previousID == 1, recovery.firstDifference == 255,
+          recovery.differenceCount == 1, recovery.summary.contains("0x0FF"),
           link.compare(id: 4, mode: .c02, input: blank, output: blank) == nil,
-          link.compare(id: 5, mode: .protected, input: large, output: large)?.contains("512 字节全部一致") == true
+          link.compare(id: 5, mode: .protected, input: large, output: large)?.differenceCount == 0,
+          link.compare(id: 6, mode: .c02, input: blank, output: blank, cut: .idle)?.followsLoss == false,
+          link.compare(id: 7, mode: .c02, input: blank, output: blank)?.followsLoss == false,
+          link.compare(id: 8, mode: .c02, input: large, output: blank) == nil,
+          link.compare(id: 9, mode: .c02, input: blank, output: blank) == nil
     else { throw LabFailure("连续性检查未隔离容量、写保护或无效输出") }
     let cases: [([UInt8], [UInt8], [UInt8])] = [
         ([255,255,255,255], [0x10,0x15,0x13], [0x14,0x15,0x13]),
