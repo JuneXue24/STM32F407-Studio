@@ -68,9 +68,9 @@ expect_count 'F401 返回教学跟踪表单' 2
 expect_count 'F401 系统导入面板取消' 2
 expect_count 'F401 系统另存面板取消' 2
 case "$scenario" in
-    c02) expect_count 'F401 CPU ·' 14; expect_count 'F401 掉电后复查' 2 ;;
-    c04) expect_count 'F401 CPU ·' 18; expect_count 'F401 掉电后复查' 4; expect_count '写周期内掉电 · 7 ms' 2 ;;
-    nor) expect_count 'F401 SPI1 W25Q' 16 ;;
+    c02) expect_count 'F401 工程首次输入' 2; expect_count 'F401 CPU ·' 14; expect_count 'F401 掉电后复查' 2 ;;
+    c04) expect_count 'F401 工程首次输入' 2; expect_count 'F401 CPU ·' 18; expect_count 'F401 掉电后复查' 4; expect_count '写周期内掉电 · 7 ms' 2 ;;
+    nor) expect_count 'F401 工程首次输入' 8; expect_count 'F401 SPI1 W25Q' 16 ;;
     mux) expect_count 'F401 探针 mux ·' 12 ;;
     finger) expect_count 'F401 探针 finger ·' 10 ;;
     keys|reader) expect_count "F401 探针 $scenario ·" 8 ;;

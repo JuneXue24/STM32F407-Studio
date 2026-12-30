@@ -52,6 +52,9 @@ struct SmartLockStorageWindow: View {
                         SmartLockBootNotice(bench: bench)
                         if bench.probe == nil && bench.image != nil {
                             projectButtons
+                            if let baseline = bench.projectBaseline {
+                                projectReview(baseline)
+                            }
                             Picker("启动时长", selection: $bench.duration) {
                                 ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
                             }
@@ -287,6 +290,30 @@ private extension SmartLockStorageWindow {
                 alert.addButton(withTitle: "恢复工程")
                 if alert.runModal() == .alertSecondButtonReturn { bench.project(at: url, saving: false) }
             }
+        }
+    }
+
+    func projectReview(_ baseline: SmartLockProjectBaseline) -> some View {
+        DisclosureGroup(baseline.restored ? "恢复工程后核对" : "另存工程后核对") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("各型号首次取得采样时，核对传入的完整副本。未保存的型号按全 FF 计算。输入一致不代表程序读取了全部字节。")
+                    .foregroundStyle(.secondary)
+                if baseline.firstInputs.isEmpty { Text("尚无启动输入。") }
+                ForEach(SmartLockProject.parts, id: \.self) { part in
+                    if let result = baseline.firstInputs[part] {
+                        Text("首次输入 · " + result.summary)
+                            .foregroundStyle(result.differences == 0 ? Color.primary : Color.orange)
+                    }
+                }
+                Button("核对当前工作副本") { bench.compareProject() }.disabled(bench.busy)
+                if let checks = bench.projectComparison {
+                    if checks.isEmpty { Text("工程与工作区均无存储副本。") }
+                    ForEach(checks, id: \.part) { result in
+                        Text("当前 · " + result.summary)
+                            .foregroundStyle(result.differences == 0 ? Color.primary : Color.orange)
+                    }
+                }
+            }.font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
         }
     }
 

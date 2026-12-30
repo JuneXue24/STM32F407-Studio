@@ -146,7 +146,9 @@ final class SmartLockBench: ObservableObject {
         didSet { if !canCutPower { cutEEPROMPower = false } }
     }
     @Published private(set) var edits: [(SmartLockMedium, SmartLockStorage.Copy?)] = []
-    @Published var media = SmartLockStorage() { didSet { edits = [] } }
+    @Published var media = SmartLockStorage() { didSet { edits = []; projectComparison = nil } }
+    @Published private(set) var projectBaseline: SmartLockProjectBaseline?
+    @Published private(set) var projectComparison: [SmartLockProjectBaseline.Comparison]?
     @Published var cutEEPROMPower = false
     @Published private(set) var mediaReport = ""
     var canCutPower: Bool {
@@ -226,6 +228,7 @@ final class SmartLockBench: ObservableObject {
                 voiceDraft = SmartLockVoiceDraft()
                 index = 0
                 if !continuing {
+                    projectBaseline = nil
                     media = SmartLockStorage()
                     recordHistory = SmartLockRecordHistory()
                 }
@@ -366,6 +369,7 @@ final class SmartLockBench: ObservableObject {
         let mode = plan.finger, rf = plan.reader, keys = plan.keypad, sound = plan.voice
         let storage = plan.eeprom, flash = plan.nor
         let copies = media
+        let baseline = projectBaseline
         let action = recordLesson
         let selfTest = probe != nil
         let cut = plan.cutEEPROMPower
@@ -400,17 +404,26 @@ final class SmartLockBench: ObservableObject {
                 busy = false
             }
             do {
-                let run = try await Task.detached(priority: .userInitiated) {
-                    try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
+                let (run, observed) = try await Task.detached(priority: .userInitiated) {
+                    let eepromSeed = copies.seed(SmartLockMedium(storage), selfTest: selfTest)
+                    let norSeed = copies.seed(SmartLockMedium(flash), selfTest: selfTest)
+                    var observed = baseline
+                    if !selfTest {
+                        observed?.observe(SmartLockMedium(storage), seed: eepromSeed)
+                        observed?.observe(SmartLockMedium(flash), seed: norSeed)
+                    }
+                    let capture = try SmartLockRun(install: install, image: image, milliseconds: ms, pulsePA0: inject,
                                      raisePC4: plan.manualPC4, fingerprint: mode, reader: rf, key1: plan.key1,
                                      keypadMode: keys, eepromMode: storage, norMode: flash, voiceMode: sound,
                                      observeTasks: plan.tasks, observeIO: plan.io,
-                                     eepromSeed: copies.seed(SmartLockMedium(storage), selfTest: selfTest),
-                                     norSeed: copies.seed(SmartLockMedium(flash), selfTest: selfTest),
+                                     eepromSeed: eepromSeed,
+                                     norSeed: norSeed,
                                      cutEEPROMPower: cut, touchInput: cards || practice != nil ? nil : input,
                                      cardInput: cards ? input : nil, practice: practice,
                                      keyInput: practice == nil ? nil : input, voiceInput: voiceInput)
+                    return (capture, observed)
                 }.value
+                projectBaseline = observed
                 sampled = run
                 mediaReport = ""
                 index = 0
@@ -891,6 +904,18 @@ struct SmartLockPanel: View {
 }
 
 extension SmartLockBench {
+    func compareProject() {
+        guard !busy, let baseline = projectBaseline else { return }
+        let snapshot = media
+        busy = true
+        Task {
+            defer { busy = false }
+            projectComparison = await Task.detached(priority: .userInitiated) {
+                baseline.check(snapshot)
+            }.value
+        }
+    }
+
     func project(at url: URL, saving: Bool) {
         guard !busy, probe == nil, let image else { return }
         let key = SmartLockProject.key(recordLesson == nil ? image.bytes : nil)
@@ -918,6 +943,8 @@ extension SmartLockBench {
                     index = 0
                     mediaReport = ""
                 }
+                projectBaseline = SmartLockProjectBaseline(project: restored, restored: !saving)
+                projectComparison = nil
                 message = (saving ? "已另存工程 · " : "已恢复工程 · ") + url.lastPathComponent
             } catch { message = "存储工程未变更 · " + error.localizedDescription }
         }

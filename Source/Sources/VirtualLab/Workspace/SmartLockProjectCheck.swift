@@ -60,5 +60,52 @@ func checkSmartLockProject(_ bench: SmartLockBench, folder: URL) throws {
     guard copy.eeprom == source.eeprom, copy.flash == source.flash,
           SmartLockProject.parts.allSatisfy({ copy.media[$0]?.bytes == media[$0]?.bytes })
     else { throw LabFailure("存储工程恢复错误") }
+    var baseline = SmartLockProjectBaseline(project: copy, restored: true)
+    let checks = baseline.check(media)
+    guard checks.count == 6, checks.allSatisfy({ $0.differences == 0 }) else {
+        throw LabFailure("工程与六型号工作副本不一致")
+    }
+    for part in SmartLockProject.parts {
+        guard var data = media[part]?.bytes else { throw LabFailure("缺少合成副本") }
+        baseline.observe(part, seed: data)
+        data[0] ^= 1
+        data[part.capacity - 1] ^= 1
+        baseline.observe(part, seed: data)
+        let delta = baseline.compare(part, input: data)
+        guard delta.differences == 2, delta.first == 0, baseline.firstInputs[part]?.differences == 0
+        else { throw LabFailure("首次输入被覆盖或首尾差异定位失败") }
+    }
     print("UI_CHECK F401 六型号工程逐字节复核")
+}
+
+/// Round-trip the current synthetic copies through the same asynchronous entry points as the panels.
+@MainActor
+func checkSmartLockProjectRestore(_ bench: SmartLockBench, part: SmartLockMedium) async throws {
+    guard ProcessInfo.processInfo.environment["STUDIO_UI_CHECK"] != nil, !bench.busy,
+          bench.recordLesson != nil, let expected = bench.media[part]?.bytes else {
+        throw LabFailure("工程联测缺少合成练习副本")
+    }
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".slstore")
+    func settle() async throws {
+        for _ in 0..<600 {
+            if !bench.busy { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw LabFailure("存储工程联测超时")
+    }
+    bench.project(at: url, saving: true)
+    try await settle()
+    guard bench.projectBaseline?.restored == false, FileManager.default.fileExists(atPath: url.path) else {
+        throw LabFailure("另存未建立工程基线")
+    }
+    defer { try? FileManager.default.removeItem(at: url) }
+    bench.media = SmartLockStorage()
+    bench.project(at: url, saving: false)
+    try await settle()
+    guard bench.media[part]?.bytes == expected, let baseline = bench.projectBaseline,
+          baseline.restored, baseline.firstInputs.isEmpty else { throw LabFailure("恢复工作副本错误") }
+    bench.compareProject()
+    try await settle()
+    guard let rows = bench.projectComparison, rows.contains(where: { $0.part == part }),
+          rows.allSatisfy({ $0.differences == 0 }) else { throw LabFailure("恢复工程全量核对失败") }
 }

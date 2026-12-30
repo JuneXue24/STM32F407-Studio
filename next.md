@@ -1,5 +1,13 @@
 # SmartLock 后续开发
 
+## 2026-12-30 · Build 211 · 工程基线
+
+从 codex/smartlock-native-20261229 最新远端接续。[验证记录](docs/development/smartlock-20261230.md#build-211)
+
+1. 在 Mac 临时副本优先用 Xcode 跑 Debug、Release 和原生双外观窗口联测。从 Source 执行 bash Scripts/check-smartlock-mac.sh Debug c02 /path/to/Renode.app，依次换为 c04 和 nor。核对实际首次输入标记、当前差异刷新、空工程和拒绝错误固件。
+2. 注意 nor 窗口用例中并接的 EEPROM 程序不会读取 SPI，另用 NORReadback.c 验证四地址读取。两类证据分开保留。
+3. Build 212 用同一时间源的任务切入和外设事件深化 FreeRTOS 调试，补验历史筛选与清空。
+
 ## 2026-12-30 · Build 210 · 本轮结束
 
 从 codex/smartlock-native-20261229 最新远端接续。[原生联测记录](docs/development/smartlock-20261230.md#build-210)

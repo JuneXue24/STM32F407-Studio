@@ -617,3 +617,17 @@ Mac 临时副本的 Source 差异与云端实现补丁一致。macOS 27.3 arm64�
 - 用 Debug 包分别设置 STUDIO_SMARTLOCK_EEPROM=c02、c04 和 STUDIO_SMARTLOCK_RENODE 指向只读 Renode.app，按 check-smartlock-mac.sh 的隔离目录与面板配置执行 bash Scripts/smoke-ui.sh。两轮均退出 0，浅色与深色各输出一次 UI_CHECK_OK。另取 check-smartlock-mac.sh 的 expect_count 及后续断言对各轮日志执行，均退出 0。
 - C02 每种外观 7 次冷启动，C04A 每种外观 9 次，共 32 次。首次初始化、登记时 1 ms 掉电、重启、登记、再次检查、写保护清除与正常清除均核对状态、已完成页数、完整副本、历史反馈与报告链接。C04A 另测清除时 7 ms 掉电，仅记录页提交，标志保留。共 6 次掉电后的首次检查均读到 0x16，输入与上次输出逐字节一致。
 - 未对 Release 包重复窗口联测。筛选逻辑使用合成模型和历史字段检查，尚未逐项人工点击。未验证跨工程重载后的 CPU 首次取值、实板或真实门锁。未发布。
+
+## Build 211
+
+2026-12-30 · 基线 d3aa3869e9afc691c7e80280797a2d2573234b94。Mac 原生存储工程保存或恢复成功后保留各型号工作字节，独立于十六进制编辑器参考副本。首次取得采样后保留各型号实际输入与工程的比较结果。后台手动核对当前副本，副本更改后旧结果失效。未修改 SL01 格式。更新 c02、c04、nor 原生窗口检查，使其经过另存、清空、恢复、首次采样和差异核对。
+
+### 云端验证
+
+Linux，Swift 6.2.3、Renode 1.17.1，仅合成教学数据。Mac 离线，未执行 Xcode、XCTest、签名、打包或窗口验收。下列辅助检查不代表 macOS 构建通过。
+
+- 临时工具用 swiftc 编译 SmartLockProject.swift 的副本，仅将 CryptoKit 导入换成 Swift Crypto，链接已有 LabCore 调试对象。使用仓库 SmartLockRecordBoot.elf，以及按 Scripts/check-smartlock-nor.py 中的 ARM 参数从 Tests/Fixtures/SmartLock/NORReadback.c 编译的只读探针。未修改仓库固件。
+- 临时工具 check save 退出 0，保存六份不同选型的工程，每份包括六个型号。另起进程 check read 退出 0。每份重新载入后，全部六份副本同合成输入逐字节一致，首尾两处改动定位正确，第二次 observe 未覆盖首次结论。选中型号分别用 SmartLockRun 冷启动 40 ms，共六次，全部无告警、最后采样无异常，输出副本全量一致。
+- AT24C02、AT24C04A 各读 4 字节、0 写，USART1 分别返回 0x16、0x12。W25Q16、32、64、128 各读 0、4095、4096 和末地址共 4 字节，编程与擦除均为 0，分别返回 0x15、0x16、0x17、0x18。逐字节比较由主机完成。
+- 临时边界检查退出 0，覆盖六型号末地址单点差异、清空副本、空工程、隐式 FF、拒绝覆盖、错误固件关联及校验不符。临时工具与数据未提交。swiftc -frontend -parse 对修改的 Swift 文件、bash -n 对 Mac 联测脚本、git diff --check 均退出 0。
+- Mac 下一步按 next.md 跑两种配置及原生双外观联测。当前窗口 nor 用例只检查保留 SPI 副本，四地址读取由云端独立探针验证。未做实板测试，未发布。

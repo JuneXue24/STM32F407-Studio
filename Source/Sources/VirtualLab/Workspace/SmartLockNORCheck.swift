@@ -62,9 +62,14 @@ func checkSmartLockNORCPU(_ bench: SmartLockBench, renode: URL) async throws {
         bench.readCopy(part, from: marked)
         try await settle()
         guard bench.media[part]?.bytes == expected else { throw LabFailure(model.title + " 导入错误") }
+        try await checkSmartLockProjectRestore(bench, part: part)
         bench.media.markReference(part)
         bench.run(install)
         try await settle()
+        guard bench.projectBaseline?.firstInputs[part]?.differences == 0 else {
+            throw LabFailure(model.title + " 工程首次输入不一致")
+        }
+        print("UI_CHECK F401 工程首次输入 " + model.title)
         let original = try Data(contentsOf: marked)
         guard bench.boots.failure == nil, let run = bench.result, run.warnings.isEmpty, run.samples.last?.exception == 0,
               run.uart1 == Data([index == 0 ? 0x10 : 0x16]),

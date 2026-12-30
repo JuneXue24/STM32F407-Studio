@@ -65,3 +65,60 @@ struct SmartLockProject: Sendable {
         return Self(media: copies, eeprom: eepromModes[Int(data[36])], flash: flashModes[Int(data[37])])
     }
 }
+
+/// Only the serialized working bytes participate. Editor references and undo history stay independent.
+struct SmartLockProjectBaseline: Sendable {
+    struct Comparison: Sendable {
+        let part: SmartLockMedium
+        let differences: Int
+        let first: Int?
+
+        var summary: String {
+            if let first {
+                return part.name + String(format: " · %d 字节不同，首处 0x%X", differences, first)
+            }
+            return "\(part.name) · \(part.capacity) 字节一致"
+        }
+    }
+
+    let restored: Bool
+    private let bytes: [SmartLockMedium: Data]
+    private(set) var firstInputs: [SmartLockMedium: Comparison] = [:]
+
+    init(project: SmartLockProject, restored: Bool) {
+        self.restored = restored
+        var saved: [SmartLockMedium: Data] = [:]
+        for part in SmartLockProject.parts { saved[part] = project.media[part]?.bytes }
+        bytes = saved
+    }
+
+    // A missing working copy starts erased, exactly as SmartLockStorage.seed does.
+    func compare(_ part: SmartLockMedium, input: Data) -> Comparison {
+        let reference = bytes[part] ?? Data(repeating: 0xff, count: part.capacity)
+        if reference == input { return Comparison(part: part, differences: 0, first: nil) }
+        var first: Int?
+        var count = abs(reference.count - input.count)
+        reference.withUnsafeBytes { (a: UnsafeRawBufferPointer) in
+            input.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+                for offset in 0..<min(a.count, b.count) where a[offset] != b[offset] {
+                    if first == nil { first = offset }
+                    count += 1
+                }
+            }
+        }
+        return Comparison(part: part, differences: count, first: first ?? min(reference.count, input.count))
+    }
+
+    func check(_ media: SmartLockStorage) -> [Comparison] {
+        SmartLockProject.parts.compactMap { part in
+            guard bytes[part] != nil || media[part] != nil,
+                  let input = media.seed(part, selfTest: false) else { return nil }
+            return compare(part, input: input)
+        }
+    }
+
+    mutating func observe(_ part: SmartLockMedium?, seed: Data?) {
+        guard let part, let seed, firstInputs[part] == nil else { return }
+        firstInputs[part] = compare(part, input: seed)
+    }
+}

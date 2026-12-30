@@ -31,7 +31,9 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
     }
     var expected = blank
     bench.media = SmartLockStorage()
-    if large { try bench.media.replace(part, bytes: blank, origin: .imported) }
+    try bench.media.replace(part, bytes: blank, origin: .imported)
+    bench.eeprom = mode
+    try await checkSmartLockProjectRestore(bench, part: part)
     bench.media.markReference(part)
     print("UI_CHECK F401 CPU " + part.name)
     func boot(_ action: SmartLockRecordLesson, code: UInt8?, writes: UInt32,
@@ -50,6 +52,9 @@ func checkSmartLockStorageCPU(_ bench: SmartLockBench, renode: URL) async throws
               result.samples.last?.exception == 0, result.eeprom?.writes == writes,
               result.eepromImage == expected, bench.media[part]?.bytes == expected,
               !bench.cutEEPROMPower else { throw LabFailure("F401 冷启动或工作副本异常") }
+        guard bench.projectBaseline?.firstInputs[part]?.differences == 0,
+              bench.projectComparison == nil else { throw LabFailure("EEPROM 工程首次输入或核对刷新异常") }
+        if previous == nil { print("UI_CHECK F401 工程首次输入 " + part.name) }
         guard let record = bench.boots.latest, record.plan == submitted, !record.hasIssue,
               record.plan.cutEEPROMPower == (cut != nil),
               bench.bootPlan.pendingChanges(from: submitted).isEmpty,
