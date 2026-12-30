@@ -269,7 +269,7 @@ struct PracticeProgressWindow: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
         }
         .sheet(item: $topic) { selection in
-            PracticeObservationGuide(topic: selection, latest: progress.latest(selection.outcome))
+            PracticeObservationGuide(topic: selection, bench: bench)
         }
         .sheet(item: $comparison) { pair in
             PracticePassComparison(pair: pair, bench: bench)

@@ -81,7 +81,34 @@ struct PracticeObservationGuide: View {
     }
 
     let topic: Topic
-    let latest: PracticeProgress.Pass?
+    @ObservedObject var bench: SmartLockBench
+    @StudioState private var previous = false
+    @StudioState private var linked: PracticeProgress.ReportLink?
+
+    private var pass: PracticeProgress.Pass? {
+        previous ? bench.progress.previous[topic.outcome] : bench.progress.latest(topic.outcome)
+    }
+
+    @ViewBuilder
+    private var source: some View {
+        HStack {
+            if bench.progress.previous[topic.outcome] != nil {
+                Picker("采样来源", selection: $previous) {
+                    Text("上次通过").tag(true)
+                    Text("最近通过").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 200)
+            }
+            if let link = pass?.report {
+                if link.available(in: bench.boots) {
+                    Button("查看报告 #\(link.number)…") { linked = link }
+                } else if link.session == bench.boots.session {
+                    Text("报告 #\(link.number) 已移出").foregroundStyle(.secondary)
+                } else {
+                    Text("先前会话 · 报告 #\(link.number)").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
     @Environment(\.dismiss) private var dismiss
 
     private typealias Row = SmartLockPauseAlignment<Int>
@@ -91,7 +118,7 @@ struct PracticeObservationGuide: View {
             return "步骤 #\(step + 1) · " + (labels.indices.contains(step) ? labels[step] : "查看分步提示")
         }
         if row.aIndex != nil { return "扫描后观察" }
-        if let i = row.bIndex, let latest, i == latest.rows.count - 1 { return "结束采样" }
+        if let i = row.bIndex, let pass, i == pass.rows.count - 1 { return "结束采样" }
         return "额外采样"
     }
 
@@ -133,6 +160,7 @@ struct PracticeObservationGuide: View {
     }
 
     var body: some View {
+        let latest = pass
         let labels = topic.instructions
         let times = topic.schedule
         let observed = latest?.rows.map(\.milliseconds) ?? []
@@ -144,7 +172,7 @@ struct PracticeObservationGuide: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text(topic.focus)
-            Text("分步时刻与暂停采样").font(.headline)
+            source
             Text(topic.outcome == .reader
                  ? "每轮操作后推进 5 ms 再检查结果。第 2、3 步的操作前读数也对应上一轮扫描。"
                  : "操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
@@ -171,15 +199,23 @@ struct PracticeObservationGuide: View {
                     }
                 }.padding(.vertical, 3)
             }
+            .id(latest?.report?.id)
             Text("教学预期 · 末次 RAM[0] \(hex(topic.expected))").monospacedDigit()
             if let latest, let sample = latest.rows.last {
-                Text("最近通过 · \(latest.preset) · \(sample.milliseconds) ms · RAM[0] \(hex(sample.result))")
+                Text("\(previous ? "上次通过" : "最近通过") · \(latest.preset) · \(sample.milliseconds) ms · RAM[0] \(hex(sample.result))")
                     .monospacedDigit().textSelection(.enabled)
             } else {
                 Text("尚未保留本项通过时的采样。").foregroundStyle(.secondary)
             }
             Text("时间来自虚拟时钟。仅凭末次结果字无法判定通过，实际进度还取决于对应自检校验、采样和告警。此页不运行固件。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 560, height: 510)
+        }.padding(18).frame(width: 565, height: 540)
+        .sheet(item: $linked) { link in
+            if link.available(in: bench.boots) {
+                SmartLockBootArchive(bench: bench, initialReport: link.number)
+            } else {
+                Button("报告已移出，返回指引") { linked = nil }.padding()
+            }
+        }
     }
 }
