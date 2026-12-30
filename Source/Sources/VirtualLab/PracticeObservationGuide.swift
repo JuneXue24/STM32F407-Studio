@@ -80,19 +80,36 @@ struct PracticeObservationGuide: View {
         }
     }
 
+    private struct Snapshot: Equatable {
+        let recent: PracticeProgress.Pass?
+        let prior: PracticeProgress.Pass?
+
+        init(_ progress: PracticeProgress, for topic: Topic) {
+            recent = progress.latest(topic.outcome)
+            prior = progress.previous[topic.outcome]
+        }
+    }
+
     let topic: Topic
+    @StudioState private var snapshot: Snapshot
     @ObservedObject var bench: SmartLockBench
     @StudioState private var previous = false
     @StudioState private var linked: PracticeProgress.ReportLink?
 
+    init(topic: Topic, bench: SmartLockBench) {
+        self.topic = topic
+        self.bench = bench
+        _snapshot = StudioState(wrappedValue: Snapshot(bench.progress, for: topic))
+    }
+
     private var pass: PracticeProgress.Pass? {
-        previous ? bench.progress.previous[topic.outcome] : bench.progress.latest(topic.outcome)
+        previous ? snapshot.prior : snapshot.recent
     }
 
     @ViewBuilder
     private var source: some View {
         HStack {
-            if bench.progress.previous[topic.outcome] != nil {
+            if snapshot.prior != nil {
                 Picker("采样来源", selection: $previous) {
                     Text("上次通过").tag(true)
                     Text("最近通过").tag(false)
@@ -190,6 +207,12 @@ struct PracticeObservationGuide: View {
             HStack {
                 Text(topic.outcome.title).font(.title2.bold())
                 Spacer()
+                if snapshot != Snapshot(bench.progress, for: topic) {
+                    Button("载入新记录") {
+                        snapshot = Snapshot(bench.progress, for: topic)
+                        previous = false
+                    }.help("本项有新通过记录。载入后显示最近一次。")
+                }
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text(topic.focus)

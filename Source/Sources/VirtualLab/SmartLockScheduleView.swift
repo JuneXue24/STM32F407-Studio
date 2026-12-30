@@ -5,18 +5,24 @@ struct SmartLockScheduleView: View {
     @Binding var cursor: SmartLockScheduleCursor
 
     var body: some View {
-        let rows = groups[cursor.selected].rows
-        HStack {
-            if groups.count > 1 {
-                Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
+        if groups.indices.contains(cursor.selected) {
+            let rows = groups[cursor.selected].rows
+            HStack {
+                if groups.count > 1 {
+                    Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
+                }
+                Spacer()
+                markers(rows)
             }
-            Spacer()
-            markers(rows)
-        }
-        if cursor.compare {
-            overview
+            if cursor.compare {
+                overview
+            } else {
+                browser(rows)
+            }
+        } else if !groups.isEmpty {
+            Button("回到首个调度场景") { cursor = SmartLockScheduleCursor() }
         } else {
-            browser(rows)
+            Text("未载入调度场景").foregroundStyle(.secondary)
         }
     }
 

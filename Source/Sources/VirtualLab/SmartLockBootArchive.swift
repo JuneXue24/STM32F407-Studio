@@ -6,6 +6,7 @@ struct SmartLockBootArchive: View {
     typealias Section = SmartLockBootHistory.Section
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var session: UUID
     @StudioState private var left: Int
     @StudioState private var right: Int
     @StudioState private var section = Section.parameters
@@ -22,6 +23,7 @@ struct SmartLockBootArchive: View {
     init(bench: SmartLockBench, initialReport: Int? = nil, initialReference: Int? = nil) {
         self.bench = bench
         let history = bench.boots
+        _session = StudioState(wrappedValue: history.session)
         let current = initialReport ?? history.latest?.number ?? 0
         let prior = history.available.first { $0.number < current }?.number
         let fixed = history.pinned?.number
@@ -31,7 +33,7 @@ struct SmartLockBootArchive: View {
     }
 
     var body: some View {
-        let records = bench.boots.available
+        let records = bench.boots.session == session ? bench.boots.available : []
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("启动历史").font(.title2.bold())
@@ -71,7 +73,7 @@ struct SmartLockBootArchive: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("清理旧摘要…") { cleanup = bench.boots.cleanup }
-                    .disabled(bench.busy || bench.boots.cleanup == nil)
+                    .disabled(bench.busy || bench.boots.session != session || bench.boots.cleanup == nil)
             }
         }.padding(18).frame(width: 620, height: 490)
         .sheet(item: $cleanup) { proposal in
@@ -94,7 +96,7 @@ struct SmartLockBootArchive: View {
             }
         }
         .sheet(isPresented: $searching) {
-            SmartLockBootSearch(bench: bench, left: $left, right: $right, section: $section)
+            SmartLockBootSearch(bench: bench, session: session, left: $left, right: $right, section: $section)
         }
         .sheet(isPresented: $timeline) {
             SmartLockBootTimeline(records: records, reference: left, initial: section,
@@ -221,6 +223,7 @@ private struct SmartLockBootSearch: View {
     typealias Section = SmartLockBootHistory.Section
     typealias Record = SmartLockBootHistory.Record
     @ObservedObject var bench: SmartLockBench
+    let session: UUID
     @Binding var left: Int
     @Binding var right: Int
     @Binding var section: Section
@@ -236,7 +239,7 @@ private struct SmartLockBootSearch: View {
     }
 
     var body: some View {
-        let records = bench.boots.available
+        let records = bench.boots.session == session ? bench.boots.available : []
         let reference = records.first { $0.number == left }
         let number = query.hasPrefix("#") ? String(query.dropFirst()) : query
         let hits = records.filter { record in
@@ -300,7 +303,7 @@ private struct SmartLockBootSearch: View {
     }
 
     private func select(_ record: Record, asLeft: Bool) {
-        guard bench.boots.available.contains(where: { $0.number == record.number }) else { return }
+        guard bench.boots.session == session, bench.boots.available.contains(where: { $0.number == record.number }) else { return }
         if asLeft { left = record.number } else { right = record.number }
         if let group { section = group }
         dismiss()

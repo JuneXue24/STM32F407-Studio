@@ -162,6 +162,7 @@ struct SmartLockScriptDifferences: View {
 
 struct SmartLockStepReports: View {
     private struct Link: Identifiable {
+        let source: PracticeProgress.ReportLink
         let record: SmartLockBootHistory.Record
         let step: SmartLockInputSequence.Step
         var id: Int { record.number }
@@ -181,7 +182,8 @@ struct SmartLockStepReports: View {
     var body: some View {
         let links: [Link] = bench.boots.available.compactMap { record in
             guard case .timeline(let step) = record.plan.input else { return nil }
-            return Link(record: record, step: step)
+            return Link(source: .init(session: bench.boots.session, number: record.number),
+                        record: record, step: step)
         }
         let visible = links.filter { link in
             (!currentOnly || bench.sequence.current == link.step) && (!issuesOnly || link.record.hasIssue)
@@ -207,7 +209,7 @@ struct SmartLockStepReports: View {
                         Spacer()
                         Button("查看报告") { selected = link }
                         Button("定位步骤") {
-                            guard matches(link.step) else { return }
+                            guard link.source.available(in: bench.boots), matches(link.step) else { return }
                             bench.sequence.seek(link.step.id)
                             dismiss()
                         }.disabled(!matches(link.step))
@@ -228,7 +230,11 @@ struct SmartLockStepReports: View {
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 535, height: 415)
         .sheet(item: $selected) { link in
-            SmartLockBootArchive(bench: bench, initialReport: link.id)
+            if link.source.available(in: bench.boots) {
+                SmartLockBootArchive(bench: bench, initialReport: link.id)
+            } else {
+                Button("原会话报告已不可用，返回列表") { selected = nil }.padding()
+            }
         }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
     }
