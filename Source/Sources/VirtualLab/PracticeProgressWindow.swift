@@ -139,6 +139,7 @@ struct PracticeProgressWindow: View {
 
     @StudioState private var moduleFilter: PracticeProgress.Module?
     @StudioState private var status = Status.all
+    @StudioState private var voiceSnapshot: PracticeVoiceComparison.Snapshot?
     @StudioState private var topic: PracticeObservationGuide.Topic?
     @StudioState private var comparison: PracticePassComparison.Pair?
     @StudioState private var summary: PracticeStudySummary?
@@ -261,6 +262,9 @@ struct PracticeProgressWindow: View {
                         Button("打开练习") { openWindow(id: module.window) }
                             .accessibilityLabel("打开" + module.rawValue + "练习")
                     }
+                    if module == .voice {
+                        Button("四种语音反馈对照…") { voiceSnapshot = .init(progress) }
+                    }
                     ForEach(visibleItems(in: module), id: \.self) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             category(item)
@@ -281,6 +285,9 @@ struct PracticeProgressWindow: View {
         }
         .sheet(item: $summary) { snapshot in
             PracticeSummaryPreview(summary: snapshot)
+        }
+        .sheet(item: $voiceSnapshot) { snapshot in
+            PracticeVoiceComparison(snapshot: snapshot, bench: bench)
         }
         .sheet(item: $topic) { selection in
             PracticeObservationGuide(topic: selection, bench: bench)
