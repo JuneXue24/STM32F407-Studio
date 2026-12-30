@@ -25,7 +25,17 @@ struct PracticeVoiceComparison: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
     @StudioState private var point = Point.pause(75)
-    @StudioState private var report: PracticeProgress.ReportLink?
+    private struct ArchiveRequest: Identifiable {
+        let id = UUID()
+        let a: PracticeProgress.ReportLink?
+        let b: PracticeProgress.ReportLink
+
+        func available(in history: SmartLockBootHistory) -> Bool {
+            b.available(in: history) && (a?.available(in: history) ?? true)
+        }
+    }
+
+    @StudioState private var report: ArchiveRequest?
 
     private var modes: [PracticeOutcome] { PracticeProgress.Module.voice.categories }
     private var times: [Int] {
@@ -119,11 +129,34 @@ struct PracticeVoiceComparison: View {
         .padding(18).frame(width: 555, height: 525)
         .sheet(item: $report) { link in
             if link.available(in: bench.boots) {
-                SmartLockBootArchive(bench: bench, initialReport: link.number)
+                SmartLockBootArchive(bench: bench, initialReport: link.b.number,
+                                     initialReference: link.a?.number)
             } else {
                 Button("原报告已不可用，返回对照") { report = nil }.padding()
             }
         }
+    }
+
+    private func archiveMenu(_ outcome: PracticeOutcome, _ link: PracticeProgress.ReportLink) -> some View {
+        Menu("报告 #\(link.number)") {
+            Button("查看本项报告…") { report = ArchiveRequest(a: nil, b: link) }
+            Divider()
+            Text("以本项为 B，选择对照 A")
+            ForEach(modes.filter { $0 != outcome }, id: \.self) { other in
+                if let a = snapshot.passes[other]?.report {
+                    if a.available(in: bench.boots) {
+                        Button("\(other.title) #\(a.number)…") {
+                            report = ArchiveRequest(a: a, b: link)
+                        }
+                    } else {
+                        let reason = a.session == link.session ? "已移出" : "其他会话"
+                        Text("\(other.title) · \(reason)")
+                    }
+                } else {
+                    Text("\(other.title) · 无报告")
+                }
+            }
+        }.fixedSize()
     }
 
     @ViewBuilder
@@ -135,7 +168,7 @@ struct PracticeVoiceComparison: View {
                 Text(outcome.title).font(.headline)
                 Spacer()
                 if let link = pass?.report, link.available(in: bench.boots) {
-                    Button("报告 #\(link.number)…") { report = link }
+                    archiveMenu(outcome, link)
                 } else if pass != nil {
                     Text("仅保留采样摘要").foregroundStyle(.secondary)
                 } else {
