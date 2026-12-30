@@ -182,11 +182,58 @@ struct SmartLockStepReports: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
     @StudioState private var selected: Link?
-    @StudioState private var currentOnly = false
+    private enum Scope: String, CaseIterable {
+        case all = "全部"
+        case current = "当前步"
+        case matched = "仍匹配"
+        case detached = "已失配"
+    }
+    @StudioState private var scope = Scope.all
     @StudioState private var issuesOnly = false
 
     private func matches(_ step: SmartLockInputSequence.Step) -> Bool {
         bench.sequence.matches(step)
+    }
+
+    private func includes(_ link: Link) -> Bool {
+        guard !issuesOnly || link.record.hasIssue else { return false }
+        switch scope {
+        case .all: return true
+        case .current: return bench.sequence.current == link.step
+        case .matched: return matches(link.step)
+        case .detached: return !matches(link.step)
+        }
+    }
+
+    private func reason(_ step: SmartLockInputSequence.Step) -> String {
+        let steps = bench.sequence.steps
+        guard steps.indices.contains(step.id) else { return "原序号已超出当前时间轴。" }
+        let now = steps[step.id]
+        let time = now.ms == step.ms ? nil : "时刻 \(step.ms) → \(now.ms) ms"
+        let action = now.action == step.action ? nil : "现预设为" + now.action.label
+        return [time, action].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func detached(_ link: Link) -> some View {
+        let alternatives = bench.sequence.steps.filter { $0.action == link.step.action }
+        Text(reason(link.step)).foregroundStyle(.secondary)
+        if !alternatives.isEmpty {
+            Menu("同预设候选 · \(alternatives.count)") {
+                Text("仅定位当前时间轴，不重新关联报告")
+                ForEach(alternatives) { candidate in
+                    let delta = candidate.ms - link.step.ms
+                    let sign = delta > 0 ? "+" : ""
+                    Button("#\(candidate.id + 1) · \(candidate.ms) ms · 相差 \(sign)\(delta) ms") {
+                        guard link.source.available(in: bench.boots), matches(candidate) else { return }
+                        bench.sequence.seek(candidate.id)
+                        dismiss()
+                    }
+                }
+            }.fixedSize()
+        } else {
+            Text("当前时间轴没有同预设步骤。").font(.caption)
+        }
     }
 
     var body: some View {
@@ -195,9 +242,7 @@ struct SmartLockStepReports: View {
             return Link(source: .init(session: bench.boots.session, number: record.number),
                         record: record, step: step)
         }
-        let visible = links.filter { link in
-            (!currentOnly || bench.sequence.current == link.step) && (!issuesOnly || link.record.hasIssue)
-        }
+        let visible = links.filter { includes($0) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("单步自检报告 · \(visible.count) / \(links.count)").font(.title2.bold())
@@ -205,7 +250,9 @@ struct SmartLockStepReports: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
-                Toggle("仅当前步骤", isOn: $currentOnly).disabled(bench.sequence.current == nil && !currentOnly)
+                Picker("匹配状态", selection: $scope) {
+                    ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden()
                 Toggle("仅异常或告警", isOn: $issuesOnly)
             }
             if bench.boots.failure != nil {
@@ -226,7 +273,7 @@ struct SmartLockStepReports: View {
                     }.buttonStyle(.bordered)
                     Text(link.record.plan.input.title)
                     if !matches(link.step) {
-                        Text("原序号对应的步骤已变化或移除。").foregroundStyle(.secondary)
+                        detached(link)
                     }
                     Text(link.record.status).font(.callout).textSelection(.enabled)
                 }.padding(.vertical, 4)
