@@ -209,6 +209,8 @@ private struct SmartLockSyncComparison: View {
     let points: [SmartLockRTOSImport.SyncPoint]
     @Binding var marks: SmartLockRTOSImport.SyncMarks
     @Environment(\.dismiss) private var dismiss
+    @StudioState private var interval = false
+    @StudioState private var issuesOnly = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -227,10 +229,18 @@ private struct SmartLockSyncComparison: View {
                 } else if ticks == 0 {
                     Text("两端在同一节拍，仍可按原序号区分先后。").foregroundStyle(.secondary)
                 }
-                ScrollView {
-                    endpoint("A", a)
-                    Divider()
-                    endpoint("B", b)
+                Picker("内容", selection: $interval) {
+                    Text("两端读数").tag(false)
+                    Text("区间事件").tag(true)
+                }.pickerStyle(.segmented)
+                if interval {
+                    events(a, b)
+                } else {
+                    ScrollView {
+                        endpoint("A", a)
+                        Divider()
+                        endpoint("B", b)
+                    }
                 }
                 Text("各点分别核对自身教学期望。事件值的含义随事件变化，节拍差仅表示两点的相对位置。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -238,6 +248,46 @@ private struct SmartLockSyncComparison: View {
                 Text("请重新选择两个观察点。")
             }
         }.padding(18).frame(width: 540, height: 490)
+    }
+
+    private func events(_ a: Int, _ b: Int) -> some View {
+        let range = min(a, b)...max(a, b)
+        let visible = range.filter { !issuesOnly || !points[$0].findings.isEmpty }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("原序 #\(range.lowerBound + 1)–#\(range.upperBound + 1) · 含两端")
+                Spacer()
+                Toggle("仅偏差", isOn: $issuesOnly)
+            }
+            ForEach(["Consume", "Produce"], id: \.self) { task in
+                let indices = range.filter { points[$0].task == task }
+                let affected = indices.filter { !points[$0].findings.isEmpty }
+                let count = affected.reduce(0) { $0 + points[$1].findings.count }
+                Text("\(task) · \(indices.count) 个观察点 · \(affected.count) 个点有偏差 · 共 \(count) 项")
+                    .font(.callout).monospacedDigit()
+            }
+            List(visible, id: \.self) { i in
+                let row = points[i]
+                DisclosureGroup {
+                    SmartLockSyncFields(points: points, index: i)
+                } label: {
+                    HStack {
+                        Text("#\(i + 1) · \(row.task) · \(row.event)")
+                        if i == a { Text("A").bold() }
+                        if i == b { Text("B").bold() }
+                        Spacer()
+                        if !row.findings.isEmpty {
+                            Text("偏差 \(row.findings.count)").foregroundStyle(.orange)
+                        }
+                        Text("\(row.tick) tick").monospacedDigit()
+                    }
+                }.padding(.vertical, 3)
+            }.overlay {
+                if visible.isEmpty { Text("区间内没有偏差").foregroundStyle(.secondary) }
+            }
+            Text("统计覆盖完整区间，按文件顺序列出，不沿用外层筛选。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func endpoint(_ label: String, _ index: Int) -> some View {
