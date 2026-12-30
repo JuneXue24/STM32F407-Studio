@@ -122,6 +122,29 @@ struct SmartLockInputSequence {
         return result
     }
 
+    /// Destination refers to the original step numbers. nil means before the first step.
+    func moving(_ range: ClosedRange<Int>, after destination: Int?, delay: Int) -> (script: Self, origins: [Int])? {
+        guard steps.indices.contains(range.lowerBound), steps.indices.contains(range.upperBound),
+              Self.delays.contains(delay) else { return nil }
+        var origins = steps.indices.filter { !range.contains($0) }
+        let insertion: Int
+        if let destination {
+            guard let offset = origins.firstIndex(of: destination) else { return nil }
+            insertion = offset + 1
+        } else {
+            insertion = 0
+        }
+        guard insertion != range.lowerBound else { return nil }
+        origins.insert(contentsOf: range, at: insertion)
+        let source = timeline
+        var entries = origins.map { source[$0] }
+        // Moving to the head makes the previous first step follow the moved block.
+        entries[insertion == 0 ? range.count : insertion].delay = delay
+        var result = Self()
+        result.rebuild(entries, at: insertion)
+        return (result, origins)
+    }
+
     func removing(_ range: ClosedRange<Int>) -> Self? {
         guard steps.indices.contains(range.lowerBound), steps.indices.contains(range.upperBound) else { return nil }
         var retained = timeline

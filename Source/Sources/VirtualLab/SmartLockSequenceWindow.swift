@@ -389,10 +389,16 @@ struct SmartLockSequenceWindow: View {
                 }
             }.disabled((clip.steps.last?.ms ?? 0) == 0)
             Button("复制片段到当前步后…") {
-                editClip = .init(original: script, range: selection, copy: true, gap: gap)
+                editClip = .init(original: script, range: selection, operation: .copy, gap: gap)
             }.disabled(script.steps.count + selection.count > SmartLockInputSequence.limit)
+            Button("移动片段到当前步后…") {
+                editClip = .init(original: script, range: selection, operation: .move, gap: gap)
+            }.disabled(selection.contains(script.cursor) || script.cursor + 1 == selection.lowerBound)
+            Button("移动片段到开头…") {
+                editClip = .init(original: script, range: selection, operation: .front, gap: gap)
+            }.disabled(selection.lowerBound == 0)
             Button("删除选中片段…") {
-                editClip = .init(original: script, range: selection, copy: false, gap: gap)
+                editClip = .init(original: script, range: selection, operation: .remove, gap: gap)
             }
             Button("仅另存选中片段…") { chooseCSV(saving: true, clip: clip) }
         }

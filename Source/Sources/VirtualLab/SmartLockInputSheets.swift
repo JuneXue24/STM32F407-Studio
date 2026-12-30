@@ -252,11 +252,18 @@ struct SmartLockStepReports: View {
 }
 
 struct SmartLockClipEditor: View {
+    enum Operation: String {
+        case copy = "复制"
+        case remove = "删除"
+        case move = "移动"
+        case front = "移到开头"
+    }
+
     struct Request: Identifiable {
         let id = UUID()
         let original: SmartLockInputSequence
         let range: ClosedRange<Int>
-        let copy: Bool
+        let operation: Operation
         let gap: Int
     }
 
@@ -271,9 +278,16 @@ struct SmartLockClipEditor: View {
         _gap = StudioState(wrappedValue: request.gap)
     }
 
+    private var move: (script: SmartLockInputSequence, origins: [Int])? {
+        guard request.operation == .move || request.operation == .front else { return nil }
+        let target = request.operation == .front ? nil : request.original.cursor
+        return request.original.moving(request.range, after: target, delay: gap)
+    }
+
     private var proposal: SmartLockInputSequence? {
         let original = request.original
-        guard request.copy else { return original.removing(request.range) }
+        if request.operation == .remove { return original.removing(request.range) }
+        if request.operation != .copy { return move?.script }
         guard let clip = original.fragment(request.range) else { return nil }
         return original.inserting(clip, delay: gap)
     }
@@ -287,11 +301,11 @@ struct SmartLockClipEditor: View {
         let original = request.original
         let result = proposal
         return VStack(alignment: .leading, spacing: 12) {
-            Text(request.copy ? "复制选中片段" : "删除选中片段").font(.title2.bold())
+            Text("选中片段 · " + request.operation.rawValue).font(.title2.bold())
             Text("原 #\(range.lowerBound + 1)–#\(range.upperBound + 1) · 共 \(range.count) 步")
-            if request.copy {
+            if request.operation != .remove {
                 HStack {
-                    Text("插到原 #\(original.cursor + 1) 之后")
+                    Text(request.operation == .front ? "片段末步到原首步" : "插到原 #\(original.cursor + 1) 之后")
                     Picker("衔接间隔", selection: $gap) {
                         ForEach(SmartLockInputSequence.delays, id: \.self) { Text("\($0) ms").tag($0) }
                     }.frame(width: 180)
@@ -301,9 +315,25 @@ struct SmartLockClipEditor: View {
             }
             if let result {
                 Text("总步数 \(original.steps.count) → \(result.steps.count) · 时长 \(original.steps.last?.ms ?? 0) → \(result.steps.last?.ms ?? 0) ms")
-                SmartLockScriptDifferences(original: original, proposal: result,
-                                           insertedCount: request.copy ? range.count : 0,
-                                           removed: request.copy ? nil : range)
+                if let move {
+                    List(result.steps) { step in
+                        let source = move.origins[step.id]
+                        let old = original.steps[source]
+                        HStack {
+                            Text("原 #\(source + 1) → #\(step.id + 1)")
+                            Text("\(old.ms) → \(step.ms) ms")
+                            Text(step.action.label)
+                            Spacer()
+                            if range.contains(source) {
+                                Image(systemName: "arrow.up.arrow.down").accessibilityLabel("移动的片段")
+                            }
+                        }.monospacedDigit()
+                    }
+                } else {
+                    SmartLockScriptDifferences(original: original, proposal: result,
+                                               insertedCount: request.operation == .copy ? range.count : 0,
+                                               removed: request.operation == .remove ? range : nil)
+                }
             } else {
                 ContentUnavailableView("片段无效或超过步骤上限", systemImage: "exclamationmark.triangle")
             }
@@ -311,8 +341,9 @@ struct SmartLockClipEditor: View {
                 Text(stale ? "原时间轴已变化，请重新选择。" : "确认后可一次撤销。")
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                if request.copy {
-                    Button("确认复制") { apply(result) }.disabled(stale || result == nil)
+                if request.operation != .remove {
+                    Button("确认" + request.operation.rawValue) { apply(result) }
+                        .disabled(stale || result == nil || result?.steps == original.steps)
                 } else {
                     Button("确认删除", role: .destructive) { apply(result) }.disabled(stale || result == nil)
                 }
