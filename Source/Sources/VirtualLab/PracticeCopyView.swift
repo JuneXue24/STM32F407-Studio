@@ -22,79 +22,20 @@ struct PracticeCopyView: View {
     var body: some View {
         GroupBox("分步练习 · 独立 EEPROM 副本") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("最近通过 · " + (bench.lastExercise?.title ?? "请先完成一项分步练习"))
-                if !bench.progress.completed.isEmpty {
-                    Picker("写入类别", selection: Binding(
-                        get: { bench.copyCategory },
-                        set: { bench.chooseCopyCategory($0) }
-                    )) {
-                        Text("跟随最近通过").tag(nil as PracticeOutcome?)
-                        ForEach(bench.progress.completed, id: \.self) { outcome in
-                            Text(outcome.title).tag(Optional(outcome))
-                        }
-                    }
-                    if let selected = bench.copyCategory {
-                        Text("已指定 · \(selected.title) · 后续通过不会更改此选择")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                writeOptions
+                Divider()
+                readOptions
+                Divider()
+                if !bench.practiceStatus.isEmpty {
+                    Text("最近一次虚拟 CPU 核对 · " + bench.practiceStatus)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack {
-                    Picker("型号", selection: $large) {
-                        Text("C02").tag(false)
-                        Text("C04A").tag(true)
-                    }.pickerStyle(.segmented).frame(width: 160)
-                    Button("查看布局…") {
-                        let proposed = bench.copySource.map { PracticeEEPROM($0, large: large) }
-                        layout = .init(proposed: proposed, history: bench.copyHistory)
-                    }.disabled(bench.copySource == nil && bench.verifiedCopy == nil)
+                if let result = bench.copyHistory.latest {
+                    verified(result)
                 }
-                Button("离线预览副本文件…") { previewFile() }
-                if let install {
-                    Button("写入并冷启动核对") {
-                        guard let outcome = bench.copySource else { return }
-                        fileStatus = ""
-                        bench.verifyCopy(PracticeEEPROM(outcome, large: large), install: install, write: true)
-                    }.disabled(bench.copySource == nil)
-                    Button("从文件冷启动回读…") { read(install) }
-                    DisclosureGroup("从本地路径回读练习副本", isExpanded: $showPath) {
-                        HStack {
-                            TextField("练习副本的绝对路径", text: $sourcePath)
-                                .textFieldStyle(.roundedBorder)
-                            Button("按路径回读") {
-                                let path = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard path.hasPrefix("/"), !path.hasPrefix("//"),
-                                      !path.contains("\0") else {
-                                    fileStatus = "请输入本地文件的绝对路径。"
-                                    return
-                                }
-                                readCopy(URL(fileURLWithPath: path), install: install)
-                            }.disabled(sourcePath.isEmpty)
-                        }
-                    }
-                } else {
-                    Text("离线预览可用。写入或冷启动回读需选择 Renode。")
+                if !fileStatus.isEmpty {
+                    Text("文件操作 · " + fileStatus).textSelection(.enabled)
                 }
-                if !bench.practiceStatus.isEmpty { Text(bench.practiceStatus) }
-                if let copy = bench.verifiedCopy {
-                    PracticeCopyHistoryView(history: bench.copyHistory)
-                    Text(String(format: "0x%03X · D1 %02X · %d B", copy.address, copy.outcome.rawValue, copy.bytes.count))
-                        .monospacedDigit()
-                    if let comparison = bench.practiceComparison {
-                        comparisonLabel(comparison)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("practice-copy-comparison")
-                    }
-                    if let selected = bench.copyCategory, selected != copy.outcome {
-                        Text("指定类别与已核对副本不同。另存仍保留已核对的类别。")
-                            .foregroundStyle(.orange)
-                    }
-                    DisclosureGroup("与本次全部练习对照") {
-                        PracticeCopyProgressLink(bench: bench)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Button("另存练习副本…") { save(copy) }
-                }
-                if !fileStatus.isEmpty { Text(fileStatus).textSelection(.enabled) }
                 Text("仅记录通过的练习类别，不含输入内容。与下方工程隔离，退出前需另存到新文件。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
@@ -130,6 +71,96 @@ struct PracticeCopyView: View {
         .sheet(item: $layout) { snapshot in
             PracticeCopyLayout(snapshot: snapshot)
         }
+    }
+
+    @ViewBuilder
+    private var writeOptions: some View {
+        Text("准备独立副本").font(.headline)
+        Text("最近通过 · " + (bench.lastExercise?.title ?? "请先完成一项分步练习"))
+        if !bench.progress.completed.isEmpty {
+            Picker("写入类别", selection: Binding(
+                get: { bench.copyCategory },
+                set: { bench.chooseCopyCategory($0) }
+            )) {
+                Text("跟随最近通过").tag(nil as PracticeOutcome?)
+                ForEach(bench.progress.completed, id: \.self) { outcome in
+                    Text(outcome.title).tag(Optional(outcome))
+                }
+            }
+            if let selected = bench.copyCategory {
+                Text("已指定 · \(selected.title) · 后续通过不会更改此选择")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            Picker("型号", selection: $large) {
+                Text("C02").tag(false)
+                Text("C04A").tag(true)
+            }.pickerStyle(.segmented).frame(width: 160)
+            Button("查看布局…") {
+                let proposed = bench.copySource.map { PracticeEEPROM($0, large: large) }
+                layout = .init(proposed: proposed, history: bench.copyHistory)
+            }.disabled(bench.copySource == nil && bench.verifiedCopy == nil)
+        }
+        if let install {
+            Button("写入并冷启动核对") {
+                guard let outcome = bench.copySource else { return }
+                fileStatus = ""
+                bench.verifyCopy(PracticeEEPROM(outcome, large: large), install: install, write: true)
+            }.disabled(bench.copySource == nil)
+        }
+    }
+
+    @ViewBuilder
+    private var readOptions: some View {
+        Text("从文件读取").font(.headline)
+        Button("离线预览副本文件…") { previewFile() }
+        if let install {
+            Button("从文件冷启动回读…") { read(install) }
+            DisclosureGroup("从本地路径回读练习副本", isExpanded: $showPath) {
+                HStack {
+                    TextField("练习副本的绝对路径", text: $sourcePath)
+                        .textFieldStyle(.roundedBorder)
+                    Button("按路径回读") {
+                        let path = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard path.hasPrefix("/"), !path.hasPrefix("//"),
+                              path.utf8.count <= 4096, !path.contains("\0") else {
+                            fileStatus = "请输入本地文件的绝对路径。"
+                            return
+                        }
+                        readCopy(URL(fileURLWithPath: path), install: install)
+                    }.disabled(sourcePath.isEmpty)
+                }
+            }
+        } else {
+            Text("离线预览可用。写入或冷启动回读需选择 Renode。")
+        }
+    }
+
+    @ViewBuilder
+    private func verified(_ result: PracticeCopyHistory.Result) -> some View {
+        let copy = result.copy
+        PracticeCopyHistoryView(history: bench.copyHistory)
+        Text(String(format: "0x%03X · D1 %02X · %d B", copy.address, copy.outcome.rawValue, copy.bytes.count))
+            .monospacedDigit()
+        if let comparison = bench.practiceComparison {
+            comparisonLabel(comparison)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("practice-copy-comparison")
+        }
+        if let selected = bench.copyCategory, selected != copy.outcome {
+            Text("指定类别与已核对副本不同。另存仍保留已核对的类别。")
+                .foregroundStyle(.orange)
+        }
+        DisclosureGroup("与本次全部练习对照") {
+            PracticeCopyProgressLink(bench: bench)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if bench.copySource != nil, copy.large != large {
+            Text("准备的型号与已核对副本不同。另存仍为 " + copy.chip + "。")
+                .foregroundStyle(.orange)
+        }
+        Button("另存练习副本…") { save(result) }
     }
 
     @ViewBuilder
@@ -177,14 +208,16 @@ struct PracticeCopyView: View {
         }
     }
 
-    private func save(_ copy: PracticeEEPROM) {
+    private func save(_ result: PracticeCopyHistory.Result) {
+        let copy = result.copy
         let panel = NSSavePanel()
-        panel.title = "另存为新文件"
+        panel.title = "另存已核对的练习副本"
+        panel.message = "\(result.label) · \(copy.bytes.count) B。请选择新文件，已有文件不会被覆盖。"
         panel.nameFieldStringValue = "Practice-" + copy.chip + "-" + String(UUID().uuidString.prefix(6)) + ".bin"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try copy.save(url)
-            fileStatus = "已另存 " + url.lastPathComponent
+            fileStatus = "已另存 " + result.label + " · " + url.lastPathComponent
         } catch { fileStatus = error.localizedDescription }
     }
 }
