@@ -173,7 +173,7 @@ struct SmartLockScriptDifferences: View {
 
 struct SmartLockStepReports: View {
     private struct Link: Identifiable {
-        let source: PracticeProgress.ReportLink
+        let source: SmartLockBootHistory.ReportLink
         let record: SmartLockBootHistory.Record
         let step: SmartLockInputSequence.Step
         var id: Int { record.number }
@@ -181,7 +181,8 @@ struct SmartLockStepReports: View {
 
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
-    @StudioState private var selected: Link?
+    @StudioState private var selected: SmartLockBootHistory.ArchiveRequest?
+    @StudioState private var reference: SmartLockBootHistory.ReportLink?
     private enum Scope: String, CaseIterable {
         case all = "全部"
         case current = "当前步"
@@ -258,13 +259,31 @@ struct SmartLockStepReports: View {
             if bench.boots.failure != nil {
                 Text("最近一次启动未生成新报告，以下是已有记录。").foregroundStyle(.orange)
             }
+            if let reference {
+                HStack {
+                    if let a = links.first(where: { $0.source == reference }) {
+                        Text("A #\(a.id) · 步骤 #\(a.step.id + 1) · \(a.step.ms) ms · \(a.step.action.label)")
+                            .lineLimit(1).help(a.record.plan.input.title)
+                    } else {
+                        Text("参照报告已移出，请重新选择。").foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("清除 A") { self.reference = nil }
+                }
+            }
             List(visible) { link in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text("报告 #\(link.id)").bold()
                         if link.record.hasIssue { Text("异常或告警").foregroundStyle(.orange) }
                         Spacer()
-                        Button("查看报告") { selected = link }
+                        if let reference, reference != link.source, reference.available(in: bench.boots) {
+                            Button("作为 B 对照") { selected = .init(a: reference, b: link.source) }
+                        } else {
+                            Button("设为 A") { self.reference = link.source }
+                                .disabled(reference == link.source)
+                        }
+                        Button("查看报告") { selected = .init(a: nil, b: link.source) }
                         Button("定位步骤") {
                             guard link.source.available(in: bench.boots), matches(link.step) else { return }
                             bench.sequence.seek(link.step.id)
@@ -286,9 +305,10 @@ struct SmartLockStepReports: View {
             Text("仅核对步骤序号、预览时刻和预设。匹配不代表整条时间轴相同。定位只移动光标，不会运行自检。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 535, height: 415)
-        .sheet(item: $selected) { link in
-            if link.source.available(in: bench.boots) {
-                SmartLockBootArchive(bench: bench, initialReport: link.id)
+        .sheet(item: $selected) { request in
+            if request.available(in: bench.boots) {
+                SmartLockBootArchive(bench: bench, initialReport: request.b.number,
+                                     initialReference: request.a?.number)
             } else {
                 Button("原会话报告已不可用，返回列表") { selected = nil }.padding()
             }

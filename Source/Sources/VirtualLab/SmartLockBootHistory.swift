@@ -278,3 +278,26 @@ extension SmartLockBootHistory {
         return StepSummary(newest: newest.number, count: matches.count, warnings: matches.filter(\.hasIssue).count)
     }
 }
+
+// Numbers are local to one firmware session, including when a report is pinned.
+extension SmartLockBootHistory {
+    struct ReportLink: Equatable, Identifiable {
+        let session: UUID
+        let number: Int
+        var id: String { "\(session.uuidString)-\(number)" }
+
+        func available(in history: SmartLockBootHistory) -> Bool {
+            history.session == session && history.available.contains { $0.number == number }
+        }
+    }
+
+    struct ArchiveRequest: Identifiable {
+        let id = UUID()
+        let a: ReportLink?
+        let b: ReportLink
+
+        func available(in history: SmartLockBootHistory) -> Bool {
+            b.available(in: history) && (a?.available(in: history) ?? true)
+        }
+    }
+}

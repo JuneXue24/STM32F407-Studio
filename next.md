@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。单步报告失配原因与同预设候选定位已写入源码。下一步在时间轴单步报告里任选两份同会话证据比较请求与采样。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。跨筛选选择两份单步报告对照已写入源码。下一步把片段编辑与单步报告导航写入阶段交接，再检查 FreeRTOS 跟踪书签与切换。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

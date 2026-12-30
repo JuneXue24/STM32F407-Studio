@@ -3,15 +3,7 @@ import SwiftUI
 
 /// One entry per validated synthetic category, most recent first.
 struct PracticeProgress: Equatable {
-    struct ReportLink: Equatable, Identifiable {
-        let session: UUID
-        let number: Int
-        var id: String { "\(session.uuidString)-\(number)" }
-
-        func available(in history: SmartLockBootHistory) -> Bool {
-            history.session == session && history.available.contains { $0.number == number }
-        }
-    }
+    typealias ReportLink = SmartLockBootHistory.ReportLink
     struct Pass: Equatable {
         let report: ReportLink?
         let preset: String

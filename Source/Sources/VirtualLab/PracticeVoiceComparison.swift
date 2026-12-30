@@ -25,16 +25,7 @@ struct PracticeVoiceComparison: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
     @StudioState private var point = Point.pause(75)
-    private struct ArchiveRequest: Identifiable {
-        let id = UUID()
-        let a: PracticeProgress.ReportLink?
-        let b: PracticeProgress.ReportLink
-
-        func available(in history: SmartLockBootHistory) -> Bool {
-            b.available(in: history) && (a?.available(in: history) ?? true)
-        }
-    }
-
+    private typealias ArchiveRequest = SmartLockBootHistory.ArchiveRequest
     @StudioState private var report: ArchiveRequest?
 
     private var modes: [PracticeOutcome] { PracticeProgress.Module.voice.categories }
