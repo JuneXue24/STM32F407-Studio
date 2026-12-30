@@ -99,6 +99,7 @@ struct SmartLockBatchSheet: View {
                     Text(trace.overview)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.monospacedDigit().textSelection(.enabled)
+            if let current { SmartLockWaitComparison(current: current.trace, incoming: trace) }
         }.padding(.vertical, 3)
     }
 }
@@ -231,6 +232,8 @@ private struct SmartLockTraceDifferences: View {
                     ForEach(Direction.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)
             }
+            Text("筛选内 · 新增 \(visible.filter { $0.before == nil }.count) · 移除 \(visible.filter { $0.after == nil }.count) · 变化 \(visible.filter { $0.before != nil && $0.after != nil }.count)")
+                .monospacedDigit()
             Text("按场景内原序号对齐。字段仅比较两侧均有的记录。中途插入可能影响后续多行。")
                 .font(.callout).foregroundStyle(.secondary)
             Text(kind == .stack ? "差量为待载入减当前，每字 4 B。" : "差量为待载入减当前。节拍差按 5 kHz 换算，不能据此推断任务耗时。")
@@ -336,6 +339,9 @@ struct SmartLockHistorySheet: View {
                         source("当前", item.current)
                         source(plan.action + "后", item.target)
                     }.padding(.vertical, 6)
+                    if let a = item.current, let b = item.target {
+                        SmartLockWaitComparison(current: a.trace, incoming: b.trace)
+                    }
                 }
             }
             Text("只还原列出的类别及其查看设置。使用本次会话保存的记录，不重新读取源文件。")
@@ -355,6 +361,57 @@ struct SmartLockHistorySheet: View {
                 SmartLockTraceDifferences(kind: item.id,
                                           rows: SmartLockRTOSImport.differences(from: a.trace, to: b.trace))
             }
+        }
+    }
+}
+
+/// The selected export defines these two spans. Both bounds can move independently.
+private struct SmartLockWaitComparison: View {
+    typealias Span = SmartLockRTOSImport.WaitSpan
+    typealias Point = SmartLockRTOSImport.SyncPoint
+    let current: SmartLockRTOSImport.Trace
+    let incoming: SmartLockRTOSImport.Trace
+
+    var body: some View {
+        if case .sync(let before) = current, case .sync(let after) = incoming {
+            DisclosureGroup("同步观察区间 · 当前 → 待载入") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Span.spans) { span in
+                        interval(span, before, after)
+                    }
+                    Text("只对照导出记录的节拍边界，不能确定 API 实际阻塞时长。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func interval(_ span: Span, _ before: [Point], _ after: [Point]) -> some View {
+        if let a = span.elapsed(before), let b = span.elapsed(after) {
+            let minimum = span.minimumTicks
+            let start = span.start
+            let end = span.end
+            let delta = SmartLockRTOSImport.Delta("间隔变化", b - a, .tick)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("\(span.title) #\(start + 1)–#\(end + 1) · 教学下限 \(minimum) tick").bold()
+                    Spacer()
+                    Text(status(a, b, minimum))
+                        .foregroundStyle(b < minimum ? Color.orange : Color.secondary)
+                }
+                Text("起点 \(before[start].tick) → \(after[start].tick) · 终点 \(before[end].tick) → \(after[end].tick) tick")
+                Text("间隔 \(a) → \(b) tick · " + delta.label)
+            }.font(.callout).monospacedDigit().textSelection(.enabled)
+        }
+    }
+
+    private func status(_ a: Int, _ b: Int, _ minimum: Int) -> String {
+        switch (a >= minimum, b >= minimum) {
+        case (true, true): "均达到下限"
+        case (false, true): "恢复到下限或以上"
+        case (true, false): "降至下限以下"
+        case (false, false): "均低于下限"
         }
     }
 }
