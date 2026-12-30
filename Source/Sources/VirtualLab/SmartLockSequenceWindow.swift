@@ -15,6 +15,7 @@ struct SmartLockSequenceWindow: View {
         return !playing && selection.contains(script.cursor) && script.cursor < selection.upperBound
     }
     @StudioState private var rate = SmartLockInputSequence.Rate.normal
+    @StudioState private var timing = false
     @StudioState private var locating = false
     @StudioState private var anchor: Int?
     @StudioState private var selection: ClosedRange<Int>?
@@ -293,11 +294,40 @@ struct SmartLockSequenceWindow: View {
                 }
             }.fixedSize().disabled(playing || script.steps.isEmpty)
             Spacer()
-            if compact {
-                Text(rate.rawValue).monospacedDigit().help("当前 \(script.current?.ms ?? 0) ms")
-            } else {
-                Text("\(rate.rawValue) · \(script.current?.ms ?? 0) ms").monospacedDigit()
+            Button { timing = true } label: {
+                let now = script.current?.ms ?? 0
+                Text(compact ? rate.rawValue : "\(rate.rawValue) · \(now) ms")
+                    .monospacedDigit()
             }
+            .disabled(script.steps.isEmpty)
+            .help("查看当前步骤至终点的时长和速度换算")
+            .accessibilityLabel("预览时长与速度")
+            .popover(isPresented: $timing) { timingDetails }
+        }
+    }
+
+    @ViewBuilder
+    private var timingDetails: some View {
+        let end = playbackEnd ?? (script.steps.count - 1)
+        if let start = script.current, script.steps.indices.contains(end), start.id <= end {
+            let remaining = script.steps[end].ms - start.ms
+            VStack(alignment: .leading, spacing: 9) {
+                Text(playbackEnd == nil ? "到时间轴末尾" : "到片段末尾").font(.headline)
+                Text("#\(start.id + 1) → #\(end + 1) · 相隔 \(remaining) ms")
+                Divider()
+                ForEach(SmartLockInputSequence.Rate.allCases, id: \.self) { speed in
+                    HStack {
+                        Text(speed.rawValue)
+                        if speed == rate { Text("当前").foregroundStyle(Color.accentColor) }
+                        Spacer()
+                        Text("\(speed.waitMicroseconds(remaining) / 1000) ms")
+                    }
+                }
+                Text("从当前步骤起算，包含完整的下一段等待。仅估算预览用时，不含界面调度开销。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.monospacedDigit().padding(14).frame(width: 290)
+        } else {
+            Text("没有可预览的步骤。").padding()
         }
     }
 
