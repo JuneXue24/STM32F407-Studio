@@ -28,6 +28,7 @@ extension SmartLockRTOSImport {
                 }
                 lines.append("切入次数不能推算 CPU 使用率。")
             case .sync(let points):
+                lines += TaskFindings.counts(points[...]).map(\.summary)
                 for issue in SyncIssue.allCases {
                     let count = points.filter { point in point.findings.contains { $0.reason == issue } }.count
                     lines.append("\(issue.rawValue)偏差 \(count) 处")
@@ -157,12 +158,7 @@ extension SmartLockRTOSImport {
               points.indices.contains(a), points.indices.contains(b) else { return [] }
         let range = points[min(a, b)...max(a, b)]
         var lines = [syncCursor.marks.label, Delta("节拍差", points[b].tick - points[a].tick, .tick).label]
-        for task in ["Consume", "Produce"] {
-            let rows = range.filter { $0.task == task }
-            let affected = rows.filter { !$0.findings.isEmpty }.count
-            let total = rows.reduce(0) { $0 + $1.findings.count }
-            lines.append("\(task) · \(rows.count) 个观察点 · \(affected) 个点有偏差 · 共 \(total) 项")
-        }
+        lines += TaskFindings.counts(range).map(\.summary)
         lines.append("观察点间隔不能确定实际阻塞时长。")
         return lines
     }

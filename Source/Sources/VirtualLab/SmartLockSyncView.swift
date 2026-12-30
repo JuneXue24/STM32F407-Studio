@@ -259,12 +259,8 @@ private struct SmartLockSyncComparison: View {
                 Spacer()
                 Toggle("仅偏差", isOn: $issuesOnly)
             }
-            ForEach(["Consume", "Produce"], id: \.self) { task in
-                let indices = range.filter { points[$0].task == task }
-                let affected = indices.filter { !points[$0].findings.isEmpty }
-                let count = affected.reduce(0) { $0 + points[$1].findings.count }
-                Text("\(task) · \(indices.count) 个观察点 · \(affected.count) 个点有偏差 · 共 \(count) 项")
-                    .font(.callout).monospacedDigit()
+            ForEach(SmartLockRTOSImport.TaskFindings.counts(points[range])) { task in
+                Text(task.summary).font(.callout).monospacedDigit()
             }
             List(visible, id: \.self) { i in
                 let row = points[i]

@@ -987,3 +987,25 @@ extension SmartLockRTOSImport {
         documents[source.trace.kind]?.bookmarks.removeAll { $0.id == id }
     }
 }
+
+extension SmartLockRTOSImport {
+    struct TaskFindings: Identifiable {
+        let id: String
+        let observations: Int
+        let affected: Int
+        let findings: Int
+
+        var summary: String {
+            "\(id) · \(observations) 个观察点 · \(affected) 个点有偏差 · 共 \(findings) 项"
+        }
+
+        static func counts(_ points: ArraySlice<SyncPoint>) -> [Self] {
+            ["Consume", "Produce"].map { task in
+                let rows = points.filter { $0.task == task }
+                return Self(id: task, observations: rows.count,
+                            affected: rows.filter { !$0.findings.isEmpty }.count,
+                            findings: rows.reduce(0) { $0 + $1.findings.count })
+            }
+        }
+    }
+}
