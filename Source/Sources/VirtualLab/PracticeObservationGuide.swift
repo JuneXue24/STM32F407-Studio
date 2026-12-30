@@ -39,11 +39,20 @@ struct PracticeObservationGuide: View {
         }
 
         var schedule: [Int] {
-            moments + scanChecks.filter { !moments.contains($0) }
+            Array(Set(moments + scanChecks)).sorted()
+        }
+
+        func followingTime(_ step: Int, in pass: PracticeProgress.Pass) -> Int? {
+            guard moments.indices.contains(step) else { return nil }
+            if scanChecks.indices.contains(step) { return scanChecks[step] }
+            if moments.indices.contains(step + 1) { return moments[step + 1] }
+            guard let end = pass.rows.last?.milliseconds, end > moments[step] else { return nil }
+            return end
         }
 
         func checkLabel(at time: Int) -> String? {
             guard let index = scanChecks.firstIndex(of: time) else { return nil }
+            guard instructions.indices.contains(index) else { return nil }
             return "第 \(index + 1) 轮扫描后 · " + instructions[index]
         }
 
@@ -78,12 +87,49 @@ struct PracticeObservationGuide: View {
     private typealias Row = SmartLockPauseAlignment<Int>
 
     private func label(_ row: Row, labels: [String]) -> String {
-        if let step = row.aIndex, topic.moments.indices.contains(step) {
+        if let ms = row.before, let step = topic.moments.firstIndex(of: ms) {
             return "步骤 #\(step + 1) · " + (labels.indices.contains(step) ? labels[step] : "查看分步提示")
         }
         if row.aIndex != nil { return "扫描后观察" }
         if let i = row.bIndex, let latest, i == latest.rows.count - 1 { return "结束采样" }
         return "额外采样"
+    }
+
+    @ViewBuilder
+    private func observation(_ pass: PracticeProgress.Pass, at index: Int) -> some View {
+        let sample = pass.rows[index]
+        Text("采样 #\(index + 1) · PC \(hex(sample.pc)) · 异常号 \(sample.exception) · RAM[0] \(hex(sample.result))")
+            .font(.callout).monospacedDigit().textSelection(.enabled)
+        if let reading = pass.reading(index) {
+            Text(reading.summary).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func following(_ pass: PracticeProgress.Pass, step: Int, start: Int) -> some View {
+        if let ms = topic.followingTime(step, in: pass) {
+            if let index = pass.rows.indices.first(where: { $0 > start && pass.rows[$0].milliseconds == ms }) {
+                DisclosureGroup("继续后 · \(ms) ms · 相隔 \(ms - pass.rows[start].milliseconds) ms") {
+                    VStack(alignment: .leading, spacing: 5) {
+                        observation(pass, at: index)
+                        let before = pass.rows[start]
+                        let after = pass.rows[index]
+                        let changes = [
+                            before.pc != after.pc ? "PC" : nil,
+                            before.exception != after.exception ? "异常号" : nil,
+                            before.result != after.result ? "RAM[0]" : nil,
+                            pass.reading(start) != pass.reading(index) ? "模块读数" : nil
+                        ].compactMap { $0 }
+                        Text(changes.isEmpty ? "所列读数未变" : "变化项 · " + changes.joined(separator: "、"))
+                            .font(.caption)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                Text("未保留 \(ms) ms 对应的后续采样").foregroundStyle(.orange)
+            }
+        } else {
+            Text("未保留后续采样").foregroundStyle(.secondary)
+        }
     }
 
     var body: some View {
@@ -115,11 +161,9 @@ struct PracticeObservationGuide: View {
                     }
                     if let latest {
                         if let index = row.bIndex {
-                            let sample = latest.rows[index]
-                            Text("采样 #\(index + 1) · PC \(hex(sample.pc)) · 异常号 \(sample.exception) · RAM[0] \(hex(sample.result))")
-                                .font(.callout).monospacedDigit().textSelection(.enabled)
-                            if let reading = latest.reading(index) {
-                                Text(reading.summary).font(.callout).foregroundStyle(.secondary)
+                            observation(latest, at: index)
+                            if let ms = row.before, let step = topic.moments.firstIndex(of: ms) {
+                                following(latest, step: step, start: index)
                             }
                         } else {
                             Text("没有同刻采样").foregroundStyle(.orange)
