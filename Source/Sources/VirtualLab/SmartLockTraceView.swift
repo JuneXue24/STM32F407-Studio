@@ -95,15 +95,16 @@ struct SmartLockTraceView: View {
         let entries = input.bookmarks
         let limit = SmartLockRTOSImport.bookmarkLimit
         return Menu("书签 \(entries.count)") {
-            Button("记住当前视图") { input.bookmarkCurrent() }
-                .disabled(entries.count >= limit)
+            Button(input.currentBookmark == nil ? "记住当前视图" : "当前视图已记住") { input.bookmarkCurrent() }
+                .disabled(entries.count >= limit || input.currentBookmark != nil)
             Text("本份记录最多 \(limit) 个，替换后不沿用")
             Button("浏览全部书签…") { browseBookmarks = true }
                 .disabled(!input.entries.contains { !$0.bookmarks.isEmpty })
             if !entries.isEmpty {
                 Divider()
                 ForEach(entries) { item in
-                    Button(item.title) {
+                    let active = item.id == input.currentBookmark?.id
+                    Button((active ? "✓ " : "") + item.title) {
                         input.recallBookmark(item.id)
                         recallID = UUID()
                     }
@@ -283,6 +284,9 @@ private struct SmartLockBookmarkBrowser: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.title).bold()
                                     Text(details(item)).font(.callout).foregroundStyle(.secondary)
+                                    let changes = input.viewChanges(for: item)
+                                    Text(changes.isEmpty ? "与该类别当前设置一致" : "恢复时改变 · " + changes.joined(separator: "、"))
+                                        .font(.caption).foregroundStyle(Color.accentColor)
                                 }
                                 Spacer()
                                 Button("前往") { recall(item.id) }

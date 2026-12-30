@@ -31,7 +31,7 @@ struct SmartLockSwitchFilter: Equatable {
 
 /// Enter a scenario and select its source row in a single view-state update.
 struct SmartLockScheduleCursor {
-    struct Mark {
+    struct Mark: Equatable {
         let group: Int
         let row: Int
         let mode: String
@@ -173,7 +173,7 @@ struct SmartLockRTOSImport {
         case wait = "等待间隔"
     }
 
-    struct SyncMarks {
+    struct SyncMarks: Equatable {
         var a: Int?
         var b: Int?
 
@@ -928,8 +928,46 @@ extension SmartLockRTOSImport {
     static let bookmarkLimit = 6
     var bookmarks: [Bookmark] { documents[selection]?.bookmarks ?? [] }
 
+    /// Compare with the retained cursor of this category, even when another tab is active.
+    func viewChanges(for bookmark: Bookmark) -> [String] {
+        var changes: [String] = []
+        switch bookmark.position {
+        case .schedule(let saved):
+            let live = scheduleCursor
+            if saved.selected != live.selected { changes.append("场景") }
+            if saved.index != live.index { changes.append("切入序号") }
+            if saved.filter != live.filter { changes.append("任务或节拍筛选") }
+            if saved.compare != live.compare { changes.append("对照模式") }
+            if saved.excludedModes != live.excludedModes { changes.append("对照场景") }
+            if saved.differenceIndex != live.differenceIndex { changes.append("差异位置") }
+            if saved.query != live.query || saved.differenceQuery != live.differenceQuery {
+                changes.append("定位输入")
+            }
+            if saved.a != live.a || saved.b != live.b { changes.append("A/B") }
+        case .sync(let saved):
+            let live = syncCursor
+            if saved.current != live.current { changes.append("观察点") }
+            if saved.task != live.task { changes.append("任务") }
+            if saved.reason != live.reason || saved.issuesOnly != live.issuesOnly { changes.append("偏差筛选") }
+            if saved.span?.id != live.span?.id { changes.append("观察区间") }
+            if saved.showExpectations != live.showExpectations { changes.append("教学期望") }
+            if saved.marks != live.marks { changes.append("A/B") }
+        case .stack(let saved):
+            let live = stackCursor
+            if saved.reference != live.reference { changes.append("参考点 A") }
+            if saved.focus != live.focus { changes.append("观察点 B") }
+            if saved.bytes != live.bytes { changes.append("显示单位") }
+            if saved.compareDepth != live.compareDepth { changes.append("深度对照") }
+        }
+        return changes
+    }
+
+    var currentBookmark: Bookmark? {
+        bookmarks.first { viewChanges(for: $0).isEmpty }
+    }
+
     mutating func bookmarkCurrent() {
-        guard let trace, bookmarks.count < Self.bookmarkLimit else { return }
+        guard let trace, bookmarks.count < Self.bookmarkLimit, currentBookmark == nil else { return }
         let bookmark: Bookmark
         switch trace {
         case .schedule(let groups):
