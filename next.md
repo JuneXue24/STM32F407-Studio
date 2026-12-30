@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。FreeRTOS 三类跟踪可分别保存查看位置已写入源码。下一步完善书签区分、筛选摘要和跨类别导航。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。跨类别浏览 FreeRTOS 书签与筛选摘要已写入源码。下一步在导入预览和移除记录时提示会被替换的书签数量，便于先保留当前查看位置。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 

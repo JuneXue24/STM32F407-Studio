@@ -831,11 +831,14 @@ extension SmartLockRTOSImport {
             let title: String
             if cursor.compare {
                 title = "\(cursor.comparisonIndices(groups).count) 个场景对照 · 位置 \(cursor.differenceIndex + 1)"
-            } else if group.rows.indices.contains(cursor.index) {
-                let row = group.rows[cursor.index]
-                title = "\(group.mode) · #\(cursor.index + 1) · \(row.task) · \(row.tick) tick"
             } else {
-                title = "\(group.mode) · 查看筛选"
+                let visible = cursor.filter.indices(in: group.rows)
+                if let index = visible.contains(cursor.index) ? cursor.index : visible.first {
+                    let row = group.rows[index]
+                    title = "\(group.mode) · #\(index + 1) · \(row.task) · \(row.tick) tick"
+                } else {
+                    title = "\(group.mode) · 无可见记录"
+                }
             }
             bookmark = Bookmark(title: title, position: .schedule(cursor))
         case .sync:
@@ -856,7 +859,9 @@ extension SmartLockRTOSImport {
     }
 
     mutating func recallBookmark(_ id: UUID) {
-        guard let bookmark = bookmarks.first(where: { $0.id == id }) else { return }
+        guard let source = entries.first(where: { $0.bookmarks.contains { $0.id == id } }),
+              let bookmark = source.bookmarks.first(where: { $0.id == id }) else { return }
+        selection = source.trace.kind
         switch bookmark.position {
         case .schedule(let cursor): scheduleCursor = cursor
         case .sync(let cursor): syncCursor = cursor
@@ -865,6 +870,7 @@ extension SmartLockRTOSImport {
     }
 
     mutating func removeBookmark(_ id: UUID) {
-        documents[selection]?.bookmarks.removeAll { $0.id == id }
+        guard let source = entries.first(where: { $0.bookmarks.contains { $0.id == id } }) else { return }
+        documents[source.trace.kind]?.bookmarks.removeAll { $0.id == id }
     }
 }

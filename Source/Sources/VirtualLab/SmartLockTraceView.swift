@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
+    @StudioState private var browseBookmarks = false
     @StudioState private var recallID = UUID()
     @StudioState private var importing = false
     @StudioState private var filePath = ""
@@ -82,6 +83,8 @@ struct SmartLockTraceView: View {
             Button("记住当前视图") { input.bookmarkCurrent() }
                 .disabled(entries.count >= limit)
             Text("本份记录最多 \(limit) 个，替换后不沿用")
+            Button("浏览全部书签…") { browseBookmarks = true }
+                .disabled(!input.entries.contains { !$0.bookmarks.isEmpty })
             if !entries.isEmpty {
                 Divider()
                 ForEach(entries) { item in
@@ -177,6 +180,13 @@ struct SmartLockTraceView: View {
                 }
             }.id(input.revision).id(recallID)
         }.padding(18).frame(width: 640, height: 540)
+        .sheet(isPresented: $browseBookmarks) {
+            SmartLockBookmarkBrowser(input: $input) { id in
+                input.recallBookmark(id)
+                recallID = UUID()
+                browseBookmarks = false
+            }
+        }
         .sheet(isPresented: $showingSources) {
             SmartLockTraceSources(input: $input)
         }
@@ -186,5 +196,72 @@ struct SmartLockTraceView: View {
                 batchPreview = nil
             }
         }
+    }
+}
+
+private struct SmartLockBookmarkBrowser: View {
+    @Binding var input: SmartLockRTOSImport
+    let recall: (UUID) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private func details(_ bookmark: SmartLockRTOSImport.Bookmark) -> String {
+        switch bookmark.position {
+        case .schedule(let cursor):
+            var lines: [String] = []
+            if cursor.compare {
+                let excluded = cursor.excludedModes.sorted().joined(separator: "、")
+                lines.append(excluded.isEmpty ? "比较全部场景" : "排除场景 · " + excluded)
+            } else {
+                let tasks = cursor.filter.task.isEmpty ? "所有任务" : cursor.filter.task
+                let ticks = cursor.filter.range.map { "\($0.lowerBound)–\($0.upperBound) tick" } ?? "无效区间"
+                lines.append(tasks + " · " + ticks)
+            }
+            if let a = cursor.a { lines.append("A · " + a.label) }
+            if let b = cursor.b { lines.append("B · " + b.label) }
+            return lines.joined(separator: "\n")
+        case .sync(let cursor):
+            let expected = cursor.showExpectations ? "显示预期" : "隐藏预期"
+            if let span = cursor.span {
+                return "\(expected) · \(span.title) #\(span.start + 1)–#\(span.end + 1)"
+            }
+            return expected + " · 全程"
+        case .stack(let cursor):
+            return "参考记录 #\(cursor.reference + 1) · 观察记录 #\(cursor.focus + 1)"
+        }
+    }
+
+    var body: some View {
+        let documents = input.entries.filter { !$0.bookmarks.isEmpty }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("教学跟踪书签").font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            List {
+                ForEach(documents, id: \.trace.kind) { document in
+                    Section {
+                        ForEach(document.bookmarks) { item in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).bold()
+                                    Text(details(item)).font(.callout).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("前往") { recall(item.id) }
+                                Button("删除", role: .destructive) { input.removeBookmark(item.id) }
+                            }.buttonStyle(.bordered).padding(.vertical, 3)
+                        }
+                    } header: {
+                        Text("\(document.trace.kind.rawValue) · 批次 \(document.batch) · \(document.name)")
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+            }.overlay {
+                if documents.isEmpty { Text("暂无书签").foregroundStyle(.secondary) }
+            }
+            Text("前往书签会切换到对应记录，恢复查看设置。删除书签不移除跟踪文件。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 565, height: 440)
     }
 }
