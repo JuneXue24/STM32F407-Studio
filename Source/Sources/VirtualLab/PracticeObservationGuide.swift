@@ -267,7 +267,7 @@ struct PracticeObservationGuide: View {
     }
 }
 
-private extension PracticeObservationGuide.Topic {
+extension PracticeObservationGuide.Topic {
     /// One explanatory field per pause. These notes never participate in validation.
     enum Target {
         case received(UInt32)
