@@ -495,6 +495,13 @@ private struct SmartLockFirstSwitchComparison: View {
     let current: [Scenario]
     let incoming: [Scenario]
 
+    private struct Sources: Identifiable {
+        let id: String
+        let groups: [Scenario]
+    }
+
+    @StudioState private var sources: Sources?
+
     private var modes: [String] {
         let names = current.map(\.mode)
         return names + incoming.map(\.mode).filter { !names.contains($0) }
@@ -509,6 +516,14 @@ private struct SmartLockFirstSwitchComparison: View {
                     HStack {
                         Text(mode).bold()
                         Spacer()
+                        if let a, let b {
+                            Button("按节拍对照…") {
+                                sources = Sources(id: mode, groups: [
+                                    Scenario(mode: "当前", rows: a.rows),
+                                    Scenario(mode: "待载入", rows: b.rows)
+                                ])
+                            }
+                        }
                         if a == nil { Text("当前无此场景") }
                         if b == nil { Text("待载入无此场景") }
                     }
@@ -527,6 +542,9 @@ private struct SmartLockFirstSwitchComparison: View {
                 Text("无场景表示文件没有该组。未切入仅表示该场景没有相应记录。差量按待载入减当前计算。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(item: $sources) { selection in
+            SmartLockSourceSwitchSheet(mode: selection.id, groups: selection.groups)
         }
     }
 

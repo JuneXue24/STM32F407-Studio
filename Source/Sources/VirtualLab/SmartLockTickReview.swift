@@ -73,7 +73,7 @@ struct SmartLockTickReview: View {
     var body: some View {
         let ticks = SmartLockTickDifference.compare(groups)
         if ticks.isEmpty {
-            Text("各场景的切入节拍与同节拍顺序一致。")
+            Text("所选记录的切入节拍与同节拍顺序一致。")
         } else {
             let index = max(0, min(position, ticks.count - 1))
             let difference = ticks[index]
@@ -195,7 +195,7 @@ private struct SmartLockTickDetails: View {
                     proxy.scrollTo(difference.firstDifference, anchor: .center)
                 }
             }
-            Text("每行是该节拍内同一次序的切入。点任务名和原序号可返回该场景。缺项仅表示该位置没有记录。")
+            Text("每行是该节拍内同一次序的切入。点任务名和原序号可查看对应记录。缺项仅表示该位置没有记录。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 600, height: 430)
     }

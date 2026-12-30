@@ -3,13 +3,15 @@ import SwiftUI
 struct SmartLockScheduleView: View {
     let groups: [SmartLockRTOSImport.Scenario]
     @Binding var cursor: SmartLockScheduleCursor
+    var comparingSources = false
+    private var grouping: String { comparingSources ? "来源" : "场景" }
 
     var body: some View {
         if groups.indices.contains(cursor.selected) {
             let rows = groups[cursor.selected].rows
             HStack {
                 if groups.count > 1 {
-                    Toggle("对照各场景首次切入与节拍差异", isOn: $cursor.compare)
+                    Toggle("对照各" + grouping + "首次切入与节拍差异", isOn: $cursor.compare)
                 }
                 Spacer()
                 markers(rows)
@@ -33,7 +35,7 @@ struct SmartLockScheduleView: View {
         let current = cursor.compare ? nil : source.flatMap { cursor.mark(groups, row: $0) }
         if let a = cursor.a, let b = cursor.b {
             let delta = b.tick - a.tick
-            Text("\(a.group == b.group ? "" : "跨场景 ")B−A \(delta) tick")
+            Text("\(a.group == b.group ? "" : "跨" + grouping + " ")B−A \(delta) tick")
                 .monospacedDigit().help("按每节拍 200 µs 折算为 \(delta * 200) µs。仅比较记录节拍。")
         }
         Menu("标记 A/B") {
@@ -49,7 +51,7 @@ struct SmartLockScheduleView: View {
             if let a = cursor.a, let b = cursor.b {
                 let delta = b.tick - a.tick
                 Text("B−A = \(delta) tick · \(delta * 200) µs")
-                Text(a.group == b.group ? "同节拍内无法推算耗时" : "不同场景仅比较相对节拍")
+                Text(a.group == b.group ? "同节拍内无法推算耗时" : "不同" + grouping + "仅比较相对节拍")
                 Button("交换 A 和 B") {
                     cursor.a = b
                     cursor.b = a
@@ -85,7 +87,7 @@ struct SmartLockScheduleView: View {
             }
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                 GridRow {
-                    Text("场景")
+                    Text(grouping)
                     Text("总次数")
                     Text("Start")
                     Text("First")
@@ -110,7 +112,7 @@ struct SmartLockScheduleView: View {
                     }
                 }
             }.padding(8).monospacedDigit()
-            Text("每节拍 200 µs。点节拍查看该任务首次切入的原始记录。未切入仅限当前文件。")
+            Text("每节拍 200 µs。点节拍查看该任务首次切入的原始记录。未切入仅限对应记录。")
                 .font(.caption).foregroundStyle(.secondary)
             Divider()
             SmartLockTickReview(groups: indices.map { groups[$0] }, position: $cursor.differenceIndex,
@@ -125,7 +127,7 @@ struct SmartLockScheduleView: View {
     private func browser(_ rows: [SmartLockRTOSImport.Switch]) -> some View {
         let visible = cursor.filter.indices(in: rows)
         let position = visible.firstIndex(of: cursor.index) ?? 0
-        Picker("场景", selection: Binding(get: { cursor.selected }, set: { cursor.selectScenario(groups, at: $0) })) {
+        Picker(grouping, selection: Binding(get: { cursor.selected }, set: { cursor.selectScenario(groups, at: $0) })) {
             ForEach(groups.indices, id: \.self) { i in
                 Text(groups[i].mode).tag(i)
             }
@@ -214,5 +216,26 @@ struct SmartLockScheduleView: View {
         }
         Text("范围包含两端。对照使用完整记录，跳转到范围外会清除筛选。切入次数不代表 CPU 使用率。")
             .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+/// Temporary cursor, filters and marks; nothing is applied to the loaded trace.
+struct SmartLockSourceSwitchSheet: View {
+    let mode: String
+    let groups: [SmartLockRTOSImport.Scenario]
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var cursor = SmartLockScheduleCursor(compare: true)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("同场景切入对照 · " + mode).font(.title2.bold())
+                Spacer()
+                Button("返回预览") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("比较当前与待载入两份记录。查看原序号后，重新勾选对照即可返回。此处的筛选和 A/B 标记仅在预览中保留。")
+                .font(.caption).foregroundStyle(.secondary)
+            SmartLockScheduleView(groups: groups, cursor: $cursor, comparingSources: true)
+        }.padding(18).frame(width: 680, height: 530)
     }
 }
