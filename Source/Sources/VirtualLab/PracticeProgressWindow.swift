@@ -181,6 +181,10 @@ struct PracticeProgressWindow: View {
             DisclosureGroup {
                 Text("最近通过 · 虚拟 CPU 采样 · \(rows.count) 次")
                     .font(.caption).foregroundStyle(.secondary)
+                Button("为此类别准备 EEPROM 副本…") {
+                    bench.requestCopyPage(for: item)
+                    openWindow(id: "smartlock-storage")
+                }.disabled(bench.busy)
                 if let before = progress.previous[item], let after = progress.latest(item) {
                     Button("对照最近两次通过…") {
                         comparison = .init(outcome: item, before: before, after: after)
@@ -270,8 +274,11 @@ struct PracticeProgressWindow: View {
                 Text("展开已通过项查看采样。RAM[0] 是教学固件的首个结果字，含义随模块而变。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("最近通过 · " + (bench.lastExercise?.title ?? "暂无"))
-                Button("查看 EEPROM 副本") { openWindow(id: "smartlock-storage") }
-                Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
+                Button("查看 EEPROM 副本") {
+                    bench.requestCopyPage()
+                    openWindow(id: "smartlock-storage")
+                }.disabled(bench.busy)
+                Text("进度只在本次运行中保留。存储窗口可选本次已通过的单项类别制作副本。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
         }

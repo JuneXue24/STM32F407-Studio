@@ -9,6 +9,31 @@ final class SmartLockBench: ObservableObject {
     @Published private(set) var progress = PracticeProgress()
     var lastExercise: PracticeOutcome? { progress.completed.first }
     @Published private(set) var verifiedCopy: PracticeEEPROM?
+    @Published private(set) var copyCategory: PracticeOutcome?
+    @Published private(set) var pendingCopyPage = false
+
+    var copySource: PracticeOutcome? {
+        guard let copyCategory else { return lastExercise }
+        return progress.completed.contains(copyCategory) ? copyCategory : nil
+    }
+
+    func chooseCopyCategory(_ item: PracticeOutcome?) {
+        guard !busy else { return }
+        if let item, !progress.completed.contains(item) { return }
+        copyCategory = item
+    }
+
+    func requestCopyPage(for item: PracticeOutcome? = nil) {
+        guard !busy else { return }
+        if let item {
+            guard progress.completed.contains(item) else { return }
+            chooseCopyCategory(item)
+        }
+        pendingCopyPage = true
+    }
+
+    func didShowCopyPage() { pendingCopyPage = false }
+
     var practiceComparison: PracticeComparison? {
         verifiedCopy.map { PracticeComparison(latest: lastExercise, verified: $0.outcome) }
     }

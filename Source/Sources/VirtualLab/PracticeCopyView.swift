@@ -15,6 +15,21 @@ struct PracticeCopyView: View {
         GroupBox("分步练习 · 独立 EEPROM 副本") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("最近通过 · " + (bench.lastExercise?.title ?? "请先完成一项分步练习"))
+                if !bench.progress.completed.isEmpty {
+                    Picker("写入类别", selection: Binding(
+                        get: { bench.copyCategory },
+                        set: { bench.chooseCopyCategory($0) }
+                    )) {
+                        Text("跟随最近通过").tag(nil as PracticeOutcome?)
+                        ForEach(bench.progress.completed, id: \.self) { outcome in
+                            Text(outcome.title).tag(Optional(outcome))
+                        }
+                    }
+                    if let selected = bench.copyCategory {
+                        Text("已指定 · \(selected.title) · 后续通过不会更改此选择")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if let install {
                     HStack {
                         Picker("型号", selection: $large) {
@@ -22,10 +37,10 @@ struct PracticeCopyView: View {
                             Text("C04A").tag(true)
                         }.pickerStyle(.segmented).frame(width: 160)
                         Button("写入并冷启动核对") {
-                            guard let outcome = bench.lastExercise else { return }
+                            guard let outcome = bench.copySource else { return }
                             fileStatus = ""
                             bench.verifyCopy(PracticeEEPROM(outcome, large: large), install: install, write: true)
-                        }.disabled(bench.lastExercise == nil)
+                        }.disabled(bench.copySource == nil)
                     }
                     Button("从文件冷启动回读…") { read(install) }
                     DisclosureGroup("从本地路径回读练习副本", isExpanded: $showPath) {
@@ -55,6 +70,10 @@ struct PracticeCopyView: View {
                         comparisonLabel(comparison)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("practice-copy-comparison")
+                    }
+                    if let selected = bench.copyCategory, selected != copy.outcome {
+                        Text("指定类别与已核对副本不同。另存仍保留已核对的类别。")
+                            .foregroundStyle(.orange)
                     }
                     Button("另存练习副本…") { save(copy) }
                 }

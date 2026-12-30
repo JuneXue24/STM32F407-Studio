@@ -36,42 +36,52 @@ struct SmartLockStorageWindow: View {
                 Text("AT24C02 / C04A").tag(false)
                 Text("W25Q 系列").tag(true)
             }.pickerStyle(.segmented).labelsHidden()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !flash { PracticeCopyView(bench: bench, install: model.install) }
-                    SmartLockBootNotice(bench: bench)
-                    if bench.probe == nil && bench.image != nil {
-                        projectButtons
-                        Picker("启动时长", selection: $bench.duration) {
-                            ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !flash {
+                            PracticeCopyView(bench: bench, install: model.install)
+                                .id("practice-copy")
+                                .task(id: bench.pendingCopyPage) {
+                                    guard bench.pendingCopyPage, !Task.isCancelled else { return }
+                                    proxy.scrollTo("practice-copy", anchor: .top)
+                                    bench.didShowCopyPage()
+                                }
                         }
-                    }
-                    if let lesson = bench.recordLesson {
-                        lessonControls(lesson)
-                        experiments
-                    }
-                    configuration
-                    if let part {
-                        workingCopy(part)
-                        SmartLockStorageGrid(bench: bench, part: part).id(part)
-                    } else {
-                        Text("当前未接入存储芯片。选择型号后可查看该芯片的工作副本。")
-                            .foregroundStyle(.secondary)
-                    }
-                    Divider()
-                    Text(bench.probe == nil
-                         ? "各型号独立保存到内存。冷启动沿用工作副本。切换固件或退出前请另存，原文件不会自动更新。"
-                         : "内置自检每次从空白开始。可另存结果。要导入副本，请先打开教学固件。")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if bench.result != nil { Text("上次冷启动").font(.headline) }
-                    if let report = bench.result?.eeprom { Text(report.summary) }
-                    if let cut = bench.result?.eepromCut { Text("EEPROM 掉电 · " + cut.summary) }
-                    if let report = bench.result?.nor { Text(report.summary) }
-                    if bench.boots.latest?.fields[.storage] != nil {
-                        SmartLockBootComparison(bench: bench, section: .storage)
-                    }
-                    if !bench.mediaReport.isEmpty { Text(bench.mediaReport) }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
+                        SmartLockBootNotice(bench: bench)
+                        if bench.probe == nil && bench.image != nil {
+                            projectButtons
+                            Picker("启动时长", selection: $bench.duration) {
+                                ForEach(SmartLockBench.durations, id: \.self) { Text("\($0) ms").tag($0) }
+                            }
+                        }
+                        if let lesson = bench.recordLesson {
+                            lessonControls(lesson)
+                            experiments
+                        }
+                        configuration
+                        if let part {
+                            workingCopy(part)
+                            SmartLockStorageGrid(bench: bench, part: part).id(part)
+                        } else {
+                            Text("当前未接入存储芯片。选择型号后可查看该芯片的工作副本。")
+                                .foregroundStyle(.secondary)
+                        }
+                        Divider()
+                        Text(bench.probe == nil
+                             ? "各型号独立保存到内存。冷启动沿用工作副本。切换固件或退出前请另存，原文件不会自动更新。"
+                             : "内置自检每次从空白开始。可另存结果。要导入副本，请先打开教学固件。")
+                            .font(.callout).foregroundStyle(.secondary)
+                        if bench.result != nil { Text("上次冷启动").font(.headline) }
+                        if let report = bench.result?.eeprom { Text(report.summary) }
+                        if let cut = bench.result?.eepromCut { Text("EEPROM 掉电 · " + cut.summary) }
+                        if let report = bench.result?.nor { Text(report.summary) }
+                        if bench.boots.latest?.fields[.storage] != nil {
+                            SmartLockBootComparison(bench: bench, section: .storage)
+                        }
+                        if !bench.mediaReport.isEmpty { Text(bench.mediaReport) }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8)
+                }
             }
             Divider()
             HStack {
@@ -90,7 +100,12 @@ struct SmartLockStorageWindow: View {
             }
         }
         .onDisappear { bench.copyWorker?.cancel() }
-        .onAppear { selectProbe() }
+        .onAppear {
+            if bench.pendingCopyPage { flash = false } else { selectProbe() }
+        }
+        .onChange(of: bench.pendingCopyPage) { _, requested in
+            if requested { flash = false }
+        }
         .onChange(of: bench.recordLesson) { _, item in if item != nil { flash = false } }
         .onChange(of: bench.probe) { _, _ in selectProbe() }
     }
