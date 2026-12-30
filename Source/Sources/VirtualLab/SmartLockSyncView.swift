@@ -9,6 +9,34 @@ struct SmartLockSyncView: View {
     @Binding var issuesOnly: Bool
     @Binding var span: SmartLockRTOSImport.WaitSpan?
     @Binding var current: Int?
+    @Binding var marks: SmartLockRTOSImport.SyncMarks
+    @StudioState private var comparing = false
+
+    private func markerMenu(_ visible: [Int]) -> some View {
+        Menu("标记 A/B") {
+            Text(marks.label)
+            if let current, visible.contains(current), span == nil {
+                Button("将 #\(current + 1) 设为 A") { marks.a = current }
+                Button("将 #\(current + 1) 设为 B") { marks.b = current }
+            }
+            Menu("从可见记录选 A") { choices(visible, target: $marks.a) }
+            Menu("从可见记录选 B") { choices(visible, target: $marks.b) }
+            Divider()
+            Button("对照观察点…") { comparing = true }
+                .disabled(marks.a == nil || marks.b == nil)
+            Button("交换 A/B") { marks.exchange() }
+                .disabled(marks.a == marks.b)
+            Button("清除 A/B") { marks = .init() }
+                .disabled(marks.a == nil && marks.b == nil)
+        }.fixedSize()
+    }
+
+    private func choices(_ visible: [Int], target: Binding<Int?>) -> some View {
+        ForEach(visible, id: \.self) { index in
+            let row = points[index]
+            Button("#\(index + 1) · \(row.event) · \(row.tick) tick") { target.wrappedValue = index }
+        }
+    }
 
     private var filters: some View {
         HStack {
@@ -70,6 +98,11 @@ struct SmartLockSyncView: View {
                 if span != nil {
                     Button("返回列表") { span = nil }
                 }
+                Spacer()
+                markerMenu(visible)
+            }
+            .sheet(isPresented: $comparing) {
+                SmartLockSyncComparison(points: points, marks: $marks)
             }
             if let span, let elapsed = span.elapsed(points) {
                 Text("观察点间隔 \(elapsed) tick · \(elapsed * 200) µs · 预期至少 \(span.minimumTicks) tick")
@@ -95,6 +128,8 @@ struct SmartLockSyncView: View {
                                     Text("#\(i + 1) · \(point.event)").bold()
                                 }
                                 Spacer()
+                                if marks.a == i { Text("A").bold() }
+                                if marks.b == i { Text("B").bold() }
                                 Text("\(point.tick) tick · \(point.task)")
                             }
                             if showExpectations {
@@ -167,5 +202,49 @@ private struct SmartLockSyncFields: View {
             Text(expected)
             Text(differs ? "偏差" : "符合").foregroundStyle(differs ? Color.orange : Color.secondary)
         }
+    }
+}
+
+private struct SmartLockSyncComparison: View {
+    let points: [SmartLockRTOSImport.SyncPoint]
+    @Binding var marks: SmartLockRTOSImport.SyncMarks
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("同步观察点对照").font(.title2.bold())
+                Spacer()
+                Button("交换 A/B") { marks.exchange() }.disabled(marks.a == marks.b)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if let a = marks.a, let b = marks.b, points.indices.contains(a), points.indices.contains(b) {
+                let ticks = points[b].tick - points[a].tick
+                Text(marks.label + " · " + SmartLockRTOSImport.Delta("B−A", ticks, .tick).label)
+                    .monospacedDigit()
+                if a == b {
+                    Text("两端为同一个观察点。").foregroundStyle(.secondary)
+                } else if ticks == 0 {
+                    Text("两端在同一节拍，仍可按原序号区分先后。").foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    endpoint("A", a)
+                    Divider()
+                    endpoint("B", b)
+                }
+                Text("各点分别核对自身教学期望。事件值的含义随事件变化，节拍差仅表示两点的相对位置。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("请重新选择两个观察点。")
+            }
+        }.padding(18).frame(width: 540, height: 490)
+    }
+
+    private func endpoint(_ label: String, _ index: Int) -> some View {
+        let point = points[index]
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("\(label) #\(index + 1) · \(point.task) · \(point.event) · \(point.tick) tick").bold()
+            SmartLockSyncFields(points: points, index: index)
+        }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
     }
 }

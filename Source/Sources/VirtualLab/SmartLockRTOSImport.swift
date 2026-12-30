@@ -173,6 +173,21 @@ struct SmartLockRTOSImport {
         case wait = "等待间隔"
     }
 
+    struct SyncMarks {
+        var a: Int?
+        var b: Int?
+
+        var label: String {
+            let start = a.map { "#\($0 + 1)" } ?? "—"
+            let end = b.map { "#\($0 + 1)" } ?? "—"
+            return "A \(start) · B \(end)"
+        }
+
+        mutating func exchange() {
+            (a, b) = (b, a)
+        }
+    }
+
     struct SyncCursor {
         var showExpectations = false
         var task = ""
@@ -180,6 +195,7 @@ struct SmartLockRTOSImport {
         var issuesOnly = false
         var span: WaitSpan?
         var current: Int?
+        var marks = SyncMarks()
     }
 
     struct StackCursor {

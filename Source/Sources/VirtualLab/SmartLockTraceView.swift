@@ -187,7 +187,8 @@ struct SmartLockTraceView: View {
                     SmartLockSyncView(points: points, showExpectations: $input.syncCursor.showExpectations,
                                       task: $input.syncCursor.task,
                                       reason: $input.syncCursor.reason, issuesOnly: $input.syncCursor.issuesOnly,
-                                      span: $input.syncCursor.span, current: $input.syncCursor.current)
+                                      span: $input.syncCursor.span, current: $input.syncCursor.current,
+                                      marks: $input.syncCursor.marks)
                 case .stack(let points):
                     SmartLockStackView(points: points, reference: $input.stackCursor.reference,
                                        focus: $input.stackCursor.focus, bytes: $input.stackCursor.bytes,
@@ -253,7 +254,8 @@ private struct SmartLockBookmarkBrowser: View {
             if let b = cursor.b { lines.append("B · " + b.label) }
             return lines.joined(separator: "\n")
         case .sync(let cursor):
-            let expected = cursor.showExpectations ? "显示预期" : "隐藏预期"
+            let flags = cursor.marks.a == nil && cursor.marks.b == nil ? "" : cursor.marks.label + " · "
+            let expected = flags + (cursor.showExpectations ? "显示预期" : "隐藏预期")
             if cursor.span != nil {
                 let task = cursor.task.isEmpty ? "所有任务" : cursor.task
                 let reason = cursor.reason?.rawValue ?? (cursor.issuesOnly ? "仅偏差" : "全部事件")
