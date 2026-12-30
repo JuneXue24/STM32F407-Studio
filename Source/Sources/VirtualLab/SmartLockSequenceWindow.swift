@@ -8,7 +8,12 @@ struct SmartLockSequenceWindow: View {
     @ObservedObject var bench: SmartLockBench
     @StudioState private var gap = 500
     @StudioState private var inserting = false
-    @StudioState private var playing = false
+    @StudioState private var playbackID: UUID?
+    private var playing: Bool { playbackID != nil }
+    private var pausedClip: Bool {
+        guard let selection, playbackEnd == selection.upperBound else { return false }
+        return !playing && selection.contains(script.cursor) && script.cursor < selection.upperBound
+    }
     @StudioState private var rate = SmartLockInputSequence.Rate.normal
     @StudioState private var locating = false
     @StudioState private var anchor: Int?
@@ -60,7 +65,7 @@ struct SmartLockSequenceWindow: View {
             ScrollViewReader { proxy in
                 List(script.steps) { step in
                     Button {
-                        playing = false
+                        stopPlayback()
                         bench.sequence.seek(step.id)
                     } label: {
                         HStack {
@@ -119,18 +124,26 @@ struct SmartLockSequenceWindow: View {
         .confirmationDialog("清空全部合成步骤？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) { bench.sequence = SmartLockInputSequence() }
         }
-        .task(id: playing) {
-            guard playing else { return }
-            await bench.previewInputs(through: playbackEnd, rate: rate)
-            if !Task.isCancelled { playing = false }
+        .task(id: playbackID) { [token = playbackID] in
+            guard let token, token == playbackID, !Task.isCancelled else { return }
+            await bench.previewInputs(through: playbackEnd, rate: rate) { playbackID == token }
+            guard !Task.isCancelled, token == playbackID else { return }
+            stopPlayback()
         }
         .onChange(of: script.steps) { _, _ in
-            playing = false
+            stopPlayback()
             anchor = nil
             selection = nil
-            playbackEnd = nil
         }
-        .onDisappear { playing = false }
+        .onChange(of: script.cursor) { _, _ in
+            if !playing { playbackEnd = nil }
+        }
+        .onDisappear { stopPlayback() }
+    }
+
+    private func stopPlayback() {
+        playbackID = nil
+        playbackEnd = nil
     }
 
     @ViewBuilder
@@ -247,12 +260,16 @@ struct SmartLockSequenceWindow: View {
 
     private func playbackRow(compact: Bool) -> some View {
         HStack(spacing: compact ? 4 : 8) {
-            Button(playing ? "暂停" : "播放") {
-                if !playing {
-                    playbackEnd = nil
-                    if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
+            Button(playing ? "暂停" : (pausedClip ? "续播片段" : "播放")) {
+                if playing {
+                    playbackID = nil
+                } else {
+                    if !pausedClip {
+                        playbackEnd = nil
+                        if script.cursor == script.steps.count - 1 { bench.sequence.seek(0) }
+                    }
+                    playbackID = UUID()
                 }
-                playing.toggle()
             }.disabled(script.steps.count < 2)
             Button(compact ? "‹" : "上一步") { bench.sequence.seek(script.cursor - 1) }
                 .accessibilityLabel("上一步")
@@ -264,6 +281,9 @@ struct SmartLockSequenceWindow: View {
                 editMenu(step).disabled(playing)
             }
             Menu("定位") {
+                if pausedClip {
+                    Button("结束片段续播") { stopPlayback() }
+                }
                 Button("按时间和模块查找…") { locating = true }
                 Button("首步") { bench.sequence.seek(0) }
                 Button("末步") { bench.sequence.seek(script.steps.count - 1) }
@@ -285,12 +305,14 @@ struct SmartLockSequenceWindow: View {
     private var clipMenu: some View {
         Divider()
         Button("以当前 #\(script.cursor + 1) 为片段起点") {
+            playbackEnd = nil
             anchor = script.cursor
             selection = nil
         }
         if let anchor {
             Button("选取 #\(anchor + 1) 至当前 #\(script.cursor + 1)") {
                 guard anchor <= script.cursor else { return }
+                playbackEnd = nil
                 selection = anchor...script.cursor
             }.disabled(script.cursor < anchor)
         }
@@ -298,13 +320,14 @@ struct SmartLockSequenceWindow: View {
             Text("片段 #\(selection.lowerBound + 1)–\(selection.upperBound + 1) · \(clip.steps.last?.ms ?? 0) ms")
             Button("从片段起点播放") {
                 bench.sequence.seek(selection.lowerBound)
-                playbackEnd = selection.upperBound
-                playing = selection.count > 1
+                playbackEnd = selection.count > 1 ? selection.upperBound : nil
+                playbackID = selection.count > 1 ? UUID() : nil
             }
             Button("仅另存选中片段…") { chooseCSV(saving: true, clip: clip) }
         }
         if anchor != nil {
             Button("清除片段标记") {
+                playbackEnd = nil
                 anchor = nil
                 selection = nil
             }

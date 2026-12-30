@@ -180,7 +180,8 @@ struct SmartLockInputSequence {
 }
 
 extension SmartLockBench {
-    func previewInputs(through end: Int? = nil, rate: SmartLockInputSequence.Rate = .normal) async {
+    func previewInputs(through end: Int? = nil, rate: SmartLockInputSequence.Rate = .normal,
+                       active: @MainActor () -> Bool = { true }) async {
         let plan = sequence.steps
         let last = end ?? (plan.count - 1)
         guard plan.indices.contains(last) else { return }
@@ -188,7 +189,7 @@ extension SmartLockBench {
             let next = plan[step.id + 1]
             do { try await Task.sleep(for: .microseconds(rate.waitMicroseconds(next.ms - step.ms))) }
             catch { return }
-            guard !Task.isCancelled, sequence.steps == plan, sequence.current == step else { return }
+            guard !Task.isCancelled, active(), sequence.steps == plan, sequence.current == step else { return }
             sequence.seek(next.id)
         }
     }
