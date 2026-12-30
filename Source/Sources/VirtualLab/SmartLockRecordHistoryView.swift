@@ -4,6 +4,14 @@ import SwiftUI
 struct SmartLockRecordHistoryView: View {
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
+    private typealias Entry = SmartLockRecordHistory.Entry
+    private struct Pair: Identifiable {
+        let id = UUID()
+        let a: Entry
+        let b: Entry
+    }
+    @StudioState private var reference: Entry?
+    @StudioState private var pair: Pair?
     @StudioState private var report: SmartLockBootHistory.ReportLink?
 
     private enum Device: String, CaseIterable {
@@ -73,6 +81,14 @@ struct SmartLockRecordHistoryView: View {
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             filters
+            if let reference {
+                HStack {
+                    Text("A #\(reference.id) · \(reference.action.rawValue) · \(reference.mode.title)")
+                        .lineLimit(1)
+                    Spacer()
+                    Button("清除 A") { self.reference = nil }
+                }
+            }
             Text("每行比较同一次冷启动前后的工程工作副本。两次之间可能编辑过介质或切换型号。")
                 .font(.callout).foregroundStyle(.secondary)
             List(rows) { entry in
@@ -81,6 +97,12 @@ struct SmartLockRecordHistoryView: View {
                         Text("#\(entry.id) · \(entry.action.rawValue)").bold()
                         if entry.hasIssue { Text("有告警或异常").foregroundStyle(.orange) }
                         Spacer()
+                        if let reference, reference.report != entry.report {
+                            Button("作为 B 对照") { pair = Pair(a: reference, b: entry) }.buttonStyle(.bordered)
+                        } else {
+                            Button("设为 A") { self.reference = entry }
+                                .buttonStyle(.bordered).disabled(reference != nil)
+                        }
                         if entry.report.available(in: bench.boots) {
                             Button("启动报告 #\(entry.report.number)…") { report = entry.report }
                                 .buttonStyle(.bordered)
@@ -100,7 +122,7 @@ struct SmartLockRecordHistoryView: View {
                         Text("未保留掉电反馈").foregroundStyle(.orange)
                     }
                     Text(entry.status)
-                    if let counts = entry.counts { Text(counts).font(.callout).monospacedDigit() }
+                    if let counts = entry.counts { Text(counts.summary).font(.callout).monospacedDigit() }
                 }.textSelection(.enabled).padding(.vertical, 4)
             }.overlay {
                 if rows.isEmpty { Text("没有匹配的练习记录").foregroundStyle(.secondary) }
@@ -108,6 +130,15 @@ struct SmartLockRecordHistoryView: View {
             Text("最多保留 24 条，仅记录有采样的启动，最新在前。切换练习操作保留摘要，切换其他固件或恢复工程后清空。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 570, height: 470)
+        .onChange(of: entries.map(\.report.id)) { _, ids in
+            if let reference, !ids.contains(reference.report.id) { self.reference = nil }
+            if let pair, !ids.contains(pair.a.report.id) || !ids.contains(pair.b.report.id) {
+                self.pair = nil
+            }
+        }
+        .sheet(item: $pair) { value in
+            SmartLockRecordComparison(a: value.a, b: value.b)
+        }
         .sheet(item: $report) { link in
             if link.available(in: bench.boots) {
                 SmartLockBootArchive(bench: bench, initialReport: link.number)
@@ -115,5 +146,95 @@ struct SmartLockRecordHistoryView: View {
                 Button("原报告不可用，返回练习历史") { report = nil }.padding()
             }
         }
+    }
+}
+
+private struct SmartLockRecordComparison: View {
+    typealias Entry = SmartLockRecordHistory.Entry
+    let a: Entry
+    let b: Entry
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var differences = false
+    @StudioState private var swapped = false
+
+    private struct Field: Identifiable {
+        let id: String
+        let left: String?
+        let right: String?
+        var changed: Bool { left != right }
+
+        init(_ name: String, _ a: String?, _ b: String?) {
+            id = name
+            left = a
+            right = b
+        }
+    }
+
+    var body: some View {
+        let a = swapped ? self.b : self.a
+        let b = swapped ? self.a : self.b
+        let all = fields(a, b)
+        let visible = differences ? all.filter(\.changed) : all
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("开机练习 · A #\(a.id) 与 B #\(b.id)").font(.title2.bold())
+                Spacer()
+                Button("交换 A/B") { swapped.toggle() }
+                Toggle("只看不同", isOn: $differences)
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if a.mode.capacity != b.mode.capacity || a.mode.capacity == nil {
+                Text("两侧未使用相同容量的可用介质。状态按各自型号判读，地址不可直接对照。")
+                    .foregroundStyle(.orange)
+            }
+            if a.action != b.action || a.duration != b.duration {
+                Text("启动操作或时长不同，计数差不能单独说明原因。").foregroundStyle(.secondary)
+            }
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
+                    GridRow {
+                        Text("项目")
+                        Text("A · #\(a.id)").frame(width: 198, alignment: .leading)
+                        Text("B · #\(b.id)").frame(width: 198, alignment: .leading)
+                    }.bold()
+                    ForEach(visible) { item in
+                        GridRow {
+                            Text(item.id).bold(item.changed)
+                            Text(item.left ?? "—").frame(width: 198, alignment: .leading)
+                            Text(item.right ?? "—").frame(width: 198, alignment: .leading)
+                        }
+                    }
+                    if visible.isEmpty {
+                        Text("两次启动的摘要字段均相同。").foregroundStyle(.secondary)
+                    }
+                }.monospacedDigit().textSelection(.enabled)
+            }
+            Text("— 表示没有对应记录。两列均来自独立启动，状态名称相同不能证明整个镜像相同。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 590, height: 505)
+    }
+
+    private func change(_ entry: Entry) -> String? {
+        entry.changedFields.map { $0.isEmpty ? "无" : $0.joined(separator: "、") }
+    }
+
+    private func fields(_ a: Entry, _ b: Entry) -> [Field] {
+        [
+            Field("操作", a.action.rawValue, b.action.rawValue),
+            Field("介质", a.mode.title, b.mode.title),
+            Field("时长", "\(a.duration) ms", "\(b.duration) ms"),
+            Field("请求掉电", a.cutRequested ? "是" : "否", b.cutRequested ? "是" : "否"),
+            Field("掉电反馈", a.cut?.summary, b.cut?.summary),
+            Field("启动前", a.before, b.before),
+            Field("启动后", a.after, b.after),
+            Field("变化项", change(a), change(b)),
+            Field("返回状态", a.status, b.status),
+            Field("告警或异常", a.hasIssue ? "有" : "无", b.hasIssue ? "有" : "无"),
+            Field("读取字节", a.counts.map { String($0.reads) }, b.counts.map { String($0.reads) }),
+            Field("写入次数", a.counts.map { String($0.writes) }, b.counts.map { String($0.writes) }),
+            Field("忙时 NACK", a.counts.map { String($0.busy) }, b.counts.map { String($0.busy) }),
+            Field("地址 NACK", a.counts.map { String($0.rejected) }, b.counts.map { String($0.rejected) }),
+            Field("写保护拦截", a.counts.map { String($0.blocked) }, b.counts.map { String($0.blocked) }),
+        ]
     }
 }

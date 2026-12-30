@@ -52,7 +52,7 @@ struct SmartLockRecordHistory {
         let before: String
         let after: String
         let status: String
-        let counts: String?
+        let counts: SmartEEPROMReport?
         let hasIssue: Bool
         let report: SmartLockBootHistory.ReportLink
     }
@@ -72,14 +72,11 @@ struct SmartLockRecordHistory {
             if a.record != b.record { names.append("示例记录") }
             changed = names
         }
-        let counts = run.eeprom.map {
-            "读 \($0.reads) · 写 \($0.writes) · 忙 \($0.busy) · 拒绝 \($0.rejected) · 拦截 \($0.blocked)"
-        }
         let entry = Entry(id: (entries.first?.id ?? 0) + 1, action: action, mode: plan.eeprom,
                           duration: plan.milliseconds, cutRequested: plan.cutEEPROMPower,
                           cut: run.eepromCut, changedFields: changed,
                           before: a?.description ?? "无可用介质", after: b?.description ?? "无可用介质",
-                          status: action.summary(run), counts: counts, hasIssue: hasIssue, report: report)
+                          status: action.summary(run), counts: run.eeprom, hasIssue: hasIssue, report: report)
         entries.insert(entry, at: 0)
         if entries.count > Self.capacity { entries.removeLast() }
     }
