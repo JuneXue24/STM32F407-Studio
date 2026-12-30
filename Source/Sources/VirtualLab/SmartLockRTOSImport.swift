@@ -161,6 +161,7 @@ struct SmartLockRTOSImport {
         let batch: Int
         let name: String
         let trace: Trace
+        var bookmarks: [Bookmark] = []
     }
 
     // Per-document state survives a tab or window change, never replacement of its source.
@@ -799,5 +800,71 @@ extension SmartLockRTOSImport {
         default:
             return []
         }
+    }
+}
+
+extension SmartLockRTOSImport {
+    /// Positions travel with the captured document during import undo and redo.
+    struct Bookmark: Identifiable {
+        enum Position {
+            case schedule(SmartLockScheduleCursor)
+            case sync(SyncCursor)
+            case stack(StackCursor)
+        }
+
+        let id = UUID()
+        let title: String
+        let position: Position
+    }
+
+    static let bookmarkLimit = 6
+    var bookmarks: [Bookmark] { documents[selection]?.bookmarks ?? [] }
+
+    mutating func bookmarkCurrent() {
+        guard let trace, bookmarks.count < Self.bookmarkLimit else { return }
+        let bookmark: Bookmark
+        switch trace {
+        case .schedule(let groups):
+            let cursor = scheduleCursor
+            guard groups.indices.contains(cursor.selected) else { return }
+            let group = groups[cursor.selected]
+            let title: String
+            if cursor.compare {
+                title = "\(cursor.comparisonIndices(groups).count) 个场景对照 · 位置 \(cursor.differenceIndex + 1)"
+            } else if group.rows.indices.contains(cursor.index) {
+                let row = group.rows[cursor.index]
+                title = "\(group.mode) · #\(cursor.index + 1) · \(row.task) · \(row.tick) tick"
+            } else {
+                title = "\(group.mode) · 查看筛选"
+            }
+            bookmark = Bookmark(title: title, position: .schedule(cursor))
+        case .sync:
+            let cursor = syncCursor
+            let task = cursor.task.isEmpty ? "所有任务" : cursor.task
+            let point = cursor.span?.start ?? cursor.current
+            let location = point.map { " · #\($0 + 1)" } ?? ""
+            let reason = cursor.reason?.rawValue ?? (cursor.issuesOnly ? "仅偏差" : "全部事件")
+            bookmark = Bookmark(title: task + " · " + reason + location, position: .sync(cursor))
+        case .stack:
+            let cursor = stackCursor
+            let mode = cursor.compareDepth ? "深度对照" : "逐条查看"
+            let units = cursor.bytes ? "字节" : "字"
+            bookmark = Bookmark(title: "\(mode) · #\(cursor.reference + 1) → #\(cursor.focus + 1) · \(units)",
+                                position: .stack(cursor))
+        }
+        documents[selection]?.bookmarks.append(bookmark)
+    }
+
+    mutating func recallBookmark(_ id: UUID) {
+        guard let bookmark = bookmarks.first(where: { $0.id == id }) else { return }
+        switch bookmark.position {
+        case .schedule(let cursor): scheduleCursor = cursor
+        case .sync(let cursor): syncCursor = cursor
+        case .stack(let cursor): stackCursor = cursor
+        }
+    }
+
+    mutating func removeBookmark(_ id: UUID) {
+        documents[selection]?.bookmarks.removeAll { $0.id == id }
     }
 }

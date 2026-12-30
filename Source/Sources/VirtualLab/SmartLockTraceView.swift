@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
+    @StudioState private var recallID = UUID()
     @StudioState private var importing = false
     @StudioState private var filePath = ""
     @StudioState private var showingSources = false
@@ -74,6 +75,31 @@ struct SmartLockTraceView: View {
         }.fixedSize()
     }
 
+    private var bookmarkMenu: some View {
+        let entries = input.bookmarks
+        let limit = SmartLockRTOSImport.bookmarkLimit
+        return Menu("书签 \(entries.count)") {
+            Button("记住当前视图") { input.bookmarkCurrent() }
+                .disabled(entries.count >= limit)
+            Text("本份记录最多 \(limit) 个，替换后不沿用")
+            if !entries.isEmpty {
+                Divider()
+                ForEach(entries) { item in
+                    Button(item.title) {
+                        input.recallBookmark(item.id)
+                        recallID = UUID()
+                    }
+                }
+                Divider()
+                Menu("删除书签") {
+                    ForEach(entries) { item in
+                        Button(item.title) { input.removeBookmark(item.id) }
+                    }
+                }
+            }
+        }.fixedSize()
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -128,6 +154,7 @@ struct SmartLockTraceView: View {
                     }.pickerStyle(.segmented).fixedSize()
                     Text(filename).lineLimit(1).truncationMode(.middle).help(filename)
                     Spacer()
+                    bookmarkMenu.disabled(importing)
                     Button("移除当前") { input.removeCurrent() }.help("不修改源文件")
                 }
             }
@@ -148,7 +175,7 @@ struct SmartLockTraceView: View {
                     ContentUnavailableView("暂无跟踪", systemImage: "list.number",
                         description: Text("选择独立实验导出的 schedule.csv、sync.csv 或 stack.csv。"))
                 }
-            }.id(input.revision)
+            }.id(input.revision).id(recallID)
         }.padding(18).frame(width: 640, height: 540)
         .sheet(isPresented: $showingSources) {
             SmartLockTraceSources(input: $input)
