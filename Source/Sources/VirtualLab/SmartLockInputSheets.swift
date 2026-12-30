@@ -186,8 +186,7 @@ struct SmartLockStepReports: View {
     @StudioState private var issuesOnly = false
 
     private func matches(_ step: SmartLockInputSequence.Step) -> Bool {
-        let steps = bench.sequence.steps
-        return steps.indices.contains(step.id) && steps[step.id] == step
+        bench.sequence.matches(step)
     }
 
     var body: some View {
@@ -315,6 +314,7 @@ struct SmartLockClipEditor: View {
             }
             if let result {
                 Text("总步数 \(original.steps.count) → \(result.steps.count) · 时长 \(original.steps.last?.ms ?? 0) → \(result.steps.last?.ms ?? 0) ms")
+                SmartLockReportImpact(history: bench.boots, original: original, proposal: result)
                 if let move {
                     List(result.steps) { step in
                         let source = move.origins[step.id]
@@ -355,5 +355,54 @@ struct SmartLockClipEditor: View {
         guard !stale, let result else { return }
         bench.sequence = result
         dismiss()
+    }
+}
+
+/// Match the exact same fields as the timeline badges. Editing never deletes boot records.
+struct SmartLockReportImpact: View {
+    let history: SmartLockBootHistory
+    let original: SmartLockInputSequence
+    let proposal: SmartLockInputSequence
+
+    private enum Status: String {
+        case retained = "仍匹配"
+        case lost = "不再匹配"
+        case gained = "重新匹配"
+    }
+
+    private struct Item: Identifiable {
+        let id: Int
+        let step: SmartLockInputSequence.Step
+        let status: Status
+        let issue: Bool
+    }
+
+    private var items: [Item] {
+        history.available.compactMap { record in
+            guard case .timeline(let step) = record.plan.input else { return nil }
+            let before = original.matches(step)
+            let after = proposal.matches(step)
+            guard before || after else { return nil }
+            return Item(id: record.number, step: step,
+                        status: before ? (after ? .retained : .lost) : .gained,
+                        issue: record.hasIssue)
+        }
+    }
+
+    var body: some View {
+        let rows = items
+        let lost = rows.filter { $0.status == .lost }.count
+        let gained = rows.filter { $0.status == .gained }.count
+        if !rows.isEmpty {
+            Menu("单步报告 · 仍匹配 \(rows.count - lost - gained) · 不再匹配 \(lost) · 重新匹配 \(gained)") {
+                Text("按序号、时刻和预设匹配。编辑不删除报告。")
+                Divider()
+                ForEach(rows) { item in
+                    let step = item.step
+                    let flag = item.issue ? " · 异常或告警" : ""
+                    Text("报告 #\(item.id) · \(item.status.rawValue)\(flag) · 步骤 #\(step.id + 1) · \(step.ms) ms · \(step.action.label)")
+                }
+            }.fixedSize()
+        }
     }
 }

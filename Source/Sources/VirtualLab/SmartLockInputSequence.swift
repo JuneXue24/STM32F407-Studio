@@ -191,6 +191,10 @@ struct SmartLockInputSequence {
         rebuild(entries, at: cursor)
     }
 
+    func matches(_ step: Step) -> Bool {
+        steps.indices.contains(step.id) && steps[step.id] == step
+    }
+
     mutating func seek(_ i: Int) {
         if steps.indices.contains(i) { cursor = i }
     }

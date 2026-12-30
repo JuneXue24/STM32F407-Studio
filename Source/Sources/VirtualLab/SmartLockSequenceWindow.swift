@@ -108,7 +108,7 @@ struct SmartLockSequenceWindow: View {
         }
         .sheet(isPresented: $locating) {
             SmartLockInputLocator(script: script) { step in
-                if script.steps.indices.contains(step.id), script.steps[step.id] == step {
+                if script.matches(step) {
                     bench.sequence.seek(step.id)
                 }
                 locating = false
@@ -117,7 +117,7 @@ struct SmartLockSequenceWindow: View {
         .sheet(isPresented: $showingReview) {
             if !script.steps.isEmpty {
                 SmartLockInputReview(script: script, range: selection ?? (0...(script.steps.count - 1))) { step in
-                    if script.steps.indices.contains(step.id), script.steps[step.id] == step {
+                    if script.matches(step) {
                         bench.sequence.seek(step.id)
                     }
                     showingReview = false
@@ -251,6 +251,7 @@ struct SmartLockSequenceWindow: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("还原最近完整快照").font(.title2.bold())
             Text("当前 \(script.steps.count) 步 → 快照 \(saved.steps.count) 步。下方按序号列出还原后的改动。")
+            SmartLockReportImpact(history: bench.boots, original: script, proposal: saved)
             SmartLockScriptDifferences(original: script, proposal: saved, insertedCount: 0)
             Text("快照来自最近一次全量另存或完整导入。不会读取或写入磁盘文件。")
                 .foregroundStyle(.secondary)
@@ -491,6 +492,7 @@ struct SmartLockSequenceWindow: View {
                     Spacer()
                     Toggle("只看改动", isOn: $comparePreview)
                 }
+                SmartLockReportImpact(history: bench.boots, original: item.original, proposal: proposal)
                 if comparePreview {
                     SmartLockScriptDifferences(original: item.original, proposal: proposal,
                                                insertedCount: merge ? count : 0)
