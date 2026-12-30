@@ -156,7 +156,8 @@ struct SmartLockRTOSImport {
         case folder = "教学目录"
     }
 
-    struct Document {
+    struct Document: Identifiable {
+        let id = UUID()
         let source: Source
         let batch: Int
         let name: String

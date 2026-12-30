@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
+    @StudioState private var pendingRemoval: SmartLockRTOSImport.Document?
     @StudioState private var browseBookmarks = false
     @StudioState private var recallID = UUID()
     @StudioState private var importing = false
@@ -59,7 +60,19 @@ struct SmartLockTraceView: View {
             let (_, urls) = await Self.choose(Self.importPanel(multiple: multiple), for: parent)
             guard !urls.isEmpty else { return }
             if multiple { batchPreview = input.previewFiles(urls) }
-            else { input.load(urls) }
+            else { loadSingle(urls) }
+        }
+    }
+
+    private func loadSingle(_ urls: [URL]) {
+        guard let preview = input.previewFiles(urls) else { return }
+        let replacesBookmarks = input.entries.contains {
+            !$0.bookmarks.isEmpty && preview.order.contains($0.trace.kind)
+        }
+        if replacesBookmarks {
+            batchPreview = preview
+        } else {
+            input.apply(preview, including: Set(preview.order))
         }
     }
 
@@ -135,7 +148,7 @@ struct SmartLockTraceView: View {
                     HStack {
                         TextField("CSV 文件绝对路径", text: $filePath)
                         Button("读取文件") {
-                            input.load(URL(fileURLWithPath: filePath))
+                            loadSingle([URL(fileURLWithPath: filePath)])
                             if input.notice.isEmpty { filePath = ""; showPath = false }
                         }.disabled(!filePath.hasPrefix("/") || filePath.hasPrefix("//") ||
                                    filePath.contains("\u{0}") || filePath.utf8.count > 4096 || importing)
@@ -158,7 +171,10 @@ struct SmartLockTraceView: View {
                     Text(filename).lineLimit(1).truncationMode(.middle).help(filename)
                     Spacer()
                     bookmarkMenu.disabled(importing)
-                    Button("移除当前") { input.removeCurrent() }.help("不修改源文件")
+                    Button("移除当前") {
+                        if input.bookmarks.isEmpty { input.removeCurrent() }
+                        else { pendingRemoval = input.entries.first { $0.trace.kind == input.selection } }
+                    }.disabled(importing).help("不修改源文件")
                 }
             }
             Group {
@@ -180,6 +196,18 @@ struct SmartLockTraceView: View {
                 }
             }.id(input.revision).id(recallID)
         }.padding(18).frame(width: 640, height: 540)
+        .alert(item: $pendingRemoval) { request in
+            Alert(title: Text("移除\(request.trace.kind.rawValue)记录和 \(request.bookmarks.count) 个书签？"),
+                  message: Text("不修改源文件。可在下次载入或移除前通过“历史”撤销。"),
+                  primaryButton: .destructive(Text("移除")) {
+                      guard input.selection == request.trace.kind,
+                            input.entries.contains(where: {
+                                $0.id == request.id &&
+                                $0.bookmarks.map(\.id) == request.bookmarks.map(\.id)
+                            }) else { return }
+                      input.removeCurrent()
+                  }, secondaryButton: .cancel(Text("取消")))
+        }
         .sheet(isPresented: $browseBookmarks) {
             SmartLockBookmarkBrowser(input: $input) { id in
                 input.recallBookmark(id)

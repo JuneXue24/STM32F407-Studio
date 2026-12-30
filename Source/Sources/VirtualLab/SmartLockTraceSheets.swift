@@ -22,6 +22,10 @@ struct SmartLockBatchSheet: View {
         let rows: [SmartLockRTOSImport.Difference]
     }
 
+    private var affected: Int {
+        existing.filter { selected.contains($0.trace.kind) }.reduce(0) { $0 + $1.bookmarks.count }
+    }
+
     private var changed: Set<Kind> {
         Set(preview.order.filter { kind in
             existing.first(where: { $0.trace.kind == kind })?.trace != preview.traces[kind]
@@ -43,6 +47,10 @@ struct SmartLockBatchSheet: View {
                         comparison(trace, current: existing.first { $0.trace.kind == kind })
                     }
                 }
+            }
+            if affected > 0 {
+                Text("替换后有 \(affected) 个书签随旧记录移入历史。取消勾选可保留原记录与书签。")
+                    .font(.callout).foregroundStyle(.orange)
             }
             Text("只重置勾选类别的查看位置。内容一致指解析记录相同，不核验文件来源或构建。")
                 .font(.caption).foregroundStyle(.secondary)
@@ -82,6 +90,9 @@ struct SmartLockBatchSheet: View {
                 VStack(alignment: .leading) {
                     Text(current.map { "当前 · 批次 #\($0.batch)" } ?? "当前").foregroundStyle(.secondary)
                     Text(current?.trace.overview ?? "未载入")
+                    if let current, !current.bookmarks.isEmpty {
+                        Text("当前书签 \(current.bookmarks.count) 个").font(.caption)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading) {
                     Text(preview.source.rawValue).foregroundStyle(.secondary)
@@ -110,6 +121,7 @@ struct SmartLockTraceSources: View {
                     Text(entry.trace.kind.rawValue).bold()
                     Text("批次 #\(entry.batch) · \(entry.source.rawValue)")
                     Spacer()
+                    if !entry.bookmarks.isEmpty { Text("书签 \(entry.bookmarks.count)") }
                     Button("查看记录") {
                         input.select(entry.trace.kind)
                         dismiss()
