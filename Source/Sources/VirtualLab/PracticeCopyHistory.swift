@@ -80,6 +80,7 @@ struct PracticeCopyLayout: View {
     @Environment(\.dismiss) private var dismiss
     @StudioState private var source: Source
     @StudioState private var onlyRecord = true
+    @StudioState private var baseline: Source?
 
     init(snapshot: Snapshot) {
         self.snapshot = snapshot
@@ -101,7 +102,10 @@ struct PracticeCopyLayout: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Picker("来源", selection: $source) {
+            Picker("来源", selection: Binding(get: { source }, set: { next in
+                if next == baseline { baseline = source }
+                source = next
+            })) {
                 ForEach(Source.allCases.filter { value($0) != nil }, id: \.self) { item in
                     Text(item.rawValue).tag(item)
                 }
@@ -116,12 +120,25 @@ struct PracticeCopyLayout: View {
                 }
                 Text(String(format: "0x%03X 标记 D1 · 0x%03X 类别 %02X", copy.address,
                             copy.address + 1, copy.outcome.rawValue)).monospacedDigit()
-                Toggle("仅显示记录所在行", isOn: $onlyRecord)
-                grid(copy).id(source)
+                if snapshot.history.latest != nil && (snapshot.proposed != nil || snapshot.history.previous != nil) {
+                    Picker("对照基准", selection: $baseline) {
+                        Text("不比较").tag(nil as Source?)
+                        ForEach(Source.allCases.filter { value($0) != nil && $0 != source }, id: \.self) { item in
+                            Text(item.rawValue).tag(Optional(item))
+                        }
+                    }
+                }
+                if let baseline, let original = value(baseline), baseline != source {
+                    PracticeCopyDifference(original: original, current: copy)
+                } else {
+                    Toggle("仅显示记录所在行", isOn: $onlyRecord)
+                    grid(copy).id(source)
+                }
             }
-            Text("每行 16 字节，行首为十六进制地址。除标记和类别外，所有字节均为 FF。此页不访问工程存储。")
+            Text(baseline == nil ? "每行 16 字节，行首为十六进制地址。除标记和类别外均为 FF。此页不访问工程存储。" :
+                 "按相同地址列出基准 → 所选来源。单侧地址不补 FF。副本独立于工程介质。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 545, height: 400)
+        }.padding(18).frame(width: 545, height: 475)
     }
 
     private func grid(_ copy: PracticeEEPROM) -> some View {
@@ -196,6 +213,42 @@ struct PracticeCopyProgressLink: View {
             .sheet(item: $comparison) { pair in
                 PracticePassComparison(pair: pair, bench: bench)
             }
+        }
+    }
+}
+
+private struct PracticeCopyDifference: View {
+    let original: PracticeEEPROM
+    let current: PracticeEEPROM
+
+    private func record(_ copy: PracticeEEPROM) -> String {
+        String(format: "0x%03X · D1 %02X", copy.address, copy.outcome.rawValue)
+    }
+
+    var body: some View {
+        let a = original.bytes
+        let b = current.bytes
+        let common = min(a.count, b.count)
+        let limit = max(a.count, b.count)
+        let differences = (0..<common).filter { a[$0] != b[$0] }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("基准 · \(original.chip) · \(original.outcome.title)")
+                Text("记录位置及内容 · " + record(original) + " → " + record(current))
+                Text("共同地址 \(common) B · 不同 \(differences.count) B").bold()
+                ForEach(differences, id: \.self) { i in
+                    Text(String(format: "0x%03X · %02X → %02X", i, a[i], b[i]))
+                }
+                if common < limit {
+                    let owner = a.count > b.count ? "基准" : "所选来源"
+                    Text(String(format: "0x%03X–0x%03X", common, limit - 1) +
+                         " · 仅\(owner)有此区间 · \(limit - common) B")
+                        .foregroundStyle(.secondary)
+                } else if differences.isEmpty {
+                    Text("两个副本字节一致。无法据此判定来自同一次练习。")
+                }
+            }.monospacedDigit().textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
