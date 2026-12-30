@@ -67,6 +67,11 @@ struct PracticePassComparison: View {
         }
     }
 
+    private struct Moment: Identifiable {
+        let id: Int
+    }
+
+    @StudioState private var moment: Moment?
     let pair: Pair
     @ObservedObject var bench: SmartLockBench
     @Environment(\.dismiss) private var dismiss
@@ -102,18 +107,45 @@ struct PracticePassComparison: View {
                     ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.frame(width: 192)
                 Spacer()
+                coverage
                 Text("\(visible.count) / \(all.count) 行")
             }
             samples(visible)
-            Text("按虚拟毫秒对齐，单边缺项不补零。教学项仅核对有采样的时刻，双方均缺的时刻请查看观察指引。显示差异不会改变练习通过记录。")
+            Text("按虚拟毫秒对齐，单边缺项不补零。“教学时刻”列出全部指引点，包括两次均缺的时刻。显示差异不会改变练习通过记录。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(18).frame(width: 575, height: 540)
+        .sheet(item: $moment) { focus in
+            PracticeObservationGuide(pair: pair, at: focus.id, bench: bench)
+        }
         .sheet(isPresented: $history) {
             if linked, let a = pair.before.report, let b = pair.after.report {
                 SmartLockBootArchive(bench: bench, initialReport: b.number, initialReference: a.number)
             } else {
                 Button("原报告已移出，返回练习对照") { history = false }.padding()
             }
+        }
+    }
+
+    private var coverage: some View {
+        let times = PracticeObservationGuide.Topic(outcome: pair.outcome).schedule
+        let a = Set(pair.before.rows.map(\.milliseconds))
+        let b = Set(pair.after.rows.map(\.milliseconds))
+        let both = times.filter { a.contains($0) && b.contains($0) }.count
+        return Menu("教学时刻 \(both)/\(times.count)") {
+            Text("两次都有采样 · \(both) / \(times.count)")
+            ForEach(times, id: \.self) { time in
+                let label = coverageLabel(a.contains(time), b.contains(time))
+                Button("\(time) ms · \(label)…") { moment = Moment(id: time) }
+            }
+        }.fixedSize().help("按完整教学安排查找时刻，不受列表筛选影响。点击查看当时的指引与采样。")
+    }
+
+    private func coverageLabel(_ a: Bool, _ b: Bool) -> String {
+        switch (a, b) {
+        case (true, true): "两次均有"
+        case (true, false): "只有上次"
+        case (false, true): "只有最近"
+        case (false, false): "两次均缺"
         }
     }
 

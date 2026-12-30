@@ -84,6 +84,11 @@ struct PracticeObservationGuide: View {
         let recent: PracticeProgress.Pass?
         let prior: PracticeProgress.Pass?
 
+        init(pair: PracticePassComparison.Pair) {
+            recent = pair.after
+            prior = pair.before
+        }
+
         init(_ progress: PracticeProgress, for topic: Topic) {
             recent = progress.latest(topic.outcome)
             prior = progress.previous[topic.outcome]
@@ -91,6 +96,8 @@ struct PracticeObservationGuide: View {
     }
 
     let topic: Topic
+    private let fromComparison: Bool
+    @StudioState private var focusTime: Int?
     @StudioState private var snapshot: Snapshot
     @ObservedObject var bench: SmartLockBench
     @StudioState private var previous = false
@@ -98,9 +105,18 @@ struct PracticeObservationGuide: View {
 
     @MainActor
     init(topic: Topic, bench: SmartLockBench) {
+        fromComparison = false
         self.topic = topic
         self.bench = bench
         _snapshot = StudioState(wrappedValue: Snapshot(bench.progress, for: topic))
+    }
+
+    init(pair: PracticePassComparison.Pair, at time: Int, bench: SmartLockBench) {
+        self.topic = Topic(outcome: pair.outcome)
+        self.bench = bench
+        fromComparison = true
+        _snapshot = StudioState(wrappedValue: Snapshot(pair: pair))
+        _focusTime = StudioState(wrappedValue: time)
     }
 
     private var pass: PracticeProgress.Pass? {
@@ -208,7 +224,9 @@ struct PracticeObservationGuide: View {
             HStack {
                 Text(topic.outcome.title).font(.title2.bold())
                 Spacer()
-                if snapshot != Snapshot(bench.progress, for: topic) {
+                if fromComparison {
+                    Text("对照时的记录").font(.caption).foregroundStyle(.secondary)
+                } else if snapshot != Snapshot(bench.progress, for: topic) {
                     Button("载入新记录") {
                         snapshot = Snapshot(bench.progress, for: topic)
                         previous = false
@@ -223,7 +241,13 @@ struct PracticeObservationGuide: View {
                  : "操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
                 .font(.caption).foregroundStyle(.secondary)
             if latest != nil { coverage(rows) }
-            List(rows) { row in
+            if let focusTime {
+                HStack {
+                    Text("只看 \(focusTime) ms").monospacedDigit()
+                    Button("显示全部时刻") { self.focusTime = nil }
+                }
+            }
+            List(rows.filter { focusTime == nil || ($0.before ?? $0.after) == focusTime }) { row in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(label(row, labels: labels)).bold()
