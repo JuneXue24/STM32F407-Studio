@@ -60,27 +60,49 @@ struct PracticeObservationGuide: View {
     let latest: PracticeProgress.Pass?
     @Environment(\.dismiss) private var dismiss
 
+    private typealias Row = SmartLockPauseAlignment<Int>
+
+    private func label(_ row: Row, labels: [String]) -> String {
+        if let step = row.aIndex {
+            return "步骤 #\(step + 1) · " + (labels.indices.contains(step) ? labels[step] : "查看分步提示")
+        }
+        if let i = row.bIndex, let latest, i == latest.rows.count - 1 { return "结束采样" }
+        return "额外采样"
+    }
+
     var body: some View {
         let labels = topic.instructions
         let times = topic.moments
+        let observed = latest?.rows.map(\.milliseconds) ?? []
+        let rows = Row.rows(times, observed, time: \.self, byTime: true)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(topic.outcome.title).font(.title2.bold())
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("独立合成练习 · 虚拟暂停时刻").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
-                ForEach(times.indices, id: \.self) { i in
-                    GridRow {
-                        Text("#\(i + 1)")
-                        Text("\(times[i]) ms")
-                        Text(labels.indices.contains(i) ? labels[i] : "查看分步提示")
-                    }
-                }
-            }.monospacedDigit()
             Text(topic.focus)
-            Divider()
+            Text("分步时刻与暂停采样").font(.headline)
+            Text("操作提示对应继续执行前的暂停点。该行读数不能用来确认之后的操作结果。")
+                .font(.caption).foregroundStyle(.secondary)
+            List(rows) { row in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(label(row, labels: labels)).bold()
+                        Spacer()
+                        if let ms = row.before ?? row.after { Text("\(ms) ms").monospacedDigit() }
+                    }
+                    if let latest {
+                        if let index = row.bIndex {
+                            let sample = latest.rows[index]
+                            Text("采样 #\(index + 1) · PC \(hex(sample.pc)) · 异常号 \(sample.exception) · RAM[0] \(hex(sample.result))")
+                                .font(.callout).monospacedDigit().textSelection(.enabled)
+                        } else {
+                            Text("没有同刻采样").foregroundStyle(.orange)
+                        }
+                    }
+                }.padding(.vertical, 3)
+            }
             Text("教学预期 · 末次 RAM[0] \(hex(topic.expected))").monospacedDigit()
             if let latest, let sample = latest.rows.last {
                 Text("最近通过 · \(latest.preset) · \(sample.milliseconds) ms · RAM[0] \(hex(sample.result))")
@@ -90,6 +112,6 @@ struct PracticeObservationGuide: View {
             }
             Text("时间来自虚拟时钟。仅凭末次结果字无法判定通过，实际进度还取决于对应自检校验、采样和告警。此页不运行固件。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(width: 490)
+        }.padding(18).frame(width: 560, height: 510)
     }
 }
