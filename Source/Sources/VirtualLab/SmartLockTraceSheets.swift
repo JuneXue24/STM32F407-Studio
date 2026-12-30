@@ -152,6 +152,40 @@ private struct SmartLockTraceDifferences: View {
     @StudioState private var field = ""
     @StudioState private var mode = ""
     @StudioState private var selected: String?
+    private enum Direction: String, CaseIterable {
+        case either = "不限方向"
+        case positive = "增加"
+        case negative = "减少"
+
+        func accepts(_ amount: Int) -> Bool {
+            switch self {
+            case .either: true
+            case .positive: amount > 0
+            case .negative: amount < 0
+            }
+        }
+    }
+
+    @StudioState private var direction = Direction.either
+
+    private func delta(_ row: SmartLockRTOSImport.Difference) -> SmartLockRTOSImport.Delta? {
+        row.deltas.first { $0.name == field }
+    }
+
+    private func peaks(_ rows: [SmartLockRTOSImport.Difference]) -> [Int] {
+        var maximum = 0
+        var indices: [Int] = []
+        for (index, row) in rows.enumerated() {
+            guard let value = delta(row) else { continue }
+            let magnitude = abs(value.amount)
+            if magnitude > maximum {
+                maximum = magnitude
+                indices.removeAll(keepingCapacity: true)
+            }
+            if magnitude == maximum { indices.append(index) }
+        }
+        return indices
+    }
 
     private func selector(_ label: String, choices: [String], value: Binding<String>) -> some View {
         Picker(label, selection: value) {
@@ -163,10 +197,12 @@ private struct SmartLockTraceDifferences: View {
     var body: some View {
         let fields = Set(rows.flatMap(\.fields)).sorted()
         let modes = Set(rows.compactMap(\.mode)).sorted()
+        let numeric = !field.isEmpty && rows.contains { delta($0) != nil }
         let visible = rows.filter { row in
             (category == "全部" || row.change == category) &&
             (mode.isEmpty || row.mode == mode) &&
-            (field.isEmpty || row.fields.contains(field))
+            (field.isEmpty || row.fields.contains(field)) &&
+            (!numeric || direction.accepts(delta(row)?.amount ?? 0))
         }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -190,6 +226,11 @@ private struct SmartLockTraceDifferences: View {
                     field = ""
                 }
             }
+            if numeric {
+                Picker("差量方向", selection: $direction) {
+                    ForEach(Direction.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+            }
             Text("按场景内原序号对齐。字段仅比较两侧均有的记录。中途插入可能影响后续多行。")
                 .font(.callout).foregroundStyle(.secondary)
             Text(kind == .stack ? "差量为待载入减当前，每字 4 B。" : "差量为待载入减当前。节拍差按 5 kHz 换算，不能据此推断任务耗时。")
@@ -200,16 +241,27 @@ private struct SmartLockTraceDifferences: View {
             if category == "新增" || category == "移除" { field = "" }
             selected = nil
         }
-        .onChange(of: field) { _, _ in selected = nil }
+        .onChange(of: field) { _, _ in
+            direction = .either
+            selected = nil
+        }
+        .onChange(of: direction) { _, _ in selected = nil }
         .onChange(of: mode) { _, _ in selected = nil }
     }
 
     private func results(_ visible: [SmartLockRTOSImport.Difference]) -> some View {
         let position = visible.firstIndex { $0.id == selected }
+        let maxima = peaks(visible)
         return ScrollViewReader { proxy in
             HStack {
                 Text(position.map { "第 \($0 + 1) / \(visible.count) 处" } ?? "未选择").monospacedDigit()
                 Spacer()
+                if let first = maxima.first, let value = delta(visible[first]) {
+                    Button("最大幅度 · \(maxima.count) 处") {
+                        let next = maxima.first { $0 > (position ?? -1) } ?? first
+                        jump(next, rows: visible, proxy: proxy)
+                    }.help("当前筛选内绝对差最大为 \(abs(value.amount))（原字段单位），重复点击切换并列记录")
+                }
                 Button("首处") { jump(0, rows: visible, proxy: proxy) }.disabled(visible.isEmpty)
                 Button("上一处") { jump((position ?? 0) - 1, rows: visible, proxy: proxy) }
                     .disabled((position ?? 0) == 0)
