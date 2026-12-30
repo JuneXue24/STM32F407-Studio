@@ -22,6 +22,12 @@ struct SmartLockInputTool<Options: View, Readout: View>: View {
         SmartLockTool(model: model, bench: bench, title: title, canRun: ready) {
             Button("载入自检") { bench.open(probe) }
         } content: {
+            switch probe {
+            case .mg200: PracticeModuleMenu(bench: bench, module: .finger)
+            case .rc522: PracticeModuleMenu(bench: bench, module: .reader)
+            case .keypad: PracticeModuleMenu(bench: bench, module: .keyboard)
+            default: EmptyView()
+            }
             if ready {
                 Text("下次冷启动 · " + pending).font(.headline)
                 options

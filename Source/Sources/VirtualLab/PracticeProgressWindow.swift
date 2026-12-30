@@ -298,16 +298,6 @@ extension PracticeProgress {
         let outcome: PracticeOutcome
         let goal: Goal
 
-        var mode: NV400Mode? {
-            switch outcome {
-            case .voice: .normal
-            case .inverted: .inverted
-            case .stuck: .stuck
-            case .silent: .silent
-            default: nil
-            }
-        }
-
         var action: String {
             switch outcome {
             case .finger: "开始三次手动按放"
@@ -350,7 +340,7 @@ private extension PracticeProgressWindow {
                     Text("请先结束当前运行。")
                 } else if bench.probe != next.probe || bench.image == nil {
                     Text("打开\(next.module.rawValue)窗口，载入对应自检。")
-                } else if let mode = next.mode, bench.voice != mode {
+                } else if let mode = next.outcome.practiceMode, bench.voice != mode {
                     Text("在“下次冷启动”选择“\(mode.title)”。")
                 } else {
                     Text("确认已选 Renode，点击“\(next.action)”。")

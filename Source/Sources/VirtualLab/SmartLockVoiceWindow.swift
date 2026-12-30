@@ -28,6 +28,7 @@ struct SmartLockVoiceWindow: View {
             }
             Text(bench.image?.name ?? "请先载入合成语音自检，或从 F401 固件菜单打开教学固件。")
                 .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            PracticeModuleMenu(bench: bench, module: .voice)
             Picker("下次冷启动", selection: $bench.voice) {
                 ForEach(NV400Mode.allCases.filter { $0 != .off || bench.probe != .voice }, id: \.self) { mode in
                     Text(mode.title).tag(mode)
