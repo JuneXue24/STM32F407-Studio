@@ -136,6 +136,7 @@ struct PracticeProgressWindow: View {
     @StudioState private var status = Status.all
     @StudioState private var topic: PracticeObservationGuide.Topic?
     @StudioState private var comparison: PracticePassComparison.Pair?
+    @StudioState private var summary: PracticeStudySummary?
     @StudioState private var selected: PracticeProgress.ReportLink?
     private var progress: PracticeProgress { bench.progress }
 
@@ -230,7 +231,11 @@ struct PracticeProgressWindow: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("本次分步练习").font(.title2.bold())
+                HStack {
+                    Text("本次分步练习").font(.title2.bold())
+                    Spacer()
+                    Button("复习摘要…") { summary = PracticeStudySummary(progress) }
+                }
                 ProgressView(value: Double(progress.completed.count), total: Double(PracticeOutcome.allCases.count)) {
                     Text("已练习 \(progress.moduleCount) / 4 个模块 · 已通过 \(progress.completed.count) / 7 项")
                         .monospacedDigit()
@@ -268,6 +273,9 @@ struct PracticeProgressWindow: View {
                 Text("进度只在本次运行中保留。存储窗口可另存最近通过的单项类别。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .sheet(item: $summary) { snapshot in
+            PracticeSummaryPreview(summary: snapshot)
         }
         .sheet(item: $topic) { selection in
             PracticeObservationGuide(topic: selection, bench: bench)
