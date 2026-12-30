@@ -22,6 +22,7 @@ struct SmartLockSequenceWindow: View {
     @StudioState private var playbackEnd: Int?
     @StudioState private var round = 1
     @StudioState private var rounds = 1
+    @StudioState private var editClip: SmartLockClipEditor.Request?
     @StudioState private var confirmClear = false
     private struct Preview: Identifiable {
         let id = UUID()
@@ -122,6 +123,9 @@ struct SmartLockSequenceWindow: View {
                     showingReview = false
                 }
             }
+        }
+        .sheet(item: $editClip) { request in
+            SmartLockClipEditor(bench: bench, request: request)
         }
         .sheet(item: $preview) { item in previewSheet(item) }
         .confirmationDialog("清空全部合成步骤？", isPresented: $confirmClear) {
@@ -384,6 +388,12 @@ struct SmartLockSequenceWindow: View {
                     Button("共 \(count) 遍") { startClip(selection, count: count) }
                 }
             }.disabled((clip.steps.last?.ms ?? 0) == 0)
+            Button("复制片段到当前步后…") {
+                editClip = .init(original: script, range: selection, copy: true, gap: gap)
+            }.disabled(script.steps.count + selection.count > SmartLockInputSequence.limit)
+            Button("删除选中片段…") {
+                editClip = .init(original: script, range: selection, copy: false, gap: gap)
+            }
             Button("仅另存选中片段…") { chooseCSV(saving: true, clip: clip) }
         }
         if anchor != nil {

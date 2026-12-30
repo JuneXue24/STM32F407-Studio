@@ -112,6 +112,7 @@ struct SmartLockScriptDifferences: View {
     let original: SmartLockInputSequence
     let proposal: SmartLockInputSequence
     let insertedCount: Int
+    var removed: ClosedRange<Int>? = nil
 
     private struct Change: Identifiable {
         let id: Int
@@ -132,6 +133,16 @@ struct SmartLockScriptDifferences: View {
         let finish = start + insertedCount
         return (0..<max(original.steps.count, proposal.steps.count)).compactMap { i in
             // Merge aligns the retained tail even if it now has different row numbers.
+            if let removed {
+                guard original.steps.indices.contains(i) else { return nil }
+                let before = original.steps[i]
+                if removed.contains(i) { return Change(id: i, before: before, after: nil) }
+                let index = i < removed.lowerBound ? i : i - removed.count
+                guard proposal.steps.indices.contains(index) else { return nil }
+                let after = proposal.steps[index]
+                if before.action == after.action, before.ms == after.ms { return nil }
+                return Change(id: i, before: before, after: after)
+            }
             let old = i < start ? i : (i < finish ? -1 : i - insertedCount)
             let before = original.steps.indices.contains(old) ? original.steps[old] : nil
             let after = proposal.steps.indices.contains(i) ? proposal.steps[i] : nil
@@ -237,5 +248,81 @@ struct SmartLockStepReports: View {
             }
         }
         .onChange(of: bench.boots.session) { _, _ in dismiss() }
+    }
+}
+
+struct SmartLockClipEditor: View {
+    struct Request: Identifiable {
+        let id = UUID()
+        let original: SmartLockInputSequence
+        let range: ClosedRange<Int>
+        let copy: Bool
+        let gap: Int
+    }
+
+    @ObservedObject var bench: SmartLockBench
+    let request: Request
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var gap: Int
+
+    init(bench: SmartLockBench, request: Request) {
+        self.bench = bench
+        self.request = request
+        _gap = StudioState(wrappedValue: request.gap)
+    }
+
+    private var proposal: SmartLockInputSequence? {
+        let original = request.original
+        guard request.copy else { return original.removing(request.range) }
+        guard let clip = original.fragment(request.range) else { return nil }
+        return original.inserting(clip, delay: gap)
+    }
+
+    private var stale: Bool {
+        bench.sequence.steps != request.original.steps || bench.sequence.cursor != request.original.cursor
+    }
+
+    var body: some View {
+        let range = request.range
+        let original = request.original
+        let result = proposal
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(request.copy ? "复制选中片段" : "删除选中片段").font(.title2.bold())
+            Text("原 #\(range.lowerBound + 1)–#\(range.upperBound + 1) · 共 \(range.count) 步")
+            if request.copy {
+                HStack {
+                    Text("插到原 #\(original.cursor + 1) 之后")
+                    Picker("衔接间隔", selection: $gap) {
+                        ForEach(SmartLockInputSequence.delays, id: \.self) { Text("\($0) ms").tag($0) }
+                    }.frame(width: 180)
+                }
+            } else {
+                Text("移除片段及其各步前置间隔。保留步骤从 0 ms 重新计时。")
+            }
+            if let result {
+                Text("总步数 \(original.steps.count) → \(result.steps.count) · 时长 \(original.steps.last?.ms ?? 0) → \(result.steps.last?.ms ?? 0) ms")
+                SmartLockScriptDifferences(original: original, proposal: result,
+                                           insertedCount: request.copy ? range.count : 0,
+                                           removed: request.copy ? nil : range)
+            } else {
+                ContentUnavailableView("片段无效或超过步骤上限", systemImage: "exclamationmark.triangle")
+            }
+            HStack {
+                Text(stale ? "原时间轴已变化，请重新选择。" : "确认后可一次撤销。")
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                if request.copy {
+                    Button("确认复制") { apply(result) }.disabled(stale || result == nil)
+                } else {
+                    Button("确认删除", role: .destructive) { apply(result) }.disabled(stale || result == nil)
+                }
+            }
+        }.padding(18).frame(width: 540, height: 430)
+    }
+
+    private func apply(_ result: SmartLockInputSequence?) {
+        guard !stale, let result else { return }
+        bench.sequence = result
+        dismiss()
     }
 }

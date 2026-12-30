@@ -122,6 +122,15 @@ struct SmartLockInputSequence {
         return result
     }
 
+    func removing(_ range: ClosedRange<Int>) -> Self? {
+        guard steps.indices.contains(range.lowerBound), steps.indices.contains(range.upperBound) else { return nil }
+        var retained = timeline
+        retained.removeSubrange(range)
+        var result = Self()
+        result.rebuild(retained, at: range.lowerBound)
+        return result
+    }
+
     func inserting(_ fragment: Self, delay: Int) -> Self? {
         guard let current, !fragment.steps.isEmpty, Self.delays.contains(delay),
               steps.count + fragment.steps.count <= Self.limit else { return nil }
