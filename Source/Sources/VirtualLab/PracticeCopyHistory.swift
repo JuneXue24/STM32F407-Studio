@@ -61,3 +61,93 @@ struct PracticeCopyHistoryView: View {
         }
     }
 }
+
+/// The view only accepts the fixed two-byte teaching format, never a project medium.
+struct PracticeCopyLayout: View {
+    struct Snapshot: Identifiable {
+        let id = UUID()
+        let proposed: PracticeEEPROM?
+        let history: PracticeCopyHistory
+    }
+
+    private enum Source: String, CaseIterable {
+        case proposed = "待写入"
+        case latest = "最近成功"
+        case previous = "上次成功"
+    }
+
+    let snapshot: Snapshot
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var source: Source
+    @StudioState private var onlyRecord = true
+
+    init(snapshot: Snapshot) {
+        self.snapshot = snapshot
+        _source = StudioState(wrappedValue: snapshot.proposed == nil ? .latest : .proposed)
+    }
+
+    private func value(_ source: Source) -> PracticeEEPROM? {
+        switch source {
+        case .proposed: snapshot.proposed
+        case .latest: snapshot.history.latest?.copy
+        case .previous: snapshot.history.previous?.copy
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("独立副本布局").font(.title2.bold())
+                Spacer()
+                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Picker("来源", selection: $source) {
+                ForEach(Source.allCases.filter { value($0) != nil }, id: \.self) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }.pickerStyle(.segmented)
+            if let copy = value(source) {
+                Text("\(copy.chip) · \(copy.bytes.count) B · \(copy.outcome.title)").bold()
+                if source == .proposed {
+                    Text("按打开时选项生成，仅供预览，尚未执行本次写入。")
+                        .foregroundStyle(.secondary)
+                } else if let result = (source == .latest ? snapshot.history.latest : snapshot.history.previous) {
+                    Text("核对 #\(result.number) · " + result.source).foregroundStyle(.secondary)
+                }
+                Text(String(format: "0x%03X 标记 D1 · 0x%03X 类别 %02X", copy.address,
+                            copy.address + 1, copy.outcome.rawValue)).monospacedDigit()
+                Toggle("仅显示记录所在行", isOn: $onlyRecord)
+                grid(copy).id(source)
+            }
+            Text("每行 16 字节，行首为十六进制地址。除标记和类别外，所有字节均为 FF。此页不访问工程存储。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 545, height: 400)
+    }
+
+    private func grid(_ copy: PracticeEEPROM) -> some View {
+        let bytes = copy.bytes
+        let offsets = stride(from: 0, to: bytes.count, by: 16).filter {
+            !onlyRecord || ($0..<($0 + 16)).contains(copy.address)
+        }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(offsets, id: \.self) { base in
+                        HStack(spacing: 8) {
+                            Text(String(format: "%03X", base)).foregroundStyle(.secondary)
+                            ForEach(base..<(base + 16), id: \.self) { offset in
+                                let marked = offset == copy.address || offset == copy.address + 1
+                                Text(String(format: "%02X", bytes[offset]))
+                                    .bold(marked)
+                                    .background(marked ? Color.accentColor.opacity(0.22) : Color.clear)
+                                    .help(String(format: "0x%03X", offset))
+                            }
+                        }.id(base)
+                    }
+                }.font(.system(.body, design: .monospaced)).textSelection(.enabled)
+            }
+            .onAppear { proxy.scrollTo(copy.address / 16 * 16, anchor: .center) }
+            .onChange(of: onlyRecord) { _, _ in proxy.scrollTo(copy.address / 16 * 16, anchor: .center) }
+        }
+    }
+}

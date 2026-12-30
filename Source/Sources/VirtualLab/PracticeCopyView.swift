@@ -5,6 +5,7 @@ import SwiftUI
 struct PracticeCopyView: View {
     @ObservedObject var bench: SmartLockBench
     let install: RenodeInstallation?
+    @StudioState private var layout: PracticeCopyLayout.Snapshot?
     @StudioState private var large = false
     @StudioState private var fileStatus = ""
 
@@ -30,18 +31,22 @@ struct PracticeCopyView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                HStack {
+                    Picker("型号", selection: $large) {
+                        Text("C02").tag(false)
+                        Text("C04A").tag(true)
+                    }.pickerStyle(.segmented).frame(width: 160)
+                    Button("查看布局…") {
+                        let proposed = bench.copySource.map { PracticeEEPROM($0, large: large) }
+                        layout = .init(proposed: proposed, history: bench.copyHistory)
+                    }.disabled(bench.copySource == nil && bench.verifiedCopy == nil)
+                }
                 if let install {
-                    HStack {
-                        Picker("型号", selection: $large) {
-                            Text("C02").tag(false)
-                            Text("C04A").tag(true)
-                        }.pickerStyle(.segmented).frame(width: 160)
-                        Button("写入并冷启动核对") {
-                            guard let outcome = bench.copySource else { return }
-                            fileStatus = ""
-                            bench.verifyCopy(PracticeEEPROM(outcome, large: large), install: install, write: true)
-                        }.disabled(bench.copySource == nil)
-                    }
+                    Button("写入并冷启动核对") {
+                        guard let outcome = bench.copySource else { return }
+                        fileStatus = ""
+                        bench.verifyCopy(PracticeEEPROM(outcome, large: large), install: install, write: true)
+                    }.disabled(bench.copySource == nil)
                     Button("从文件冷启动回读…") { read(install) }
                     DisclosureGroup("从本地路径回读练习副本", isExpanded: $showPath) {
                         HStack {
@@ -81,6 +86,9 @@ struct PracticeCopyView: View {
                 Text("仅记录通过的练习类别，不含输入内容。与下方工程隔离，退出前需另存到新文件。")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+        }
+        .sheet(item: $layout) { snapshot in
+            PracticeCopyLayout(snapshot: snapshot)
         }
     }
 
