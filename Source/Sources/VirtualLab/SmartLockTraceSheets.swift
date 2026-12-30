@@ -173,3 +173,70 @@ private struct SmartLockTraceDifferences: View {
         }.padding(18).frame(width: 560, height: 440)
     }
 }
+
+struct SmartLockHistorySheet: View {
+    typealias Plan = SmartLockRTOSImport.HistoryPreview
+    @Binding var input: SmartLockRTOSImport
+    let plan: Plan
+    @Environment(\.dismiss) private var dismiss
+    @StudioState private var detail: Plan.Change?
+
+    private func source(_ label: String, _ document: SmartLockRTOSImport.Document?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.headline)
+            if let document {
+                Text("批次 #\(document.batch) · \(document.source.rawValue) · 书签 \(document.bookmarks.count)")
+                Text(document.name).lineLimit(1).truncationMode(.middle).help(document.name)
+                Text(document.trace.overview).foregroundStyle(.secondary)
+            } else {
+                Text("无记录").foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("预览" + plan.action + "影响").font(.title2.bold())
+            Text("目标视图 · " + (plan.selection?.rawValue ?? "暂无跟踪"))
+            ScrollView {
+                ForEach(plan.changes) { item in
+                    Divider()
+                    HStack {
+                        Text(item.id.rawValue).bold()
+                        Spacer()
+                        if let a = item.current, let b = item.target {
+                            if a.trace == b.trace {
+                                Text("解析内容一致").foregroundStyle(.secondary)
+                            } else {
+                                Button("逐条对照…") { detail = item }
+                            }
+                        } else {
+                            Text(item.target == nil ? "移除" : "恢复")
+                        }
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        source("当前", item.current)
+                        source(plan.action + "后", item.target)
+                    }.padding(.vertical, 6)
+                }
+            }
+            Text("只还原列出的类别及其查看设置。使用本次会话保存的记录，不重新读取源文件。")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("确认" + plan.action) {
+                    guard input.historyPreview?.id == plan.id else { return }
+                    if plan.undo { input.undoLoad() } else { input.redoLoad() }
+                    dismiss()
+                }.disabled(input.historyPreview?.id != plan.id)
+            }
+        }.padding(18).frame(width: 590, height: 470)
+        .sheet(item: $detail) { item in
+            if let a = item.current, let b = item.target {
+                SmartLockTraceDifferences(kind: item.id,
+                                          rows: SmartLockRTOSImport.differences(from: a.trace, to: b.trace))
+            }
+        }
+    }
+}

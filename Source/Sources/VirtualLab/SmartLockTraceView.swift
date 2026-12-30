@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct SmartLockTraceView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var input: SmartLockRTOSImport
+    @StudioState private var historyPreview: SmartLockRTOSImport.HistoryPreview?
     @StudioState private var pendingRemoval: SmartLockRTOSImport.Document?
     @StudioState private var browseBookmarks = false
     @StudioState private var recallID = UUID()
@@ -81,6 +82,7 @@ struct SmartLockTraceView: View {
         let names = (undo ? input.undoKinds : input.redoKinds).map(\.rawValue).joined(separator: "、")
         return Menu("历史") {
             Text("涉及类别 · " + names)
+            Button(undo ? "预览撤销影响…" : "预览重做影响…") { historyPreview = input.historyPreview }
             Button(undo ? "撤销上次载入或移除" : "重做上次载入或移除") {
                 if undo { input.undoLoad() } else { input.redoLoad() }
             }
@@ -207,6 +209,9 @@ struct SmartLockTraceView: View {
                             }) else { return }
                       input.removeCurrent()
                   }, secondaryButton: .cancel(Text("取消")))
+        }
+        .sheet(item: $historyPreview) { plan in
+            SmartLockHistorySheet(input: $input, plan: plan)
         }
         .sheet(isPresented: $browseBookmarks) {
             SmartLockBookmarkBrowser(input: $input) { id in

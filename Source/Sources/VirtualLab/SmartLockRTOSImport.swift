@@ -202,6 +202,7 @@ struct SmartLockRTOSImport {
     }
 
     private struct Snapshot {
+        let id = UUID()
         let kinds: [Kind]
         let documents: [Kind: Document]
         let selection: Kind
@@ -214,6 +215,30 @@ struct SmartLockRTOSImport {
     private var following: Snapshot?
     var undoKinds: [Kind] { previous?.kinds ?? [] }
     var redoKinds: [Kind] { following?.kinds ?? [] }
+
+    struct HistoryPreview: Identifiable {
+        struct Change: Identifiable {
+            let id: Kind
+            let current: Document?
+            let target: Document?
+        }
+        let id: UUID
+        let undo: Bool
+        let selection: Kind?
+        let changes: [Change]
+
+        var action: String { undo ? "撤销" : "重做" }
+    }
+
+    var historyPreview: HistoryPreview? {
+        guard let target = previous ?? following else { return nil }
+        let changes = target.kinds.map { kind in
+            HistoryPreview.Change(id: kind, current: documents[kind], target: target.documents[kind])
+        }
+        return HistoryPreview(id: target.id, undo: previous != nil,
+                              selection: target.documents[target.selection] == nil ? nil : target.selection,
+                              changes: changes)
+    }
 
     private func snapshot(_ kinds: [Kind]) -> Snapshot {
         Snapshot(kinds: kinds, documents: documents, selection: selection,

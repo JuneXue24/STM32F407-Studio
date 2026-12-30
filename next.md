@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Build 207 · 第二阶段
 
-分支 codex/smartlock-native-20261229，先 fetch 取最新提交。替换或移除教学跟踪时提示书签影响已写入源码。下一步提供跟踪历史前后来源与书签数量的只读预览，区分撤销和重做。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
+分支 codex/smartlock-native-20261229，先 fetch 取最新提交。FreeRTOS 历史可预览撤销与重做影响已写入源码。下一步在跟踪逐条对照中按变动字段和场景筛选，并提供首个变化导航。 [本轮开发记录](docs/development/smartlock-20261230.md)。只开发 Mac 原生应用，本轮未构建、未测试、未发布。
 
 ## 2026-12-29 · Build 204 · 第二阶段
 
