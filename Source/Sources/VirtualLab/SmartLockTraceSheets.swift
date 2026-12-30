@@ -99,7 +99,10 @@ struct SmartLockBatchSheet: View {
                     Text(trace.overview)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.monospacedDigit().textSelection(.enabled)
-            if let current { SmartLockWaitComparison(current: current.trace, incoming: trace) }
+            if let current {
+                SmartLockWaitComparison(current: current.trace, incoming: trace)
+                SmartLockDepthComparison(current: current.trace, incoming: trace)
+            }
         }.padding(.vertical, 3)
     }
 }
@@ -341,6 +344,7 @@ struct SmartLockHistorySheet: View {
                     }.padding(.vertical, 6)
                     if let a = item.current, let b = item.target {
                         SmartLockWaitComparison(current: a.trace, incoming: b.trace)
+                        SmartLockDepthComparison(current: a.trace, incoming: b.trace)
                     }
                 }
             }
@@ -413,5 +417,59 @@ private struct SmartLockWaitComparison: View {
         case (true, false): "降至下限以下"
         case (false, false): "均低于下限"
         }
+    }
+}
+
+private struct SmartLockDepthComparison: View {
+    typealias Point = SmartLockRTOSImport.StackPoint
+    let current: SmartLockRTOSImport.Trace
+    let incoming: SmartLockRTOSImport.Trace
+    @StudioState private var bytes = false
+
+    var body: some View {
+        if case .stack(let before) = current, case .stack(let after) = incoming {
+            DisclosureGroup("同深度栈余量 · 当前 → 待载入") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("按字节显示", isOn: $bytes)
+                    Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 7) {
+                        GridRow {
+                            Text("深度与阶段")
+                            Text("PSP 余量")
+                            Text("历史最小余量")
+                        }.bold()
+                        ForEach(Array(Set(before.map(\.depth))).sorted(), id: \.self) { depth in
+                            let a = before.filter { $0.depth == depth }
+                            let b = after.filter { $0.depth == depth }
+                            if let first = a.first, let second = b.first {
+                                if a.count == 1 && b.count == 1 {
+                                    line("\(depth) · 最深点", first, second)
+                                } else if a.count == 2, b.count == 2, let endA = a.last, let endB = b.last {
+                                    line("\(depth) · 进入", first, second)
+                                    line("\(depth) · 返回", endA, endB)
+                                }
+                            }
+                        }
+                    }.font(.callout).monospacedDigit().textSelection(.enabled)
+                    Text("括号为待载入减当前。正值表示余量增加。历史最小余量记录此前的最低值。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func line(_ label: String, _ a: Point, _ b: Point) -> some View {
+        GridRow {
+            Text(label)
+            Text(amount(a.free, b.free))
+            Text(amount(a.minimum, b.minimum))
+        }
+    }
+
+    private func amount(_ a: Int, _ b: Int) -> String {
+        let scale = bytes ? 4 : 1
+        let unit = bytes ? "B" : "字"
+        let delta = (b - a) * scale
+        let sign = delta > 0 ? "+" : ""
+        return "\(a * scale) → \(b * scale) \(unit)（\(sign)\(delta)）"
     }
 }

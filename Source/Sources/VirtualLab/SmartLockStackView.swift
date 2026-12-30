@@ -91,6 +91,18 @@ struct SmartLockStackView: View {
                                 Text(size(before.minimum) + " → " + size(after.minimum))
                             }
                         }
+                        if let index = points.firstIndex(where: { $0.depth == 3 }) {
+                            let peak = points[index]
+                            GridRow {
+                                Text("3")
+                                Button("#\(index + 1) · 最深点") {
+                                    focus = index
+                                    compareDepth = false
+                                }.buttonStyle(.link)
+                                Text(size(peak.free))
+                                Text(size(peak.minimum))
+                            }
+                        }
                     }.padding(8).monospacedDigit().textSelection(.enabled)
                     Text("深度 3 只有一个观察点。返回同一深度时，PSP 可以恢复，历史最小余量保留曾经达到的低值。")
                         .font(.callout).foregroundStyle(.secondary)
