@@ -121,7 +121,10 @@ struct SmartLockRecordHistoryView: View {
                     } else if entry.cutRequested {
                         Text("未保留掉电反馈").foregroundStyle(.orange)
                     }
-                    Text(entry.status)
+                    Text("完整执行预期 · " + entry.expected)
+                    Text("实际反馈 · " + entry.status)
+                    Text(entry.verdict).bold()
+                    Text(entry.continuity ?? "无同容量前次输出可对照").font(.caption)
                     if let counts = entry.counts { Text(counts.summary).font(.callout).monospacedDigit() }
                 }.textSelection(.enabled).padding(.vertical, 4)
             }.overlay {

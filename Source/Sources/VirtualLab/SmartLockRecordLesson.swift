@@ -39,7 +39,67 @@ enum SmartLockRecordLesson: String, CaseIterable, Sendable {
     }
 }
 
-/// Spans only the three built-in record exercises. Never retain an EEPROM image or serial log.
+extension SmartLockRecordLesson {
+    struct Prediction {
+        let code: UInt8
+        let reason: String
+        let finalState: SmartLockRecordSnapshot.State
+
+        var label: String { String(format: "0x%02X · ", code) + reason }
+
+        func verdict(serial: Data, cut: SmartEEPROMCut?, accepted: Bool, warnings: Bool,
+                     before: SmartLockRecordSnapshot?, after: SmartLockRecordSnapshot?) -> String {
+            guard accepted else { return "副本未采用，请查看启动报告中的异常。" }
+            if let cut, cut != .idle { return "掉电中断写入，请核对保留的字段。" }
+            guard serial.count == 1 else { return "状态字节缺失或多余，请检查时长与总线应答。" }
+            guard serial.first == code else { return "状态码不符，请核对启动前内容、写保护和总线计数。" }
+            guard let before, let after, after.state == finalState else { return "状态码相符，但工作副本字段不符，请检查写周期与掉电时点。" }
+            if finalState == before.state && (before.flag != after.flag || before.record != after.record) {
+                return "状态码相符，但应保留的原始字段发生变化，请核对写入记录。"
+            }
+            return "状态码与两项字段符合预期。" + (!warnings ? "" : "另有告警，见报告。")
+        }
+    }
+
+    func predict(_ input: SmartLockRecordSnapshot, mode: SmartEEPROMMode) -> Prediction {
+        func write(_ code: UInt8, _ reason: String, _ state: SmartLockRecordSnapshot.State) -> Prediction {
+            if mode.writeProtected {
+                return Prediction(code: 0x14, reason: "需要写入，但写保护已开启，保留原值", finalState: input.state)
+            }
+            return Prediction(code: code, reason: reason, finalState: state)
+        }
+        switch (self, input.state) {
+        case (.clear, .blank): return Prediction(code: 0x13, reason: "已空白，无需写入", finalState: .blank)
+        case (.clear, _): return write(0x13, "清空记录和标志", .blank)
+        case (.boot, .blank): return write(0x10, "首次写入标志 A5 5A", .initialized)
+        case (.store, .initialized): return write(0x11, "登记合成记录 42 BD", .stored)
+        case (.boot, .initialized): return Prediction(code: 0x16, reason: "标志有效，可继续登记", finalState: .initialized)
+        case (_, .stored): return Prediction(code: 0x12, reason: "两项有效，无需再写", finalState: .stored)
+        default: return Prediction(code: 0x15, reason: input.state == .blank ? "请先执行检查开机标志" : "字段不一致，保留原值", finalState: input.state)
+        }
+    }
+}
+
+/// One transient baseline per EEPROM, never serialized into history entries.
+struct RecordContinuity {
+    private var outputs: [SmartLockMedium: (id: Int, bytes: Data)] = [:]
+
+    mutating func invalidate(_ part: SmartLockMedium) { outputs[part] = nil }
+
+    mutating func compare(id: Int, mode: SmartEEPROMMode, input: Data?, output: Data?) -> String? {
+        guard let part = SmartLockMedium(mode), let input, input.count == part.capacity else { return nil }
+        let previous = outputs.removeValue(forKey: part)
+        if let output, output.count == part.capacity { outputs[part] = (id, output) }
+        guard let previous else { return nil }
+        let differences = zip(previous.bytes, input).enumerated().compactMap { index, pair in
+            pair.0 == pair.1 ? nil : index
+        }
+        let prefix = "#\(previous.id) 输出 → 本次输入 · "
+        guard let first = differences.first else { return prefix + "\(part.capacity) 字节全部一致" }
+        return prefix + String(format: "%d 字节不同，首处 0x%03X，请核对中途编辑或导入", differences.count, first)
+    }
+}
+
 struct SmartLockRecordHistory {
     struct Entry: Identifiable {
         let id: Int
@@ -51,10 +111,21 @@ struct SmartLockRecordHistory {
         let changedFields: [String]?
         let before: String
         let after: String
+        let expected: String
+        let verdict: String
+        let continuity: String?
         let status: String
         let counts: SmartEEPROMReport?
         let hasIssue: Bool
         let report: SmartLockBootHistory.ReportLink
+    }
+
+    private var continuity = RecordContinuity()
+
+    mutating func interrupt(_ mode: SmartEEPROMMode) {
+        if let part = SmartLockMedium(mode) {
+            continuity.invalidate(part)
+        }
     }
 
     static let capacity = 24
@@ -62,7 +133,7 @@ struct SmartLockRecordHistory {
 
     mutating func append(action: SmartLockRecordLesson, plan: SmartLockBootPlan,
                          before: SmartLockStorage, after: SmartLockStorage,
-                         run: SmartLockRun, hasIssue: Bool, report: SmartLockBootHistory.ReportLink) {
+                         run: SmartLockRun, accepted: Bool, hasIssue: Bool, report: SmartLockBootHistory.ReportLink) {
         let a = SmartLockRecordSnapshot(before, mode: plan.eeprom)
         let b = SmartLockRecordSnapshot(after, mode: plan.eeprom)
         var changed: [String]?
@@ -72,11 +143,19 @@ struct SmartLockRecordHistory {
             if a.record != b.record { names.append("示例记录") }
             changed = names
         }
-        let entry = Entry(id: (entries.first?.id ?? 0) + 1, action: action, mode: plan.eeprom,
+        let id = (entries.first?.id ?? 0) + 1
+        let prediction = a.map { action.predict($0, mode: plan.eeprom) }
+        let link = continuity.compare(id: id, mode: plan.eeprom,
+                                      input: before.seed(SmartLockMedium(plan.eeprom), selfTest: false),
+                                      output: accepted ? run.eepromImage : nil)
+        let entry = Entry(id: id, action: action, mode: plan.eeprom,
                           duration: plan.milliseconds, cutRequested: plan.cutEEPROMPower,
                           cut: run.eepromCut, changedFields: changed,
                           before: a?.description ?? "无可用介质", after: b?.description ?? "无可用介质",
-                          status: action.summary(run), counts: run.eeprom, hasIssue: hasIssue, report: report)
+                          expected: prediction?.label ?? "无介质，无法预判",
+                          verdict: prediction?.verdict(serial: run.uart1, cut: run.eepromCut, accepted: accepted,
+                                                       warnings: !run.warnings.isEmpty, before: a, after: b) ?? "请接入 C02 或 C04A。",
+                          continuity: link, status: action.summary(run), counts: run.eeprom, hasIssue: hasIssue, report: report)
         entries.insert(entry, at: 0)
         if entries.count > Self.capacity { entries.removeLast() }
     }

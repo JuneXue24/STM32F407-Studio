@@ -43,9 +43,10 @@ struct SmartLockTasksWindow: View {
                 Text("SysTick LOAD \(last.reload) · 异常号 \(last.exception) · PC4 \(last.pc4 ? 1 : 0)")
                 if let voice = run.voice { Text(voice.summary) }
                 if run.taskObservations.isEmpty {
-                    Text("该次启动未开启函数入口观测。")
+                    Text("该次启动没有函数入口观测记录。")
                 } else {
                     let hits = run.taskObservations.compactMap(\.timeNS).count
+                    if hits > 0 { TaskEventContext(run: run) }
                     Text("命中 \(hits) / \(run.taskObservations.count) 个已观测函数。")
                 }
             } else {
@@ -87,6 +88,49 @@ private struct SmartLockTaskGrid: View {
                     }
                 }
             }.font(.system(.callout, design: .monospaced)).padding(.vertical, 5).textSelection(.enabled)
+        }
+    }
+}
+
+
+/// Input is the sorted peripheral-only timeline from a single capture.
+func adjacentVoiceEvents(_ rows: [SmartLockVoiceTimeline.Row], at time: Int64) -> [SmartLockVoiceTimeline.Row] {
+    let before = rows.last { $0.ns < time }?.ns
+    let after = rows.first { $0.ns > time }?.ns
+    return rows.filter { $0.ns == before || $0.ns == time || $0.ns == after }
+}
+
+private struct TaskEventContext: View {
+    let run: SmartLockRun
+    @StudioState private var selection = ""
+
+    var body: some View {
+        let hits = run.taskObservations.filter { $0.timeNS != nil }
+        let focus = hits.first { $0.name == selection } ?? hits.first
+        if let focus, let time = focus.timeNS {
+            GroupBox("入口附近的语音事件") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("首次命中", selection: Binding(get: { focus.name }, set: { selection = $0 })) {
+                        ForEach(hits, id: \.name) { hit in Text(hit.name).tag(hit.name) }
+                    }
+                    Text("入口 \(time) ns · 仅本次启动，时间相邻不代表调用关系")
+                        .foregroundStyle(.secondary)
+                    let rows = SmartLockVoiceTimeline(decoded: run.voiceCommands,
+                        events: run.voice?.events ?? [], entries: []).rows
+                    let nearby = adjacentVoiceEvents(rows, at: time)
+                    if nearby.isEmpty {
+                        Text("本次没有 PC5 解码或 NV400F 模型事件。")
+                    } else {
+                        ForEach(nearby.indices, id: \.self) { index in
+                            let event = nearby[index]
+                            let offset = event.ns == time ? "同刻" : String(format: "%+lld ns", event.ns - time)
+                            let code = event.command.map { String(format: " 0x%02X", $0) } ?? ""
+                            Text("\(offset) · \(event.source)\(code) · \(event.detail)")
+                                .monospacedDigit().textSelection(.enabled)
+                        }
+                    }
+                }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }

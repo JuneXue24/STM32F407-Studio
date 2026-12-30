@@ -587,3 +587,20 @@ Build 205 末次提交 7f62de5。沿用 64 步上限、离散间隔与非关闭�
 - a1ff5e2 与 6178598 加入首次开机工作副本历史和筛选。恢复云端工作区后核对本地 HEAD 与远端均为 61785986deed4a3de58f1dd146f8a5b94f16cc5e，保留并继续两份未提交的原生源码。
 - Build 208 使用结构化 EEPROM 计数，支持跨筛选选取、交换、差异筛选、摘要一致提示及失效选择清理。未改变固件、介质写入或验证逻辑。
 - 仅源码和文档，未构建、未运行 Xcode、SwiftPM、Renode、UI、实板或 CI。历史验收数据不适用于本版。后续先核对 macOS 编译和窗口交互，再继续开机练习预期与跨启动复查。按本轮要求不启动下一版。
+
+## Build 209
+
+2026-12-30 · 从 f20949049b3ff620e8eca7e1f116c8781f3a72d9 接续。按后续授权，在独立临时目录做 Mac 原生验收。macOS 27.3、arm64、Xcode 27.3 (27C47)。未修改用户本地工程或固件。未发布。
+
+- 首次开机练习以启动前两对字节和写保护做预判。历史保留当时预期、实际串口反馈、字段核对和原因。副本未采用、写入被掉电打断、状态字节缺失或多余、状态码不符、字段不符分别提示。
+- 同容量上次已采用输出与下次输入全量对比，记录差异数与首地址。两个瞬时基线合计最多 768 字节，不写入历史或工程。失败中断相应链路。跨容量隔离，保护模式复用同型号。历史只存对照结论。
+- FreeRTOS 观察按函数首次命中查找同次启动 PC5 和 NV400F 事件，显示前后各最近一组及同刻全部事件，标注相对纳秒。不把离线 CSV 与本次采样混合，不推断切换或调用原因。
+
+### 原生验收
+
+在 Source 下执行 `xcodebuild -scheme STM32VirtualLab-Package -destination 'platform=macOS,arch=arm64' -configuration Debug -derivedDataPath <临时目录> -resultBundlePath <结果包> -disableAutomaticPackageResolution -jobs 4 CODE_SIGN_IDENTITY=- ENABLE_TESTABILITY=YES test`，Release 换同名配置。
+
+- 208 基线 Debug 退出 0。209 首轮 Debug 重复结构体声明导致编译退出 65，修复后退出 0。加强原始字段核对后再用独立 DerivedData 重跑 Debug 退出 0。Release 退出 0。用 `xcrun xcresulttool get test-results summary` 和 `tests` 复核，每个成功结果包均为 589 项通过、0 失败、0 跳过（StudioNativeTests 108、LabCoreTests 481）。
+- 用 LAB_BIN_DIR 指向对应 Products，运行 `bash Scripts/package-app.sh <临时输出目录>`，包含本地签名及 codesign 校验。运行 `STUDIO_CHECK_STORAGE_PANELS=1 STUDIO_CHECK_PROJECT_DIR=<独立空目录> bash Scripts/smoke-ui.sh <应用路径>`。Debug 初版和最终版均退出 0。Release 退出 0。最终 Debug 和 Release 均在浅色与深色各输出一次 UI_CHECK_OK。
+- 实际 macOS 窗口自动检查包括 F401 菜单复用、存储与 FreeRTOS 观察 520 × 460、导入取消、十六进制窄窗、切换练习保留副本、六型号工程在浅色进程保存后由深色进程逐字节重读。新增应用内合成检查包括 48 组状态码预判、缺字节、状态码偏差、字段偏差、掉电优先级、跨容量与写保护、末字节差异、无效输出断链及同刻事件边界。应用内检查不计入 589 项。
+- 未运行 Renode、真实固件、外部 CI 或实板。新增反馈与时间邻近算法为合成检查，尚未逐项实机点击或使用虚拟 CPU 完整跑通。工程文件跨进程一致性与同会话输入输出检查均不能证明断电后物理存储持久性。下一步见 [next.md](../../next.md)。

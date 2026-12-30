@@ -389,7 +389,7 @@ final class SmartLockBench: ObservableObject {
                                  fields: fields, evidence: SmartLockBootEvidence(plan: plan, run: run))
                     if let action, let report = boots.latest {
                         recordHistory.append(action: action, plan: plan, before: copies, after: media,
-                                             run: run, hasIssue: hasIssue,
+                                             run: run, accepted: !validationFailed && !fault, hasIssue: hasIssue,
                                              report: .init(session: boots.session, number: report.number))
                     }
                     if let validatedExercise, !hasIssue, let report = boots.latest {
@@ -487,6 +487,7 @@ final class SmartLockBench: ObservableObject {
                 }
             } catch {
                 if sampled == nil {
+                    if action != nil { recordHistory.interrupt(storage) }
                     boots.fail(error.localizedDescription)
                     message = "启动失败，" + (result == nil ? "无采样。" : "保留上次采样。") + error.localizedDescription
                 } else {

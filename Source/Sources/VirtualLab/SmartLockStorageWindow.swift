@@ -132,6 +132,8 @@ struct SmartLockStorageWindow: View {
                 Button("查看开机练习历史…") { showLessonHistory = true }
                     .disabled(bench.recordHistory.entries.isEmpty)
                 if let snapshot = SmartLockRecordSnapshot(bench.media, mode: bench.eeprom) {
+                    Text("未中断时预期 · " + lesson.predict(snapshot, mode: bench.eeprom).label)
+                        .font(.callout)
                     Text("当前副本 · " + snapshot.description)
                         .foregroundStyle(snapshot.state == .inconsistent ? Color.orange : Color.primary)
                     Text(String(format: "标志 0x%03X  %02X %02X    记录 0x%03X  %02X %02X",
@@ -145,6 +147,10 @@ struct SmartLockStorageWindow: View {
                     Text("上次冷启动 · " + (run.eeprom?.mode.title ?? "未接入 EEPROM"))
                         .font(.caption).foregroundStyle(.secondary)
                     Text(lesson.summary(run)).font(.headline).textSelection(.enabled)
+                    if let latest = bench.recordHistory.entries.first, latest.action == lesson {
+                        Text(latest.verdict)
+                        if let link = latest.continuity { Text(link).font(.caption) }
+                    }
                 }
             }.padding(6)
         }

@@ -6,6 +6,7 @@ import LabCore
 /// Synthetic fixtures for application-only presentation models.
 @MainActor
 func checkSmartLockNativeModels(parent: NSWindow) async throws {
+    try checkRecordPredictions()
     try checkSmartLockBootHistory()
     try checkSmartLockVoiceReview()
     try checkSmartLockStack()
@@ -388,4 +389,56 @@ private func checkSmartLockTracePanel(_ input: inout SmartLockRTOSImport, files:
               input.notice.isEmpty else { throw LabFailure("取消教学跟踪多选后记录改变") }
         print("UI_CHECK F401 教学跟踪多选面板取消")
     }
+}
+
+
+private func checkRecordPredictions() throws {
+    let blank = Data(repeating: 255, count: 256)
+    var changed = blank
+    changed[255] = 0
+    let large = Data(repeating: 255, count: 512)
+    var link = RecordContinuity()
+    guard link.compare(id: 1, mode: .c02, input: blank, output: blank) == nil,
+          link.compare(id: 2, mode: .c04, input: large, output: large) == nil,
+          link.compare(id: 3, mode: .protectedC02, input: changed, output: nil)?.contains("0x0FF") == true,
+          link.compare(id: 4, mode: .c02, input: blank, output: blank) == nil,
+          link.compare(id: 5, mode: .protected, input: large, output: large)?.contains("512 字节全部一致") == true
+    else { throw LabFailure("连续性检查未隔离容量、写保护或无效输出") }
+    let cases: [([UInt8], [UInt8], [UInt8])] = [
+        ([255,255,255,255], [0x10,0x15,0x13], [0x14,0x15,0x13]),
+        ([0xa5,0x5a,255,255], [0x16,0x11,0x13], [0x16,0x14,0x14]),
+        ([0xa5,0x5a,0x42,0xbd], [0x12,0x12,0x13], [0x12,0x12,0x14]),
+        ([0,255,255,255], [0x15,0x15,0x13], [0x15,0x15,0x14])
+    ]
+    for mode in [SmartEEPROMMode.c02, .protectedC02, .c04, .protected] {
+        for (bytes, normal, locked) in cases {
+            var storage = SmartLockStorage()
+            guard let part = SmartLockMedium(mode), let layout = SmartLockRecordSnapshot(storage, mode: mode)
+            else { throw LabFailure("缺少练习地址") }
+            var data = Data(repeating: 255, count: part.capacity)
+            data.replaceSubrange(layout.flagAddress..<(layout.flagAddress + 2), with: bytes.prefix(2))
+            data.replaceSubrange(layout.recordAddress..<(layout.recordAddress + 2), with: bytes.suffix(2))
+            try storage.replace(part, bytes: data, origin: .boot)
+            guard let input = SmartLockRecordSnapshot(storage, mode: mode),
+                  SmartLockRecordLesson.allCases.map({ $0.predict(input, mode: mode).code }) == (mode.writeProtected ? locked : normal)
+            else { throw LabFailure("操作预判与合成记录不符") }
+        }
+    }
+    guard let empty = SmartLockRecordSnapshot(SmartLockStorage(), mode: .c02) else {
+        throw LabFailure("缺少空白副本")
+    }
+    let expected = SmartLockRecordLesson.boot.predict(empty, mode: .c02)
+    func feedback(_ bytes: [UInt8], _ cut: SmartEEPROMCut? = nil) -> String {
+        expected.verdict(serial: Data(bytes), cut: cut, accepted: true, warnings: false, before: empty, after: empty)
+    }
+    guard feedback([]).contains("缺失"), feedback([0x16]).contains("状态码不符"),
+          feedback([0x10]).contains("字段不符"), feedback([0x10], .pending).contains("掉电中断")
+    else { throw LabFailure("异常原因未区分时长、状态码、字段和掉电") }
+    let times: [Int64] = [1, 3, 3, 5, 5, 7, 9]
+    let events = times.map { SmartLockVoiceTimeline.Row(ns: $0, command: nil, source: "PC5", detail: "") }
+    guard adjacentVoiceEvents(events, at: 5).map(\.ns) == [3,3,5,5,7],
+          adjacentVoiceEvents(events, at: 0).map(\.ns) == [1],
+          adjacentVoiceEvents(events, at: 10).map(\.ns) == [9]
+    else { throw LabFailure("入口附近事件同刻或边界取值错误") }
+    print("UI_CHECK 48 组开机预判、跨容量连续性、入口邻近事件")
 }
