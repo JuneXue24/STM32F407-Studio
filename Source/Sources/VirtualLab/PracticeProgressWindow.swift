@@ -16,13 +16,51 @@ struct PracticeProgress: Equatable {
         let report: ReportLink?
         let preset: String
         let rows: [Observation]
+        let readings: [Reading]
+
+        func reading(_ index: Int?) -> Reading? {
+            guard let index, readings.indices.contains(index) else { return nil }
+            return readings[index]
+        }
     }
+    enum Reading: Equatable {
+        case finger(received: UInt32, idle: UInt32)
+        case reader(polls: UInt32)
+        case keyboard(presetSeen: Bool, release: UInt32)
+        case voice(high: Bool, inverted: Bool, tasks: UInt32)
+
+        init(_ sample: SmartLockSample, for outcome: PracticeOutcome) {
+            switch outcome {
+            case .finger: self = .finger(received: sample.ram4, idle: sample.ram18)
+            case .reader: self = .reader(polls: sample.ram18)
+            case .keyboard: self = .keyboard(presetSeen: sample.ram4 != 0, release: sample.ram18)
+            case .voice, .inverted, .stuck, .silent:
+                self = .voice(high: sample.pc4, inverted: outcome == .inverted, tasks: sample.ram18)
+            }
+        }
+
+        var summary: String {
+            switch self {
+            case .finger(let received, let idle):
+                "USART6 接收 \(received) B · IDLE \(idle) 次"
+            case .reader(let polls):
+                "固件轮询计数 \(polls)"
+            case .keyboard(let seen, let release):
+                "预设掩码\(seen ? "非零" : "为零") · 释放标记 \(release)"
+            case .voice(let high, let inverted, let tasks):
+                "PC4 \(high ? 1 : 0) · 按预设极性为\(high != inverted ? "忙" : "闲") · 合成任务标记 \(tasks)"
+            }
+        }
+    }
+
+    private(set) var readings: [PracticeOutcome: [Reading]] = [:]
     private(set) var previous: [PracticeOutcome: Pass] = [:]
     private(set) var presets: [PracticeOutcome: String] = [:]
 
     func latest(_ outcome: PracticeOutcome) -> Pass? {
         guard let rows = observations[outcome], !rows.isEmpty else { return nil }
-        return Pass(report: reports[outcome], preset: presets[outcome] ?? outcome.title, rows: rows)
+        return Pass(report: reports[outcome], preset: presets[outcome] ?? outcome.title,
+                    rows: rows, readings: readings[outcome] ?? [])
     }
 
     private(set) var reports: [PracticeOutcome: ReportLink] = [:]
@@ -71,6 +109,7 @@ struct PracticeProgress: Equatable {
         if let prior = latest(outcome), !samples.isEmpty { previous[outcome] = prior }
         presets[outcome] = preset
         reports[outcome] = report
+        readings[outcome] = samples.map { Reading($0, for: outcome) }
         observations[outcome] = samples.map(Observation.init)
         completed.removeAll { $0 == outcome }
         completed.insert(outcome, at: 0)

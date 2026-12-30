@@ -97,6 +97,9 @@ struct PracticeObservationGuide: View {
                             let sample = latest.rows[index]
                             Text("采样 #\(index + 1) · PC \(hex(sample.pc)) · 异常号 \(sample.exception) · RAM[0] \(hex(sample.result))")
                                 .font(.callout).monospacedDigit().textSelection(.enabled)
+                            if let reading = latest.reading(index) {
+                                Text(reading.summary).font(.callout).foregroundStyle(.secondary)
+                            }
                         } else {
                             Text("没有同刻采样").foregroundStyle(.orange)
                         }

@@ -19,12 +19,15 @@ struct PracticePassComparison: View {
         case pc = "PC"
         case exception = "异常号"
         case result = "RAM[0]"
+        case module = "模块读数"
 
-        func matches(_ row: Row) -> Bool {
+        func matches(_ row: Row, pair: Pair) -> Bool {
             if self == .all { return true }
-            if self == .changes { return row.before != row.after }
+            let moduleChanged = pair.before.reading(row.aIndex) != pair.after.reading(row.bIndex)
+            if self == .changes { return row.before != row.after || moduleChanged }
             guard let a = row.before, let b = row.after else { return self == .missing }
             switch self {
+            case .module: return moduleChanged
             case .pc: return a.pc != b.pc
             case .exception: return a.exception != b.exception
             case .result: return a.result != b.result
@@ -46,7 +49,7 @@ struct PracticePassComparison: View {
 
     var body: some View {
         let all = Row.rows(pair.before.rows, pair.after.rows, time: \.milliseconds, byTime: true)
-        let visible = all.filter { filter.matches($0) }
+        let visible = all.filter { filter.matches($0, pair: pair) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(pair.outcome.title).font(.title2.bold())
@@ -74,10 +77,16 @@ struct PracticePassComparison: View {
                     HStack {
                         Text("\(row.before?.milliseconds ?? row.after?.milliseconds ?? 0) ms").bold()
                         Spacer()
-                        Text(row.before == row.after ? "一致" : "有差异")
+                        Text(Filter.changes.matches(row, pair: pair) ? "有差异" : "一致")
                     }
                     Text(summary("上次", row.before, row.aIndex))
+                    if let reading = pair.before.reading(row.aIndex) {
+                        Text(reading.summary).font(.callout).foregroundStyle(.secondary)
+                    }
                     Text(summary("最近", row.after, row.bIndex))
+                    if let reading = pair.after.reading(row.bIndex) {
+                        Text(reading.summary).font(.callout).foregroundStyle(.secondary)
+                    }
                 }.monospacedDigit().textSelection(.enabled)
             }.overlay {
                 if visible.isEmpty { Text("没有符合条件的采样。").foregroundStyle(.secondary) }
